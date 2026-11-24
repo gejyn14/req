@@ -28,6 +28,18 @@ final class DateParsing {
         }
     }
 
+    /** An integral number in 10000101..99991231 that is a valid yyyyMMdd is a compact date; otherwise an Excel serial. */
+    static String fromNumber(double n) {
+        if (n == Math.rint(n) && n >= 10000101 && n <= 99991231) {
+            try {
+                return parse(String.valueOf((long) n));
+            } catch (FieldValueException e) {
+                // not a real date: falls through to the serial path, which rejects it as out of range
+            }
+        }
+        return fromExcelSerial(n);
+    }
+
     /** An Excel serial day number (the fraction, if any, is the time of day and is dropped). */
     static String fromExcelSerial(double serial) {
         long days = (long) Math.floor(serial);

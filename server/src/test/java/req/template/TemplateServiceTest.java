@@ -146,6 +146,7 @@ class TemplateServiceTest extends IntegrationTest {
         assertThat(read.json().toString()).contains(key);
         assertThat(user(Role.VIEWER).post("/api/admin/projects/" + p + "/templates/UNIT_TEST/fields", Map.of("label", "x", "type", "TEXT")).status())
                 .isEqualTo(403);
+        assertThat(user(Role.VIEWER).get("/api/admin/projects/" + p + "/templates/UNIT_TEST/overrides?biz=1").status()).isEqualTo(403);
         assertThat(admin.delete("/api/admin/projects/" + p + "/templates/UNIT_TEST/fields/" + key, null).status()).isEqualTo(200);
     }
 }

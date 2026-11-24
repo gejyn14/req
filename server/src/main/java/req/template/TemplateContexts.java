@@ -31,13 +31,14 @@ public class TemplateContexts {
         /** An active user by login (case-insensitive) first, then by display name; a shared name is ambiguous. */
         @Override
         public Long userByLoginOrName(String text) {
-            List<Long> byLogin = jdbc.sql("select id from app_user where active and lower(login) = lower(?)").param(text)
+            String t = text.trim();
+            List<Long> byLogin = jdbc.sql("select id from app_user where active and lower(login) = lower(?)").param(t)
                     .query(Long.class).list();
             if (byLogin.size() == 1) return byLogin.get(0);
-            List<Long> byName = jdbc.sql("select id from app_user where active and display_name = ?").param(text)
+            List<Long> byName = jdbc.sql("select id from app_user where active and display_name = ?").param(t)
                     .query(Long.class).list();
             if (byName.size() > 1) {
-                throw new FieldValueException("AMBIGUOUS_USER", "같은 이름의 사용자가 여럿입니다: " + text);
+                throw new FieldValueException("AMBIGUOUS_USER", "같은 이름의 사용자가 여럿입니다: " + t);
             }
             return byName.isEmpty() ? null : byName.get(0);
         }
@@ -49,7 +50,11 @@ public class TemplateContexts {
 
         @Override
         public Long bizByCodeOrName(String text) {
-            return first("select id from biz where project_id = ? and code = ?", text, "select id from biz where project_id = ? and name = ?");
+            Long id = first("select id from biz where project_id = ? and code = ?", text, "select id from biz where project_id = ? and name = ?");
+            if (id != null && !jdbc.sql("select active from biz where id = ?").param(id).query(Boolean.class).single()) {
+                throw new FieldValueException("INVALID_BIZ", "사용하지 않는 업무입니다");
+            }
+            return id;
         }
 
         @Override

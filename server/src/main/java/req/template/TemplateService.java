@@ -59,7 +59,8 @@ public class TemplateService {
     }
 
     @Transactional(readOnly = true)
-    public Overrides overrides(long projectId, ItemType type, long bizId) {
+    public Overrides overrides(UserPrincipal u, long projectId, ItemType type, long bizId) {
+        permissions.requireAdmin(u);
         TemplateRow t = require(projectId, type, false);
         List<FieldDef> added = repo.liveFields(t.id()).stream().filter(f -> f.bizId() != null && f.bizId() == bizId)
                 .map(FieldRow::def).toList();

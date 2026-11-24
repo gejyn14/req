@@ -41,8 +41,8 @@ public class TemplateController {
     }
 
     @GetMapping(ADMIN + "/overrides")
-    TemplateService.Overrides overrides(@PathVariable long p, @PathVariable ItemType type, @RequestParam long biz) {
-        return service.overrides(p, type, biz);
+    TemplateService.Overrides overrides(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @RequestParam long biz) {
+        return service.overrides(u, p, type, biz);
     }
 
     @PostMapping(ADMIN + "/fields")

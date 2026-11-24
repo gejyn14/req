@@ -123,7 +123,7 @@ public final class FieldCoercer {
     private static Object date(Object raw) {
         if (raw instanceof LocalDate d) return d.toString();
         if (raw instanceof LocalDateTime d) return d.toLocalDate().toString();
-        if (raw instanceof Number n) return DateParsing.fromExcelSerial(n.doubleValue());
+        if (raw instanceof Number n) return DateParsing.fromNumber(n.doubleValue());
         String s = text(raw);
         return s == null ? null : DateParsing.parse(s);
     }

@@ -75,6 +75,9 @@ class FieldCoercerTest {
         assertThat(co(d, "2026. 1. 5.")).isEqualTo("2026-01-05");
         assertThat(co(d, 46350.0)).isEqualTo("2026-11-24");
         assertThat(co(d, 46350)).isEqualTo("2026-11-24");
+        assertThat(co(d, 20261124)).isEqualTo("2026-11-24");
+        assertThat(co(d, 20261124.0)).isEqualTo("2026-11-24");
+        assertThat(err(d, 20261399)).isEqualTo("INVALID_DATE");
         assertThat(co(d, " ")).isNull();
         assertThat(err(d, "2026-13-01")).isEqualTo("INVALID_DATE");
         assertThat(err(d, "어제")).isEqualTo("INVALID_DATE");
