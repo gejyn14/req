@@ -28,8 +28,33 @@ Tests and the dev server use the image `postgres:16`. Its default locale is a UT
 | Run server for E2E (port 18080) | `./gradlew :server:bootTestRun --args=--spring.profiles.active=e2e` |
 | Vite dev server (proxies `/api` and `/ws` to 8080) | `cd web && npm run dev` |
 | Build the jar (includes the web app) | `./gradlew :server:bootJar` |
+| Build the offline bundles (Linux tar.gz, Windows zip) | `./gradlew bundle` |
+| Smoke-test the Linux bundle (podman) | `scripts/smoke-linux-bundle.sh` |
 
 `bootTestRun` starts `TestReqApplication` from the server test sources, which runs the application on a throwaway Testcontainers PostgreSQL. The `dev` and `e2e` profiles serve `file:../web/dist/`, so run `npm run build` in `web/` after changing the UI.
+
+## Offline bundles
+
+`./gradlew bundle` writes `build/dist/req-<version>-linux-x64.tar.gz` and `req-<version>-windows-x64.zip`. Each holds the server jar, a Temurin 25 JRE, the start and backup scripts, `config/` and the install guide. The sources are in `dist/`, and the install guide is `dist/docs/INSTALL.md` (Korean).
+
+- The JREs come from the URLs in `gradle.properties`. They are downloaded once into `~/.gradle/req-jre/` and must match the sha256 there, or the build fails.
+- `checkNoExternalUrls` runs first. It fails when `web/dist` names an http(s) URL outside its allowlist in `build.gradle.kts`.
+- `checkBundleSize` runs last. It fails when any file in `build/dist` is 150MB or more, the airgap's limit.
+- `.cmd` files are CRLF and ASCII only, because cmd.exe reads them in the console code page. `.sh` files are LF. `.gitattributes` keeps both that way.
+
+`scripts/smoke-linux-bundle.sh` tests the Linux bundle on podman:
+- It starts the bundle in `debian:bookworm-slim` (linux/amd64, emulated on an arm64 Mac) beside `postgres:16`, in a pod with no network, and checks `/actuator/health`.
+- It checks the TLS-proxy headers and an upload.
+- It runs `bin/backup.sh` and checks its output.
+- It needs a JDK 17+ `javac` for its two small probes, because the bundled JRE has no compiler.
+
+The Windows bundle is checked by hand on a Windows PC:
+1. Unzip it.
+2. Set the DB and admin passwords in `config\application.yml`.
+3. Run `bin\req.cmd`.
+4. Log in at `http://localhost:8080/`.
+
+Run `bin\backup.cmd` once too.
 
 ## Build id
 

@@ -1,0 +1,386 @@
+# req 설치 안내 (폐쇄망)
+
+이 묶음 하나로 req 서버가 돌아갑니다. Java 는 `runtime/` 에 들어 있어 따로 설치하지 않고, 인터넷 연결도 쓰지 않습니다.
+따로 준비할 것은 PostgreSQL 16 하나입니다.
+
+## 1. 묶음 구성
+
+```
+req/
+  app/req.jar         서버 (웹 화면 포함)
+  runtime/            Java 25 실행 환경 (Temurin JRE)
+  bin/                Linux: req.sh, backup.sh   Windows: req.cmd, backup.cmd
+  config/             application.yml (설정), jvm.options (JVM 옵션)
+  docs/INSTALL.md     이 문서
+  data/               첨부 파일 (data/files) 과 업로드 임시 폴더 (data/tmp)
+  logs/               로그 (logs/req.log)
+```
+
+- 서버 메모리는 8GB 이상을 권합니다 (기본 `-Xmx4g`, `config/jvm.options`).
+- 디스크는 첨부 파일이 쌓일 만큼 둡니다. `data/` 를 큰 디스크에 두려면 `req.storage.dir` 와 `spring.servlet.multipart.location` 을 그 디스크의 경로로 바꿉니다 (4장).
+- Linux 는 `/opt` 아래에, Windows 는 `C:\` 아래에 풀면 이 문서의 예와 같아집니다.
+  - Linux: `sudo tar -xzf req-<버전>-linux-x64.tar.gz -C /opt` 로 풀면 `/opt/req` 가 됩니다.
+  - Windows: zip 을 `C:\` 에 풀면 `C:\req` 가 됩니다. 탐색기의 "압축 풀기" 나 `tar.exe -xf req-<버전>-windows-x64.zip -C C:\` 를 씁니다.
+
+## 2. PostgreSQL 16 설치 (오프라인 설치 파일)
+
+인터넷이 되는 PC 에서 설치 파일을 받아 옮깁니다.
+
+**Linux (RHEL, Rocky 계열)**
+
+PostgreSQL 공식 저장소에서 RPM 네 개를 받습니다.
+- `postgresql16`
+- `postgresql16-libs`
+- `postgresql16-server`
+- `postgresql16-contrib`
+
+한글 검색에 쓰는 `pg_trgm` 은 contrib 에 들어 있으니 빼면 안 됩니다.
+
+```bash
+sudo dnf install ./postgresql16-*.rpm          # 또는 sudo rpm -ivh postgresql16-*.rpm
+sudo /usr/pgsql-16/bin/postgresql-16-setup initdb
+sudo systemctl enable --now postgresql-16
+locale -a | grep -i -E 'ko_KR|en_US' # 데이터베이스에 쓸 UTF-8 로캘이 OS 에 있는지 확인
+```
+
+`ko_KR.utf8` 이 없으면 `glibc-langpack-ko` RPM 도 함께 옮겨 설치합니다. `en_US.utf8` 을 쓸 거라면 `glibc-langpack-en` 입니다.
+
+**Debian, Ubuntu**
+
+`postgresql-16` 와 그 의존 패키지(.deb)를 옮겨 `sudo apt install ./*.deb` 로 설치합니다. 여기서는 contrib 가 기본 패키지에 들어 있습니다.
+
+**Windows**
+
+1. EDB 의 PostgreSQL 16 Windows 설치 파일(`postgresql-16.x-windows-x64.exe`)을 옮겨 실행합니다.
+2. "Locale" 은 기본값이나 `Korean, Korea` 를 고릅니다.
+3. 마지막의 Stack Builder 는 인터넷이 필요하니 건너뜁니다.
+
+`pg_trgm` 은 기본으로 들어 있습니다.
+
+**DB 와 req 가 다른 서버일 때**
+
+PostgreSQL 의 `postgresql.conf` 와 `pg_hba.conf` 를 고칩니다.
+- `postgresql.conf`: `listen_addresses` 에 DB 서버의 주소를 넣습니다.
+- `pg_hba.conf`: req 서버 주소에서 오는 `req` 사용자를 `scram-sha-256` 으로 허용합니다.
+
+## 3. 데이터베이스 만들기
+
+데이터베이스는 **UTF8 인코딩**과 **UTF-8 로캘**로 만듭니다. 한글 검색(pg_trgm)은 데이터베이스의 LC_CTYPE 이 한글을 글자로 다룰 때만 동작합니다.
+
+`postgres` 사용자로 `psql` 에 들어가 실행합니다. Linux 에서는 `sudo -u postgres psql` 입니다.
+
+```sql
+CREATE ROLE req LOGIN PASSWORD '여기에-DB-비밀번호';
+-- Linux
+CREATE DATABASE req OWNER req ENCODING 'UTF8'
+  LC_COLLATE 'ko_KR.UTF-8' LC_CTYPE 'ko_KR.UTF-8' TEMPLATE template0;
+-- Windows: 설치 때 고른 로캘을 그대로 씁니다. Windows 에서는 UTF8 데이터베이스에 그 로캘을 쓸 수 있습니다.
+-- CREATE DATABASE req OWNER req ENCODING 'UTF8' TEMPLATE template0;
+```
+
+확인:
+
+```sql
+SELECT datname, pg_encoding_to_char(encoding), datcollate, datctype FROM pg_database WHERE datname = 'req';
+```
+
+- `pg_trgm` 확장은 서버가 처음 시작할 때 스스로 만듭니다. PostgreSQL 13 이상에서 pg_trgm 은 데이터베이스 소유자가 만들 수 있는 확장입니다.
+- 서버는 시작할 때마다 한글이 글자로 다뤄지는지 확인합니다. 로캘이 `C` 나 `POSIX` 처럼 맞지 않으면 시작을 거부하고, `logs/req.log` 에 LC_CTYPE 을 밝힌 다음 메시지를 남깁니다. 이때는 데이터베이스를 위의 로캘로 다시 만드세요.
+
+  ```
+  The database LC_CTYPE is 'C', which does not treat Hangul as letters, so Korean trigram search cannot work.
+  Recreate the database with a UTF-8 LC_CTYPE such as ko_KR.UTF-8 or en_US.UTF-8 (and make sure pg_trgm is installed).
+  ```
+
+## 4. 설정 (`config/application.yml`)
+
+파일 안의 한글 설명을 따라 고칩니다. 반드시 바꿀 것은 둘입니다.
+
+| 키 | 값 |
+| --- | --- |
+| `spring.datasource.password` | 3장에서 정한 DB 비밀번호 (`CHANGE_ME` 를 바꿈) |
+| `req.bootstrap.admin-password` | 첫 관리자 `admin` 의 비밀번호 (`CHANGE_ME` 를 바꿈) |
+
+`req.bootstrap.admin-password` 는 이렇게 쓰입니다.
+- 사용자가 하나도 없는 빈 데이터베이스로 처음 시작할 때만 쓰입니다. 이때 관리자 `admin` 을 이 비밀번호로 만듭니다.
+- `admin` 은 첫 로그인 때 새 비밀번호를 정해야 합니다. 10자 이상, 영문과 숫자를 섞고, 아이디와 달라야 합니다.
+- 값이 `CHANGE_ME` 그대로이면 서버가 시작하지 않습니다. 누구나 아는 비밀번호로 첫 로그인을 내주지 않기 위해서입니다. 로그에는 `req.bootstrap.admin-password is still the placeholder CHANGE_ME` 가 남습니다.
+- 값을 비워 두면 서버가 1회용 비밀번호를 만들어 `logs/req.log` 에 남깁니다.
+- 관리자가 생긴 뒤에는 이 값을 쓰지 않으니 첫 로그인 뒤 파일에서 지워도 됩니다.
+
+나머지 설정은 다음과 같습니다.
+
+| 키 | 기본값 | 뜻 |
+| --- | --- | --- |
+| `server.port` | `8080` | 서버가 받는 포트 |
+| `spring.datasource.url` | `jdbc:postgresql://localhost:5432/req` | DB 주소 |
+| `req.storage.dir` | `./data/files` | 첨부 파일 폴더. 백업 대상입니다 |
+| `spring.servlet.multipart.location` | `./data/tmp` | 업로드를 받는 동안의 임시 폴더. 첨부 파일과 같은 디스크에 둡니다. 없으면 시작할 때 만듭니다 |
+| `req.attachments.max-size` | `200MB` | 첨부 파일 하나의 최대 크기 |
+| `server.forward-headers-strategy` | `native` | TLS 프록시가 붙이는 X-Forwarded-* 머리글을 읽습니다 (6장). 지우지 마세요 |
+| `logging.file.name` | `logs/req.log` | 로그 파일 |
+
+- 상대 경로는 번들 폴더 기준입니다. 시작 스크립트가 번들 폴더로 옮겨 가서 실행하기 때문입니다.
+- 메모장으로 고칠 때는 UTF-8 로 저장합니다. `config/jvm.options` 는 BOM 없는 UTF-8 이어야 합니다.
+- 프록시 없이 이 서버가 직접 HTTPS 를 받으려면 설정 파일 안의 `server.ssl.bundle` 과 `spring.ssl.bundle` 주석을 풉니다. 회사 인증서(PKCS12)는 `config/company.p12` 에 둡니다.
+
+## 5. 시작과 중지
+
+**Linux**
+
+```bash
+/opt/req/bin/req.sh          # 앞에서 실행. Ctrl+C 로 중지
+curl http://127.0.0.1:8080/actuator/health    # {"status":"UP"...} 이면 정상
+```
+
+**Windows**
+
+`C:\req\bin\req.cmd` 를 실행합니다. 창을 닫으면 중지됩니다.
+
+처음 시작하면 데이터베이스 표를 만듭니다(마이그레이션). 다음 순서로 확인합니다.
+1. 브라우저로 `https://사내주소/` 에 들어갑니다.
+2. `admin` 과 4장에서 정한 비밀번호로 로그인합니다.
+3. 새 비밀번호를 정합니다.
+
+### Linux: systemd 서비스
+
+```bash
+sudo useradd --system --home-dir /opt/req --shell /usr/sbin/nologin req
+sudo chown -R req:req /opt/req
+```
+
+`/etc/systemd/system/req.service`:
+
+```ini
+[Unit]
+Description=req
+After=network-online.target postgresql-16.service
+Wants=network-online.target
+
+[Service]
+User=req
+WorkingDirectory=/opt/req
+ExecStart=/opt/req/bin/req.sh
+# 중지(SIGTERM) 때 Java 는 143 으로 끝납니다
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=10
+# 동시 사용자 500명의 WebSocket 과 DB 연결을 넉넉히 받도록
+LimitNOFILE=65536
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now req
+sudo systemctl status req
+journalctl -u req -f
+```
+
+로그는 journal 과 `logs/req.log` 양쪽에 남습니다.
+
+### Windows: 작업 스케줄러 "시작할 때"
+
+관리자 PowerShell 에서 실행합니다.
+
+```powershell
+$action   = New-ScheduledTaskAction -Execute 'C:\req\bin\req.cmd'
+$trigger  = New-ScheduledTaskTrigger -AtStartup
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName 'req' -Action $action -Trigger $trigger -Settings $settings -User 'SYSTEM' -RunLevel Highest
+Start-ScheduledTask -TaskName 'req'
+```
+
+- `-ExecutionTimeLimit 0` 이 중요합니다. 기본값으로는 작업 스케줄러가 3일 뒤 서버를 끕니다.
+- 중지: `Stop-ScheduledTask -TaskName 'req'`
+- 프록시가 다른 서버에 있으면 방화벽에서 8080 을 엽니다.
+
+  ```powershell
+  New-NetFirewallRule -DisplayName 'req' -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow
+  ```
+
+## 6. 사내 TLS 프록시
+
+브라우저는 사내 프록시에 HTTPS 로 붙고, 프록시가 TLS 를 끝내고 req 의 8080 으로 넘겨 줍니다. 프록시가 해 줄 일은 셋입니다.
+
+1. **요청 본문 한도**를 `req.attachments.max-size`(200MB) 이상으로 둡니다. nginx 라면 `client_max_body_size` 입니다. 작으면 큰 첨부 파일이 프록시에서 413 으로 끊깁니다.
+2. **`/ws` 의 WebSocket 업그레이드**를 넘깁니다. 실시간 동기화가 이 길을 씁니다.
+3. **X-Forwarded-Proto, -Host, -Port 를 붙입니다.** 서버는 이것으로 브라우저가 부른 주소를 압니다 (`server.forward-headers-strategy: native`). WebSocket 의 같은 출처 확인과 세션 쿠키의 Secure 표시가 여기에 달려 있습니다. 빠지면 실시간 동기화 연결이 403 으로 거절됩니다.
+
+서버는 사설 대역(10.x, 172.16~31.x, 192.168.x, 127.x 등)에서 온 X-Forwarded-* 만 믿습니다.
+- 프록시 주소가 이 대역 밖이면 `server.tomcat.remoteip.internal-proxies` 에 프록시 IP 를 정규식으로 적어야 합니다.
+- 사용자가 감사 로그의 접속 IP 를 꾸미지 못하게 하려면 대역 안이라도 프록시 IP 만 적습니다.
+- 예와 주석은 `config/application.yml` 에 있습니다.
+
+nginx 예:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name req.example.co.kr;
+    ssl_certificate     /etc/nginx/tls/req.crt;
+    ssl_certificate_key /etc/nginx/tls/req.key;
+
+    client_max_body_size 200m;          # req.attachments.max-size 이상
+
+    location / {
+        proxy_pass http://10.1.2.20:8080;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Forwarded-Port  $server_port;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    }
+
+    location /ws {
+        proxy_pass http://10.1.2.20:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        "upgrade";
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Forwarded-Port  $server_port;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        # 가만히 있는 탭의 연결은 오래 조용합니다(세션은 30분). nginx 기본 60초로는 계속 끊었다 다시 붙습니다.
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}
+```
+
+## 7. 백업
+
+백업할 것은 둘입니다.
+- **데이터베이스**
+- **첨부 파일 폴더** (`req.storage.dir`, 기본 `data/files`)
+
+복원할 때는 같은 시각에 만든 둘을 함께 씁니다. `bin/backup.sh` 와 `bin\backup.cmd` 가 둘을 한 번에 만듭니다.
+
+```
+<BACKUP_DIR>/req-YYYYMMDD-HHMM.dump            pg_dump -Fc
+<BACKUP_DIR>/req-YYYYMMDD-HHMM-files.tar.gz    첨부 파일 폴더
+```
+
+- 각각 최근 14개만 남기고 오래된 것은 지웁니다. 이 이름 형식의 파일만 지우니, 손으로 만든 다른 백업은 남습니다.
+- 데이터베이스를 먼저 받고 첨부 파일을 받습니다. 첨부 파일은 한 번 쓰이면 바뀌지 않으므로, 그사이 올라온 파일이 더 들어갈 뿐입니다.
+- 백업 폴더는 다른 디스크나 다른 서버로 한 번 더 복사해 두기를 권합니다.
+
+스크립트가 읽는 환경 변수:
+
+| 변수 | 뜻 | 기본값 |
+| --- | --- | --- |
+| `BACKUP_DIR` | 백업 폴더 (필수) | 없음 |
+| `PG_BIN` | `pg_dump` 가 있는 폴더 | PATH 에서 찾음 |
+| `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE` | DB 접속 정보 | `localhost`, `5432`, `req`, `req` |
+| `PGPASSFILE` | 비밀번호 파일. 한 줄 `호스트:포트:DB:사용자:비밀번호`. 비밀번호를 묻지 않습니다 | PostgreSQL 기본 위치 |
+| `REQ_STORAGE_DIR` | 첨부 파일 폴더. `req.storage.dir` 과 같아야 합니다 | 번들 폴더의 `data/files` |
+
+예약 시각은 **02:00** 을 권합니다. 03:00 에는 서버가 더는 쓰이지 않는 첨부 파일을 지우니 그 시각은 피합니다.
+
+### Linux: cron
+
+```bash
+sudo -u req sh -c 'echo "localhost:5432:req:req:여기에-DB-비밀번호" > /opt/req/config/.pgpass && chmod 600 /opt/req/config/.pgpass'
+sudo -u req crontab -e
+```
+
+```
+0 2 * * * BACKUP_DIR=/backup/req PG_BIN=/usr/pgsql-16/bin PGPASSFILE=/opt/req/config/.pgpass /opt/req/bin/backup.sh >> /opt/req/logs/backup.log 2>&1
+```
+
+`/backup/req` 는 `req` 사용자가 쓸 수 있어야 합니다. 한 번 손으로 실행해 확인합니다.
+
+```bash
+sudo -u req env BACKUP_DIR=/backup/req PG_BIN=/usr/pgsql-16/bin PGPASSFILE=/opt/req/config/.pgpass /opt/req/bin/backup.sh
+```
+
+### Windows: 작업 스케줄러
+
+`backup.cmd` 는 Windows 에 들어 있는 `tar.exe` 로 첨부 파일을 묶습니다. Windows 10 1803 이상, Windows Server 2019 이상에 있습니다.
+
+1. `C:\req\config\pgpass.conf` 에 한 줄을 적습니다: `localhost:5432:req:req:여기에-DB-비밀번호`
+2. 다음 내용으로 `C:\req\config\backup-task.cmd` 를 만듭니다.
+
+   ```bat
+   @echo off
+   set "BACKUP_DIR=D:\backup\req"
+   set "PG_BIN=C:\Program Files\PostgreSQL\16\bin"
+   set "PGPASSFILE=C:\req\config\pgpass.conf"
+   call C:\req\bin\backup.cmd >> C:\req\logs\backup.log 2>&1
+   ```
+
+3. 관리자 PowerShell 에서 매일 02:00 작업을 만듭니다.
+
+   ```powershell
+   $action  = New-ScheduledTaskAction -Execute 'C:\req\config\backup-task.cmd'
+   $trigger = New-ScheduledTaskTrigger -Daily -At 2:00
+   Register-ScheduledTask -TaskName 'req-backup' -Action $action -Trigger $trigger -User 'SYSTEM' -RunLevel Highest
+   Start-ScheduledTask -TaskName 'req-backup'    # 한 번 실행해 D:\backup\req 와 logs\backup.log 확인
+   ```
+
+## 8. 복원
+
+같은 시각의 `.dump` 와 `-files.tar.gz` 를 함께 씁니다. 예: `req-20261125-0200`.
+
+1. 서버를 중지합니다.
+2. 데이터베이스를 3장과 같은 로캘로 다시 만들고 되살립니다.
+
+   ```bash
+   # Linux (postgres 사용자로)
+   dropdb req
+   createdb -O req -E UTF8 --locale=ko_KR.UTF-8 -T template0 req
+   pg_restore -h localhost -U req -d req --no-owner /backup/req/req-20261125-0200.dump
+   ```
+
+   ```bat
+   rem Windows (C:\Program Files\PostgreSQL\16\bin 에서)
+   dropdb -U postgres req
+   createdb -U postgres -O req -E UTF8 -T template0 req
+   pg_restore -h localhost -U req -d req --no-owner D:\backup\req\req-20261125-0200.dump
+   ```
+
+3. 첨부 파일 폴더를 비우고 풉니다.
+
+   ```bash
+   # Linux
+   rm -rf /opt/req/data/files && mkdir -p /opt/req/data/files
+   tar -xzf /backup/req/req-20261125-0200-files.tar.gz -C /opt/req/data/files
+   chown -R req:req /opt/req/data/files
+   ```
+
+   ```bat
+   rem Windows
+   rmdir /s /q C:\req\data\files
+   mkdir C:\req\data\files
+   tar.exe -xzf D:\backup\req\req-20261125-0200-files.tar.gz -C C:\req\data\files
+   ```
+
+4. 서버를 시작합니다.
+
+## 9. 업그레이드
+
+1. 먼저 백업합니다. 7장의 스크립트를 손으로 한 번 실행합니다.
+2. 서버를 중지합니다 (`systemctl stop req`, `Stop-ScheduledTask -TaskName 'req'`).
+3. 새 묶음을 다른 폴더에 풀고 `app/` 과 `runtime/` 을 새 것으로 바꿉니다. `bin/` 과 `docs/` 도 바꿉니다.
+   - `config/`, `data/`, `logs/` 는 그대로 둡니다.
+   - 새 묶음의 `config/application.yml` 에 새 키가 있으면 옮겨 적습니다.
+   - Linux 는 바꾼 뒤 `chown -R req:req /opt/req` 를 다시 합니다.
+4. 서버를 시작합니다. 데이터베이스 마이그레이션은 시작할 때 저절로 돕니다.
+   - 댓글 검색 열(V11)이 없던 버전에서 올리면, 첫 시작 때 댓글 표 전체를 다시 씁니다. 댓글이 많으면 첫 시작이 평소보다 오래 걸립니다.
+   - 로그에 `Migrating schema "public" to version "11 - comment search text"` 가 보이면 끝날 때까지 끄지 말고 기다립니다.
+   - systemd 의 `Restart=on-failure` 는 시작 중에 서버를 끄지 않습니다.
+5. 업그레이드 전부터 열려 있던 브라우저 탭에는 "새 버전이 있습니다 · 새로고침" 이 뜹니다. 누르면 새 화면으로 바뀝니다.
+
+## 10. 문제가 생기면
+
+- 먼저 `logs/req.log` 를 봅니다. 상태는 `http://127.0.0.1:8080/actuator/health` 로 확인합니다.
+- **시작하지 않음**: 로그에서 원인을 찾습니다.
+  - `LC_CTYPE`: 3장
+  - `CHANGE_ME`: 4장
+  - DB 접속 오류: `spring.datasource.*` 와 `pg_hba.conf`
+- **큰 첨부 파일만 실패 (413)**: 프록시의 요청 본문 한도를 봅니다 (6장).
+- **실시간 동기화가 계속 끊김, 또는 `/ws` 가 403**: 프록시의 WebSocket 업그레이드와 X-Forwarded-* 머리글, `internal-proxies` 를 봅니다 (6장).

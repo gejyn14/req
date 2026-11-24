@@ -9,11 +9,15 @@ import org.springframework.core.annotation.Order;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
-/** On an empty database, creates the first administrator. */
+/**
+ * On an empty database, creates the first administrator. The bundle's config ships the password as
+ * {@value #PLACEHOLDER}; starting with it would give everyone the first login, so that start fails instead.
+ */
 @Component
 @Order(1)
 public class BootstrapAdmin implements ApplicationRunner {
 
+    static final String PLACEHOLDER = "CHANGE_ME";
     private static final Logger log = LoggerFactory.getLogger(BootstrapAdmin.class);
 
     private final UserRepository users;
@@ -30,6 +34,10 @@ public class BootstrapAdmin implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         if (!users.noUsers()) return;
+        if (PLACEHOLDER.equals(configuredPassword)) {
+            throw new IllegalStateException("req.bootstrap.admin-password is still the placeholder " + PLACEHOLDER
+                    + ": set the first administrator's password in config/application.yml before the first start.");
+        }
         boolean random = configuredPassword == null || configuredPassword.isBlank();
         String password = random ? TempPasswords.generate(16) : configuredPassword;
         users.insert("admin", "관리자", "", encoder.encode(password), Role.ADMIN, true);

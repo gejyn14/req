@@ -1,0 +1,3 @@
+# The bundles ship these as written: cmd.exe needs CRLF, bash needs LF.
+*.cmd text eol=crlf
+*.sh text eol=lf

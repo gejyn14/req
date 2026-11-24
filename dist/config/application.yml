@@ -1,0 +1,61 @@
+# req 서버 설정. 여기 적은 값이 앱에 들어 있는 기본값보다 우선합니다.
+# 상대 경로는 번들 폴더(bin/req.sh, bin\req.cmd 가 실행되는 폴더) 기준입니다.
+# 고친 뒤에는 서버를 다시 시작하세요. 메모장으로 고칠 때는 UTF-8 로 저장하세요.
+
+server:
+  # 서버가 받는 포트. 사내 TLS 프록시가 이 포트로 넘겨 줍니다.
+  port: 8080
+  # 사내 프록시가 TLS 를 끝내고 넘겨 줄 때, 프록시가 붙이는 X-Forwarded-Proto/Host/Port 를 Tomcat 이 읽어
+  # 브라우저가 부른 주소(https://사내주소)를 압니다. 실시간 동기화(WebSocket /ws)의 같은 출처 확인과
+  # 세션 쿠키의 Secure 표시가 이 값에 달려 있으니 지우지 마세요. 프록시 없이 직접 받을 때도 두어도 됩니다.
+  forward-headers-strategy: native
+  # 위 머리글은 사설 대역(10.x, 172.16~31.x, 192.168.x, 127.x 등)에서 온 요청만 믿습니다. 프록시 주소가
+  # 이 대역 밖이면, 또는 프록시만 믿게 좁히려면(감사 로그의 접속 IP 를 사용자가 꾸미지 못하게) 프록시 IP 를
+  # 정규식으로 적으세요.
+  # tomcat:
+  #   remoteip:
+  #     internal-proxies: 10\.1\.2\.3
+  # 프록시 없이 이 서버가 직접 HTTPS 를 받을 때: 회사 인증서(PKCS12)를 config 폴더에 두고 아래와
+  # spring.ssl.bundle 의 주석을 함께 푸세요. 이때 port 는 보통 443 이나 8443 입니다.
+  # ssl:
+  #   bundle: company
+
+spring:
+  datasource:
+    # PostgreSQL 16 접속 정보. 데이터베이스는 UTF8 인코딩, UTF-8 로캘로 만듭니다(docs/INSTALL.md).
+    url: jdbc:postgresql://localhost:5432/req
+    username: req
+    # CHANGE_ME 를 데이터베이스 사용자 req 의 실제 비밀번호로 바꾸세요.
+    password: CHANGE_ME
+  servlet:
+    multipart:
+      # 업로드를 받는 동안 쓰는 임시 폴더. 200MB 업로드로 작은 시스템 임시 폴더가 차지 않게 첨부 파일과
+      # 같은 디스크에 둡니다. 없으면 시작할 때 만듭니다.
+      location: ./data/tmp
+  # 회사 인증서 묶음(server.ssl.bundle: company 와 함께 씁니다).
+  # ssl:
+  #   bundle:
+  #     jks:
+  #       company:
+  #         keystore:
+  #           location: file:config/company.p12
+  #           password: CHANGE_ME
+  #           type: PKCS12
+
+req:
+  storage:
+    # 첨부 파일 폴더. 데이터베이스와 함께 백업해야 합니다(bin/backup.sh 의 REQ_STORAGE_DIR 과 같은 곳).
+    dir: ./data/files
+  attachments:
+    # 첨부 파일 하나의 최대 크기. 사내 프록시의 요청 본문 한도(nginx 의 client_max_body_size)를
+    # 이 값 이상으로 두세요. 작으면 큰 파일 업로드가 프록시에서 413 으로 끊깁니다.
+    max-size: 200MB
+  bootstrap:
+    # 빈 데이터베이스로 처음 시작할 때 만드는 관리자 admin 의 비밀번호. 첫 로그인 때 새 비밀번호로 바꿉니다.
+    # CHANGE_ME 를 그대로 두면 서버가 시작하지 않습니다. 관리자가 생긴 뒤에는 이 값을 쓰지 않습니다.
+    admin-password: CHANGE_ME
+
+logging:
+  file:
+    # 로그 파일. 10MB 를 넘으면 logs/req.log.<날짜>.<번호>.gz 로 넘기고 7일치를 남깁니다.
+    name: logs/req.log
