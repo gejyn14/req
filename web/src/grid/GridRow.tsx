@@ -37,9 +37,12 @@ export interface RowProps {
    * the rows whose entry changed.
    */
   comments: ItemCommentCounts | undefined
+  /** The item's attachments (ctx's counts are not read here either): 첨부 redraws only on rows whose count changed. */
+  attachments: number | undefined
 }
 
 const COMMENT_COUNT = 'count:comments'
+const ATTACHMENT_COUNT = 'count:attachments'
 
 /**
  * Memoized: scrolling re-renders only the rows that come into view. The row header and frozen cells are sticky in the
@@ -74,7 +77,9 @@ export const Row = memo(function Row(p: RowProps) {
     if (p.pending.has(k)) cls.push('pending')
     const cmt = p.comments?.[col.key] ?? 0
     if (cmt) cls.push('hascmt')
-    const content = col.key === COMMENT_COUNT ? (open || '') : <CellContent col={col} item={p.item} ctx={p.ctx} />
+    const content = col.key === COMMENT_COUNT ? (open || '')
+      : col.key === ATTACHMENT_COUNT ? (p.attachments || '')
+        : <CellContent col={col} item={p.item} ctx={p.ctx} />
     return (
       <div key={col.key} role="gridcell" aria-colindex={i + 1} aria-selected={c === p.curC || undefined} aria-readonly={col.readOnly || undefined}
         data-r={p.r} data-c={c} data-col={col.key} data-cmt={cmt || undefined} title={rej?.message ?? (cmt ? `열린 댓글 ${cmt}개` : undefined)}

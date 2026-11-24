@@ -5,7 +5,7 @@ import type { ItemRef, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
-import { makeCellContext, refIds, withComments } from '../grid/cells'
+import { makeCellContext, refIds, withAttachments, withComments } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
 import { buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
@@ -31,7 +31,7 @@ import { TrashView } from './TrashView'
 
 const EMPTY: ListSnapshot = {
   items: [], byId: new Map(), links: [], pending: new Map(), rejected: new Map(), templateVersion: 0, loaded: false,
-  live: false, error: null, notice: null, commentCounts: new Map(), attachmentCounts: {},
+  live: false, error: null, notice: null, commentCounts: new Map(), attachmentCounts: new Map(),
 }
 const noSubscribe = () => () => {}
 const emptySnapshot = () => EMPTY
@@ -142,17 +142,19 @@ export function ListPage() {
   // The list's 댓글 panel; a thread picked there selects its cell and opens the drawer on 댓글.
   const [commentsFor, setCommentsFor] = useState<string | null>(null)
 
-  // The cells' lookups and link index; comment counts join them apart (withComments), so a counts change neither
-  // rebuilds the index nor plans the view again (createRowsMemo), and the grid redraws only the rows whose counts changed.
+  // The cells' lookups and link index; comment and attachment counts join them apart (withComments, withAttachments), so
+  // a counts change neither rebuilds the index nor plans the view again (createRowsMemo, unless the view sorts, filters
+  // or groups on that count), and the grid redraws only the rows whose counts changed.
   const cells = useMemo(
     () => meta && typeMeta
-      ? makeCellContext({
-          kind: typeMeta.kind, meta, links: snap.links, bizList, users, systems, attachmentCounts: snap.attachmentCounts, refs, onChip,
-        })
+      ? makeCellContext({ kind: typeMeta.kind, meta, links: snap.links, bizList, users, systems, refs, onChip })
       : null,
-    [meta, typeMeta, snap.links, bizList, users, systems, snap.attachmentCounts, refs, onChip],
+    [meta, typeMeta, snap.links, bizList, users, systems, refs, onChip],
   )
-  const ctx = useMemo(() => (cells ? withComments(cells, snap.commentCounts) : null), [cells, snap.commentCounts])
+  const ctx = useMemo(
+    () => (cells ? withAttachments(withComments(cells, snap.commentCounts), snap.attachmentCounts) : null),
+    [cells, snap.commentCounts, snap.attachmentCounts],
+  )
   // Rows created here: after the active row, under the selected 업무 (a child list's rows take their parent's).
   const list = useMemo<GridList | null>(
     () => typeMeta ? { type: typeMeta.code, parent: null, child: typeMeta.kind === 'CHILD', bizId } : null,
@@ -286,7 +288,8 @@ export function ListPage() {
           <TrashView store={store} label={typeMeta.label} />
         ) : (
           <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
-            groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cells} commentCounts={snap.commentCounts} store={store} list={list}
+            groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cells} commentCounts={snap.commentCounts}
+            attachmentCounts={snap.attachmentCounts} store={store} list={list}
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
             onCursor={onCursor} onOpenDetail={onOpenDetail} onComment={onComment} presence={marks} />
         )}

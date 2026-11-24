@@ -17,6 +17,18 @@ export const browserPlatform: Platform = {
     }
   },
 
+  download(url, fileName) {
+    const a = document.createElement('a')
+    a.href = url
+    a.download = fileName
+    document.body.appendChild(a)
+    try {
+      a.click()
+    } finally {
+      a.remove()
+    }
+  },
+
   notify(title, body) {
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       new Notification(title, { body })

@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import req.attachment.AttachmentService;
 import req.auth.UserPrincipal;
 import req.comment.CommentService;
 import req.link.LinkService;
@@ -27,13 +28,16 @@ public class ItemController {
     private final TemplateService templates;
     private final LinkService links;
     private final CommentService comments;
+    private final AttachmentService attachments;
 
-    public ItemController(ItemService items, HistoryService history, TemplateService templates, LinkService links, CommentService comments) {
+    public ItemController(ItemService items, HistoryService history, TemplateService templates, LinkService links, CommentService comments,
+            AttachmentService attachments) {
         this.items = items;
         this.history = history;
         this.templates = templates;
         this.links = links;
         this.comments = comments;
+        this.attachments = attachments;
     }
 
     /** {@code deleted=true} gives the 휴지통: only the soft-deleted items of the type. */
@@ -43,7 +47,7 @@ public class ItemController {
         int version = templates.resolve(p, type, null).version();
         List<ItemDto> list = deleted ? items.listDeleted(p, type, parent) : items.list(p, type, parent);
         if (deleted) return new ListPayload(version, list, List.of(), Map.of(), Map.of());
-        return new ListPayload(version, list, links.forList(p, type), comments.openCounts(p, type), Map.of());
+        return new ListPayload(version, list, links.forList(p, type), comments.openCounts(p, type), attachments.counts(p, type));
     }
 
     /** {@code ids=1,2,3}: code and name of those live items of the project, for ITEM_REF cells and link targets. */

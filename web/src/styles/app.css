@@ -689,6 +689,177 @@ main > .meta {
   margin-bottom: 8px;
 }
 
+/* 첨부 (the tab, comment files, the picture viewer) */
+.linkbtn {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.linkbtn:hover {
+  text-decoration: underline;
+}
+.attachtab {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 100%;
+}
+.dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-height: 96px;
+  padding: 16px;
+  border: 2px dashed var(--line-strong);
+  border-radius: var(--r);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+.dropzone.over {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+  color: var(--fg);
+}
+.attlist,
+.uplist,
+.cfiles {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.attrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.attmain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.attthumb {
+  flex: none;
+  width: 72px;
+  height: 54px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-2);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.attthumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.atticon {
+  flex: none;
+  width: 72px;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--grey-weak);
+  color: var(--grey);
+  font-size: 12px;
+  font-weight: 600;
+}
+.attremoved {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.upchip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: 13px;
+}
+.upchip.failed {
+  border-color: var(--bad);
+  background: var(--bad-weak);
+}
+.upchip .upname {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.upchip .error {
+  margin: 0;
+}
+.cfiles {
+  flex-direction: row;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.cfile {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.cfile .attthumb {
+  width: 56px;
+  height: 42px;
+}
+.imgview {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  background: rgba(10, 16, 24, 0.82);
+}
+.imgview img {
+  max-width: 100%;
+  max-height: calc(100% - 48px);
+  object-fit: contain;
+  background: var(--surface);
+}
+.imgbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  color: #fff;
+}
+.imgbar .imgname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* 정보 */
 .infoform {
   display: grid;

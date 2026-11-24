@@ -14,6 +14,8 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import req.auth.Role;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -37,6 +39,12 @@ public abstract class IntegrationTest {
         MutableClock testClock() {
             return new MutableClock(Instant.now());
         }
+    }
+
+    /** Attachment files of every test context: a temporary folder, deleted when the JVM exits. */
+    @DynamicPropertySource
+    static void storage(DynamicPropertyRegistry registry) {
+        registry.add("req.storage.dir", () -> TempStorage.dir().toString());
     }
 
     @LocalServerPort protected int port;

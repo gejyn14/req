@@ -7,6 +7,7 @@ import { keymap, matches } from '../keymap'
 import type { Meta } from '../meta'
 import { platform } from '../platform'
 import type { ListStore } from '../sync/ListStore'
+import { AttachmentsTab } from './AttachmentsTab'
 import { ChildrenTab } from './ChildrenTab'
 import { CommentsTab, type CommentCompose } from './CommentsTab'
 import { HistoryTab } from './HistoryTab'
@@ -15,9 +16,11 @@ import { LinksTab } from './LinksTab'
 import { OriginPill } from './TraceTree'
 import { usePanelCells } from './usePanelCells'
 
-export type DetailTab = 'info' | 'children' | 'links' | 'comments' | 'history'
+export type DetailTab = 'info' | 'children' | 'links' | 'comments' | 'attachments' | 'history'
 
-const TAB_LABELS: Record<DetailTab, string> = { info: '정보', children: '하위 항목', links: '연결', comments: '댓글', history: '이력' }
+const TAB_LABELS: Record<DetailTab, string> = {
+  info: '정보', children: '하위 항목', links: '연결', comments: '댓글', attachments: '첨부', history: '이력',
+}
 
 export interface DetailPanelProps {
   /** The store that holds the item: its list's own (never a second store on that list), or one for the item alone. */
@@ -54,8 +57,11 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
   const typeMeta = meta.itemTypes.find((t) => t.code === (item?.type ?? store.type))
   const childType = meta.itemTypes.find((t) => t.parent === typeMeta?.code)
   const { columns, ctx } = usePanelCells(meta, projectId, item, snap.links, snap.templateVersion)
-  const tabs: DetailTab[] = childType ? ['info', 'children', 'links', 'comments', 'history'] : ['info', 'links', 'comments', 'history']
+  const tabs: DetailTab[] = childType
+    ? ['info', 'children', 'links', 'comments', 'attachments', 'history']
+    : ['info', 'links', 'comments', 'attachments', 'history']
   const openComments = openOnRow(snap.commentCounts, itemId)
+  const files = snap.attachmentCounts.get(itemId) ?? 0
   const current = tabs.includes(tab) ? tab : 'info'
   const reqLinks = snap.links.filter((l) => l.type === 'REQ_ITEM' && l.to.id === itemId).length
 
@@ -84,8 +90,13 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
       case 'comments':
         return <CommentsTab key={item.id} item={item} columns={columns} watch={store.watchComments} projectId={projectId}
           meId={user?.id ?? null} compose={comment} />
+      case 'attachments':
+        return <AttachmentsTab key={item.id} item={item} projectId={projectId} watch={store.watchAttachments}
+          me={user ? { id: user.id, role: user.role } : null} />
       case 'history':
-        return columns && ctx ? <HistoryTab key={item.id} item={item} columns={columns} ctx={ctx} meta={meta} /> : <p className="meta">불러오는 중…</p>
+        return columns && ctx
+          ? <HistoryTab key={item.id} item={item} columns={columns} ctx={ctx} meta={meta} watch={store.watchAttachments} />
+          : <p className="meta">불러오는 중…</p>
     }
   }
 
@@ -114,6 +125,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
           <button key={t} type="button" role="tab" id={`dtab-${t}`} aria-selected={t === current} aria-controls="dtab-panel"
             className={t === current ? 'on' : undefined} onClick={() => onTab(t)}>
             {TAB_LABELS[t]}{t === 'comments' && openComments > 0 && <span className="tcount"> {openComments}</span>}
+            {t === 'attachments' && files > 0 && <span className="tcount"> {files}</span>}
           </button>
         ))}
       </div>

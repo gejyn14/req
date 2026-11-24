@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ItemDto } from '../api/types'
-import { withComments } from './cells'
+import { withAttachments, withComments } from './cells'
 import type { CommentCounts } from './commentMarks'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { GRID_COLS, gridContext, gridItem } from './testing'
@@ -187,6 +187,45 @@ describe('createRowsMemo and comment counts', () => {
     const withAny = view({ filters: [{ key: 'count:comments', op: 'between', value: [1, 99] }] })
     expect(ids(memo(list, withAny, cols, at(new Map([[2, { name: 1 }]]))))).toEqual([2])
     expect(ids(memo(list, withAny, cols, at(new Map([[1, { name: 1 }]]))))).toEqual([1])
+  })
+})
+
+describe('createRowsMemo and attachment counts', () => {
+  const FILES: ColumnDef = { key: 'count:attachments', label: '첨부', kind: 'count', readOnly: true, required: false, width: 56 }
+  const CMT: ColumnDef = { key: 'count:comments', label: '댓글', kind: 'count', readOnly: true, required: false, width: 56 }
+  const cols = [...COLS, FILES, CMT]
+  const list = [gridItem(1, { name: 'b' }), gridItem(2, { name: 'a' })]
+  const cells = gridContext()
+  const noComments: CommentCounts = new Map()
+  const at = (files: ReadonlyMap<number, number>, comments = noComments) =>
+    ({ ...ctx, cells: withAttachments(withComments(cells, comments), files) })
+  const ids = (rows: Row[]) => items(rows).map((i) => i.id)
+
+  it('new counts alone keep the rows as planned, also in a view sorted on 댓글', () => {
+    const memo = createRowsMemo()
+    for (const v of [view(), view({ sort: [{ key: 'name', dir: 'asc' }] }), view({ sort: [{ key: 'count:comments', dir: 'desc' }] })]) {
+      const first = memo(list, v, cols, at(new Map()))
+      expect(memo(list, v, cols, at(new Map([[1, 3]])))).toBe(first)
+      expect(memo(list, v, cols, at(new Map([[2, 1]])))).toBe(first)
+    }
+  })
+
+  it('a view sorted or filtered on 첨부 plans again when they change', () => {
+    const memo = createRowsMemo()
+    const byFiles = view({ sort: [{ key: 'count:attachments', dir: 'desc' }] })
+    expect(ids(memo(list, byFiles, cols, at(new Map([[2, 1]]))))).toEqual([2, 1])
+    expect(ids(memo(list, byFiles, cols, at(new Map([[1, 5], [2, 1]]))))).toEqual([1, 2])
+    const withAny = view({ filters: [{ key: 'count:attachments', op: 'between', value: [1, 99] }] })
+    expect(ids(memo(list, withAny, cols, at(new Map([[2, 1]]))))).toEqual([2])
+    expect(ids(memo(list, withAny, cols, at(new Map([[1, 1]]))))).toEqual([1])
+    // Both counts changing at once, in a view sorted on 첨부: planned again.
+    const first = memo(list, byFiles, cols, at(new Map([[2, 1]])))
+    expect(memo(list, byFiles, cols, at(new Map([[2, 1], [1, 2]]), new Map([[1, { _row: 1 }]])))).not.toBe(first)
+  })
+
+  it('첨부 reads the count of the row\'s item', () => {
+    expect(computeRows(list, view({ sort: [{ key: 'count:attachments', dir: 'asc' }] }), cols, at(new Map([[1, 0], [2, 4]])))
+      .filter((r) => r.kind === 'item').map((r) => (r as { item: ItemDto }).item.id)).toEqual([1, 2])
   })
 })
 

@@ -3,19 +3,26 @@ package req.meta;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.util.unit.DataSize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import req.auth.Role;
 import req.config.WebConfig.BuildId;
 
-/** The vocabulary the SPA needs: item types, link types, roles, field types and the build id. */
+/**
+ * The vocabulary the SPA needs: item types, link types, roles, field types, the build id, and the largest attachment in
+ * bytes ({@code maxAttachmentSize}, so a file over it is refused before it is sent).
+ */
 @RestController
 public class MetaController {
 
     private final BuildId buildId;
+    private final DataSize maxAttachmentSize;
 
-    public MetaController(BuildId buildId) {
+    public MetaController(BuildId buildId, @Value("${req.attachments.max-size:200MB}") DataSize maxAttachmentSize) {
         this.buildId = buildId;
+        this.maxAttachmentSize = maxAttachmentSize;
     }
 
     @GetMapping("/api/meta")
@@ -27,6 +34,7 @@ public class MetaController {
                 .map(r -> Map.of("code", r.name(), "label", r.label())).toList());
         out.put("fieldTypes", java.util.Arrays.stream(FieldType.values()).map(Enum::name).toList());
         out.put("build", buildId.value());
+        out.put("maxAttachmentSize", maxAttachmentSize.toBytes());
         return out;
     }
 

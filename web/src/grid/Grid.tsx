@@ -5,7 +5,7 @@ import { platform } from '../platform'
 import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
 import { GridActions, type GridList, type GridStore } from './actions'
 import { anchorSel, followIds, gridIndex, rowIndexOf, sameAnchor, toSel, type SelAnchor } from './anchor'
-import { withComments, type CellContext } from './cells'
+import { withAttachments, withComments, type AttachmentCounts, type CellContext } from './cells'
 import { commentTarget, type CommentCounts } from './commentMarks'
 import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, initialText, isChoiceKind, toEdit, type EditorKind } from './CellEditor'
 import type { ColumnDef } from './columns'
@@ -15,6 +15,7 @@ import { LostEdit, useLostEdit } from './LostEdit'
 import { GroupRow, Row } from './GridRow'
 import { headerRect, HeaderRow, type HeaderControls } from './HeaderRow'
 import { displayRows, scrollLeftFor, useGridLayout } from './layout'
+import { attachPastedImage, pastedImage } from './pasteImage'
 import type { CreatedRow } from './pins'
 import { PresenceLayer, type PresenceMark } from './PresenceLayer'
 import { move, moveTo, range, selectAll, single, type Bounds, type Cell, type Range, type Sel } from './selection'
@@ -63,6 +64,8 @@ export interface GridProps {
    * only the rows whose counts changed, and ctx (with its link index) stays as it was.
    */
   commentCounts?: CommentCounts
+  /** The items' attachments (ListSnapshot.attachmentCounts; ctx's own when not given), kept apart like `commentCounts`. */
+  attachmentCounts?: AttachmentCounts
   /** keymap.comment: a new thread on the active cell (`field`), or on the row (null: the row number, a derived column). */
   onComment?: (itemId: number, field: string | null) => void
   /** Where the others viewing the list are. */
@@ -111,11 +114,12 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  */
 export function Grid({
   columns, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
-  onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref, commentCounts,
+  onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts,
 }: GridProps) {
   const counts = commentCounts ?? ctx.commentCounts
+  const files = attachmentCounts ?? ctx.attachmentCounts
   /** ctx with the counts, for what reads every cell's text (copy, find); rows get ctx and their own counts. */
-  const cells = useMemo(() => withComments(ctx, counts), [ctx, counts])
+  const cells = useMemo(() => withAttachments(withComments(ctx, counts), files), [ctx, counts, files])
   const scrollRef = useRef<HTMLDivElement>(null)
   const sinkRef = useRef<HTMLTextAreaElement>(null)
   const rowHeight = ROW_HEIGHTS[rowLines]
@@ -475,7 +479,14 @@ export function Grid({
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     if (editRef.current) return
     e.preventDefault()
-    if (!lostEdit.blocked()) actions.paste(e.clipboardData.getData('text/plain')) // else: meant for the deleted row
+    if (lostEdit.blocked()) return // meant for the deleted row
+    const image = pastedImage(e.clipboardData) // a screenshot (no text): to the active row's item
+    if (image) {
+      const { rows: rs, store: st, notify: say } = latest.current
+      attachPastedImage(rs[getSel().focus.r]?.id, image, st, say)
+    } else {
+      actions.paste(e.clipboardData.getData('text/plain'))
+    }
   }
 
   useImperativeHandle(ref, () => ({
@@ -649,7 +660,7 @@ export function Grid({
                 columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead}
                 selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1} rowSel={inRows}
                 curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} found={find.found} lines={rowLines} ctx={ctx}
-                comments={counts.get(rows[r].id)} />
+                comments={counts.get(rows[r].id)} attachments={files.get(rows[r].id)} />
             )
           })}
           <textarea ref={sinkRef} className={editing ? 'sink on' : 'sink'} aria-label="셀 입력" rows={1} spellCheck={false}

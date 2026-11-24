@@ -1,7 +1,10 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef, useEffect, useReducer, useRef, type RefObject } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../api/http'
 import type { ItemDto } from '../api/types'
+import { attachmentApi } from '../attachments/api'
+import type { AttachmentView } from '../attachments/types'
 import { platform } from '../platform'
 import { forgetCopy } from './actions'
 import type { CommentCounts } from './commentMarks'
@@ -140,6 +143,68 @@ describe('Grid', () => {
     key('ArrowRight', { shiftKey: true })
     fireEvent.paste(sink, { clipboardData: { getData: () => '' } })
     expect(store.applied).toEqual([])
+  })
+
+  describe('a pasted screenshot', () => {
+    /** A paste of what a screenshot tool puts on the clipboard: an image file, and text only when given. */
+    const shot = (file: File, text = '') => ({
+      clipboardData: {
+        getData: (t: string) => (t === 'text/plain' ? text : ''),
+        items: [{ kind: 'file', type: file.type, getAsFile: () => file }],
+        files: [file],
+      },
+    })
+    const png = () => new File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' })
+    const view = (id: number, fileName: string) => ({ id, itemId: 2, commentId: null, fileName } as AttachmentView)
+    afterEach(() => vi.useRealTimers())
+
+    it('goes to the active row\'s item as 스크린샷 yyyy-MM-dd HHmmss.png (local time), saying so', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date(2026, 10, 25, 9, 30, 15))
+      const upload = vi.spyOn(attachmentApi, 'toItem').mockResolvedValue(view(1, '스크린샷 2026-11-25 093015.png'))
+      const { store, sink, key, notify } = renderGrid([gridItem(1), gridItem(2)])
+      key('ArrowDown')
+      key('ArrowRight')
+      fireEvent.paste(sink, shot(png()))
+      expect(upload).toHaveBeenCalledTimes(1)
+      const [itemId, file] = upload.mock.calls[0]
+      expect(itemId).toBe(2)
+      expect(file.name).toBe('스크린샷 2026-11-25 093015.png')
+      expect(file.type).toBe('image/png')
+      expect(store.applied).toEqual([])
+      await act(async () => {})
+      expect(notify).toHaveBeenLastCalledWith('첨부했습니다: 스크린샷 2026-11-25 093015.png')
+    })
+
+    it('text and an image together paste the text into the cells, attaching nothing', () => {
+      const upload = vi.spyOn(attachmentApi, 'toItem')
+      const { store, sink, key } = renderGrid([gridItem(1)])
+      key('ArrowRight')
+      fireEvent.paste(sink, shot(png(), '붙여'))
+      expect(upload).not.toHaveBeenCalled()
+      expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: '붙여' }] }])
+    })
+
+    it('a row not saved yet takes none; a refused upload tells why', async () => {
+      const upload = vi.spyOn(attachmentApi, 'toItem').mockRejectedValue(new ApiError(413, 'FILE_TOO_LARGE', '파일이 너무 큽니다 (최대 200MB).'))
+      const { sink, key, notify } = renderGrid([gridItem(-5), gridItem(1)])
+      fireEvent.paste(sink, shot(png()))
+      expect(upload).not.toHaveBeenCalled()
+      expect(notify).toHaveBeenLastCalledWith('저장된 행에만 첨부할 수 있습니다.')
+      key('ArrowDown')
+      fireEvent.paste(sink, shot(png()))
+      await act(async () => {})
+      expect(upload).toHaveBeenCalledTimes(1)
+      expect(notify).toHaveBeenLastCalledWith('파일이 너무 큽니다 (최대 200MB).')
+    })
+
+    it('a created row answered meanwhile takes it under its real id', () => {
+      const upload = vi.spyOn(attachmentApi, 'toItem').mockResolvedValue(view(1, 'x.png'))
+      const { store, sink } = renderGrid([gridItem(-5)])
+      store.mapTemp(-5, 50)
+      fireEvent.paste(sink, shot(png()))
+      expect(upload.mock.calls[0][0]).toBe(50)
+    })
   })
 
   it('copy sets text/plain on the event and writes through the platform', () => {
@@ -397,6 +462,10 @@ describe('Grid', () => {
       key('Enter')
       // A paste, an undo or a fill meant for the deleted row's editor would land on the row now here, or elsewhere.
       fireEvent.paste(sink, { clipboardData: { getData: (t: string) => (t === 'text/plain' ? '붙여\n넣기' : '') } })
+      const upload = vi.spyOn(attachmentApi, 'toItem')
+      const image = new File(['x'], 'image.png', { type: 'image/png' })
+      fireEvent.paste(sink, { clipboardData: { getData: () => '', items: [{ kind: 'file', type: 'image/png', getAsFile: () => image }], files: [image] } })
+      expect(upload).not.toHaveBeenCalled()
       key('z', { ctrlKey: true })
       key('y', { ctrlKey: true })
       key('d', { ctrlKey: true })
@@ -475,6 +544,26 @@ describe('Grid', () => {
       expect(at(0, 'count:comments').textContent).toBe('1')
       expect(grid.querySelector('[data-rh="0"] .grncmt')?.textContent).toBe('1')
       expect(grid.querySelector('[data-rh="1"] .grncmt')).toBeNull()
+    })
+
+    it('attachment counts are their own prop too: 첨부 shows the number, new counts redraw it while ctx stays the same', () => {
+      sizeGrids(1200, 400)
+      const ctx = gridContext()
+      const columns = [...COLUMNS, { key: 'count:attachments', label: '첨부', kind: 'count', readOnly: true, required: false, width: 56 } as const]
+      const rows = [gridItem(1), gridItem(2)]
+      const store = new FakeGridStore(rows)
+      const draw = (files: ReadonlyMap<number, number>) => (
+        <Grid label="화면" columns={columns} rows={rows} pending={new Map()} rejected={new Map()} ctx={ctx} attachmentCounts={files}
+          store={store} list={LIST} notify={vi.fn()} />
+      )
+      const { rerender } = render(draw(new Map([[2, 3]])))
+      const grid = screen.getByRole('grid')
+      const at = (r: number) => grid.querySelector(`[data-r="${r}"][data-col="count:attachments"]`) as HTMLElement
+      expect(at(1).textContent).toBe('3')
+      expect(at(0).textContent).toBe('')
+      rerender(draw(new Map([[1, 1]])))
+      expect(at(0).textContent).toBe('1')
+      expect(at(1).textContent).toBe('')
     })
 
     it('Shift+F2 comments on the active cell, on the row from the row number or a derived column', () => {

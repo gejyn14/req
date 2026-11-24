@@ -28,6 +28,8 @@ export interface Meta {
   roles: { code: Role; label: string }[]
   fieldTypes: string[]
   build: string
+  /** The largest attachment in bytes (req.attachments.max-size). */
+  maxAttachmentSize?: number
 }
 
 let cached: Promise<Meta> | null = null

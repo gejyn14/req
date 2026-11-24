@@ -1,4 +1,5 @@
 import type { ItemLabel } from '../api/types'
+import type { AttachmentView } from '../attachments/types'
 
 /** One comment (req.comment.CommentView). A deleted one keeps its place with `deleted` set and no body. */
 export interface CommentView {
@@ -10,6 +11,8 @@ export interface CommentView {
   createdAt: string
   editedAt: string | null
   deleted: boolean
+  /** Its files not removed, in upload order (none on a deleted comment). */
+  attachments: AttachmentView[]
 }
 
 /** One thread (req.comment.ThreadView): on the item's row (`field` null) or one of its cells (`field`: its address). */

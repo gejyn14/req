@@ -99,7 +99,7 @@ public class CommentService {
     public CommentView edit(UserPrincipal u, long commentId, String body) {
         String text = body(body);
         return tx.execute(status -> {
-            CommentRow c = ownComment(u, commentId);
+            CommentRow c = ownComment(u, commentId, false);
             ItemInfo item = itemOfThread(c.threadId());
             repo.lockItem(item.id());
             repo.updateBody(commentId, text, mentions.extract(text), clock.instant());
@@ -111,7 +111,7 @@ public class CommentService {
     /** Author only; soft. */
     public void delete(UserPrincipal u, long commentId) {
         tx.executeWithoutResult(status -> {
-            CommentRow c = ownComment(u, commentId);
+            CommentRow c = ownComment(u, commentId, false);
             ItemInfo item = itemOfThread(c.threadId());
             repo.lockItem(item.id());
             repo.softDelete(commentId, clock.instant());
@@ -140,6 +140,37 @@ public class CommentService {
             }
             return repo.view(threadId).orElseThrow();
         });
+    }
+
+    // ---- what hangs on a comment (its attachments)
+
+    /** Where a comment is: what its attachments need. */
+    public record CommentPlace(long commentId, long projectId, long itemId) {}
+
+    /**
+     * The live comment {@code u} wrote ({@code adminToo}: or any comment, for ADMIN): 404 when it is missing or deleted,
+     * 403 otherwise. The check alone, for a refusal before work that should not start for nothing.
+     */
+    public CommentPlace requireOwn(UserPrincipal u, long commentId, boolean adminToo) {
+        return tx.execute(status -> {
+            CommentRow c = ownComment(u, commentId, adminToo);
+            ItemInfo item = itemOfThread(c.threadId());
+            return new CommentPlace(c.id(), item.projectId(), item.id());
+        });
+    }
+
+    /**
+     * {@link #requireOwn} in the caller's open transaction, for a change to what hangs on the comment: the comment row
+     * stays locked (no edit or delete meanwhile) and its item's comment lock held until that transaction ends, and after
+     * commit the item's lists hear that its comments changed, so the threads shown load again.
+     */
+    public CommentPlace lockOwn(UserPrincipal u, long commentId, boolean adminToo) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("lockOwn needs a transaction");
+        CommentRow c = ownComment(u, commentId, adminToo);
+        ItemInfo item = itemOfThread(c.threadId());
+        repo.lockItem(item.id());
+        changed(item);
+        return new CommentPlace(c.id(), item.projectId(), item.id());
     }
 
     // ---- reads
@@ -208,11 +239,11 @@ public class CommentService {
         return repo.item(t.itemId()).orElseThrow(CommentService::itemNotFound);
     }
 
-    /** The live comment, locked; 404 when missing or deleted, 403 when someone else wrote it. */
-    private CommentRow ownComment(UserPrincipal u, long commentId) {
+    /** The live comment, locked; 404 when missing or deleted, 403 when someone else wrote it (and ADMIN may not). */
+    private CommentRow ownComment(UserPrincipal u, long commentId, boolean adminToo) {
         CommentRow c = repo.lockComment(commentId).orElseThrow(CommentService::commentNotFound);
         if (c.deletedAt() != null) throw commentNotFound();
-        if (c.authorId() != u.id()) throw Permissions.forbidden();
+        if (c.authorId() != u.id() && !(adminToo && u.role() == Role.ADMIN)) throw Permissions.forbidden();
         return c;
     }
 

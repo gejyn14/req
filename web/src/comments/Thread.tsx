@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { ApiError } from '../api/http'
+import { attachmentApi } from '../attachments/api'
+import { CommentFiles } from '../attachments/FileList'
 import { seoulText } from '../time'
 import { commentApi } from './api'
 import { Composer } from './Composer'
@@ -55,11 +57,12 @@ export function ThreadCard({ thread, anchor, meId, users, onChanged }: ThreadCar
       </ol>
       {error && <p className="error" role="alert">{error}</p>}
       {!resolved && (replying ? (
-        <Composer label="답글 입력" submitLabel="답글" autoFocus onCancel={() => setReplying(false)} onSubmit={async (body) => {
-          await commentApi.reply(thread.id, body)
-          setReplying(false)
-          onChanged()
-        }} />
+        <Composer label="답글 입력" submitLabel="답글" autoFocus attachments onCancel={() => setReplying(false)}
+          onSubmit={async (body) => (await commentApi.reply(thread.id, body)).id}
+          onSaved={() => {
+            setReplying(false)
+            onChanged()
+          }} />
       ) : (
         <button type="button" className="btn ghost sm" onClick={() => setReplying(true)}>답글</button>
       ))}
@@ -113,6 +116,12 @@ function CommentRow({ comment: c, own, users, onChanged }: {
         }} />
       ) : (
         <p className="cbody"><MentionText body={c.body} users={users} /></p>
+      )}
+      {!c.deleted && (
+        <CommentFiles files={c.attachments ?? []} onRemove={own ? (a) => {
+          setError(null)
+          attachmentApi.remove(a.id).then(onChanged, (e: unknown) => setError(errorText(e)))
+        } : undefined} />
       )}
       {error && <p className="error" role="alert">{error}</p>}
     </li>

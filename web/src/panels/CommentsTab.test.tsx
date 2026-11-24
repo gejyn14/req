@@ -2,7 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
 import type { ItemDto } from '../api/types'
+import { attachmentApi } from '../attachments/api'
+import type { AttachmentView } from '../attachments/types'
 import type { CommentView, ThreadView } from '../comments/types'
+import { platform } from '../platform'
 import type { ColumnDef } from '../grid/columns'
 import { resetLookups } from '../lookups'
 import { CommentsPanel } from './CommentsPanel'
@@ -25,7 +28,9 @@ const USERS = [
 ]
 
 function comment(id: number, threadId: number, authorId: number, body: string | null, over: Partial<CommentView> = {}): CommentView {
-  return { id, threadId, authorId, body, mentions: [], createdAt: '2026-11-24T01:00:00Z', editedAt: null, deleted: body === null, ...over }
+  return {
+    id, threadId, authorId, body, mentions: [], createdAt: '2026-11-24T01:00:00Z', editedAt: null, deleted: body === null, attachments: [], ...over,
+  }
 }
 
 function thread(id: number, field: string | null, comments: CommentView[], over: Partial<ThreadView> = {}): ThreadView {
@@ -105,6 +110,31 @@ describe('CommentsTab', () => {
     expect((screen.getByLabelText('댓글 대상') as HTMLSelectElement).value).toBe('')
     fireEvent.keyDown(again, { key: 'Escape' })
     expect(screen.queryByLabelText('새 댓글')).toBeNull()
+  })
+
+  it('a comment\'s files: images as thumbnails, the others by name; a new thread\'s files go to its first comment', async () => {
+    const att = (id: number, fileName: string, contentType: string): AttachmentView => ({
+      id, itemId: null, commentId: 11, fileName, contentType, size: 10, uploadedBy: 3, uploadedAt: '2026-11-24T01:00:00Z', removedAt: null, removedBy: null,
+    })
+    const withFiles = [thread(1, null, [comment(11, 1, 3, '첨부 봐 주세요', { attachments: [att(7, '화면.png', 'image/png'), att(8, '정의서.hwp', 'application/octet-stream')] })])]
+    routeGets({ '/api/items/5/comments': withFiles, '/api/users': USERS })
+    const download = vi.spyOn(platform, 'download').mockImplementation(() => {})
+    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} meId={3} compose={{ field: null, key: 1 }} />)
+    const card = await screen.findByRole('article', { name: '댓글 스레드 · 행 전체' })
+    const files = within(card).getByRole('list', { name: '댓글 첨부 파일' })
+    expect(files.querySelector('img')?.getAttribute('src')).toBe('/api/attachments/7')
+    fireEvent.click(within(files).getByRole('button', { name: '정의서.hwp 열기' }))
+    expect(download).toHaveBeenCalledWith('/api/attachments/8', '정의서.hwp')
+
+    vi.spyOn(api, 'post').mockResolvedValue(thread(3, null, [comment(30, 3, 3, '새 글')]))
+    const upload = vi.spyOn(attachmentApi, 'toComment').mockResolvedValue(att(9, '붙임.png', 'image/png'))
+    const box = screen.getByLabelText('새 댓글')
+    const shot = new File([new Uint8Array(4)], '붙임.png', { type: 'image/png' })
+    fireEvent.paste(box, { clipboardData: { getData: () => '', files: [shot], items: [{ kind: 'file', type: 'image/png', getAsFile: () => shot }] } })
+    fireEvent.change(box, { target: { value: '새 글' } })
+    await act(async () => fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true }))
+    expect(upload).toHaveBeenCalledWith(30, shot)
+    await waitFor(() => expect(screen.queryByLabelText('새 댓글')).toBeNull())
   })
 
   it('loads again on every comments message for the item (a reply leaves the counts as they were), not for others', async () => {

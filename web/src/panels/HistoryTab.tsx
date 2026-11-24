@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError } from '../api/http'
 import type { BatchResult, HistoryEntry, ItemDto } from '../api/types'
 import { cellText, type CellContext } from '../grid/cells'
@@ -10,6 +10,33 @@ import { fromSeoulLocal, seoulText, toSeoulLocal } from '../time'
 const OPS: Record<HistoryEntry['op'], string> = { CREATE: '생성', UPDATE: '수정', DELETE: '삭제', RESTORE: '복원', MOVE: '이동' }
 const CORE = new Set(['code', 'name', 'biz', 'system', 'origin', 'owner', 'status'])
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+
+/** The `{id, fileName}` an attachment row (field `attachments`) holds: as the new value of an add, the old of a remove. */
+function fileOf(v: unknown): { id: number; fileName: string } | null {
+  return v !== null && typeof v === 'object' && 'fileName' in v ? (v as { id: number; fileName: string }) : null
+}
+
+/**
+ * What each attachment row (field `attachments`) did, by history id: 첨부 추가, 첨부 삭제, or 첨부 복원 (an add of a file an
+ * older row removed). `rows`: newest first.
+ */
+export function attachmentOps(rows: HistoryEntry[]): Map<number, string> {
+  const out = new Map<number, string>()
+  const removed = new Set<number>()
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const h = rows[i]
+    if (h.field !== 'attachments') continue
+    const added = fileOf(h.newValue)
+    if (added) {
+      out.set(h.id, removed.has(added.id) ? '첨부 복원' : '첨부 추가')
+    } else {
+      out.set(h.id, '첨부 삭제')
+      const gone = fileOf(h.oldValue)
+      if (gone) removed.add(gone.id)
+    }
+  }
+  return out
+}
 
 /** A link row (field `link.<TYPE>`) says what happened to the link; the rest, the operation. */
 function opLabel(h: HistoryEntry): string {
@@ -29,15 +56,22 @@ export interface HistoryTabProps {
   columns: ColumnDef[]
   ctx: CellContext
   meta: Meta
+  /** ListStore.watchAttachments: attachment changes leave the item's version as it was, so they load the rows again here. */
+  watch?: (cb: (itemId: number) => void) => () => void
 }
 
 /**
  * 이력: every change of the item, newest first, each value change with 되돌리기 (POST /api/history/{id}/restore: the
  * old value goes back as a new change, so it shows as a new row); 이 시점 보기 shows the item as it stood at a time.
  */
-export function HistoryTab({ item, columns, ctx, meta }: HistoryTabProps) {
+export function HistoryTab({ item, columns, ctx, meta, watch }: HistoryTabProps) {
   const [rows, setRows] = useState<HistoryEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
+  useEffect(() => watch?.((id) => {
+    if (id === item.id) setTick((n) => n + 1)
+  }), [watch, item.id])
+  const fileOps = useMemo(() => attachmentOps(rows ?? []), [rows])
   // Again whenever the item changes (its version), so a 되돌리기 shows its own row.
   useEffect(() => {
     let live = true
@@ -48,7 +82,7 @@ export function HistoryTab({ item, columns, ctx, meta }: HistoryTabProps) {
     return () => {
       live = false
     }
-  }, [item.id, item.version])
+  }, [item.id, item.version, tick])
 
   const restore = async (h: HistoryEntry) => {
     setError(null)
@@ -68,6 +102,7 @@ export function HistoryTab({ item, columns, ctx, meta }: HistoryTabProps) {
       return `연결 · ${lt?.forwardLabel ?? h.field.slice(5)}`
     }
     if (h.field === 'origin') return '구분'
+    if (h.field === 'attachments') return '첨부'
     return colOf(h.field)?.label ?? h.field
   }
   const valueText = (h: HistoryEntry, v: unknown): string => {
@@ -78,6 +113,7 @@ export function HistoryTab({ item, columns, ctx, meta }: HistoryTabProps) {
       return a ? `${o.code ?? ''} (${a})` : o.code ?? ''
     }
     if (h.op === 'MOVE' || !h.field) return ''
+    if (h.field === 'attachments') return fileOf(v)?.fileName ?? ''
     if (h.field === 'origin') return v === 'NEW' ? '신규' : '현행'
     const col = colOf(h.field)
     if (!col) return typeof v === 'object' ? JSON.stringify(v) : String(v)
@@ -98,7 +134,7 @@ export function HistoryTab({ item, columns, ctx, meta }: HistoryTabProps) {
               <tr key={h.id}>
                 <td className="nowrap">{seoulText(h.changedAt)}</td>
                 <td>{h.changedByName}</td>
-                <td>{opLabel(h)}</td>
+                <td>{fileOps.get(h.id) ?? opLabel(h)}</td>
                 <td>{fieldLabel(h)}</td>
                 <td className="hval">{valueText(h, h.oldValue)}</td>
                 <td className="hval">{valueText(h, h.newValue)}</td>

@@ -1,6 +1,6 @@
 import type { ItemDto } from '../api/types'
 import { fieldValue, isBlank, sameValue } from '../sync/fields'
-import { cellText, sameButComments, type CellContext } from './cells'
+import { cellText, changedCounts, type CellContext } from './cells'
 import { ROW_NUM, type ColumnDef } from './columns'
 
 /**
@@ -626,17 +626,19 @@ function decidingChange(a: ItemDto, b: ItemDto, cols: ColumnDef[]): boolean {
   return false
 }
 
-const COMMENT_COUNT = 'count:comments'
-
-/** The rows come out the same under both: one context, or new comment counts that no sort, filter or group reads. */
+/** The rows come out the same under both: one context, or new counts (댓글, 첨부) that no sort, filter or group reads. */
 function sameCells(a: CellContext, b: CellContext, view: ViewState, ctx: RowsContext): boolean {
-  return a === b || (sameButComments(a, b) && !decidingKeys(view, ctx).includes(COMMENT_COUNT))
+  if (a === b) return true
+  const changed = changedCounts(a, b)
+  if (changed === null) return false
+  const deciding = decidingKeys(view, ctx)
+  return !changed.some((k) => deciding.includes(k))
 }
 
 /**
  * {@link computeRows} for a live list, which hands in a new items array on every change: the last order is kept when
  * the list is the same rows in the same order and only cells outside the sort, filter and group columns changed
- * (they then show their new objects), or only comment counts the view does not decide on; anything else computes again.
+ * (they then show their new objects), or only counts the view does not decide on; anything else computes again.
  */
 export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsContext) => Row[] {
   let last: {

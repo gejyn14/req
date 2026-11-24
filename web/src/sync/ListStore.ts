@@ -38,7 +38,11 @@ export interface ListSnapshot {
    * one with the same counts (a reply, an edit) leaves the snapshot as it was: see {@link ListStore.watchComments}.
    */
   commentCounts: ReadonlyMap<number, Readonly<Record<string, number>>>
-  attachmentCounts: Record<string, number>
+  /**
+   * The item's own attachments not removed, by item id (none: no entry). Like `commentCounts`: a changed count gives a
+   * new map, the same count leaves the snapshot as it was (see {@link ListStore.watchAttachments}).
+   */
+  attachmentCounts: ReadonlyMap<number, number>
 }
 
 /** An edit as the UI makes it: `value` goes to the server; `local` (default `value`) shows until the server answers. */
@@ -169,12 +173,13 @@ export class ListStore {
   private readonly tempListeners = new Set<(temp: number, real: number | null) => void>()
   private readonly settleListeners = new Set<(op: string, rejectedCells: number) => void>()
   private readonly commentWatchers = new Set<(itemId: number) => void>()
+  private readonly attachmentWatchers = new Set<(itemId: number) => void>()
   private templateVersion = 0
   private loaded = false
   private error: string | null = null
   private notice: Notice | null = null
   private commentCounts: ReadonlyMap<number, Readonly<Record<string, number>>> = new Map()
-  private attachmentCounts: Record<string, number> = {}
+  private attachmentCounts: ReadonlyMap<number, number> = new Map()
 
   /** Subscribed and loaded on the current connection: batches go out at once. */
   private live = false
@@ -209,6 +214,7 @@ export class ListStore {
       s.on('links', (m) => this.onList(m)),
       s.on('template', (m) => this.onList(m)),
       s.on('comments', (m) => this.onList(m)),
+      s.on('attachments', (m) => this.onList(m)),
       s.on('ack', (m) => this.onOp(m)),
       s.on('error', (m) => this.onOp(m)),
       s.onState((st) => this.onSocketState(st)),
@@ -360,6 +366,15 @@ export class ListStore {
     return () => void this.commentWatchers.delete(cb)
   }
 
+  /**
+   * Called on every `attachments` message of the list (of the item, in single-item mode), its count changed or not: a
+   * file swapped for another (one removed, one added) can leave the count as it was while the files shown are stale.
+   */
+  watchAttachments = (cb: (itemId: number) => void): (() => void) => {
+    this.attachmentWatchers.add(cb)
+    return () => void this.attachmentWatchers.delete(cb)
+  }
+
   /** The temp ids given to a pending batch's creates, in order. */
   tempIdsOf(op: string): number[] {
     return this.batches.get(op)?.creates.map((c) => c.tempId) ?? []
@@ -406,6 +421,7 @@ export class ListStore {
     this.tempListeners.clear()
     this.settleListeners.clear()
     this.commentWatchers.clear()
+    this.attachmentWatchers.clear()
     this.firstLoad?.()
   }
 
@@ -421,24 +437,25 @@ export class ListStore {
   }
 
   /**
-   * The list, or for one item that item, its links and its comment counts (a deleted item's links are a 404: it loads as
-   * none; counts that fail to load show as none).
+   * The list, or for one item that item, its links, its comment counts and its attachment count (a deleted item's links
+   * are a 404: it loads as none; counts that fail to load show as none).
    */
   private async fetchPayload(): Promise<ListPayload> {
     const id = this.itemId
     if (id === null) return this.api.get<ListPayload>(this.listUrl())
-    const [item, links, counts] = await Promise.all([
+    const [item, links, counts, files] = await Promise.all([
       this.api.get<ItemDto>(`/api/items/${id}`),
       this.api.get<LinkView[]>(`/api/items/${id}/links`).catch((e: unknown) => {
         if (e instanceof ApiError && e.status === 404) return null
         throw e
       }),
       this.api.get<Record<string, number>>(`/api/items/${id}/comment-counts`).catch(() => ({})),
+      this.api.get<{ count: number }>(`/api/items/${id}/attachment-count`).then((r) => r.count, () => 0),
     ])
     if (links === null) throw new ApiError(404, 'NOT_FOUND', GONE)
     return {
       templateVersion: this.templateVersion, items: [item], links, commentCounts: Object.keys(counts).length ? { [id]: counts } : {},
-      attachmentCounts: {},
+      attachmentCounts: files > 0 ? { [id]: files } : {},
     }
   }
 
@@ -569,7 +586,7 @@ export class ListStore {
     this.linksDirty = true
     this.templateVersion = p.templateVersion
     this.commentCounts = new Map(Object.entries(p.commentCounts ?? {}).map(([id, c]) => [Number(id), c]))
-    this.attachmentCounts = p.attachmentCounts ?? {}
+    this.attachmentCounts = new Map(Object.entries(p.attachmentCounts ?? {}).map(([id, n]) => [Number(id), n]))
     this.readForeign()
   }
 
@@ -643,6 +660,7 @@ export class ListStore {
       case 'template':
         return m.project === this.project && m.type === this.type
       case 'comments':
+      case 'attachments':
         return m.project === this.project && m.type === this.type && (this.itemId === null || m.item === this.itemId)
       default:
         return m.t === 'links'
@@ -697,6 +715,17 @@ export class ListStore {
           this.commentCounts = next
         }
         this.commentWatchers.forEach((cb) => cb(m.item))
+        return changed
+      }
+      case 'attachments': {
+        const changed = (this.attachmentCounts.get(m.item) ?? 0) !== m.count
+        if (changed) {
+          const next = new Map(this.attachmentCounts)
+          if (m.count > 0) next.set(m.item, m.count)
+          else next.delete(m.item)
+          this.attachmentCounts = next
+        }
+        this.attachmentWatchers.forEach((cb) => cb(m.item))
         return changed
       }
       case 'ack':

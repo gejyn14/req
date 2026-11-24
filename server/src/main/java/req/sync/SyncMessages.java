@@ -133,6 +133,16 @@ public class SyncMessages {
         return message(m);
     }
 
+    /** One item's attachment count now, which replaces what the client had; sent to the same lists as its comments. */
+    public TextMessage attachments(long projectId, ItemType type, long itemId, int count) {
+        var m = typed("attachments");
+        m.put("project", projectId);
+        m.put("type", type);
+        m.put("item", itemId);
+        m.put("count", count);
+        return message(m);
+    }
+
     public TextMessage pong() {
         return pong;
     }

@@ -34,7 +34,8 @@ export interface CellContext {
   bizById: Map<number, BizItem>
   users: Map<number, string>
   systems: Map<number, string>
-  attachmentCounts: Record<string, number>
+  /** The item's attachments by item id (ListSnapshot.attachmentCounts). */
+  attachmentCounts: AttachmentCounts
   /** Open comment threads by item id, then field address (ListSnapshot.commentCounts). */
   commentCounts: CommentCounts
   /** Codes of the items ITEM_REF values and a child's parent point to, as far as they are loaded (lookups.loadLabels). */
@@ -43,8 +44,12 @@ export interface CellContext {
   onChip?: (rowId: number, ref: ItemRef) => void
 }
 
+/** Attachments by item id; an item without any has no entry. */
+export type AttachmentCounts = ReadonlyMap<number, number>
+
 const NO_REFS: ReadonlyMap<number, ItemLabel> = new Map()
 const NO_COUNTS: CommentCounts = new Map()
+const NO_FILES: AttachmentCounts = new Map()
 
 export function makeCellContext(o: {
   kind: ItemKind
@@ -53,7 +58,7 @@ export function makeCellContext(o: {
   bizList: BizItem[]
   users?: Map<number, string>
   systems?: Map<number, string>
-  attachmentCounts?: Record<string, number>
+  attachmentCounts?: AttachmentCounts
   commentCounts?: CommentCounts
   refs?: ReadonlyMap<number, ItemLabel>
   onChip?: (rowId: number, ref: ItemRef) => void
@@ -66,7 +71,7 @@ export function makeCellContext(o: {
     bizById: new Map(o.bizList.map((b) => [b.id, b])),
     users: o.users ?? new Map(),
     systems: o.systems ?? new Map(),
-    attachmentCounts: o.attachmentCounts ?? {},
+    attachmentCounts: o.attachmentCounts ?? NO_FILES,
     commentCounts: o.commentCounts ?? NO_COUNTS,
     refs: o.refs ?? NO_REFS,
     onChip: o.onChip,
@@ -75,17 +80,34 @@ export function makeCellContext(o: {
 
 /**
  * The context with the list's comment counts. They are kept apart from the rest (built once per links, lookups…
- * change) so a counts change neither rebuilds the link index nor, through {@link sameButComments}, plans the view again.
+ * change) so a counts change neither rebuilds the link index nor, through {@link changedCounts}, plans the view again.
  */
 export function withComments(ctx: CellContext, counts: CommentCounts): CellContext {
   return ctx.commentCounts === counts ? ctx : { ...ctx, commentCounts: counts }
 }
 
-/** Whether two contexts differ in their comment counts alone. */
-export function sameButComments(a: CellContext, b: CellContext): boolean {
-  if (a === b) return true
-  for (const k of Object.keys(a) as (keyof CellContext)[]) if (k !== 'commentCounts' && a[k] !== b[k]) return false
-  return true
+/** The context with the list's attachment counts, kept apart like the comment counts ({@link withComments}). */
+export function withAttachments(ctx: CellContext, counts: AttachmentCounts): CellContext {
+  return ctx.attachmentCounts === counts ? ctx : { ...ctx, attachmentCounts: counts }
+}
+
+/** The counts kept apart from the rest of the context, and the count column each feeds. */
+const COUNT_COLUMNS: Partial<Record<keyof CellContext, string>> = { commentCounts: 'count:comments', attachmentCounts: 'count:attachments' }
+
+/**
+ * The count columns whose counts differ between two contexts that differ in nothing else ([] for the same context);
+ * null when anything else differs.
+ */
+export function changedCounts(a: CellContext, b: CellContext): string[] | null {
+  if (a === b) return []
+  const out: string[] = []
+  for (const k of Object.keys(a) as (keyof CellContext)[]) {
+    if (a[k] === b[k]) continue
+    const col = COUNT_COLUMNS[k]
+    if (!col) return null
+    out.push(col)
+  }
+  return out
 }
 
 /** The stored value behind a column: a field address, or null for derived columns. */
@@ -117,7 +139,7 @@ export function cellText(col: ColumnDef, item: ItemDto, ctx: CellContext): strin
       return linkEnds(col, item, ctx).map((r) => r.code).join(', ')
     case 'count': {
       const n = col.key === 'count:attachments'
-        ? ctx.attachmentCounts[String(item.id)]
+        ? ctx.attachmentCounts.get(item.id)
         : openOnRow(ctx.commentCounts, item.id)
       return n ? String(n) : ''
     }

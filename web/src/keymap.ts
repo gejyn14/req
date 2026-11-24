@@ -5,7 +5,7 @@ export type KeyAction =
   | 'insertRow' | 'deleteRow'
   | 'search' | 'comment' | 'commentSubmit' | 'commentCancel' | 'editCell' | 'clearCells'
   | 'find' | 'replace' | 'findNext' | 'findPrevious' | 'columnMenu'
-  | 'closePanel'
+  | 'closePanel' | 'closeViewer'
 
 /** Every keyboard shortcut of the app. `Mod` is Ctrl on Windows/Linux and Meta on macOS. */
 export const keymap: Record<KeyAction, string | string[]> = {
@@ -37,6 +37,8 @@ export const keymap: Record<KeyAction, string | string[]> = {
   columnMenu: 'Alt+ArrowDown',
   /** Closes the detail drawer, from anywhere inside it but its nested grid. */
   closePanel: 'Escape',
+  /** Closes an attachment image shown full size (before the drawer's Esc). */
+  closeViewer: 'Escape',
 }
 
 function isMac(): boolean {

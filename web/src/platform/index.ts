@@ -4,6 +4,8 @@ import { browserPlatform } from './browser'
 export interface Platform {
   isDesktop: boolean
   saveFile(name: string, data: Blob): Promise<void>
+  /** Downloads what a same-origin URL serves, under `fileName`, without reading it into memory (files up to 200MB). */
+  download(url: string, fileName: string): void
   notify(title: string, body: string): void
   openWindow(path: string): void
   writeClipboardText(text: string): Promise<void>

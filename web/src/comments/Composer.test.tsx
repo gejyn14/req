@@ -1,6 +1,10 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api, ApiError } from '../api/http'
+import { attachmentApi } from '../attachments/api'
+import type { AttachmentView } from '../attachments/types'
 import type { UserRef } from '../lookups'
+import { resetMetaCache } from '../meta'
 import { Composer } from './Composer'
 import { MentionText } from './MentionText'
 
@@ -101,6 +105,79 @@ describe('Composer', () => {
     })
     expect(box.value).toBe('남는 글')
     expect(screen.getByRole('alert').textContent).toBe('댓글을 저장하지 못했습니다.')
+  })
+})
+
+describe('Composer with attachments', () => {
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+    resetMetaCache()
+  })
+
+  const png = (name: string) => new File([new Uint8Array(4)], name, { type: 'image/png' })
+  const saved = (id: number, fileName: string) => ({ id, itemId: null, commentId: 40, fileName } as AttachmentView)
+  const clip = (files: File[], text = '') => ({
+    clipboardData: { getData: (t: string) => (t === 'text/plain' ? text : ''), files, items: files.map((f) => ({ kind: 'file', type: f.type, getAsFile: () => f })) },
+  })
+
+  function attachSetup() {
+    vi.spyOn(api, 'get').mockRejectedValue(new Error('no meta here'))
+    const onSubmit = vi.fn(async () => 40)
+    const onSaved = vi.fn()
+    render(<Composer label="새 댓글" submitLabel="등록" onSubmit={onSubmit} onSaved={onSaved} attachments searchUsers={async () => []} />)
+    const box = screen.getByLabelText('새 댓글') as HTMLTextAreaElement
+    const chips = () => screen.queryByRole('list', { name: '첨부할 파일' })
+    const names = () => [...(chips()?.querySelectorAll('.upname') ?? [])].map((n) => n.textContent)
+    return { box, onSubmit, onSaved, chips, names }
+  }
+
+  it('stages pasted, dropped and picked files as chips that can be taken off; text on the clipboard pastes as text', async () => {
+    const { box, chips, names } = attachSetup()
+    fireEvent.paste(box, clip([png('붙임.png')]))
+    const dropped = png('끌어옴.png')
+    fireEvent.drop(box, { dataTransfer: { files: [dropped], items: [{ kind: 'file', type: 'image/png', getAsFile: () => dropped }], types: ['Files'] } })
+    fireEvent.change(screen.getByLabelText('파일 첨부', { selector: 'input' }), { target: { files: [new File(['x'], '고른.txt')] } })
+    expect(names()).toEqual(['붙임.png', '끌어옴.png', '고른.txt'])
+    const notDefault = fireEvent.paste(box, clip([png('글과함께.png')], '글'))
+    expect(notDefault).toBe(true) // the browser pastes the text
+    expect(within(chips()!).getAllByRole('listitem')).toHaveLength(3)
+    fireEvent.click(within(chips()!).getAllByRole('button', { name: '빼기' })[1])
+    expect(names()).toEqual(['붙임.png', '고른.txt'])
+  })
+
+  it('on 등록 the comment is saved first, then each file goes to it; all saved: onSaved', async () => {
+    const { box, onSubmit, onSaved, chips } = attachSetup()
+    const upload = vi.spyOn(attachmentApi, 'toComment').mockImplementation(async (_id, f) => saved(1, f.name))
+    fireEvent.paste(box, clip([png('하나.png'), png('둘.png')]))
+    fireEvent.change(box, { target: { value: '화면 보세요' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '등록' })))
+    expect(onSubmit).toHaveBeenCalledWith('화면 보세요')
+    expect(upload.mock.calls.map(([id, f]) => [id, f.name])).toEqual([[40, '하나.png'], [40, '둘.png']])
+    expect(onSaved).toHaveBeenCalledTimes(1)
+    expect(chips()).toBeNull()
+  })
+
+  it('a file that fails stays with 다시 시도 while the comment stays saved (not sent twice)', async () => {
+    const { box, onSubmit, onSaved, chips } = attachSetup()
+    const upload = vi.spyOn(attachmentApi, 'toComment')
+      .mockResolvedValueOnce(saved(1, '하나.png'))
+      .mockRejectedValueOnce(new ApiError(500, 'UPLOAD_FAILED', '파일을 저장하지 못했습니다. 다시 올려 주세요.'))
+      .mockResolvedValueOnce(saved(2, '둘.png'))
+    fireEvent.paste(box, clip([png('하나.png'), png('둘.png')]))
+    fireEvent.change(box, { target: { value: '본문' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: '등록' })))
+    expect(onSaved).not.toHaveBeenCalled()
+    const left = within(chips()!).getAllByRole('listitem')
+    expect(left).toHaveLength(1)
+    expect(left[0].textContent).toContain('둘.png')
+    expect(left[0].textContent).toContain('파일을 저장하지 못했습니다.')
+    expect(screen.getByText(/댓글은 등록되었습니다/)).toBeTruthy()
+    await act(async () => fireEvent.click(within(left[0]).getByRole('button', { name: '다시 시도' })))
+    expect(upload).toHaveBeenCalledTimes(3)
+    expect(upload.mock.calls[2][0]).toBe(40)
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSaved).toHaveBeenCalledTimes(1)
   })
 })
 

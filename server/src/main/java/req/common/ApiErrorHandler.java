@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -14,13 +15,36 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.util.unit.DataSize;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 /** Renders every failure as {@code {"code","message"}} (plus extras). */
 @RestControllerAdvice
 public class ApiErrorHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiErrorHandler.class);
+
+    /** The upload limit (req.attachments.max-size), which the multipart limits follow. */
+    private final DataSize maxUpload;
+
+    public ApiErrorHandler(@Value("${req.attachments.max-size:200MB}") DataSize maxUpload) {
+        this.maxUpload = maxUpload;
+    }
+
+    /** 413 FILE_TOO_LARGE naming the limit, e.g. "파일이 너무 큽니다 (최대 200MB)."; {@code maxSize} carries it in bytes. */
+    public static ApiException fileTooLarge(DataSize max) {
+        return new ApiException(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "파일이 너무 큽니다 (최대 " + sizeText(max.toBytes()) + ").",
+                Map.of("maxSize", max.toBytes()));
+    }
+
+    /** 200MB, 1KB, 1536B: the largest whole unit. */
+    static String sizeText(long bytes) {
+        String[] units = {"GB", "MB", "KB"};
+        long[] sizes = {1L << 30, 1L << 20, 1L << 10};
+        for (int i = 0; i < units.length; i++) if (bytes >= sizes[i] && bytes % sizes[i] == 0) return bytes / sizes[i] + units[i];
+        return bytes + "B";
+    }
 
     public static Map<String, Object> body(String code, String message, Map<String, Object> extra) {
         var body = new LinkedHashMap<String, Object>();
@@ -58,9 +82,17 @@ public class ApiErrorHandler {
         return json(HttpStatus.BAD_REQUEST, body("INVALID_REQUEST", "요청 형식이 올바르지 않습니다.", Map.of()));
     }
 
+    /** Over the multipart limits: Tomcat's size exceptions arrive wrapped in this one. */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ResponseEntity<Map<String, Object>> tooLarge(MaxUploadSizeExceededException e) {
-        return json(HttpStatus.CONTENT_TOO_LARGE, body("FILE_TOO_LARGE", "파일이 너무 큽니다.", Map.of()));
+        return api(fileTooLarge(maxUpload));
+    }
+
+    /** A multipart body that could not be read (cut off, malformed). */
+    @ExceptionHandler(MultipartException.class)
+    ResponseEntity<Map<String, Object>> multipart(MultipartException e) {
+        log.warn("Unreadable multipart request: {}", e.getMessage());
+        return json(HttpStatus.BAD_REQUEST, body("INVALID_REQUEST", "파일을 받지 못했습니다. 다시 올려 주세요.", Map.of()));
     }
 
     @ExceptionHandler(Exception.class)

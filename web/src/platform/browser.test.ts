@@ -20,6 +20,22 @@ describe('browserPlatform', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:x')
   })
 
+  it('download clicks a temporary anchor at the URL itself (the browser streams it; nothing is read into memory)', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    let seen: HTMLAnchorElement | undefined
+    let attachedWhenClicked = false
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      seen = this
+      attachedWhenClicked = document.body.contains(this)
+    })
+    browserPlatform.download('/api/attachments/7', '화면 설명서.hwp')
+    expect(seen?.getAttribute('href')).toBe('/api/attachments/7')
+    expect(seen?.download).toBe('화면 설명서.hwp')
+    expect(attachedWhenClicked).toBe(true)
+    expect(document.body.contains(seen!)).toBe(false)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
   it('writeClipboardText uses the async clipboard', async () => {
     const writeText = vi.fn(async () => {})
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

@@ -71,7 +71,7 @@ export function ChildrenTab({ parent, childType, meta, projectId, onComment }: {
       </div>
       {snap.error && <p className="error" role="alert">{snap.error}</p>}
       <Grid ref={grid} label={childType.label} columns={columns} frozen={2} rows={snap.items} pending={snap.pending} rejected={snap.rejected}
-        ctx={ctx} commentCounts={snap.commentCounts} store={store} list={list} notify={notify}
+        ctx={ctx} commentCounts={snap.commentCounts} attachmentCounts={snap.attachmentCounts} store={store} list={list} notify={notify}
         onComment={onComment && ((id, field) => {
           const child = snap.byId.get(id)
           if (child) onComment(child, field)

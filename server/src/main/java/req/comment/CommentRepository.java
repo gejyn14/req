@@ -17,6 +17,8 @@ import java.util.Optional;
 import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import req.attachment.AttachmentRepository;
+import req.attachment.AttachmentView;
 import req.item.ItemLabel;
 import req.meta.ItemType;
 
@@ -69,9 +71,11 @@ class CommentRepository {
               t.resolved_at) as last_at""";
 
     private final JdbcClient jdbc;
+    private final AttachmentRepository attachments;
 
-    CommentRepository(JdbcClient jdbc) {
+    CommentRepository(JdbcClient jdbc, AttachmentRepository attachments) {
         this.jdbc = jdbc;
+        this.attachments = attachments;
     }
 
     private static OffsetDateTime utc(Instant t) {
@@ -160,19 +164,28 @@ class CommentRepository {
         boolean deleted = rs.getObject("deleted_at") != null;
         List<Long> mentions = deleted ? List.of() : Arrays.asList((Long[]) rs.getArray("mentions").getArray());
         return new CommentView(rs.getLong("id"), rs.getLong("thread_id"), rs.getLong("author_id"), deleted ? null : rs.getString("body"),
-                List.copyOf(mentions), instant(rs, "created_at"), instant(rs, "edited_at"), deleted);
+                List.copyOf(mentions), instant(rs, "created_at"), instant(rs, "edited_at"), deleted, List.of());
+    }
+
+    /** The comments with their live attachments (one query for all of them); deleted comments show none. */
+    private List<CommentView> withAttachments(List<CommentView> cs) {
+        List<Long> live = cs.stream().filter(c -> !c.deleted()).map(CommentView::id).toList();
+        Map<Long, List<AttachmentView>> files = attachments.liveForComments(live);
+        if (files.isEmpty()) return cs;
+        return cs.stream().map(c -> files.containsKey(c.id()) ? c.withAttachments(files.get(c.id())) : c).toList();
     }
 
     Optional<CommentView> commentView(long commentId) {
-        return jdbc.sql("select " + COMMENT_COLS + " from comment c where c.id = ?").param(commentId).query(this::comment).optional();
+        return withAttachments(jdbc.sql("select " + COMMENT_COLS + " from comment c where c.id = ?").param(commentId).query(this::comment).list())
+                .stream().findFirst();
     }
 
     /** Every comment of the threads, deleted ones too, by thread in id order. */
     Map<Long, List<CommentView>> comments(Collection<Long> threadIds) {
         Map<Long, List<CommentView>> out = new HashMap<>();
         if (threadIds.isEmpty()) return out;
-        for (CommentView c : jdbc.sql("select " + COMMENT_COLS + " from comment c where c.thread_id = any(?) order by c.thread_id, c.id")
-                .param(threadIds.toArray(Long[]::new)).query(this::comment).list()) {
+        for (CommentView c : withAttachments(jdbc.sql("select " + COMMENT_COLS + " from comment c where c.thread_id = any(?) order by c.thread_id, c.id")
+                .param(threadIds.toArray(Long[]::new)).query(this::comment).list())) {
             out.computeIfAbsent(c.threadId(), k -> new ArrayList<>()).add(c);
         }
         return out;

@@ -1,0 +1,40 @@
+import { cleanup, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../api/http'
+import type { HistoryEntry } from '../api/types'
+import { GRID_COLS, gridContext, gridItem } from '../grid/testing'
+import { HistoryTab } from './HistoryTab'
+import { TEST_META } from './testing'
+
+function entry(id: number, over: Partial<HistoryEntry>): HistoryEntry {
+  return {
+    id, itemId: 1, batchId: `b${id}`, changedBy: 3, changedByName: '김민준', changedAt: `2026-11-24T0${id}:00:00Z`, op: 'UPDATE', field: null,
+    oldValue: null, newValue: null, ...over,
+  } as HistoryEntry
+}
+
+describe('HistoryTab', () => {
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('an attachment row reads as 첨부 추가 / 삭제 / 복원 with the file name, and has no 되돌리기', async () => {
+    const file = { id: 7, fileName: '화면 설명서.pdf' }
+    vi.spyOn(api, 'get').mockResolvedValue([
+      entry(1, { field: 'attachments', newValue: file }),
+      entry(2, { field: 'attachments', oldValue: file }),
+      entry(3, { field: 'attachments', newValue: file }),
+      entry(4, { field: 'name', oldValue: 'a', newValue: 'b' }),
+    ])
+    render(<HistoryTab item={gridItem(1)} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} />)
+    const table = await screen.findByRole('table', { name: '변경 이력' })
+    const rows = within(table).getAllByRole('row').slice(1) // newest first
+    const text = (r: HTMLElement) => within(r).getAllByRole('cell').slice(2, 6).map((c) => c.textContent)
+    expect(text(rows[1])).toEqual(['첨부 복원', '첨부', '', '화면 설명서.pdf'])
+    expect(text(rows[2])).toEqual(['첨부 삭제', '첨부', '화면 설명서.pdf', ''])
+    expect(text(rows[3])).toEqual(['첨부 추가', '첨부', '', '화면 설명서.pdf'])
+    for (const r of rows.slice(1)) expect(within(r).queryByRole('button', { name: '되돌리기' })).toBeNull()
+    expect(within(rows[0]).getByRole('button', { name: '되돌리기' })).toBeTruthy()
+  })
+})
