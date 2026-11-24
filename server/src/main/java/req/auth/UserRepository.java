@@ -91,11 +91,21 @@ public class UserRepository {
         jdbc.sql("update app_user set failed_logins = 0, locked_until = null where id = ?").param(id).update();
     }
 
-    /** Counts one failure atomically and locks the account when the count reaches {@code max}. */
-    public void recordFailure(long id, int max, Instant lockUntil) {
-        jdbc.sql("""
-                update app_user set failed_logins = failed_logins + 1,
-                  locked_until = case when failed_logins + 1 >= ? then ? else locked_until end
-                where id = ?""").param(max).param(odt(lockUntil)).param(id).update();
+    /**
+     * Reserves one login attempt atomically, before the password is checked: counts it, and locks the account when
+     * the count reaches {@code max}. An expired lock starts again from a clean counter. Returns empty when the
+     * account is locked right now (no attempt is reserved).
+     */
+    public Optional<Integer> reserveAttempt(long id, int max, Instant now, Instant lockUntil) {
+        return jdbc.sql("""
+                update app_user set
+                  failed_logins = case when locked_until is not null and locked_until <= :now then 1
+                                       else failed_logins + 1 end,
+                  locked_until = case when (case when locked_until is not null and locked_until <= :now then 1
+                                                 else failed_logins + 1 end) >= :max then :until else null end
+                where id = :id and (locked_until is null or locked_until <= :now)
+                returning failed_logins""")
+                .param("now", odt(now)).param("max", max).param("until", odt(lockUntil)).param("id", id)
+                .query(Integer.class).optional();
     }
 }

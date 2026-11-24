@@ -48,20 +48,18 @@ public class AuthService {
         }
         UserRepository.Row u = found.get();
         Instant now = clock.instant();
-        if (u.lockedUntil() != null) {
-            if (u.lockedUntil().isAfter(now)) {
-                audit.record(u.id(), u.login(), "LOGIN_LOCKED", Map.of(), ip);
-                throw new ApiException(HttpStatus.LOCKED, "LOCKED", "로그인 시도가 너무 많아 잠겼습니다. 잠시 후 다시 시도하세요.",
-                        Map.of("until", u.lockedUntil().toString()));
-            }
-            users.resetFailures(u.id());
+        // Reserve the attempt before the slow password check, so parallel guesses cannot all slip past the lock.
+        if (users.reserveAttempt(u.id(), maxFailures, now, now.plus(lockFor)).isEmpty()) {
+            Instant until = users.findById(u.id()).map(UserRepository.Row::lockedUntil).orElse(now.plus(lockFor));
+            audit.record(u.id(), u.login(), "LOGIN_LOCKED", Map.of(), ip);
+            throw new ApiException(HttpStatus.LOCKED, "LOCKED", "로그인 시도가 너무 많아 잠겼습니다. 잠시 후 다시 시도하세요.",
+                    Map.of("until", String.valueOf(until)));
         }
         if (!u.active() || !encoder.matches(password, u.passwordHash())) {
-            users.recordFailure(u.id(), maxFailures, now.plus(lockFor));
             audit.record(u.id(), u.login(), "LOGIN_FAIL", Map.of(), ip);
             throw badCredentials();
         }
-        if (u.failedLogins() > 0 || u.lockedUntil() != null) users.resetFailures(u.id());
+        users.resetFailures(u.id());
         directory.invalidate(u.id());
         audit.record(u.id(), u.login(), "LOGIN_OK", Map.of(), ip);
         return u;

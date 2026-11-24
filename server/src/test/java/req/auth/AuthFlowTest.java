@@ -14,22 +14,73 @@ class AuthFlowTest extends IntegrationTest {
 
     @Test
     void loginThenMe() {
-        var s = loginFresh("u1", Role.BA);
-        assertThat(s.get("/api/auth/me").json().path("login").asString()).isEqualTo("u1");
+        String login = uniqueLogin();
+        var s = loginFresh(login, Role.BA);
+        assertThat(s.get("/api/auth/me").json().path("login").asString()).isEqualTo(login);
     }
 
     @Test
     void fiveWrongPasswordsLockForFifteenMinutes() {
-        createUser("u2");
+        String u2 = uniqueLogin();
+        createUser(u2);
         for (int i = 0; i < 5; i++) {
-            assertThat(anon().post("/api/auth/login", Map.of("login", "u2", "password", "wrong")).status()).isEqualTo(401);
+            assertThat(anon().post("/api/auth/login", Map.of("login", u2, "password", "wrong")).status()).isEqualTo(401);
         }
-        var r = anon().post("/api/auth/login", Map.of("login", "u2", "password", PW));
+        var r = anon().post("/api/auth/login", Map.of("login", u2, "password", PW));
         assertThat(r.status()).isEqualTo(423);
         assertThat(r.json().path("code").asString()).isEqualTo("LOCKED");
         assertThat(r.json().path("until").asString()).isNotEmpty();
         clock.advance(Duration.ofMinutes(15).plusSeconds(1));
-        assertThat(anon().post("/api/auth/login", Map.of("login", "u2", "password", PW)).status()).isEqualTo(200);
+        assertThat(anon().post("/api/auth/login", Map.of("login", u2, "password", PW)).status()).isEqualTo(200);
+    }
+
+    @Test
+    void parallelWrongGuessesCannotOutrunTheLock() throws Exception {
+        String login = uniqueLogin();
+        createUser(login);
+        int n = 10;
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(n);
+        try {
+            List<java.util.concurrent.Future<Integer>> results = new java.util.ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                results.add(pool.submit(() -> {
+                    var s = anon();
+                    s.get("/actuator/health"); // XSRF cookie before the race
+                    start.await();
+                    return s.post("/api/auth/login", Map.of("login", login, "password", "wrong")).status();
+                }));
+            }
+            start.countDown();
+            int unauthorized = 0, locked = 0;
+            for (var f : results) {
+                int status = f.get();
+                if (status == 401) unauthorized++;
+                else if (status == 423) locked++;
+            }
+            assertThat(unauthorized).isLessThanOrEqualTo(5);
+            assertThat(unauthorized + locked).isEqualTo(n);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(anon().post("/api/auth/login", Map.of("login", login, "password", PW)).status()).isEqualTo(423);
+    }
+
+    @Test
+    void adminListShowsLockUntilItExpires() {
+        String login = uniqueLogin();
+        createUser(login);
+        for (int i = 0; i < 5; i++) anon().post("/api/auth/login", Map.of("login", login, "password", "wrong"));
+        assertThat(lockedFlag(login)).isTrue();
+        clock.advance(Duration.ofMinutes(15).plusSeconds(1));
+        assertThat(lockedFlag(login)).isFalse();
+    }
+
+    private boolean lockedFlag(String login) {
+        for (var u : admin().get("/api/admin/users").json()) {
+            if (login.equals(u.path("login").asString())) return u.path("locked").asBoolean();
+        }
+        throw new AssertionError("user not listed: " + login);
     }
 
     @Test
@@ -117,11 +168,12 @@ class AuthFlowTest extends IntegrationTest {
 
     @Test
     void auditRecordsOkAndFail() {
-        createUser("u3");
-        anon().post("/api/auth/login", Map.of("login", "u3", "password", "wrong"));
-        anon().post("/api/auth/login", Map.of("login", "u3", "password", PW));
-        List<String> actions = jdbc.sql("select action from audit_log where login = 'u3' and action like 'LOGIN%' order by id")
-                .query(String.class).list();
+        String u3 = uniqueLogin();
+        createUser(u3);
+        anon().post("/api/auth/login", Map.of("login", u3, "password", "wrong"));
+        anon().post("/api/auth/login", Map.of("login", u3, "password", PW));
+        List<String> actions = jdbc.sql("select action from audit_log where login = ? and action like 'LOGIN%' order by id")
+                .param(u3).query(String.class).list();
         // createUser logs in once with the temporary password before this.
         assertThat(actions.subList(actions.size() - 2, actions.size())).containsExactly("LOGIN_FAIL", "LOGIN_OK");
     }

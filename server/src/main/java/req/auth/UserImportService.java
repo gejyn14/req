@@ -3,6 +3,7 @@ package req.auth;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -10,6 +11,8 @@ import java.util.Map;
 import java.util.Set;
 import org.dhatim.fastexcel.Workbook;
 import org.dhatim.fastexcel.Worksheet;
+import org.dhatim.fastexcel.reader.Cell;
+import org.dhatim.fastexcel.reader.CellType;
 import org.dhatim.fastexcel.reader.ReadableWorkbook;
 import org.dhatim.fastexcel.reader.Row;
 import org.springframework.dao.DuplicateKeyException;
@@ -112,7 +115,16 @@ public class UserImportService {
 
     private static String cell(Row row, int c) {
         if (c >= row.getCellCount()) return "";
-        return row.getCellAsString(c).map(String::trim).orElse("");
+        return row.getOptionalCell(c).map(UserImportService::text).orElse("");
+    }
+
+    /** Text of any cell type; numbers (e.g. a 사번 typed as a number) lose a trailing ".0". */
+    private static String text(Cell cell) {
+        if (cell.getType() == CellType.NUMBER) {
+            return ((BigDecimal) cell.getValue()).stripTrailingZeros().toPlainString();
+        }
+        String t = cell.getText();
+        return t == null ? "" : t.trim();
     }
 
     private byte[] write(List<Outcome> outcomes) {

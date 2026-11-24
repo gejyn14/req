@@ -36,8 +36,6 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    // Every Spring context in the test JVM shares one database, so the bootstrap admin must have a known password.
-    systemProperty("req.bootstrap.admin-password", "Passw0rd!boot1")
 }
 
 val buildId: String = (findProperty("buildId") as String?) ?: "${project.version}-${System.currentTimeMillis()}"

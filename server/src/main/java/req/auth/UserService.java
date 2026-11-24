@@ -1,5 +1,6 @@
 package req.auth;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,15 +21,18 @@ public class UserService {
     private final UserDirectory directory;
     private final PasswordEncoder encoder;
     private final AuditLog audit;
+    private final Clock clock;
 
-    public UserService(UserRepository users, UserDirectory directory, PasswordEncoder encoder, AuditLog audit) {
+    public UserService(UserRepository users, UserDirectory directory, PasswordEncoder encoder, AuditLog audit,
+            Clock clock) {
+        this.clock = clock;
         this.users = users;
         this.directory = directory;
         this.encoder = encoder;
         this.audit = audit;
     }
 
-    static Map<String, Object> view(UserRepository.Row r) {
+    Map<String, Object> view(UserRepository.Row r) {
         var m = new LinkedHashMap<String, Object>();
         m.put("id", r.id());
         m.put("login", r.login());
@@ -38,12 +42,12 @@ public class UserService {
         m.put("roleLabel", r.role().label());
         m.put("active", r.active());
         m.put("mustChangePassword", r.mustChangePassword());
-        m.put("locked", r.lockedUntil() != null && r.lockedUntil().isAfter(Instant.now()));
+        m.put("locked", r.lockedUntil() != null && r.lockedUntil().isAfter(clock.instant()));
         return m;
     }
 
     public List<Map<String, Object>> list() {
-        return users.findAll().stream().map(UserService::view).toList();
+        return users.findAll().stream().map(this::view).toList();
     }
 
     public Map<String, Object> create(UserPrincipal actor, String login, String displayName, String department,

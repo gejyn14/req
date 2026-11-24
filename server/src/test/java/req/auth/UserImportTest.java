@@ -66,6 +66,27 @@ class UserImportTest extends IntegrationTest {
     }
 
     @Test
+    void numericLoginCellsAreImportedAsText() throws Exception {
+        long n = 20_000_000L + (System.nanoTime() % 9_000_000L + 9_000_000L) % 9_000_000L; // unique 사번-like number
+        var out = new ByteArrayOutputStream();
+        try (var wb = new Workbook(out, "test", "1.0")) {
+            Worksheet ws = wb.newWorksheet("사용자");
+            String[] header = {"아이디", "이름", "부서", "역할"};
+            for (int c = 0; c < header.length; c++) ws.value(0, c, header[c]);
+            ws.value(1, 0, n);
+            ws.value(1, 1, "사번사용자");
+            ws.value(1, 3, "BA");
+        }
+        var res = admin().upload("/api/admin/users/import", "file", "users.xlsx", out.toByteArray());
+        assertThat(res.status()).isEqualTo(200);
+        var rows = read(res.body());
+        assertThat(rows.get(1).get(0)).isEqualTo(String.valueOf(n));
+        assertThat(rows.get(1).get(3)).isEqualTo("생성");
+        assertThat(jdbc.sql("select count(*) from app_user where login = ?").param(String.valueOf(n)).query(Long.class).single())
+                .isEqualTo(1L);
+    }
+
+    @Test
     void importRequiresAdmin() throws Exception {
         assertThat(user(Role.BA).upload("/api/admin/users/import", "file", "u.xlsx", xlsx()).status()).isEqualTo(403);
     }
