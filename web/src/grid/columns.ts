@@ -1,0 +1,105 @@
+import type { FieldType, ResolvedTemplate } from '../api/types'
+import type { ItemKind, Meta } from '../meta'
+
+/**
+ * One grid column. Keys (shared with saved views, export and import):
+ * `rowNum`; core `code`, `name`, `biz`, `system`, `owner`, `status`; template `fields.<key>`; 구분 `originLabel`;
+ * link columns `link:<TYPE>:out` / `link:<TYPE>:in`; counts `count:attachments`, `count:comments`.
+ */
+export interface ColumnDef {
+  key: string
+  label: string
+  kind: 'core' | 'field' | 'link' | 'count'
+  fieldType?: FieldType
+  readOnly: boolean
+  required: boolean
+  width: number
+  choices?: string[]
+}
+
+export const ROW_NUM = 'rowNum'
+
+const FIELD_WIDTH: Record<FieldType, number> = {
+  TEXT: 160, LONG_TEXT: 260, NUMBER: 90, DATE: 110, SELECT: 110, MULTI_SELECT: 160, USER: 100, BOOLEAN: 64, ITEM_REF: 120,
+}
+
+/** Code and name headers where "<type label>ID / <type label>명" would read badly. */
+const CODE_NAME_LABELS: Record<string, [string, string]> = {
+  GOAL: ['목표ID', '목표명'],
+  BIZ_REQ: ['요구사항ID', '요구사항명'],
+  BA_REQ: ['요구사항ID', '요구사항명'],
+  SCREEN_IO: ['항목ID', '항목명'],
+  PROGRAM_IO: ['항목ID', '항목명'],
+  TABLE: ['테이블 물리명', '테이블 논리명'],
+  TABLE_COLUMN: ['컬럼 물리명', '컬럼 논리명'],
+  UNIT_TEST: ['케이스ID', '케이스명'],
+}
+
+/** The 구분 column, exactly as req.link.OriginLabel: blank for requirements, then 신규, 변경 or 현행. */
+export function originLabel(kind: ItemKind, origin: string, incomingReqItemLinks: number): string {
+  if (kind === 'REQUIREMENT') return ''
+  if (origin === 'NEW') return '신규'
+  return incomingReqItemLinks > 0 ? '변경' : '현행'
+}
+
+function core(key: string, label: string, width: number, extra: Partial<ColumnDef> = {}): ColumnDef {
+  return { key, label, kind: 'core', fieldType: 'TEXT', readOnly: false, required: false, width, ...extra }
+}
+
+function choicesOf(options: Record<string, unknown>): string[] | undefined {
+  const c = options?.choices
+  return Array.isArray(c) ? c.map(String) : undefined
+}
+
+/**
+ * The columns of a list, in order: row number; code and name; 업무, 현행 시스템, 구분, 담당자, 상태; the template fields
+ * visible under the selected 업무 (null = 전체: project-wide fields only); one read-only column per link direction the
+ * type takes part in; the 첨부 and 댓글 counts.
+ */
+export function buildColumns(meta: Meta, template: ResolvedTemplate, type: string, bizSelected: number | null): ColumnDef[] {
+  const t = meta.itemTypes.find((x) => x.code === type)
+  const kind: ItemKind = t?.kind ?? 'DELIVERABLE'
+  const [codeLabel, nameLabel] = CODE_NAME_LABELS[type] ?? [`${t?.label ?? type}ID`, `${t?.label ?? type}명`]
+
+  const cols: ColumnDef[] = [
+    core(ROW_NUM, '#', 56, { readOnly: true }),
+    core('code', codeLabel, 130),
+    core('name', nameLabel, 220),
+    core('biz', '업무', 90, { fieldType: 'SELECT', readOnly: kind === 'CHILD' }),
+    core('system', '현행 시스템', 110),
+  ]
+  if (kind !== 'REQUIREMENT') cols.push(core('originLabel', '구분', 64, { readOnly: true }))
+  cols.push(core('owner', '담당자', 90, { fieldType: 'USER' }))
+  if (template.statuses.length > 0) cols.push(core('status', '상태', 90, { fieldType: 'SELECT', choices: [...template.statuses] }))
+
+  for (const f of template.fields) {
+    if (f.bizId !== null && f.bizId !== bizSelected) continue
+    cols.push({
+      key: `fields.${f.key}`,
+      label: f.label,
+      kind: 'field',
+      fieldType: f.type,
+      readOnly: false,
+      required: f.required,
+      width: FIELD_WIDTH[f.type] ?? 140,
+      choices: choicesOf(f.options),
+    })
+  }
+
+  for (const lt of meta.linkTypes) {
+    const out = lt.pairs.some(([from]) => from === type)
+    const into = lt.pairs.some(([, to]) => to === type)
+    const link = (dir: 'out' | 'in', label: string): ColumnDef =>
+      ({ key: `link:${lt.code}:${dir}`, label, kind: 'link', readOnly: true, required: false, width: 160 })
+    if (lt.lateral && out && into) {
+      cols.push(link('out', lt.forwardLabel)) // undirected: one column shows both directions
+      continue
+    }
+    if (out) cols.push(link('out', lt.forwardLabel))
+    if (into) cols.push(link('in', lt.reverseLabel))
+  }
+
+  cols.push({ key: 'count:attachments', label: '첨부', kind: 'count', readOnly: true, required: false, width: 56 })
+  cols.push({ key: 'count:comments', label: '댓글', kind: 'count', readOnly: true, required: false, width: 56 })
+  return cols
+}

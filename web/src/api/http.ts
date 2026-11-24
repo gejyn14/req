@@ -23,6 +23,11 @@ export function setRedirect(fn: Redirect): void {
   redirect = fn
 }
 
+/** The session ended outside a request (e.g. the sync socket was closed with 4401): back to the login page. */
+export function redirectToLogin(): void {
+  redirect('/login')
+}
+
 function xsrfToken(): string | undefined {
   const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/)
   return m ? decodeURIComponent(m[1]) : undefined

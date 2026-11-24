@@ -1,0 +1,169 @@
+.grid {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: 13px;
+  overscroll-behavior: contain;
+}
+.ginner {
+  position: relative;
+}
+.ghead {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  background: var(--surface-2);
+}
+.ghcell {
+  flex: none;
+  height: 100%;
+  padding: 0 8px;
+  line-height: 31px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-2);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+.ghcell.frozen {
+  position: sticky;
+  z-index: 1;
+}
+.ghcell .req {
+  color: var(--bad);
+  margin-left: 2px;
+}
+.gspacer {
+  flex: none;
+}
+.grw {
+  position: absolute;
+  left: 0;
+  display: flex;
+}
+.gcell {
+  flex: none;
+  position: relative;
+  height: 100%;
+  padding: 0 8px;
+  line-height: calc(var(--row-h, 32px) - 1px);
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: cell;
+  user-select: none;
+}
+.gcell.frozen {
+  position: sticky;
+  z-index: 1;
+}
+.gcell.ro {
+  background: var(--surface-2);
+}
+.gcell.missing {
+  background: var(--req-missing);
+}
+.gcell.insel {
+  background: var(--accent-weak);
+}
+.gcell.cur {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.gcell.rejected {
+  box-shadow: inset 0 0 0 2px var(--bad);
+}
+.gcell.grn {
+  text-align: right;
+  color: var(--muted);
+  background: var(--surface-2);
+  font-family: var(--font-code);
+  font-size: 11.5px;
+  cursor: default;
+}
+.gcell .chip {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 5px;
+  line-height: 18px;
+  border-radius: 3px;
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-family: var(--font-code);
+  font-size: 11.5px;
+}
+.gempty {
+  position: absolute;
+  top: 44px;
+  left: 16px;
+}
+
+/* The one focused textarea: invisible while idle, the editor over the active cell while editing. */
+.sink {
+  position: absolute;
+  z-index: 5;
+  margin: 0;
+  padding: 6px 7px;
+  border: 2px solid var(--accent);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  resize: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  outline: none;
+  opacity: 0;
+  pointer-events: none;
+}
+.sink.on {
+  opacity: 1;
+  pointer-events: auto;
+  overflow: auto;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+}
+.gchoices {
+  position: absolute;
+  z-index: 6;
+  max-height: 240px;
+  overflow: auto;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+}
+.gchoices li {
+  padding: 4px 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gchoices li.hi {
+  background: var(--accent-weak);
+}
+.gchoices li[aria-selected='true'] {
+  font-weight: 600;
+}
+.gchoices li.empty {
+  color: var(--muted);
+  cursor: default;
+}
+.gchoices .box {
+  margin-right: 6px;
+}

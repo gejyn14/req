@@ -33,3 +33,108 @@ export interface AdminUser {
 }
 
 export type CreatedUser = AdminUser & { tempPassword: string }
+
+export type FieldType = 'TEXT' | 'LONG_TEXT' | 'NUMBER' | 'DATE' | 'SELECT' | 'MULTI_SELECT' | 'USER' | 'BOOLEAN' | 'ITEM_REF'
+
+/** One item as the server sends it (req.item.ItemDto). Template values sit in `fields` by key; empty ones are absent. */
+export interface ItemDto {
+  id: number
+  type: string
+  code: string
+  name: string | null
+  bizId: number | null
+  systemId: number | null
+  origin: string
+  ownerId: number | null
+  status: string | null
+  parentId: number | null
+  sortKey: string
+  fields: Record<string, unknown>
+  version: number
+  updatedBy: number
+  updatedAt: string
+}
+
+/** A short reference to a link end (req.link.ItemRef). */
+export interface ItemRef {
+  id: number
+  type: string
+  code: string
+  name: string | null
+  origin: string
+  status: string | null
+  bizId: number | null
+}
+
+/** One typed link (req.link.LinkView). */
+export interface LinkView {
+  id: number
+  type: string
+  from: ItemRef
+  to: ItemRef
+  attrs: Record<string, unknown>
+}
+
+/** GET /api/projects/{p}/items (req.item.ListPayload). Map keys are item ids as JSON strings. */
+export interface ListPayload {
+  templateVersion: number
+  items: ItemDto[]
+  links: LinkView[]
+  commentCounts: Record<string, Record<string, number>>
+  attachmentCounts: Record<string, number>
+}
+
+/** One template field (req.template.FieldDef). `options.choices` for SELECT and MULTI_SELECT. */
+export interface FieldDef {
+  key: string
+  label: string
+  type: FieldType
+  options: Record<string, unknown>
+  required: boolean
+  bizId: number | null
+}
+
+/** GET /api/projects/{p}/templates/{type}?biz= (req.template.ResolvedTemplate). */
+export interface ResolvedTemplate {
+  type: string
+  version: number
+  statuses: string[]
+  fields: FieldDef[]
+}
+
+/** Sets one cell; `field` is an address: code, name, biz, system, origin, owner, status or fields.<key>. */
+export interface FieldEdit {
+  itemId: number
+  field: string
+  value: unknown
+}
+
+export interface NewItem {
+  type: string
+  parentId?: number | null
+  afterId?: number | null
+  values?: Record<string, unknown>
+}
+
+export interface Move {
+  itemId: number
+  afterId: number | null
+}
+
+/** Everything one client action changes (req.item.Batch); missing lists are empty. */
+export interface Batch {
+  creates?: NewItem[]
+  edits?: FieldEdit[]
+  deletes?: number[]
+  restores?: number[]
+  moves?: Move[]
+}
+
+/** One refused part of a batch (req.item.Rejection). */
+export interface Rejection {
+  createIndex: number | null
+  itemId: number | null
+  field: string | null
+  code: string
+  message: string
+}

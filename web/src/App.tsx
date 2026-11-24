@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router'
 import { AuthProvider } from './auth/AuthContext'
 import { AppShell } from './pages/AppShell'
+import { ListPage } from './pages/ListPage'
 import { LoginPage } from './pages/LoginPage'
 import { PasswordPage } from './pages/PasswordPage'
 import { ProjectPage } from './pages/admin/ProjectPage'
@@ -8,7 +9,7 @@ import { TemplatesPage } from './pages/admin/TemplatesPage'
 import { UsersPage } from './pages/admin/UsersPage'
 
 function Home() {
-  return <p className="meta">목록 화면은 이후 단계에서 추가됩니다.</p>
+  return <p className="meta">왼쪽 메뉴에서 목록을 고르세요.</p>
 }
 
 export function App() {
@@ -19,6 +20,7 @@ export function App() {
         <Route element={<AppShell />}>
           <Route index element={<Home />} />
           <Route path="/password" element={<PasswordPage />} />
+          <Route path="/lists/:type" element={<ListPage />} />
           <Route path="/admin/project" element={<ProjectPage />} />
           <Route path="/admin/templates" element={<TemplatesPage />} />
           <Route path="/admin/users" element={<UsersPage />} />

@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest'
+import type { FieldDef, ResolvedTemplate } from '../api/types'
+import type { Meta } from '../meta'
+import { buildColumns, originLabel } from './columns'
+
+const DELIVERABLES = ['ENTITY', 'SCREEN', 'PROGRAM', 'INTERFACE', 'TABLE', 'UNIT_TEST']
+const CHILDREN = ['ENTITY_ATTR', 'SCREEN_IO', 'PROGRAM_IO', 'TABLE_COLUMN']
+
+/** The parts of GET /api/meta these tests touch, as req.meta.MetaController writes them. */
+const meta: Meta = {
+  itemTypes: [
+    { code: 'GOAL', label: '원장 목표', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['진행중', '완료'] },
+    { code: 'BA_REQ', label: 'BA 요구사항', autoPrefix: 'REQ-B-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'] },
+    { code: 'SCREEN', label: '화면', autoPrefix: 'TMP-SCR-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중', '검토중', '작성완료'] },
+    { code: 'SCREEN_IO', label: '화면 IO 항목', autoPrefix: 'SIO-', parent: 'SCREEN', kind: 'CHILD', defaultStatuses: [] },
+    { code: 'ENTITY', label: '엔터티', autoPrefix: 'ENT-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'] },
+  ],
+  linkTypes: [
+    { code: 'GOAL_REQ', pairs: [['GOAL', 'BIZ_REQ']], forwardLabel: '현업 요구사항', reverseLabel: '원장 목표', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
+    { code: 'REFINES', pairs: [['BIZ_REQ', 'BA_REQ']], forwardLabel: 'BA 요구사항', reverseLabel: '현업 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
+    { code: 'REQ_ITEM', pairs: [...DELIVERABLES, ...CHILDREN].map((t) => ['BA_REQ', t] as [string, string]), forwardLabel: '반영 항목', reverseLabel: '관련 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
+    { code: 'USES', pairs: [['SCREEN', 'PROGRAM'], ['PROGRAM', 'PROGRAM'], ['PROGRAM', 'TABLE'], ['PROGRAM', 'INTERFACE']], forwardLabel: '사용', reverseLabel: '사용처', lateral: false, maxIncomingPerTarget: null, attrKeys: ['crud'] },
+    { code: 'MAPS', pairs: [['ENTITY', 'TABLE']], forwardLabel: '물리 테이블', reverseLabel: '논리 엔터티', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
+    { code: 'TESTS', pairs: DELIVERABLES.filter((t) => t !== 'UNIT_TEST').map((t) => [t, 'UNIT_TEST'] as [string, string]), forwardLabel: '단위테스트', reverseLabel: '테스트 대상', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
+    { code: 'ERD_REL', pairs: [['ENTITY', 'ENTITY'], ['TABLE', 'TABLE']], forwardLabel: '관계', reverseLabel: '관계', lateral: true, maxIncomingPerTarget: null, attrKeys: ['cardinality', 'label'] },
+  ],
+  roles: [],
+  fieldTypes: ['TEXT', 'LONG_TEXT', 'NUMBER', 'DATE', 'SELECT', 'MULTI_SELECT', 'USER', 'BOOLEAN', 'ITEM_REF'],
+  build: 'dev',
+}
+
+function field(key: string, label: string, extra: Partial<FieldDef> = {}): FieldDef {
+  return { key, label, type: 'TEXT', options: {}, required: false, bizId: null, ...extra }
+}
+
+const screenTemplate: ResolvedTemplate = {
+  type: 'SCREEN',
+  version: 3,
+  statuses: ['작성중', '검토중', '작성완료'],
+  fields: [
+    field('screen_type', '화면유형', { type: 'SELECT', required: true, options: { choices: ['조회', '등록'] } }),
+    field('content', '화면 내용', { type: 'LONG_TEXT', required: true }),
+    field('mg_only', '증거금 전용', { bizId: 7 }),
+  ],
+}
+
+const keys = (cols: { key: string }[]) => cols.map((c) => c.key)
+
+describe('buildColumns', () => {
+  it('SCREEN with biz=null excludes biz-added fields and includes 관련 요구사항, 사용, 단위테스트 link columns', () => {
+    const cols = buildColumns(meta, screenTemplate, 'SCREEN', null)
+    expect(keys(cols)).not.toContain('fields.mg_only')
+    const links = cols.filter((c) => c.kind === 'link')
+    expect(links.map((c) => [c.key, c.label])).toEqual([
+      ['link:REQ_ITEM:in', '관련 요구사항'],
+      ['link:USES:out', '사용'],
+      ['link:TESTS:out', '단위테스트'],
+    ])
+    expect(links.every((c) => c.readOnly)).toBe(true)
+  })
+
+  it('puts the columns in the documented order', () => {
+    expect(keys(buildColumns(meta, screenTemplate, 'SCREEN', null))).toEqual([
+      'rowNum', 'code', 'name', 'biz', 'system', 'originLabel', 'owner', 'status',
+      'fields.screen_type', 'fields.content',
+      'link:REQ_ITEM:in', 'link:USES:out', 'link:TESTS:out',
+      'count:attachments', 'count:comments',
+    ])
+  })
+
+  it('a selected 업무 adds its own fields', () => {
+    expect(keys(buildColumns(meta, screenTemplate, 'SCREEN', 7))).toContain('fields.mg_only')
+    expect(keys(buildColumns(meta, screenTemplate, 'SCREEN', 8))).not.toContain('fields.mg_only')
+  })
+
+  it('status column absent for SCREEN_IO', () => {
+    const cols = buildColumns(meta, { type: 'SCREEN_IO', version: 1, statuses: [], fields: [] }, 'SCREEN_IO', null)
+    expect(keys(cols)).not.toContain('status')
+    expect(keys(cols)).toContain('link:REQ_ITEM:in')
+  })
+
+  it('carries field types, choices, required and read-only flags', () => {
+    const cols = buildColumns(meta, screenTemplate, 'SCREEN', null)
+    const byKey = new Map(cols.map((c) => [c.key, c]))
+    expect(byKey.get('fields.screen_type')).toMatchObject({ kind: 'field', fieldType: 'SELECT', required: true, readOnly: false, choices: ['조회', '등록'] })
+    expect(byKey.get('status')).toMatchObject({ kind: 'core', fieldType: 'SELECT', choices: ['작성중', '검토중', '작성완료'] })
+    expect(byKey.get('originLabel')).toMatchObject({ label: '구분', readOnly: true })
+    expect(byKey.get('count:attachments')).toMatchObject({ kind: 'count', label: '첨부', readOnly: true })
+    expect(byKey.get('name')).toMatchObject({ label: '화면명', readOnly: false })
+    expect(byKey.get('rowNum')).toMatchObject({ readOnly: true })
+  })
+
+  it('a child list keeps 업무 read-only: it follows the parent', () => {
+    const cols = buildColumns(meta, { type: 'SCREEN_IO', version: 1, statuses: [], fields: [] }, 'SCREEN_IO', null)
+    expect(cols.find((c) => c.key === 'biz')?.readOnly).toBe(true)
+  })
+
+  it('a lateral link type gets one column', () => {
+    const cols = buildColumns(meta, { type: 'ENTITY', version: 1, statuses: [], fields: [] }, 'ENTITY', null)
+    expect(cols.filter((c) => c.key.startsWith('link:ERD_REL')).map((c) => [c.key, c.label])).toEqual([['link:ERD_REL:out', '관계']])
+    expect(keys(cols)).toContain('link:MAPS:out')
+  })
+
+  it('requirements have no 구분 column (OriginLabel is blank for them)', () => {
+    const cols = buildColumns(meta, { type: 'BA_REQ', version: 1, statuses: ['작성중'], fields: [] }, 'BA_REQ', null)
+    expect(keys(cols)).not.toContain('originLabel')
+    expect(cols.filter((c) => c.kind === 'link').map((c) => [c.key, c.label])).toEqual([
+      ['link:REFINES:in', '현업 요구사항'],
+      ['link:REQ_ITEM:out', '반영 항목'],
+    ])
+  })
+})
+
+describe('originLabel mirrors req.link.OriginLabel', () => {
+  it('is blank for requirements', () => {
+    expect(originLabel('REQUIREMENT', 'NEW', 3)).toBe('')
+  })
+  it('is 신규 for NEW items whatever their links', () => {
+    expect(originLabel('DELIVERABLE', 'NEW', 0)).toBe('신규')
+    expect(originLabel('CHILD', 'NEW', 2)).toBe('신규')
+  })
+  it('is 변경 with an incoming REQ_ITEM link and 현행 without', () => {
+    expect(originLabel('DELIVERABLE', 'CURRENT', 1)).toBe('변경')
+    expect(originLabel('DELIVERABLE', 'CURRENT', 0)).toBe('현행')
+  })
+})

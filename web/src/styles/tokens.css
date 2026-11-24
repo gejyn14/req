@@ -23,6 +23,8 @@
   --p1-weak: #fde7da;
   --p2: #7c3aed;
   --p2-weak: #efe6fe;
+  /* A required cell still empty (문서화 미완료). */
+  --req-missing: #fdf1d8;
   --r: 6px;
 
   --font-ui: 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
