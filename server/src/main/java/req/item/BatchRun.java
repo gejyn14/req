@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +15,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.TransactionStatus;
@@ -32,8 +35,14 @@ import req.template.TemplateService;
 
 /**
  * One batch inside its transaction (see {@link ItemService} for the rules and the lock order). Steps run in a fixed
- * order: restores, creates, edits, moves, deletes. Every write goes to the database at once, so the rows held here always
- * match it; cell validation is in {@link Cells}.
+ * order: restores, creates, edits, moves, deletes. Cell validation is in {@link Cells}.
+ *
+ * <p>Creates cost the same per row however large the batch: each list's live codes and last sort key are read once
+ * (the batch holds the list's lock, so they stay right), codes and keys are worked out here, and the new rows are written
+ * in multi-row statements. A create waits in {@link #pending} until then; anything that reads the list from the database
+ * (a position after a given item, a lookup by code) writes the waiting creates first, and so does the end of the step.
+ * The unique code indexes still have the last word: a row they refuse is rejected as DUPLICATE_CODE. Every other write
+ * goes to the database at once, so the rows held here match it.
  */
 final class BatchRun {
 
@@ -41,6 +50,16 @@ final class BatchRun {
     record Deps(ItemRepository repo, TemplateService templates, TemplateContexts lookups, Permissions permissions, CodeGenerator codes,
             ApplicationEventPublisher events) {}
 
+    /** Where a batch's time goes; logged at DEBUG after each batch. */
+    enum Phase { LOCK, RESTORES, CREATES, LIST_READS, INSERTS, EDITS, MOVES, DELETES, HISTORY, READ_BACK }
+
+    /** A create whose row waits to be written, or a rejection queued behind such creates so the order stays as they ran. */
+    private record Pending(int index, ItemRow row, String searchText, List<Rejection> cellErrors, Rejection rejection) {}
+
+    /** Waiting creates are written once there are this many. */
+    static final int INSERT_ROWS = 1_000;
+
+    private static final Logger log = LoggerFactory.getLogger(BatchRun.class);
     static final String NOT_FOUND = "항목을 찾을 수 없습니다.";
     private static final String FORBIDDEN = "권한이 없습니다.";
     private static final Set<ItemType> PARENT_TYPES = parentTypes();
@@ -61,7 +80,15 @@ final class BatchRun {
     private final Set<Long> changed = new LinkedHashSet<>();
     private final Set<Long> deleted = new LinkedHashSet<>();
     private final List<HistoryRow> history = new ArrayList<>();
+    private final List<Long> created = new ArrayList<>();
+    private final Map<String, Set<String>> liveCodes = new HashMap<>(); // per code scope, this batch's creates included
+    private final Map<String, String> lastKeys = new HashMap<>(); // per list (null when empty), this batch's creates included
+    private final List<Pending> pending = new ArrayList<>();
+    private CodeGenerator.Numbering numbering;
     private Optional<Long> defaultBiz;
+    private final long[] spent = new long[Phase.values().length];
+    private Phase phase;
+    private long phaseStart;
 
     BatchRun(Deps d, UserPrincipal u, long projectId, Instant now, TransactionStatus status) {
         this.repo = d.repo();
@@ -72,19 +99,30 @@ final class BatchRun {
         this.projectId = projectId;
         this.now = now;
         this.status = status;
-        this.cells = new Cells(d.repo(), d.templates(), d.lookups(), projectId);
+        this.cells = new Cells(d.repo(), d.templates(), d.lookups(), projectId, this::flush);
     }
 
     BatchResult run(Batch b) {
+        long started = System.nanoTime();
+        enter(Phase.LOCK);
         lock(b);
+        enter(Phase.RESTORES);
         b.restores().forEach(this::restore);
-        List<Long> created = new ArrayList<>();
-        for (int i = 0; i < b.creates().size(); i++) created.add(create(i, b.creates().get(i)));
+        enter(Phase.CREATES);
+        created.addAll(Collections.nCopies(b.creates().size(), null));
+        for (int i = 0; i < b.creates().size(); i++) create(i, b.creates().get(i));
+        flush();
+        numbering.save();
+        enter(Phase.EDITS);
         b.edits().forEach(this::edit);
+        enter(Phase.MOVES);
         b.moves().forEach(this::move);
+        enter(Phase.DELETES);
         b.deletes().forEach(this::delete);
+        enter(Phase.HISTORY);
         repo.insertHistory(batchId, u.id(), now, history);
 
+        enter(Phase.READ_BACK);
         Set<Long> touched = new LinkedHashSet<>(changed);
         touched.addAll(deleted);
         Map<Long, ItemDto> finals = new HashMap<>();
@@ -92,7 +130,30 @@ final class BatchRun {
         BatchResult result = new BatchResult(batchId, changed.stream().map(finals::get).toList(), deleted.stream().map(finals::get).toList(),
                 List.copyOf(rejected), Collections.unmodifiableList(created));
         if (!touched.isEmpty()) publishAfterCommit(new ItemsChangedEvent(projectId, u.id(), result));
+        enter(null);
+        if (log.isDebugEnabled()) log.debug("batch {}: {} creates, {} edits, {} moves, {} deletes, {} restores in {} ms ({})", batchId,
+                b.creates().size(), b.edits().size(), b.moves().size(), b.deletes().size(), b.restores().size(),
+                (System.nanoTime() - started) / 1_000_000, timings());
         return result;
+    }
+
+    /** Charges the time since the last switch to the running phase and starts {@code p} (null: none); the phase it ended. */
+    private Phase enter(Phase p) {
+        long t = System.nanoTime();
+        if (phase != null) spent[phase.ordinal()] += t - phaseStart;
+        Phase was = phase;
+        phase = p;
+        phaseStart = t;
+        return was;
+    }
+
+    /** "LOCK=3 CREATES=120 ..." in ms, the phases that ran. */
+    private String timings() {
+        StringBuilder sb = new StringBuilder();
+        for (Phase p : Phase.values()) {
+            if (spent[p.ordinal()] > 0) sb.append(sb.isEmpty() ? "" : " ").append(p).append('=').append(spent[p.ordinal()] / 1_000_000);
+        }
+        return sb.toString();
     }
 
     private void lock(Batch b) {
@@ -124,7 +185,7 @@ final class BatchRun {
             if (restoring.contains(r.id) || (r.parentId != null && restoring.contains(r.parentId))) addList(lists, r);
         }
         lists.forEach(repo::lockList);
-        codes.lock(projectId, numbered);
+        numbering = codes.lock(projectId, numbered);
     }
 
     private String listKey(ItemType type, Long parentId) {
@@ -152,22 +213,23 @@ final class BatchRun {
         }
     }
 
-    private Long create(int index, NewItem n) {
+    /** Checks one create and queues its row; {@link #flush} writes it and fills in {@link #created}. */
+    private void create(int index, NewItem n) {
         ItemType type = n.type();
         if (type == null) {
             reject(index, null, null, "INVALID_TYPE", "항목 유형이 없습니다.");
-            return null;
+            return;
         }
         ItemRow parent = null;
         if (type.kind() == ItemType.Kind.CHILD) {
             parent = n.parentId() == null ? null : rows.get(n.parentId());
             if (parent == null || parent.deleted() || parent.type != type.parent()) {
                 reject(index, null, null, "INVALID_PARENT", "상위 항목을 찾을 수 없습니다.");
-                return null;
+                return;
             }
         } else if (n.parentId() != null) {
             reject(index, null, null, "INVALID_PARENT", "하위 항목 유형이 아닙니다.");
-            return null;
+            return;
         }
         ItemRow r = new ItemRow();
         r.projectId = projectId;
@@ -185,7 +247,7 @@ final class BatchRun {
                 r.bizId = (Long) cells.value(type, null, FieldAddress.BIZ, Core.BIZ.address, values.get(Core.BIZ.address));
             } catch (FieldValueException e) {
                 reject(index, null, Core.BIZ.address, e.code(), e.getMessage());
-                return null;
+                return;
             }
         } else if (type != ItemType.GOAL) {
             r.bizId = defaultBiz();
@@ -194,21 +256,22 @@ final class BatchRun {
         if (!permissions.canCreate(u, type, r.bizId)) {
             boolean needsBiz = noBiz && (u.role() == Role.BA || u.role() == Role.DEV);
             reject(index, null, null, "FORBIDDEN", needsBiz ? "담당 업무가 없습니다" : FORBIDDEN);
-            return null;
+            return;
         }
         ResolvedTemplate t = cells.template(type, r.bizId);
         if (!t.statuses().isEmpty()) r.status = t.statuses().get(0);
         String code = null;
+        Set<String> taken = liveCodes(type, r.parentId);
         if (Cells.text(values.get(Core.CODE.address)) != null) {
             try {
                 code = (String) cells.value(type, r.bizId, FieldAddress.CODE, Core.CODE.address, values.get(Core.CODE.address));
             } catch (FieldValueException e) {
                 reject(index, null, Core.CODE.address, e.code(), e.getMessage());
-                return null;
+                return;
             }
-            if (repo.codeTaken(projectId, type, r.parentId, code, null)) {
+            if (taken.contains(code)) {
                 reject(index, null, Core.CODE.address, "DUPLICATE_CODE", duplicate(code));
-                return null;
+                return;
             }
         }
         List<Rejection> cellErrors = new ArrayList<>(); // reported only when the row is created
@@ -222,19 +285,49 @@ final class BatchRun {
                 cellErrors.add(new Rejection(index, null, field, e.code(), e.getMessage()));
             }
         }
-        r.code = code != null ? code : codes.next(projectId, type, c -> repo.codeTaken(projectId, type, r.parentId, c, null));
+        r.code = code != null ? code : numbering.next(type, taken::contains);
         r.sortKey = newSortKey(type, r.parentId, n.afterId());
-        Optional<Long> id = repo.insert(r, SearchText.of(r.dto(), t), now);
-        if (id.isEmpty()) {
-            reject(index, null, Core.CODE.address, "DUPLICATE_CODE", duplicate(r.code));
-            return null;
+        taken.add(r.code);
+        pending.add(new Pending(index, r, SearchText.of(r.dto(), t), cellErrors, null));
+        if (pending.size() >= INSERT_ROWS) flush();
+    }
+
+    /**
+     * Writes the waiting creates in their order and settles each: created (its cell errors reported, history recorded), or
+     * DUPLICATE_CODE when a unique index refused the code (another transaction holds it). Queued rejections keep their place.
+     */
+    private void flush() {
+        if (pending.isEmpty()) return;
+        Phase was = enter(Phase.INSERTS);
+        List<Pending> waiting = List.copyOf(pending);
+        pending.clear(); // rejections below go straight to the list
+        List<ItemRow> newRows = new ArrayList<>();
+        List<String> searchTexts = new ArrayList<>();
+        for (Pending p : waiting) {
+            if (p.row() == null) continue;
+            newRows.add(p.row());
+            searchTexts.add(p.searchText());
         }
-        r.id = id.get();
-        rows.put(r.id, r);
-        rejected.addAll(cellErrors);
-        record(r.id, "CREATE", null, null, r.snapshot());
-        changed.add(r.id);
-        return r.id;
+        Iterator<Long> ids = repo.insert(newRows, searchTexts, now).iterator();
+        for (Pending p : waiting) {
+            ItemRow r = p.row();
+            if (r == null) {
+                rejected.add(p.rejection());
+                continue;
+            }
+            Long id = ids.next();
+            if (id == null) {
+                reject(p.index(), null, Core.CODE.address, "DUPLICATE_CODE", duplicate(r.code));
+                continue;
+            }
+            r.id = id;
+            rows.put(r.id, r);
+            created.set(p.index(), r.id);
+            rejected.addAll(p.cellErrors());
+            record(r.id, "CREATE", null, null, r.snapshot());
+            changed.add(r.id);
+        }
+        enter(was);
     }
 
     private void edit(FieldEdit e) {
@@ -392,18 +485,51 @@ final class BatchRun {
         return editable(id, null, deletedOk);
     }
 
-    /** After {@code afterId} (creates sharing it follow each other in batch order), else after the list's last key. */
+    /**
+     * After {@code afterId} (creates sharing it follow each other in batch order), else after the list's last key. A
+     * position after an item is found in the database, with the waiting creates written first.
+     */
     private String newSortKey(ItemType type, Long parentId, Long afterId) {
+        String list = listKey(type, parentId);
+        String last = lastKey(list, type, parentId);
+        String key = null;
         if (afterId != null) {
+            flush();
+            Phase was = enter(Phase.LIST_READS);
             Optional<String> anchor = repo.liveSortKey(projectId, type, parentId, afterId);
             if (anchor.isPresent()) {
                 String lo = lastAfter.getOrDefault(afterId, anchor.get());
-                String key = SortKeys.between(lo, repo.nextSortKey(projectId, type, parentId, lo, 0));
+                key = SortKeys.between(lo, repo.nextSortKey(projectId, type, parentId, lo, 0));
                 lastAfter.put(afterId, key);
-                return key;
             }
+            enter(was);
         }
-        return SortKeys.between(repo.lastSortKey(projectId, type, parentId), null);
+        if (key == null) key = SortKeys.between(last, null);
+        if (last == null || key.compareTo(last) > 0) lastKeys.put(list, key);
+        return key;
+    }
+
+    /** The list's last live sort key, read once; this batch's creates move it on. */
+    private String lastKey(String list, ItemType type, Long parentId) {
+        if (!lastKeys.containsKey(list)) {
+            Phase was = enter(Phase.LIST_READS);
+            lastKeys.put(list, repo.lastSortKey(projectId, type, parentId));
+            enter(was);
+        }
+        return lastKeys.get(list);
+    }
+
+    /** The live codes a create's code must not repeat (see {@link ItemRepository#codeTaken}), read once; creates add theirs. */
+    private Set<String> liveCodes(ItemType type, Long parentId) {
+        String scope = parentId == null ? type.name() : "#" + parentId;
+        Set<String> codes = liveCodes.get(scope);
+        if (codes == null) {
+            Phase was = enter(Phase.LIST_READS);
+            codes = repo.liveCodes(projectId, type, parentId);
+            liveCodes.put(scope, codes);
+            enter(was);
+        }
+        return codes;
     }
 
     private Long defaultBiz() {
@@ -422,7 +548,9 @@ final class BatchRun {
     }
 
     private void reject(Integer createIndex, Long itemId, String field, String code, String message) {
-        rejected.add(new Rejection(createIndex, itemId, field, code, message));
+        Rejection r = new Rejection(createIndex, itemId, field, code, message);
+        if (pending.isEmpty()) rejected.add(r);
+        else pending.add(new Pending(-1, null, null, null, r)); // behind the creates still waiting, as it happened
     }
 
     private void publishAfterCommit(ItemsChangedEvent e) {

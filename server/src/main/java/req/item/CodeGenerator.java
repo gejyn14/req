@@ -1,6 +1,8 @@
 package req.item;
 
 import java.util.Collection;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.function.Predicate;
 import org.springframework.stereotype.Component;
 import req.meta.ItemType;
@@ -15,16 +17,56 @@ class CodeGenerator {
         this.repo = repo;
     }
 
-    /** Locks the counters of the types in name order, so two batches numbering several types never deadlock. */
-    void lock(long projectId, Collection<ItemType> types) {
-        types.stream().map(Enum::name).distinct().sorted().forEach(t -> repo.lockCodeSeq(projectId, ItemType.valueOf(t)));
+    /**
+     * Locks the counters of the types in name order, so two batches numbering several types never deadlock, and gives the
+     * batch's numbering of them.
+     */
+    Numbering lock(long projectId, Collection<ItemType> types) {
+        Numbering n = new Numbering(projectId);
+        types.stream().map(Enum::name).distinct().sorted().forEach(t -> n.counter(ItemType.valueOf(t)));
+        return n;
     }
 
-    /** The next free code; a value someone already typed in by hand is skipped. */
-    String next(long projectId, ItemType type, Predicate<String> taken) {
-        while (true) {
-            String code = type.autoPrefix() + "%04d".formatted(repo.nextCodeValue(projectId, type));
-            if (!taken.test(code)) return code;
+    /**
+     * One batch's automatic codes. The batch holds each counter's row lock from its first use, so the counter is read once,
+     * counted on here and written back by {@link #save}: the same codes one database increment per code would give.
+     */
+    final class Numbering {
+        private final long projectId;
+        private final Map<ItemType, Long> next = new EnumMap<>(ItemType.class);
+        private final Map<ItemType, Long> stored = new EnumMap<>(ItemType.class);
+
+        private Numbering(long projectId) {
+            this.projectId = projectId;
+        }
+
+        /** The next free code; a value someone already typed in by hand is skipped (and used up). */
+        String next(ItemType type, Predicate<String> taken) {
+            long v = counter(type);
+            String code;
+            do {
+                code = type.autoPrefix() + "%04d".formatted(v++);
+            } while (taken.test(code));
+            next.put(type, v);
+            return code;
+        }
+
+        /** Writes back the counters this batch moved on. */
+        void save() {
+            next.forEach((type, v) -> {
+                if (!v.equals(stored.get(type))) repo.setCodeSeq(projectId, type, v);
+                stored.put(type, v);
+            });
+        }
+
+        private long counter(ItemType type) {
+            Long v = next.get(type);
+            if (v == null) {
+                v = repo.lockCodeSeq(projectId, type);
+                next.put(type, v);
+                stored.put(type, v);
+            }
+            return v;
         }
     }
 }

@@ -30,12 +30,15 @@ final class Cells {
     private final Map<String, ResolvedTemplate> resolved = new HashMap<>();
     private final Map<ItemType, CoreContext> contexts = new EnumMap<>(ItemType.class);
     private final Map<String, Object> memo = new HashMap<>();
+    private final Runnable beforeCodeLookup;
 
-    Cells(ItemRepository repo, TemplateService templates, TemplateContexts lookups, long projectId) {
+    /** {@code beforeCodeLookup} runs before an item is looked up by code, so the batch can write the creates it holds back. */
+    Cells(ItemRepository repo, TemplateService templates, TemplateContexts lookups, long projectId, Runnable beforeCodeLookup) {
         this.repo = repo;
         this.templates = templates;
         this.projectId = projectId;
         this.base = lookups.forProject(projectId, List.of());
+        this.beforeCodeLookup = beforeCodeLookup;
     }
 
     ResolvedTemplate template(ItemType type, Long bizId) {
@@ -149,6 +152,7 @@ final class Cells {
         /** Not remembered: an earlier create in the same batch may add the item. */
         @Override
         public Long itemByCode(ItemType type, String code) {
+            beforeCodeLookup.run();
             return base.itemByCode(type, code);
         }
 

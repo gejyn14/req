@@ -8,9 +8,12 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -117,19 +120,18 @@ public class ItemRepository {
         jdbc.sql("select pg_advisory_xact_lock(hashtextextended(?, 0))").param(key).query((rs, n) -> 1).list();
     }
 
-    void lockCodeSeq(long projectId, ItemType type) {
-        jdbc.sql("""
+    /** Locks the type's counter row (created at 1 when missing) until the transaction ends; the value it will hand out next. */
+    long lockCodeSeq(long projectId, ItemType type) {
+        return jdbc.sql("""
                 insert into code_seq (project_id, item_type, next_value) values (?, ?, 1)
                 on conflict (project_id, item_type) do update set next_value = code_seq.next_value returning next_value""")
                 .param(projectId).param(type.name()).query(Long.class).single();
     }
 
-    /** Hands out the type's next counter value (1 first). */
-    long nextCodeValue(long projectId, ItemType type) {
-        return jdbc.sql("""
-                insert into code_seq (project_id, item_type, next_value) values (?, ?, 2)
-                on conflict (project_id, item_type) do update set next_value = code_seq.next_value + 1 returning next_value - 1""")
-                .param(projectId).param(type.name()).query(Long.class).single();
+    /** Stores the value the type's counter hands out next; the caller holds the row's lock ({@link #lockCodeSeq}). */
+    void setCodeSeq(long projectId, ItemType type, long nextValue) {
+        jdbc.sql("update code_seq set next_value = ? where project_id = ? and item_type = ?").param(nextValue).param(projectId)
+                .param(type.name()).update();
     }
 
     // ---- checks
@@ -144,6 +146,15 @@ public class ItemRepository {
         }
         return jdbc.sql("select exists (select 1 from item where parent_id = ? and code = ? and deleted_at is null and id <> ?)")
                 .param(parentId).param(code).param(other).query(Boolean.class).single();
+    }
+
+    /** The codes of the live items {@link #codeTaken} compares with: per type for top-level items, per parent for children. */
+    Set<String> liveCodes(long projectId, ItemType type, Long parentId) {
+        var spec = parentId == null
+                ? jdbc.sql("select code from item where project_id = ? and item_type = ? and parent_id is null and deleted_at is null")
+                        .param(projectId).param(type.name())
+                : jdbc.sql("select code from item where parent_id = ? and deleted_at is null").param(parentId);
+        return new HashSet<>(spec.query(String.class).list());
     }
 
     boolean live(long id) {
@@ -224,20 +235,87 @@ public class ItemRepository {
 
     // ---- writes
 
-    /** The new id, or empty when a live item in the same scope already has the code. */
-    Optional<Long> insert(ItemRow r, String searchText, Instant now) {
-        String conflict = r.parentId == null
-                ? "on conflict (project_id, item_type, code) where parent_id is null and deleted_at is null do nothing"
-                : "on conflict (parent_id, code) where parent_id is not null and deleted_at is null do nothing";
+    /**
+     * Inserts the rows in order, one statement per run of top-level or of child rows (so ids follow the order), and gives
+     * their new ids in the same order: null for a row whose code a live item in its scope already has. No two rows may share
+     * a code in one scope.
+     */
+    List<Long> insert(List<ItemRow> rows, List<String> searchTexts, Instant now) {
+        List<Long> ids = new ArrayList<>(rows.size());
+        int from = 0;
+        while (from < rows.size()) {
+            boolean children = rows.get(from).parentId != null;
+            int to = from + 1;
+            while (to < rows.size() && (rows.get(to).parentId != null) == children) to++;
+            ids.addAll(insertRun(rows.subList(from, to), searchTexts.subList(from, to), now, children));
+            from = to;
+        }
+        return ids;
+    }
+
+    private List<Long> insertRun(List<ItemRow> rows, List<String> searchTexts, Instant now, boolean children) {
+        int n = rows.size();
+        Long[] projects = new Long[n];
+        String[] types = new String[n];
+        String[] codes = new String[n];
+        String[] names = new String[n];
+        Long[] bizs = new Long[n];
+        Long[] systems = new Long[n];
+        String[] origins = new String[n];
+        Long[] owners = new Long[n];
+        String[] statuses = new String[n];
+        Long[] parents = new Long[n];
+        String[] sortKeys = new String[n];
+        String[] fields = new String[n];
+        Long[] creators = new Long[n];
+        for (int i = 0; i < n; i++) {
+            ItemRow r = rows.get(i);
+            projects[i] = r.projectId;
+            types[i] = r.type.name();
+            codes[i] = r.code;
+            names[i] = r.name;
+            bizs[i] = r.bizId;
+            systems[i] = r.systemId;
+            origins[i] = r.origin;
+            owners[i] = r.ownerId;
+            statuses[i] = r.status;
+            parents[i] = r.parentId;
+            sortKeys[i] = r.sortKey;
+            fields[i] = toJson(r.fields);
+            creators[i] = r.createdBy;
+        }
+        String conflict = children
+                ? "on conflict (parent_id, code) where parent_id is not null and deleted_at is null do nothing"
+                : "on conflict (project_id, item_type, code) where parent_id is null and deleted_at is null do nothing";
         OffsetDateTime at = utc(now);
-        return jdbc.sql("""
+        Map<String, Long> inserted = new HashMap<>();
+        jdbc.sql("""
                 insert into item (project_id, item_type, code, name, biz_id, system_id, origin, owner_id, status, parent_id, sort_key, fields,
                   search_text, created_by, created_at, updated_by, updated_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
-                """ + conflict + " returning id")
-                .param(r.projectId).param(r.type.name()).param(r.code).param(r.name).param(bigint(r.bizId)).param(bigint(r.systemId))
-                .param(r.origin).param(bigint(r.ownerId)).param(r.status).param(bigint(r.parentId)).param(r.sortKey).param(toJson(r.fields))
-                .param(searchText).param(r.createdBy).param(at).param(r.createdBy).param(at).query(Long.class).optional();
+                select t.project_id, t.item_type, t.code, t.name, t.biz_id, t.system_id, t.origin, t.owner_id, t.status, t.parent_id,
+                  t.sort_key, t.fields::jsonb, t.search_text, t.created_by, ?, t.created_by, ?
+                from unnest(?::bigint[], ?::text[], ?::text[], ?::text[], ?::bigint[], ?::bigint[], ?::text[], ?::bigint[], ?::text[],
+                  ?::bigint[], ?::text[], ?::text[], ?::text[], ?::bigint[]) with ordinality
+                  as t(project_id, item_type, code, name, biz_id, system_id, origin, owner_id, status, parent_id, sort_key, fields,
+                    search_text, created_by, ord)
+                order by t.ord
+                """ + conflict + " returning id, item_type, parent_id, code")
+                .param(at).param(at).param(projects).param(types).param(codes).param(names).param(bizs).param(systems).param(origins)
+                .param(owners).param(statuses).param(parents).param(sortKeys).param(fields).param(searchTexts.toArray(String[]::new))
+                .param(creators)
+                .query((rs, i) -> {
+                    inserted.put(codeKey(rs.getString("item_type"), (Long) rs.getObject("parent_id", Long.class), rs.getString("code")),
+                            rs.getLong("id"));
+                    return null;
+                }).list();
+        List<Long> ids = new ArrayList<>(n);
+        for (ItemRow r : rows) ids.add(inserted.get(codeKey(r.type.name(), r.parentId, r.code)));
+        return ids;
+    }
+
+    /** A code in its uniqueness scope: the type for top-level items, the parent for children. */
+    private static String codeKey(String type, Long parentId, String code) {
+        return (parentId == null ? type : "#" + parentId) + ":" + code;
     }
 
     /** One core column; the column name comes from the closed {@link FieldAddress.Core} set. */
