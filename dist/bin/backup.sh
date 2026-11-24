@@ -6,10 +6,12 @@
 #
 # 환경 변수
 #   BACKUP_DIR       백업을 둘 폴더 (필수, 가능하면 다른 디스크)
-#   PG_BIN           pg_dump 가 있는 폴더 (없으면 PATH 에서 찾음)
+#   PG_BIN           pg_dump 와 psql 이 있는 폴더 (없으면 PATH 에서 찾음)
 #   PGHOST, PGPORT, PGUSER, PGDATABASE   접속 정보 (기본 localhost, 5432, req, req)
 #   PGPASSFILE       비밀번호 파일 (형식: 호스트:포트:DB:사용자:비밀번호, 권한 600). 비밀번호를 묻지 않습니다.
 #   REQ_STORAGE_DIR  첨부 파일 폴더 (기본: 번들 폴더/data/files, config/application.yml 의 req.storage.dir 과 같아야 함)
+# 첨부 파일 폴더가 맞지 않으면(없거나, imports 폴더가 없거나, DB 에 첨부 파일이 있는데 폴더엔 하나도 없으면) 아무것도
+# 만들거나 지우지 않고 실패합니다. 빈 폴더를 묶고 성공으로 끝나면 14일 뒤에는 좋은 백업이 모두 밀려나기 때문입니다.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 
@@ -17,9 +19,24 @@ cd "$(dirname "$(readlink -f "$0")")/.."
 export PGHOST="${PGHOST:-localhost}" PGPORT="${PGPORT:-5432}" PGUSER="${PGUSER:-req}" PGDATABASE="${PGDATABASE:-req}"
 STORAGE_DIR="${REQ_STORAGE_DIR:-$PWD/data/files}"
 PG_DUMP="${PG_BIN:+$PG_BIN/}pg_dump"
+PSQL="${PG_BIN:+$PG_BIN/}psql"
 KEEP=14
 
-mkdir -p -- "$BACKUP_DIR" "$STORAGE_DIR"
+stop() {
+  echo "백업 중단: $*" >&2
+  echo "REQ_STORAGE_DIR 을 config/application.yml 의 req.storage.dir 과 같은 폴더로 지정하세요. 백업 파일은 하나도 만들거나 지우지 않았습니다." >&2
+  exit 1
+}
+# req 서버는 시작할 때마다 첨부 파일 폴더에 imports 폴더를 만듭니다.
+[[ -d "$STORAGE_DIR" ]] || stop "첨부 파일 폴더 $STORAGE_DIR 가 없습니다."
+[[ -d "$STORAGE_DIR/imports" ]] || stop "$STORAGE_DIR 는 첨부 파일 폴더가 아닙니다 (req 서버가 만드는 imports 폴더가 없습니다)."
+# 첨부 파일은 <폴더>/<2자>/<2자>/<sha256> 에 있습니다. DB 에 있다는데 폴더에 하나도 없으면 다른 폴더입니다.
+blobs="$("$PSQL" --no-password -XAtq -c 'select count(*) from blob_file')"
+if (( blobs > 0 )) && [[ -z "$(find "$STORAGE_DIR" -mindepth 3 -maxdepth 3 -type f -print -quit)" ]]; then
+  stop "데이터베이스에는 첨부 파일이 ${blobs}개 있는데 $STORAGE_DIR 에는 하나도 없습니다."
+fi
+
+mkdir -p -- "$BACKUP_DIR"
 stamp="$(date +%Y%m%d-%H%M)"
 dump="$BACKUP_DIR/req-$stamp.dump"
 files="$BACKUP_DIR/req-$stamp-files.tar.gz"

@@ -94,14 +94,27 @@ abstract class CheckNoExternalUrls : DefaultTask() {
         val url = Regex("""https?://[^\s"'`<>()\\]+""")
         val hits = sortedSetOf<String>()
         root.walkTopDown().filter { it.isFile }.forEach { f ->
-            url.findAll(f.readText()).map { it.value.trimEnd('.', ',', ';', ':') }
-                .filter { it !in allowed.get() }
-                .forEach { hits += "${f.relativeTo(root).invariantSeparatorsPath}: $it" }
+            val text = f.readText()
+            url.findAll(text).filterNot { passes(it, text) }
+                .forEach { hits += "${f.relativeTo(root).invariantSeparatorsPath}: ${it.value}" }
         }
         if (hits.isNotEmpty()) {
             throw GradleException("The web app names URLs outside the allowlist (it must never reach the internet):\n"
                 + hits.joinToString("\n") { "  $it" })
         }
+    }
+
+    /**
+     * An entry with a path passes with sentence punctuation after it (error text ends "…picking-a-router."): what follows
+     * a path cannot change the host. An entry that is only an origin passes only as a whole quoted string, so
+     * `"http://localhost:".concat(port)` or `"http://localhost\x3a…"` does not.
+     */
+    private fun passes(match: MatchResult, text: String): Boolean {
+        val hit = match.value.trimEnd('.', ',', ';', ':')
+        if (hit !in allowed.get()) return false
+        if (!java.net.URI(hit).rawPath.isNullOrEmpty()) return true
+        val quote = text.getOrNull(match.range.first - 1)
+        return hit == match.value && quote in listOf('"', '\'', '`') && text.getOrNull(match.range.last + 1) == quote
     }
 }
 
@@ -110,15 +123,16 @@ val checkNoExternalUrls = tasks.register<CheckNoExternalUrls>("checkNoExternalUr
     description = "Scans web/dist for http(s) URLs that are not on the allowlist."
     dependsOn(":server:webBuild")
     dir = layout.projectDirectory.dir("web/dist")
-    // A hit passes only when it is exactly one of these (sentence punctuation after it aside), so a longer URL on the
-    // same host still fails. Each one beyond the three XML namespaces was read in the bundle and is never requested.
+    // A hit passes only when it is exactly one of these (sentence punctuation after a path aside, see passes), so a longer
+    // URL on the same host still fails. Each one beyond the three XML namespaces was read in the bundle and is never requested.
     allowed = setOf(
         "http://www.w3.org/2000/svg",
         "http://www.w3.org/1999/xlink",
         "http://www.w3.org/XML/1998/namespace",
         // react-dom: the MathML namespace name, compared and passed to createElementNS like the SVG one
         "http://www.w3.org/1998/Math/MathML",
-        // react-router: the base new URL() parses against when there is no window; in a browser the page's origin replaces it
+        // react-router: the base new URL() parses against when there is no window; in a browser the page's origin replaces
+        // it. Only the whole quoted literal "http://localhost" passes.
         "http://localhost",
         // react, react-dom: the link inside minified error messages ("Minified React error #…; visit …")
         "https://react.dev/errors/",

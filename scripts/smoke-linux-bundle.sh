@@ -6,10 +6,15 @@
 #   2. Starts postgres:16 and the bundle (in debian:bookworm-slim, amd64, through a symlink to bin/req.sh) in the pod
 #      req-smoke, which has no network.
 #   3. Waits for port 8080 and prints UP from /actuator/health, fetched by the bundled java (Health).
-#   4. Through the bundled java (Smoke): the TLS proxy headers are honoured (Secure session cookie, /ws accepted
-#      from the proxied origin, refused otherwise) and an attachment upload is stored.
-#   5. Runs bin/backup.sh in the postgres container (it has pg_dump and bash) against 16 older backups and checks the
-#      dump with pg_restore --list, the stored file in the files archive, and that 14 of each are kept, newest first.
+#   4. Through the bundled java (Smoke): the TLS proxy headers are honoured from the proxy (Secure session cookie, /ws
+#      accepted from the proxied origin, refused otherwise) and an attachment upload is stored. The proxy is 127.0.0.1,
+#      the address the shipped server.tomcat.remoteip.internal-proxies names; [::1] stands for any other LAN machine,
+#      whose X-Forwarded-* must change nothing. A forged X-Forwarded-For is checked against the audit log.
+#   5. Runs bin/backup.sh in the postgres container (it has pg_dump, psql and bash) against 16 older backups and checks
+#      the dump with pg_restore --list, the stored file in the files archive, and that 14 of each are kept, newest first.
+#   6. Runs bin/backup.sh with REQ_STORAGE_DIR at a missing folder and at a folder with no attachment files: each must
+#      fail and leave the backups exactly as they were.
+# Checks after step 3 do not stop the run; it fails at the end listing every one that did not hold.
 # The pod is always removed at the end; no other container is touched.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -41,6 +46,12 @@ fail() {
   podman logs --tail 60 "$POD-app" >&2 2>/dev/null || true
   exit 1
 }
+failures=()
+check() { # check <what> <command...>: notes a check that does not hold and goes on
+  local what=$1
+  shift
+  if "$@"; then echo "ok: $what"; else echo "NOT OK: $what" >&2; failures+=("$what"); fi
+}
 
 echo "== unpack ${bundles[0]}"
 tar -xzf "${bundles[0]}" -C "$work"
@@ -66,7 +77,8 @@ EOF
 
 cat > "$smoke/Smoke.java" <<'EOF'
 // Talks to the bundle as the company's TLS proxy would (X-Forwarded-*), with the cookies kept by hand: Java's cookie
-// store would not send a Secure cookie over plain http.
+// store would not send a Secure cookie over plain http. The proxy reaches the server from 127.0.0.1, which the shipped
+// internal-proxies names; a client on [::1] is any other machine, sending the same headers.
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -83,33 +95,78 @@ import java.util.concurrent.CompletionException;
 import java.util.regex.Pattern;
 
 public class Smoke {
-static final String BASE = "http://127.0.0.1:8080";
+static final String FROM_PROXY = "http://127.0.0.1:8080", ELSEWHERE = "http://[::1]:8080";
 static final Map<String, String> PROXY = Map.of("X-Forwarded-Proto", "https", "X-Forwarded-Host", "req.example", "X-Forwarded-Port", "443");
 static final HttpClient HTTP = HttpClient.newHttpClient();
-static final Map<String, String> cookies = new LinkedHashMap<>();
-static String lastSessionCookie = "";
 
-static HttpResponse<String> send(String method, String path, HttpRequest.BodyPublisher body, String type) throws Exception {
-    var b = HttpRequest.newBuilder(URI.create(BASE + path)).method(method, body).header("Content-Type", type);
-    PROXY.forEach(b::header);
-    if (!cookies.isEmpty()) b.header("Cookie", cookieHeader());
-    if (cookies.containsKey("XSRF-TOKEN")) b.header("X-XSRF-TOKEN", cookies.get("XSRF-TOKEN"));
-    var res = HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString());
-    for (String c : res.headers().allValues("Set-Cookie")) {
-        String pair = c.split(";", 2)[0];
-        cookies.put(pair.substring(0, pair.indexOf('=')), pair.substring(pair.indexOf('=') + 1));
-        if (pair.startsWith("JSESSIONID=")) lastSessionCookie = c;
+/** One browser: where it reaches the server, the headers on every request, its cookies. */
+static final class Client {
+    final String base;
+    final Map<String, String> headers;
+    final Map<String, String> cookies = new LinkedHashMap<>();
+    String sessionCookie = "";
+
+    Client(String base, Map<String, String> headers) {
+        this.base = base;
+        this.headers = headers;
     }
-    if (res.statusCode() != 200) throw new IllegalStateException(method + " " + path + " -> " + res.statusCode() + " " + res.body());
-    return res;
+
+    HttpResponse<String> call(String method, String path, HttpRequest.BodyPublisher body, String type) throws Exception {
+        var b = HttpRequest.newBuilder(URI.create(base + path)).method(method, body).header("Content-Type", type);
+        if (!method.equals("GET")) b.header("Origin", "https://req.example"); // as the browser sends it on a write
+        headers.forEach(b::header);
+        if (!cookies.isEmpty()) b.header("Cookie", cookieHeader());
+        if (cookies.containsKey("XSRF-TOKEN")) b.header("X-XSRF-TOKEN", cookies.get("XSRF-TOKEN"));
+        var res = HTTP.send(b.build(), HttpResponse.BodyHandlers.ofString());
+        for (String c : res.headers().allValues("Set-Cookie")) {
+            String pair = c.split(";", 2)[0];
+            cookies.put(pair.substring(0, pair.indexOf('=')), pair.substring(pair.indexOf('=') + 1));
+            if (pair.startsWith("JSESSIONID=")) sessionCookie = c;
+        }
+        return res;
+    }
+
+    HttpResponse<String> send(String method, String path, HttpRequest.BodyPublisher body, String type) throws Exception {
+        var res = call(method, path, body, type);
+        if (res.statusCode() != 200) throw new IllegalStateException(method + " " + path + " -> " + res.statusCode() + " " + res.body());
+        return res;
+    }
+
+    HttpResponse<String> json(String method, String path, String body) throws Exception {
+        return send(method, path, HttpRequest.BodyPublishers.ofString(body), "application/json");
+    }
+
+    /** A login as {@code login} with a wrong password: the server audits it with the client IP it believes. */
+    int failLogin(String login) throws Exception {
+        json("GET", "/actuator/health", ""); // the XSRF-TOKEN cookie
+        return call("POST", "/api/auth/login", HttpRequest.BodyPublishers.ofString(credentials(login, "wrong")), "application/json").statusCode();
+    }
+
+    String cookieHeader() {
+        return String.join("; ", cookies.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toList());
+    }
+
+    int handshake(String origin, boolean withHeaders) {
+        var b = HTTP.newWebSocketBuilder().header("Cookie", cookieHeader()).header("Origin", origin);
+        if (withHeaders) headers.forEach(b::header);
+        try {
+            b.buildAsync(URI.create(base.replaceFirst("^http", "ws") + "/ws"), new WebSocket.Listener() {}).join().abort();
+            return 101;
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof WebSocketHandshakeException h) return h.getResponse().statusCode();
+            throw e;
+        }
+    }
 }
 
-static HttpResponse<String> json(String method, String path, String body) throws Exception {
-    return send(method, path, HttpRequest.BodyPublishers.ofString(body), "application/json");
+static String credentials(String login, String password) {
+    return "{\"login\":\"" + login + "\",\"password\":\"" + password + "\"}";
 }
 
-static String cookieHeader() {
-    return String.join("; ", cookies.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toList());
+static Map<String, String> with(Map<String, String> headers, String name, String value) {
+    var all = new LinkedHashMap<>(headers);
+    all.put(name, value);
+    return all;
 }
 
 static String first(String regex, String text) {
@@ -118,26 +175,15 @@ static String first(String regex, String text) {
     return m.group(1);
 }
 
-static int handshake(String origin, boolean proxied) {
-    var b = HTTP.newWebSocketBuilder().header("Cookie", cookieHeader()).header("Origin", origin);
-    if (proxied) PROXY.forEach(b::header);
-    try {
-        b.buildAsync(URI.create("ws://127.0.0.1:8080/ws"), new WebSocket.Listener() {}).join().abort();
-        return 101;
-    } catch (CompletionException e) {
-        if (e.getCause() instanceof WebSocketHandshakeException h) return h.getResponse().statusCode();
-        throw e;
-    }
-}
-
 public static void main(String[] args) throws Exception {
     String adminPw = args[0], newPw = args[0] + "x9";
-    json("GET", "/actuator/health", "");
-    json("POST", "/api/auth/login", "{\"login\":\"admin\",\"password\":\"" + adminPw + "\"}");
-    System.out.println("session cookie Secure behind the proxy: " + lastSessionCookie.contains("Secure"));
-    json("POST", "/api/auth/password", "{\"current\":\"" + adminPw + "\",\"next\":\"" + newPw + "\"}");
-    String project = first("\"id\":(\\d+)", json("GET", "/api/projects", "").body());
-    String item = first("\"createdIds\":\\[(\\d+)", json("POST", "/api/projects/" + project + "/batch",
+    var proxy = new Client(FROM_PROXY, PROXY);
+    proxy.json("GET", "/actuator/health", "");
+    proxy.json("POST", "/api/auth/login", credentials("admin", adminPw));
+    System.out.println("session cookie Secure behind the proxy: " + proxy.sessionCookie.contains("Secure"));
+    proxy.json("POST", "/api/auth/password", "{\"current\":\"" + adminPw + "\",\"next\":\"" + newPw + "\"}");
+    String project = first("\"id\":(\\d+)", proxy.json("GET", "/api/projects", "").body());
+    String item = first("\"createdIds\":\\[(\\d+)", proxy.json("POST", "/api/projects/" + project + "/batch",
             "{\"creates\":[{\"type\":\"SCREEN\",\"values\":{\"name\":\"smoke\"}}]}").body());
 
     byte[] file = ("smoke attachment " + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
@@ -147,13 +193,27 @@ public static void main(String[] args) throws Exception {
             + "Content-Type: text/plain\r\n\r\n").getBytes(StandardCharsets.UTF_8));
     part.writeBytes(file);
     part.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-    send("POST", "/api/items/" + item + "/attachments", HttpRequest.BodyPublishers.ofByteArray(part.toByteArray()),
+    proxy.send("POST", "/api/items/" + item + "/attachments", HttpRequest.BodyPublishers.ofByteArray(part.toByteArray()),
             "multipart/form-data; boundary=" + boundary);
     System.out.println("uploaded blob: " + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(file)));
 
-    System.out.println("ws https://req.example through the proxy: " + handshake("https://req.example", true));
-    System.out.println("ws https://req.example without proxy headers: " + handshake("https://req.example", false));
-    System.out.println("ws https://evil.example through the proxy: " + handshake("https://evil.example", true));
+    System.out.println("ws https://req.example through the proxy: " + proxy.handshake("https://req.example", true));
+    System.out.println("ws https://req.example without proxy headers: " + proxy.handshake("https://req.example", false));
+    System.out.println("ws https://evil.example through the proxy: " + proxy.handshake("https://evil.example", true));
+
+    // The same headers from a machine internal-proxies does not name are ignored, as they are from a proxy left out of it.
+    var elsewhere = new Client(ELSEWHERE, PROXY);
+    elsewhere.json("GET", "/actuator/health", "");
+    elsewhere.json("POST", "/api/auth/login", credentials("admin", newPw));
+    System.out.println("session cookie Secure from elsewhere: " + elsewhere.sessionCookie.contains("Secure"));
+    System.out.println("ws https://req.example from elsewhere: " + elsewhere.handshake("https://req.example", true));
+
+    // A forged X-Forwarded-For: through a proxy that appends the real client (nginx's $proxy_add_x_forwarded_for), and
+    // straight from another machine. The shell reads back the IP each failed login was audited with.
+    System.out.println("forged login through the proxy: "
+            + new Client(FROM_PROXY, with(PROXY, "X-Forwarded-For", "203.0.113.66, 10.20.30.40")).failLogin("xff-proxy"));
+    System.out.println("forged login from elsewhere: "
+            + new Client(ELSEWHERE, with(PROXY, "X-Forwarded-For", "203.0.113.66")).failLogin("xff-elsewhere"));
 }
 }
 EOF
@@ -186,14 +246,22 @@ echo "port 8080 open after $(( $(date +%s) - started ))s"
 status="$(podman exec "$POD-app" /req/runtime/bin/java -cp /smoke Health)"
 echo "$status"
 [[ "$status" == UP ]] || fail "health is '$status', not UP"
+check "the server made data/files/imports at start (the backup scripts look for it)" test -d "$app/data/files/imports"
 
-echo "== TLS proxy headers and an upload"
+echo "== TLS proxy headers, a forged X-Forwarded-For, an upload (internal-proxies: $(sed -n 's/^ *internal-proxies: *//p' "$cfg"))"
 out="$(podman exec "$POD-app" /req/runtime/bin/java -cp /smoke Smoke "$ADMIN_PW")" || fail "Smoke: $out"
 echo "$out"
-grep -qx 'session cookie Secure behind the proxy: true' <<<"$out" || fail "the session cookie is not Secure behind the proxy"
-grep -qx 'ws https://req.example through the proxy: 101' <<<"$out" || fail "/ws refused the proxied origin"
-grep -qx 'ws https://req.example without proxy headers: 403' <<<"$out" || fail "/ws took https://req.example without proxy headers"
-grep -qx 'ws https://evil.example through the proxy: 403' <<<"$out" || fail "/ws took a foreign origin"
+said() { grep -qxF "$1" <<<"$out"; }
+check "the session cookie is Secure behind the proxy" said 'session cookie Secure behind the proxy: true'
+check "/ws takes the proxied origin" said 'ws https://req.example through the proxy: 101'
+check "/ws refuses https://req.example without proxy headers" said 'ws https://req.example without proxy headers: 403'
+check "/ws refuses a foreign origin" said 'ws https://evil.example through the proxy: 403'
+check "proxy headers from elsewhere do not make the session cookie Secure" said 'session cookie Secure from elsewhere: false'
+check "proxy headers from elsewhere do not open /ws for https://req.example" said 'ws https://req.example from elsewhere: 403'
+audited="$(podman exec "$POD-db" psql -U req -d req -XAt -c "select login || ' ' || ip from audit_log where action = 'LOGIN_FAIL' and login like 'xff-%' order by id")"
+echo "audit_log LOGIN_FAIL rows: $(tr '\n' ',' <<<"$audited")"
+check "through the proxy, the audit log has the client the proxy saw, not the forged X-Forwarded-For" grep -qxF 'xff-proxy 10.20.30.40' <<<"$audited"
+check "from elsewhere, the audit log has the real address, not the forged X-Forwarded-For" grep -qxF 'xff-elsewhere 0:0:0:0:0:0:0:1' <<<"$audited"
 blob="$(sed -n 's/^uploaded blob: //p' <<<"$out")"
 [[ -f "$app/data/files/${blob:0:2}/${blob:2:2}/$blob" ]] || fail "the upload is not in data/files"
 [[ -d "$app/data/tmp" ]] || fail "data/tmp (spring.servlet.multipart.location) was not made"
@@ -204,9 +272,12 @@ for d in $(seq -w 1 16); do
 done
 touch -t 202501010000 "$backup/req-before-upgrade.dump" # a hand-made backup: not ours to delete
 touch "$app/data/files/.upload-inflight.tmp"             # an upload being received: left out of the archive
-podman exec -w /tmp -e BACKUP_DIR=/backup -e PG_BIN=/usr/lib/postgresql/16/bin -e PGHOST=127.0.0.1 -e PGUSER=req \
-  -e PGDATABASE=req -e PGPASSFILE=/smoke/pgpass "$POD-db" \
-  bash -c 'ln -sf /req/bin/backup.sh /usr/local/bin/req-backup && req-backup' || fail "backup.sh failed"
+backup_sh() { # backup_sh [NAME=value]: bin/backup.sh as cron would run it, through a symlink, from /tmp
+  podman exec -w /tmp -e BACKUP_DIR=/backup -e PG_BIN=/usr/lib/postgresql/16/bin -e PGHOST=127.0.0.1 -e PGUSER=req \
+    -e PGDATABASE=req -e PGPASSFILE=/smoke/pgpass -e "${1:-REQ_SMOKE=1}" "$POD-db" \
+    bash -c 'ln -sf /req/bin/backup.sh /usr/local/bin/req-backup && req-backup'
+}
+backup_sh || fail "backup.sh failed"
 podman exec -e BLOB="$blob" "$POD-db" bash -c '
   set -euo pipefail
   cd /backup
@@ -227,4 +298,21 @@ podman exec -e BLOB="$blob" "$POD-db" bash -c '
   echo "oldest 3 of 16 earlier backups removed, newest kept, req-before-upgrade.dump untouched"
 ' || fail "backup checks"
 
+echo "== bin/backup.sh with REQ_STORAGE_DIR at the wrong folder"
+# stale: what a server once started on the default folder leaves there after req.storage.dir moved: imports/, no files
+mkdir -p "$app/data/stale/imports"
+snapshot() { podman exec "$POD-db" find /backup -type f -printf '%P %s %T@\n' | LC_ALL=C sort; }
+before="$(snapshot)"
+for dir in /req/data/missing /req/data/stale; do
+  msg="$(backup_sh REQ_STORAGE_DIR="$dir" 2>&1)" && rc=0 || rc=$?
+  echo "REQ_STORAGE_DIR=$dir: exit $rc: $msg"
+  check "backup.sh fails for REQ_STORAGE_DIR=$dir" test "$rc" -ne 0
+  check "backup.sh says why for REQ_STORAGE_DIR=$dir" grep -q '백업 중단' <<<"$msg"
+  check "the 14 backups of each kind are untouched after REQ_STORAGE_DIR=$dir" test "$(snapshot)" == "$before"
+done
+
+if (( ${#failures[@]} )); then
+  printf 'NOT OK: %s\n' "${failures[@]}" >&2
+  fail "${#failures[@]} checks did not hold"
+fi
 echo "SMOKE OK"

@@ -17,7 +17,7 @@ req/
 ```
 
 - 서버 메모리는 8GB 이상을 권합니다 (기본 `-Xmx4g`, `config/jvm.options`).
-- 디스크는 첨부 파일이 쌓일 만큼 둡니다. `data/` 를 큰 디스크에 두려면 `req.storage.dir` 와 `spring.servlet.multipart.location` 을 그 디스크의 경로로 바꿉니다 (4장).
+- 디스크는 첨부 파일이 쌓일 만큼 둡니다. `data/` 를 큰 디스크에 두려면 `req.storage.dir` 와 `spring.servlet.multipart.location` 을 그 디스크의 경로로 바꾸고 (4장), 백업 예약의 `REQ_STORAGE_DIR` 도 `req.storage.dir` 과 같은 경로로 바꿉니다 (7장).
 - Linux 는 `/opt` 아래에, Windows 는 `C:\` 아래에 풀면 이 문서의 예와 같아집니다.
   - Linux: `sudo tar -xzf req-<버전>-linux-x64.tar.gz -C /opt` 로 풀면 `/opt/req` 가 됩니다.
   - Windows: zip 을 `C:\` 에 풀면 `C:\req` 가 됩니다. 탐색기의 "압축 풀기" 나 `tar.exe -xf req-<버전>-windows-x64.zip -C C:\` 를 씁니다.
@@ -94,12 +94,13 @@ SELECT datname, pg_encoding_to_char(encoding), datcollate, datctype FROM pg_data
 
 ## 4. 설정 (`config/application.yml`)
 
-파일 안의 한글 설명을 따라 고칩니다. 반드시 바꿀 것은 둘입니다.
+파일 안의 한글 설명을 따라 고칩니다. 반드시 바꿀 것은 셋입니다.
 
 | 키 | 값 |
 | --- | --- |
 | `spring.datasource.password` | 3장에서 정한 DB 비밀번호 (`CHANGE_ME` 를 바꿈) |
 | `req.bootstrap.admin-password` | 첫 관리자 `admin` 의 비밀번호 (`CHANGE_ME` 를 바꿈) |
+| `server.tomcat.remoteip.internal-proxies` | 사내 TLS 프록시의 IP 를 정규식으로. 예: `10\.1\.2\.3`, 둘이면 `10\.1\.2\.3\|10\.1\.2\.4`. 기본값 `127\.0\.0\.1` 은 프록시가 이 서버 안에 있을 때만 맞습니다 (6장) |
 
 `req.bootstrap.admin-password` 는 이렇게 쓰입니다.
 - 사용자가 하나도 없는 빈 데이터베이스로 처음 시작할 때만 쓰입니다. 이때 관리자 `admin` 을 이 비밀번호로 만듭니다.
@@ -196,11 +197,13 @@ Start-ScheduledTask -TaskName 'req'
 
 - `-ExecutionTimeLimit 0` 이 중요합니다. 기본값으로는 작업 스케줄러가 3일 뒤 서버를 끕니다.
 - 중지: `Stop-ScheduledTask -TaskName 'req'`
-- 프록시가 다른 서버에 있으면 방화벽에서 8080 을 엽니다.
+- 프록시가 다른 서버에 있으면 방화벽에서 8080 을 **프록시에게만** 엽니다. 사용자 PC 가 8080 에 바로 붙으면 프록시를 건너뜁니다 (6장).
 
   ```powershell
-  New-NetFirewallRule -DisplayName 'req' -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow
+  New-NetFirewallRule -DisplayName 'req' -Direction Inbound -Protocol TCP -LocalPort 8080 -RemoteAddress 10.1.2.3 -Action Allow
   ```
+
+  `10.1.2.3` 은 프록시의 IP 로 바꿉니다. 프록시가 둘이면 `-RemoteAddress 10.1.2.3,10.1.2.4` 입니다.
 
 ## 6. 사내 TLS 프록시
 
@@ -208,12 +211,26 @@ Start-ScheduledTask -TaskName 'req'
 
 1. **요청 본문 한도**를 `req.attachments.max-size`(200MB) 이상으로 둡니다. nginx 라면 `client_max_body_size` 입니다. 작으면 큰 첨부 파일이 프록시에서 413 으로 끊깁니다.
 2. **`/ws` 의 WebSocket 업그레이드**를 넘깁니다. 실시간 동기화가 이 길을 씁니다.
-3. **X-Forwarded-Proto, -Host, -Port 를 붙입니다.** 서버는 이것으로 브라우저가 부른 주소를 압니다 (`server.forward-headers-strategy: native`). WebSocket 의 같은 출처 확인과 세션 쿠키의 Secure 표시가 여기에 달려 있습니다. 빠지면 실시간 동기화 연결이 403 으로 거절됩니다.
+3. **X-Forwarded-Proto, -Host, -Port, -For 를 붙입니다.** 서버는 이것으로 브라우저가 부른 주소와 사용자 PC 의 IP 를 압니다 (`server.forward-headers-strategy: native`). WebSocket 의 같은 출처 확인, 세션 쿠키의 Secure 표시, 감사 로그의 접속 IP 가 여기에 달려 있습니다. X-Forwarded-For 는 브라우저가 보낸 값을 버리고 `$remote_addr` 로 바꿔 씁니다. nginx 의 `$proxy_add_x_forwarded_for` 는 브라우저가 보낸 값 뒤에 덧붙이므로, 사용자가 꾸민 IP 가 그대로 남습니다.
 
-서버는 사설 대역(10.x, 172.16~31.x, 192.168.x, 127.x 등)에서 온 X-Forwarded-* 만 믿습니다.
-- 프록시 주소가 이 대역 밖이면 `server.tomcat.remoteip.internal-proxies` 에 프록시 IP 를 정규식으로 적어야 합니다.
-- 사용자가 감사 로그의 접속 IP 를 꾸미지 못하게 하려면 대역 안이라도 프록시 IP 만 적습니다.
-- 예와 주석은 `config/application.yml` 에 있습니다.
+서버는 `server.tomcat.remoteip.internal-proxies` 에 적은 주소(4장의 반드시 바꿀 값)에서 온 X-Forwarded-* 만 믿습니다.
+- 프록시의 IP 만 적습니다. 사용자 PC 가 있는 대역을 적으면 누구나 감사 로그의 접속 IP 를 꾸밀 수 있습니다.
+- 기본값 `127\.0\.0\.1` 은 프록시가 이 서버 안에 있을 때만 맞습니다.
+- 다른 서버의 프록시를 적지 않으면 서버가 프록시의 머리글을 모두 무시합니다. 로그인과 화면은 되지만 다음이 보입니다.
+  - 실시간 동기화가 붙지 않습니다. 다른 사람의 변경이 새로고침해야 보이고, 브라우저 개발자 도구에는 `/ws` 가 403 으로 남습니다.
+  - 세션 쿠키에 Secure 가 붙지 않습니다.
+  - 감사 로그의 접속 IP 가 모두 프록시의 IP 입니다.
+- 프록시를 건너뛰지 못하게 방화벽에서 8080 을 프록시에게만 엽니다. Windows 는 5장의 규칙입니다. Linux 는 다음과 같습니다.
+
+  ```bash
+  # firewalld (RHEL, Rocky)
+  sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.1.2.3" port port="8080" protocol="tcp" accept'
+  sudo firewall-cmd --reload
+  # ufw (Ubuntu)
+  sudo ufw allow from 10.1.2.3 to any port 8080 proto tcp
+  ```
+
+  `10.1.2.3` 은 프록시의 IP 로 바꿉니다. 8080 을 모두에게 여는 규칙(`--add-port=8080/tcp`, `ufw allow 8080`)이 있으면 지웁니다.
 
 nginx 예:
 
@@ -232,7 +249,7 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-Host  $host;
         proxy_set_header X-Forwarded-Port  $server_port;
-        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For   $remote_addr;    # 덧붙이지 않고 바꿔 씁니다
     }
 
     location /ws {
@@ -244,7 +261,7 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-Host  $host;
         proxy_set_header X-Forwarded-Port  $server_port;
-        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For   $remote_addr;    # 덧붙이지 않고 바꿔 씁니다
         # 가만히 있는 탭의 연결은 오래 조용합니다(세션은 30분). nginx 기본 60초로는 계속 끊었다 다시 붙습니다.
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
@@ -274,10 +291,17 @@ server {
 | 변수 | 뜻 | 기본값 |
 | --- | --- | --- |
 | `BACKUP_DIR` | 백업 폴더 (필수) | 없음 |
-| `PG_BIN` | `pg_dump` 가 있는 폴더 | PATH 에서 찾음 |
+| `PG_BIN` | `pg_dump` 와 `psql` 이 있는 폴더 | PATH 에서 찾음 |
 | `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE` | DB 접속 정보 | `localhost`, `5432`, `req`, `req` |
 | `PGPASSFILE` | 비밀번호 파일. 한 줄 `호스트:포트:DB:사용자:비밀번호`. 비밀번호를 묻지 않습니다 | PostgreSQL 기본 위치 |
 | `REQ_STORAGE_DIR` | 첨부 파일 폴더. `req.storage.dir` 과 같아야 합니다 | 번들 폴더의 `data/files` |
+
+`REQ_STORAGE_DIR` 이 첨부 파일 폴더가 아니면 백업은 아무것도 만들거나 지우지 않고 실패합니다. 빈 폴더를 묶고 성공으로 끝나면 14일 뒤에는 좋은 첨부 파일 백업이 모두 밀려나기 때문입니다. 다음 셋 가운데 하나면 첨부 파일 폴더가 아니라고 봅니다.
+- 폴더가 없습니다.
+- 폴더에 `imports` 폴더가 없습니다. req 서버는 시작할 때마다 첨부 파일 폴더에 `imports` 를 만듭니다.
+- 데이터베이스에는 첨부 파일이 있는데 폴더에는 하나도 없습니다.
+
+이때 `backup.log` 에는 `백업 중단:` (Windows 는 `Backup stopped:`) 으로 시작하는 줄이 남습니다. `req.storage.dir` 을 옮겼다면 예약 작업의 `REQ_STORAGE_DIR` 도 함께 바꿉니다.
 
 예약 시각은 **02:00** 을 권합니다. 03:00 에는 서버가 더는 쓰이지 않는 첨부 파일을 지우니 그 시각은 피합니다.
 
@@ -289,13 +313,14 @@ sudo -u req crontab -e
 ```
 
 ```
-0 2 * * * BACKUP_DIR=/backup/req PG_BIN=/usr/pgsql-16/bin PGPASSFILE=/opt/req/config/.pgpass /opt/req/bin/backup.sh >> /opt/req/logs/backup.log 2>&1
+0 2 * * * BACKUP_DIR=/backup/req REQ_STORAGE_DIR=/opt/req/data/files PG_BIN=/usr/pgsql-16/bin PGPASSFILE=/opt/req/config/.pgpass /opt/req/bin/backup.sh >> /opt/req/logs/backup.log 2>&1
 ```
 
-`/backup/req` 는 `req` 사용자가 쓸 수 있어야 합니다. 한 번 손으로 실행해 확인합니다.
+- `REQ_STORAGE_DIR` 은 `req.storage.dir` 과 같은 폴더입니다. 옮기지 않았다면 `/opt/req/data/files` 입니다.
+- `/backup/req` 는 `req` 사용자가 쓸 수 있어야 합니다. 한 번 손으로 실행해 확인합니다.
 
 ```bash
-sudo -u req env BACKUP_DIR=/backup/req PG_BIN=/usr/pgsql-16/bin PGPASSFILE=/opt/req/config/.pgpass /opt/req/bin/backup.sh
+sudo -u req env BACKUP_DIR=/backup/req REQ_STORAGE_DIR=/opt/req/data/files PG_BIN=/usr/pgsql-16/bin PGPASSFILE=/opt/req/config/.pgpass /opt/req/bin/backup.sh
 ```
 
 ### Windows: 작업 스케줄러
@@ -308,10 +333,13 @@ sudo -u req env BACKUP_DIR=/backup/req PG_BIN=/usr/pgsql-16/bin PGPASSFILE=/opt/
    ```bat
    @echo off
    set "BACKUP_DIR=D:\backup\req"
+   set "REQ_STORAGE_DIR=C:\req\data\files"
    set "PG_BIN=C:\Program Files\PostgreSQL\16\bin"
    set "PGPASSFILE=C:\req\config\pgpass.conf"
    call C:\req\bin\backup.cmd >> C:\req\logs\backup.log 2>&1
    ```
+
+   `REQ_STORAGE_DIR` 은 `req.storage.dir` 과 같은 폴더입니다. 옮기지 않았다면 `C:\req\data\files` 입니다. 이 파일에는 한글을 적지 않습니다 (cmd.exe 가 UTF-8 로 읽지 않습니다).
 
 3. 관리자 PowerShell 에서 매일 02:00 작업을 만듭니다.
 
@@ -384,3 +412,5 @@ sudo -u req env BACKUP_DIR=/backup/req PG_BIN=/usr/pgsql-16/bin PGPASSFILE=/opt/
   - DB 접속 오류: `spring.datasource.*` 와 `pg_hba.conf`
 - **큰 첨부 파일만 실패 (413)**: 프록시의 요청 본문 한도를 봅니다 (6장).
 - **실시간 동기화가 계속 끊김, 또는 `/ws` 가 403**: 프록시의 WebSocket 업그레이드와 X-Forwarded-* 머리글, `internal-proxies` 를 봅니다 (6장).
+- **감사 로그의 접속 IP 가 모두 프록시의 IP**: `server.tomcat.remoteip.internal-proxies` 에 프록시 IP 를 적었는지 봅니다 (4장, 6장).
+- **백업이 `백업 중단:` (Windows 는 `Backup stopped:`) 으로 실패**: `REQ_STORAGE_DIR` 이 `req.storage.dir` 과 같은 폴더인지 봅니다 (7장).

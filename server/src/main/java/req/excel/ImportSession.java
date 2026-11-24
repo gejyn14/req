@@ -45,8 +45,12 @@ class ImportSession {
     private final Map<UUID, Stored> open = new ConcurrentHashMap<>();
     private final Set<UUID> committing = ConcurrentHashMap.newKeySet();
 
-    ImportSession(@Value("${req.storage.dir:./data/files}") String storageDir, Clock clock) {
-        this.dir = Path.of(storageDir).toAbsolutePath().normalize().resolve("imports");
+    /**
+     * Makes {@code imports/} (and so {@code req.storage.dir}) at start: the backup scripts take it as the sign that a
+     * folder is the attachment folder, and a storage path the server cannot write fails the start, not the first upload.
+     */
+    ImportSession(@Value("${req.storage.dir:./data/files}") String storageDir, Clock clock) throws IOException {
+        this.dir = Files.createDirectories(Path.of(storageDir).toAbsolutePath().normalize().resolve("imports"));
         this.clock = clock;
     }
 
