@@ -1,0 +1,25 @@
+spring:
+  application:
+    name: req
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${REQ_DB_URL:jdbc:postgresql://localhost:5432/req}
+    username: ${REQ_DB_USER:req}
+    password: ${REQ_DB_PASSWORD:req}
+  flyway:
+    locations: classpath:db/migration
+
+server:
+  port: 8080
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,text/css,application/javascript
+    min-response-size: 2KB
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

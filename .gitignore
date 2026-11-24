@@ -3,3 +3,8 @@
 /reference_text/
 /Software_Requirements_3rd_Edition.pdf
 .playwright-mcp/
+web/node_modules/
+web/dist/
+build/
+.gradle/
+server/data/

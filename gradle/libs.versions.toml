@@ -1,0 +1,7 @@
+[versions]
+spring-boot = "4.2.0"
+
+[libraries]
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }

@@ -1,0 +1,54 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { keymap, matches } from './keymap'
+
+function setPlatform(p: string) {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue(p)
+}
+function kd(init: KeyboardEventInit) {
+  return new KeyboardEvent('keydown', init)
+}
+
+describe('keymap', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('Mod+D matches ctrl on windows', () => {
+    setPlatform('Win32')
+    expect(matches(kd({ key: 'd', ctrlKey: true }), keymap.fillDown)).toBe(true)
+    expect(matches(kd({ key: 'd', metaKey: true }), keymap.fillDown)).toBe(false)
+  })
+
+  it('Mod+D matches meta on mac', () => {
+    setPlatform('MacIntel')
+    expect(matches(kd({ key: 'd', metaKey: true }), keymap.fillDown)).toBe(true)
+    expect(matches(kd({ key: 'd', ctrlKey: true }), keymap.fillDown)).toBe(false)
+  })
+
+  it('redo accepts either binding', () => {
+    setPlatform('Win32')
+    expect(matches(kd({ key: 'y', ctrlKey: true }), keymap.redo)).toBe(true)
+    expect(matches(kd({ key: 'Z', ctrlKey: true, shiftKey: true }), keymap.redo)).toBe(true)
+  })
+
+  it('Shift+F2 does not match F2 alone', () => {
+    expect(matches(kd({ key: 'F2' }), keymap.comment)).toBe(false)
+    expect(matches(kd({ key: 'F2', shiftKey: true }), keymap.comment)).toBe(true)
+  })
+
+  it('undo does not match when shift is also held', () => {
+    setPlatform('Win32')
+    expect(matches(kd({ key: 'z', ctrlKey: true }), keymap.undo)).toBe(true)
+    expect(matches(kd({ key: 'z', ctrlKey: true, shiftKey: true }), keymap.undo)).toBe(false)
+  })
+
+  it('insertRow and deleteRow match Excel bindings', () => {
+    setPlatform('Win32')
+    expect(matches(kd({ key: '+', ctrlKey: true, shiftKey: true }), keymap.insertRow)).toBe(true)
+    expect(matches(kd({ key: '=', ctrlKey: true, shiftKey: true }), keymap.insertRow)).toBe(true)
+    expect(matches(kd({ key: '-', ctrlKey: true }), keymap.deleteRow)).toBe(true)
+  })
+
+  it('editCell accepts Enter or F2', () => {
+    expect(matches(kd({ key: 'Enter' }), keymap.editCell)).toBe(true)
+    expect(matches(kd({ key: 'F2' }), keymap.editCell)).toBe(true)
+  })
+})
