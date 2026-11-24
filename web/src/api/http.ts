@@ -49,7 +49,7 @@ async function toError(res: Response): Promise<ApiError> {
   )
 }
 
-async function request<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
+async function send(method: string, path: string, body?: unknown, form?: FormData): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   const token = xsrfToken()
   if (token) headers['X-XSRF-TOKEN'] = token
@@ -72,6 +72,11 @@ async function request<T>(method: string, path: string, body?: unknown, form?: F
     if (err.code === 'PASSWORD_CHANGE_REQUIRED') redirect('/password')
     throw err
   }
+  return res
+}
+
+async function request<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
+  const res = await send(method, path, body, form)
   const type = res.headers.get('content-type') ?? ''
   if (res.status === 204) return undefined as T
   if (type.includes('application/json')) return (await res.json()) as T
@@ -84,6 +89,11 @@ export const api = {
   put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
   del: <T>(path: string) => request<T>('DELETE', path),
+  /** POST whose answer is a file: the bytes and the response's Content-Disposition (null when there is none). */
+  postFile: async (path: string, body: unknown): Promise<{ blob: Blob; disposition: string | null }> => {
+    const res = await send('POST', path, body)
+    return { blob: await res.blob(), disposition: res.headers.get('content-disposition') }
+  },
   /** Multipart upload of one file; resolves to the parsed JSON, or a Blob when the response is a file. */
   upload: <T>(path: string, file: File, field = 'file') => {
     const form = new FormData()

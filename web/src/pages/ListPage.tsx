@@ -27,6 +27,7 @@ import { ListStore, type CellKey, type ListSnapshot } from '../sync/ListStore'
 import { usePresence } from '../sync/presence'
 import { useNotify, useSync, useSyncStatus } from '../sync/SyncContext'
 import { useNames, useRefs } from '../useLookups'
+import { exportList } from './exportList'
 import { TrashView } from './TrashView'
 
 const EMPTY: ListSnapshot = {
@@ -162,6 +163,7 @@ export function ListPage() {
   )
   const notify = useNotify()
   const grid = useRef<GridHandle>(null)
+  const [exporting, setExporting] = useState<string | null>(null)
 
   // The view: columns as the user arranged them, and the rows it filters, sorts and groups (kept while only other
   // cells change, so a live edit elsewhere does not reorder the list). The active row, rows created here and rows
@@ -275,6 +277,13 @@ export function ListPage() {
           댓글
         </button>
         {snap.loaded && store && !trash && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}>행 추가</button>}
+        {snap.loaded && split && shown && projectId !== undefined && !trash && (
+          <button type="button" className="btn" disabled={exporting !== null} title="지금 보이는 행과 열을 엑셀 파일로" onClick={() => void exportList({
+            projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items, columns: shown.columns,
+            whenSaved: () => socket?.whenSaved() ?? Promise.resolve(), unsaved: () => socket?.getStatus().unsaved ?? 0,
+            postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExporting,
+          })}>{exporting ?? '엑셀 내보내기'}</button>
+        )}
         {status.state !== 'open' && (
           <span className="connstate" role="status">{status.state === 'connecting' ? '연결 중…' : '연결 끊김 · 다시 연결하는 중…'}</span>
         )}

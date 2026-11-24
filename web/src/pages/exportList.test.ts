@@ -1,0 +1,79 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { exportBody, exportList, fileNameOf, UNSAVED_NOTICE, type ExportDeps } from './exportList'
+
+const cols = [{ key: 'rowNum', width: 56 }, { key: 'code', width: 130.4 }, { key: 'fields.x', width: 160 }]
+
+function deps(over: Partial<ExportDeps> = {}): ExportDeps & { saved: { name: string; blob: Blob }[]; notes: string[]; labels: (string | null)[] } {
+  const saved: { name: string; blob: Blob }[] = []
+  const notes: string[] = []
+  const labels: (string | null)[] = []
+  return {
+    projectId: 3, type: 'SCREEN', typeLabel: '화면', rows: [{ id: 5 }, { id: 2 }], columns: cols,
+    whenSaved: () => Promise.resolve(), unsaved: () => 0,
+    postFile: () => Promise.resolve({ blob: new Blob(['x']), disposition: `attachment; filename="_"; filename*=UTF-8''${encodeURIComponent('신원장_화면_20261124.xlsx')}` }),
+    saveFile: (name, blob) => {
+      saved.push({ name, blob })
+      return Promise.resolve()
+    },
+    notify: (t) => void notes.push(t),
+    progress: (t) => void labels.push(t),
+    saved, notes, labels,
+    ...over,
+  }
+}
+
+describe('exportBody', () => {
+  it('sends the ids in view order without temp ids, and the keys and pixel widths of the shown columns', () => {
+    expect(exportBody('SCREEN', [{ id: 9 }, { id: 0 }, { id: -3 }, { id: 4 }], cols)).toEqual({
+      type: 'SCREEN', itemIds: [9, 4], columns: ['rowNum', 'code', 'fields.x'], widths: { rowNum: 56, code: 130, 'fields.x': 160 },
+    })
+  })
+})
+
+describe('fileNameOf', () => {
+  it('reads the UTF-8 filename*, then the plain name, then the fallback', () => {
+    expect(fileNameOf(`attachment; filename="____.xlsx"; filename*=UTF-8''${encodeURIComponent('신원장_화면.xlsx')}`, 'f.xlsx')).toBe('신원장_화면.xlsx')
+    expect(fileNameOf('attachment; filename="a.xlsx"', 'f.xlsx')).toBe('a.xlsx')
+    expect(fileNameOf(null, 'f.xlsx')).toBe('f.xlsx')
+    expect(fileNameOf("attachment; filename*=UTF-8''%E0%A4%A", 'f.xlsx')).toBe('f.xlsx')
+  })
+})
+
+describe('exportList', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('waits for the outbox, posts, saves under the server name and says nothing when all was saved', async () => {
+    let release = () => {}
+    const whenSaved = () => new Promise<void>((r) => (release = r))
+    const post = vi.fn(() => Promise.resolve({ blob: new Blob(['x']), disposition: `attachment; filename*=UTF-8''${encodeURIComponent('신원장_화면_20261124.xlsx')}` }))
+    const d = deps({ whenSaved, postFile: post })
+    const run = exportList(d)
+    await Promise.resolve()
+    expect(post).not.toHaveBeenCalled()
+    expect(d.labels).toEqual(['저장 중…'])
+    release()
+    await run
+    expect(post).toHaveBeenCalledWith('/api/projects/3/export', exportBody('SCREEN', d.rows, cols))
+    expect(d.saved.map((s) => s.name)).toEqual(['신원장_화면_20261124.xlsx'])
+    expect(d.notes).toEqual([])
+    expect(d.labels).toEqual(['저장 중…', '내보내는 중…', null])
+  })
+
+  it('gives up waiting after the cap, exports what the server has and tells the user', async () => {
+    vi.useFakeTimers()
+    const d = deps({ whenSaved: () => new Promise<void>(() => {}), unsaved: () => 2, waitMs: 10_000 })
+    const run = exportList(d)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await run
+    expect(d.saved).toHaveLength(1)
+    expect(d.notes).toEqual([UNSAVED_NOTICE])
+  })
+
+  it('shows the error and saves nothing when the server refuses', async () => {
+    const d = deps({ postFile: () => Promise.reject(new Error('내보낼 수 없는 열입니다: x')) })
+    await exportList(d)
+    expect(d.saved).toEqual([])
+    expect(d.notes).toEqual(['내보낼 수 없는 열입니다: x'])
+    expect(d.labels.at(-1)).toBeNull()
+  })
+})

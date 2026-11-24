@@ -7,13 +7,13 @@ import java.nio.charset.StandardCharsets;
  * filename*=UTF-8''<RFC 5987 percent-encoding>}. Browsers take the UTF-8 name; the fallback keeps printable ASCII and
  * puts {@code _} for everything else (and for {@code "} and {@code \}).
  */
-final class ContentDisposition {
+public final class ContentDisposition {
 
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
 
     private ContentDisposition() {}
 
-    static String header(String fileName, boolean inline) {
+    public static String header(String fileName, boolean inline) {
         return (inline ? "inline" : "attachment") + "; filename=\"" + fallback(fileName) + "\"; filename*=UTF-8''" + encode(fileName);
     }
 
