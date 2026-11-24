@@ -44,4 +44,20 @@ describe('api', () => {
     const err = (await api.post('/api/auth/login', {}).catch((e) => e)) as ApiError
     expect(err.extra.until).toBe('2026-01-01T00:00:00Z')
   })
+
+  it('postFile turns a body that breaks off into a Korean ApiError, never the browser message', async () => {
+    const res = new Response('x', { status: 200, headers: { 'content-disposition': "attachment; filename*=UTF-8''a.xlsx" } })
+    vi.spyOn(res, 'blob').mockRejectedValue(new TypeError('network error'))
+    vi.stubGlobal('fetch', vi.fn(async () => res))
+    const err = await api.postFile('/api/projects/1/export', {}).catch((e) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err.message).toBe('내보내기 중 연결이 끊겼습니다. 다시 시도하세요.')
+  })
+
+  it('postFile gives the bytes and the Content-Disposition', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('abc', { status: 200, headers: { 'content-disposition': 'attachment; filename="a.xlsx"' } })))
+    const r = await api.postFile('/api/projects/1/export', {})
+    expect(await r.blob.text()).toBe('abc')
+    expect(r.disposition).toBe('attachment; filename="a.xlsx"')
+  })
 })

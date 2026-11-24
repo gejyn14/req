@@ -92,7 +92,12 @@ export const api = {
   /** POST whose answer is a file: the bytes and the response's Content-Disposition (null when there is none). */
   postFile: async (path: string, body: unknown): Promise<{ blob: Blob; disposition: string | null }> => {
     const res = await send('POST', path, body)
-    return { blob: await res.blob(), disposition: res.headers.get('content-disposition') }
+    try {
+      return { blob: await res.blob(), disposition: res.headers.get('content-disposition') }
+    } catch {
+      // the server aborts a file it could not finish: the body ends early instead of ending as a file
+      throw new ApiError(0, 'NETWORK', '내보내기 중 연결이 끊겼습니다. 다시 시도하세요.')
+    }
   },
   /** Multipart upload of one file; resolves to the parsed JSON, or a Blob when the response is a file. */
   upload: <T>(path: string, file: File, field = 'file') => {

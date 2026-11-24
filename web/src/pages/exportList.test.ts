@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../api/http'
 import { exportBody, exportList, fileNameOf, UNSAVED_NOTICE, type ExportDeps } from './exportList'
 
 const cols = [{ key: 'rowNum', width: 56 }, { key: 'code', width: 130.4 }, { key: 'fields.x', width: 160 }]
@@ -75,5 +76,16 @@ describe('exportList', () => {
     expect(d.saved).toEqual([])
     expect(d.notes).toEqual(['내보낼 수 없는 열입니다: x'])
     expect(d.labels.at(-1)).toBeNull()
+  })
+
+  it('shows the Korean message, and saves nothing, when the file body breaks off', async () => {
+    const res = new Response('x', { status: 200 })
+    vi.spyOn(res, 'blob').mockRejectedValue(new TypeError('network error'))
+    vi.stubGlobal('fetch', vi.fn(async () => res))
+    const d = deps({ postFile: api.postFile })
+    await exportList(d)
+    vi.unstubAllGlobals()
+    expect(d.saved).toEqual([])
+    expect(d.notes).toEqual(['내보내기 중 연결이 끊겼습니다. 다시 시도하세요.'])
   })
 })

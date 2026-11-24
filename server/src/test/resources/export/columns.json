@@ -1,0 +1,631 @@
+{
+  "bizSelected" : 7,
+  "itemTypes" : [ {
+    "code" : "GOAL",
+    "label" : "원장 목표",
+    "kind" : "REQUIREMENT",
+    "parent" : null
+  }, {
+    "code" : "BIZ_REQ",
+    "label" : "현업 요구사항",
+    "kind" : "REQUIREMENT",
+    "parent" : null
+  }, {
+    "code" : "BA_REQ",
+    "label" : "BA 요구사항",
+    "kind" : "REQUIREMENT",
+    "parent" : null
+  }, {
+    "code" : "ENTITY",
+    "label" : "엔터티",
+    "kind" : "DELIVERABLE",
+    "parent" : null
+  }, {
+    "code" : "ENTITY_ATTR",
+    "label" : "속성",
+    "kind" : "CHILD",
+    "parent" : "ENTITY"
+  }, {
+    "code" : "SCREEN",
+    "label" : "화면",
+    "kind" : "DELIVERABLE",
+    "parent" : null
+  }, {
+    "code" : "SCREEN_IO",
+    "label" : "화면 IO 항목",
+    "kind" : "CHILD",
+    "parent" : "SCREEN"
+  }, {
+    "code" : "PROGRAM",
+    "label" : "프로그램",
+    "kind" : "DELIVERABLE",
+    "parent" : null
+  }, {
+    "code" : "PROGRAM_IO",
+    "label" : "모듈 IO 항목",
+    "kind" : "CHILD",
+    "parent" : "PROGRAM"
+  }, {
+    "code" : "INTERFACE",
+    "label" : "인터페이스",
+    "kind" : "DELIVERABLE",
+    "parent" : null
+  }, {
+    "code" : "TABLE",
+    "label" : "테이블",
+    "kind" : "DELIVERABLE",
+    "parent" : null
+  }, {
+    "code" : "TABLE_COLUMN",
+    "label" : "컬럼",
+    "kind" : "CHILD",
+    "parent" : "TABLE"
+  }, {
+    "code" : "UNIT_TEST",
+    "label" : "단위테스트 케이스",
+    "kind" : "DELIVERABLE",
+    "parent" : null
+  } ],
+  "linkTypes" : [ {
+    "code" : "GOAL_REQ",
+    "forwardLabel" : "현업 요구사항",
+    "reverseLabel" : "원장 목표",
+    "lateral" : false,
+    "pairs" : [ [ "GOAL", "BIZ_REQ" ] ]
+  }, {
+    "code" : "REFINES",
+    "forwardLabel" : "BA 요구사항",
+    "reverseLabel" : "현업 요구사항",
+    "lateral" : false,
+    "pairs" : [ [ "BIZ_REQ", "BA_REQ" ] ]
+  }, {
+    "code" : "REQ_ITEM",
+    "forwardLabel" : "반영 항목",
+    "reverseLabel" : "관련 요구사항",
+    "lateral" : false,
+    "pairs" : [ [ "BA_REQ", "ENTITY" ], [ "BA_REQ", "ENTITY_ATTR" ], [ "BA_REQ", "SCREEN" ], [ "BA_REQ", "SCREEN_IO" ], [ "BA_REQ", "PROGRAM" ], [ "BA_REQ", "PROGRAM_IO" ], [ "BA_REQ", "INTERFACE" ], [ "BA_REQ", "TABLE" ], [ "BA_REQ", "TABLE_COLUMN" ], [ "BA_REQ", "UNIT_TEST" ] ]
+  }, {
+    "code" : "USES",
+    "forwardLabel" : "사용",
+    "reverseLabel" : "사용처",
+    "lateral" : false,
+    "pairs" : [ [ "SCREEN", "PROGRAM" ], [ "PROGRAM", "PROGRAM" ], [ "PROGRAM", "TABLE" ], [ "PROGRAM", "INTERFACE" ] ]
+  }, {
+    "code" : "MAPS",
+    "forwardLabel" : "물리 테이블",
+    "reverseLabel" : "논리 엔터티",
+    "lateral" : false,
+    "pairs" : [ [ "ENTITY", "TABLE" ] ]
+  }, {
+    "code" : "TESTS",
+    "forwardLabel" : "단위테스트",
+    "reverseLabel" : "테스트 대상",
+    "lateral" : false,
+    "pairs" : [ [ "ENTITY", "UNIT_TEST" ], [ "SCREEN", "UNIT_TEST" ], [ "PROGRAM", "UNIT_TEST" ], [ "INTERFACE", "UNIT_TEST" ], [ "TABLE", "UNIT_TEST" ] ]
+  }, {
+    "code" : "ERD_REL",
+    "forwardLabel" : "관계",
+    "reverseLabel" : "관계",
+    "lateral" : true,
+    "pairs" : [ [ "ENTITY", "ENTITY" ], [ "TABLE", "TABLE" ] ]
+  } ],
+  "cases" : [ {
+    "type" : "SCREEN",
+    "statuses" : true,
+    "fields" : [ {
+      "key" : "screen_type",
+      "label" : "화면유형",
+      "type" : "SELECT",
+      "bizId" : null
+    }, {
+      "key" : "functions",
+      "label" : "기능 구분",
+      "type" : "MULTI_SELECT",
+      "bizId" : null
+    }, {
+      "key" : "mg_only",
+      "label" : "증거금 전용",
+      "type" : "TEXT",
+      "bizId" : 7
+    } ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "화면ID"
+    }, {
+      "key" : "name",
+      "label" : "화면명"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "originLabel",
+      "label" : "구분"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "status",
+      "label" : "상태"
+    }, {
+      "key" : "fields.screen_type",
+      "label" : "화면유형"
+    }, {
+      "key" : "fields.functions",
+      "label" : "기능 구분"
+    }, {
+      "key" : "fields.mg_only",
+      "label" : "증거금 전용"
+    }, {
+      "key" : "link:REQ_ITEM:in",
+      "label" : "관련 요구사항"
+    }, {
+      "key" : "link:USES:out",
+      "label" : "사용"
+    }, {
+      "key" : "link:TESTS:out",
+      "label" : "단위테스트"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    } ]
+  }, {
+    "type" : "SCREEN_IO",
+    "statuses" : false,
+    "fields" : [ {
+      "key" : "length",
+      "label" : "길이",
+      "type" : "NUMBER",
+      "bizId" : null
+    } ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "항목ID"
+    }, {
+      "key" : "name",
+      "label" : "항목명"
+    }, {
+      "key" : "parent",
+      "label" : "화면ID"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "originLabel",
+      "label" : "구분"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "fields.length",
+      "label" : "길이"
+    }, {
+      "key" : "link:REQ_ITEM:in",
+      "label" : "관련 요구사항"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    } ]
+  }, {
+    "type" : "TABLE_COLUMN",
+    "statuses" : false,
+    "fields" : [ {
+      "key" : "pk",
+      "label" : "PK",
+      "type" : "BOOLEAN",
+      "bizId" : null
+    } ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "컬럼 물리명"
+    }, {
+      "key" : "name",
+      "label" : "컬럼 논리명"
+    }, {
+      "key" : "parent",
+      "label" : "테이블 물리명"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "originLabel",
+      "label" : "구분"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "fields.pk",
+      "label" : "PK"
+    }, {
+      "key" : "link:REQ_ITEM:in",
+      "label" : "관련 요구사항"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    } ]
+  }, {
+    "type" : "ENTITY_ATTR",
+    "statuses" : false,
+    "fields" : [ ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "속성ID"
+    }, {
+      "key" : "name",
+      "label" : "속성명"
+    }, {
+      "key" : "parent",
+      "label" : "엔터티ID"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "originLabel",
+      "label" : "구분"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "link:REQ_ITEM:in",
+      "label" : "관련 요구사항"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    } ]
+  }, {
+    "type" : "ENTITY",
+    "statuses" : true,
+    "fields" : [ {
+      "key" : "description",
+      "label" : "설명",
+      "type" : "LONG_TEXT",
+      "bizId" : null
+    } ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "엔터티ID"
+    }, {
+      "key" : "name",
+      "label" : "엔터티명"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "originLabel",
+      "label" : "구분"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "status",
+      "label" : "상태"
+    }, {
+      "key" : "fields.description",
+      "label" : "설명"
+    }, {
+      "key" : "link:REQ_ITEM:in",
+      "label" : "관련 요구사항"
+    }, {
+      "key" : "link:MAPS:out",
+      "label" : "물리 테이블"
+    }, {
+      "key" : "link:TESTS:out",
+      "label" : "단위테스트"
+    }, {
+      "key" : "link:ERD_REL:out",
+      "label" : "관계"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    } ]
+  }, {
+    "type" : "TABLE",
+    "statuses" : true,
+    "fields" : [ ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "테이블 물리명"
+    }, {
+      "key" : "name",
+      "label" : "테이블 논리명"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "originLabel",
+      "label" : "구분"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "status",
+      "label" : "상태"
+    }, {
+      "key" : "link:REQ_ITEM:in",
+      "label" : "관련 요구사항"
+    }, {
+      "key" : "link:USES:in",
+      "label" : "사용처"
+    }, {
+      "key" : "link:MAPS:in",
+      "label" : "논리 엔터티"
+    }, {
+      "key" : "link:TESTS:out",
+      "label" : "단위테스트"
+    }, {
+      "key" : "link:ERD_REL:out",
+      "label" : "관계"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    } ]
+  }, {
+    "type" : "PROGRAM",
+    "statuses" : true,
+    "fields" : [ ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "프로그램ID"
+    }, {
+      "key" : "name",
+      "label" : "프로그램명"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "originLabel",
+      "label" : "구분"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "status",
+      "label" : "상태"
+    }, {
+      "key" : "link:REQ_ITEM:in",
+      "label" : "관련 요구사항"
+    }, {
+      "key" : "link:USES:out",
+      "label" : "사용"
+    }, {
+      "key" : "link:USES:in",
+      "label" : "사용처"
+    }, {
+      "key" : "link:TESTS:out",
+      "label" : "단위테스트"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    } ]
+  }, {
+    "type" : "UNIT_TEST",
+    "statuses" : true,
+    "fields" : [ {
+      "key" : "tested_on",
+      "label" : "수행일",
+      "type" : "DATE",
+      "bizId" : null
+    } ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "케이스ID"
+    }, {
+      "key" : "name",
+      "label" : "케이스명"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "originLabel",
+      "label" : "구분"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "status",
+      "label" : "상태"
+    }, {
+      "key" : "fields.tested_on",
+      "label" : "수행일"
+    }, {
+      "key" : "link:REQ_ITEM:in",
+      "label" : "관련 요구사항"
+    }, {
+      "key" : "link:TESTS:in",
+      "label" : "테스트 대상"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    } ]
+  }, {
+    "type" : "GOAL",
+    "statuses" : true,
+    "fields" : [ ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "목표ID"
+    }, {
+      "key" : "name",
+      "label" : "목표명"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "status",
+      "label" : "상태"
+    }, {
+      "key" : "link:GOAL_REQ:out",
+      "label" : "현업 요구사항"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    } ]
+  }, {
+    "type" : "BIZ_REQ",
+    "statuses" : true,
+    "fields" : [ ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "요구사항ID"
+    }, {
+      "key" : "name",
+      "label" : "요구사항명"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "status",
+      "label" : "상태"
+    }, {
+      "key" : "link:GOAL_REQ:in",
+      "label" : "원장 목표"
+    }, {
+      "key" : "link:REFINES:out",
+      "label" : "BA 요구사항"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    } ]
+  }, {
+    "type" : "BA_REQ",
+    "statuses" : true,
+    "fields" : [ {
+      "key" : "priority",
+      "label" : "우선순위",
+      "type" : "SELECT",
+      "bizId" : null
+    } ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "요구사항ID"
+    }, {
+      "key" : "name",
+      "label" : "요구사항명"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "status",
+      "label" : "상태"
+    }, {
+      "key" : "fields.priority",
+      "label" : "우선순위"
+    }, {
+      "key" : "link:REFINES:in",
+      "label" : "현업 요구사항"
+    }, {
+      "key" : "link:REQ_ITEM:out",
+      "label" : "반영 항목"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    } ]
+  } ]
+}

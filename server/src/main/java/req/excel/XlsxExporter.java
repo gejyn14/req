@@ -30,6 +30,8 @@ import req.template.TemplateRepository;
 @Service
 public class XlsxExporter {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(XlsxExporter.class);
+
     static final int CHUNK = 1000;
     static final int MAX_ITEMS = 50_000;
     private static final int MAX_CELL_CHARS = 32_767;
@@ -77,7 +79,27 @@ public class XlsxExporter {
         write(out, spec, plan(spec));
     }
 
+    /**
+     * Streams the workbook. A failure after the first bytes cannot become an error response, and a truncated zip must
+     * never pass for a finished file: it is logged and rethrown, so the connection is aborted and the client sees the
+     * download fail.
+     */
     void write(OutputStream out, ExportSpec spec, Plan plan) throws IOException {
+        int[] written = {0};
+        try {
+            stream(out, spec, plan, written);
+        } catch (IOException e) {
+            // most often the client went away
+            log.warn("export aborted: project={} type={} rows written={} of {}: {}", spec.projectId(), spec.type(), written[0], plan.ids().size(),
+                    e.toString());
+            throw e;
+        } catch (RuntimeException | Error e) {
+            log.error("export failed: project={} type={} rows written={} of {}", spec.projectId(), spec.type(), written[0], plan.ids().size(), e);
+            throw e;
+        }
+    }
+
+    private void stream(OutputStream out, ExportSpec spec, Plan plan, int[] written) throws IOException {
         Workbook wb = new Workbook(out, "req", null);
         Worksheet ws = wb.newWorksheet(plan.sheetName());
         List<ExportColumns.Column> cols = plan.columns();
@@ -101,6 +123,7 @@ public class XlsxExporter {
                 if (item == null) continue; // not in this project and type, or deleted
                 for (int c = 0; c < cols.size(); c++) put(ws, row, c, cols.get(c).value().of(chunk, item, row));
                 row++;
+                written[0]++;
             }
             ws.flush();
         }
