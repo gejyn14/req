@@ -11,9 +11,14 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import org.apache.catalina.Context;
+import org.apache.catalina.Session;
+import org.apache.catalina.session.ManagerBase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.tomcat.TomcatWebServer;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.test.context.TestPropertySource;
 import req.auth.Role;
 import req.auth.UserDirectory;
@@ -42,6 +47,7 @@ class SyncHubTest extends IntegrationTest {
     @Autowired ProjectService projects;
     @Autowired TemplateService templates;
     @Autowired UserDirectory directory;
+    @Autowired WebServerApplicationContext server;
 
     private final List<TestWs> sockets = new ArrayList<>();
     private UserPrincipal admin;
@@ -178,6 +184,23 @@ class SyncHubTest extends IntegrationTest {
         JsonNode deleted = a.poll("items", WAIT);
         assertThat(ids(deleted.path("deleted"))).containsExactly(created);
         assertThat(deleted.path("items").isEmpty()).isTrue();
+    }
+
+    @Test
+    void senderGetsItsItemsBeforeItsAck() {
+        TestWs a = open(admin());
+        sub(a, ItemType.SCREEN, null);
+        String op = op();
+        a.send(batch(op, Map.of("creates", List.of(Map.of("type", "SCREEN", "values", Map.of("name", "순서"))))));
+
+        JsonNode first = a.next(WAIT);
+        JsonNode second = a.next(WAIT);
+        assertThat(first.path("t").asString()).isEqualTo("items");
+        assertThat(second.path("t").asString()).isEqualTo("ack");
+        assertThat(second.path("op").asString()).isEqualTo(op);
+        long created = second.path("createdIds").get(0).asLong();
+        assertThat(ids(first.path("items"))).containsExactly(created);
+        assertThat(first.path("batchId").asString()).isEqualTo(second.path("batchId").asString());
     }
 
     @Test
@@ -519,8 +542,26 @@ class SyncHubTest extends IntegrationTest {
     @Test
     void logoutClosesSocketWith4401() {
         TestSession s = user(Role.VIEWER);
+        String login = s.get("/api/auth/me").json().path("login").asString();
+        for (int round = 0; round < 5; round++) { // Tomcat closes the same socket with 1008 right after our listener
+            if (round > 0) assertThat(s.post("/api/auth/login", Map.of("login", login, "password", PW)).status()).isEqualTo(200);
+            TestWs ws = open(s);
+            assertThat(s.post("/api/auth/logout", Map.of()).status()).isEqualTo(200);
+            assertThat(ws.awaitClose(WAIT)).as("round %d", round).isEqualTo(4401);
+            assertThat(s.wsHandshakeStatus(Map.of())).isEqualTo(401);
+        }
+    }
+
+    @Test
+    void sessionTimeoutClosesSocketWith4401() throws Exception {
+        TestSession s = user(Role.VIEWER);
         TestWs ws = open(s);
-        assertThat(s.post("/api/auth/logout", Map.of()).status()).isEqualTo(200);
+        Context context = (Context) ((TomcatWebServer) server.getWebServer()).getTomcat().getHost().findChildren()[0];
+        ManagerBase manager = (ManagerBase) context.getManager();
+        Session http = manager.findSession(s.cookieValues().get("JSESSIONID"));
+        http.setMaxInactiveInterval(1);
+        Thread.sleep(1_200);
+        manager.processExpires(); // what Tomcat's background thread does: expires idle sessions
         assertThat(ws.awaitClose(WAIT)).isEqualTo(4401);
         assertThat(s.wsHandshakeStatus(Map.of())).isEqualTo(401);
     }

@@ -128,10 +128,13 @@ public class ListHub {
         targets.forEach(o -> o.send(m));
     }
 
-    /** Closes every socket opened under the HTTP session. */
+    /**
+     * Closes every socket opened under the HTTP session, on the calling thread. Synchronous on purpose: right after the
+     * session listeners, Tomcat closes the same sockets itself with 1008, and the client must see our status.
+     */
     void closeHttpSession(String httpSessionId, CloseStatus status) {
         for (Outbound o : sessions.keySet()) {
-            if (o.httpSessionId().equals(httpSessionId)) o.close(status);
+            if (o.httpSessionId().equals(httpSessionId)) o.closeNow(status);
         }
     }
 

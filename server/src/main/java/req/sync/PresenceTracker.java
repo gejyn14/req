@@ -50,6 +50,8 @@ public class PresenceTracker {
     private final AtomicLong seq = new AtomicLong();
     private final ScheduledExecutorService flusher =
             Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().name("ws-presence").factory());
+    /** Test seam: runs inside {@link #focus} between recording the list for the socket and storing the focus. */
+    volatile Runnable beforeFocusStored = () -> {};
 
     public PresenceTracker(ListHub hub, SyncMessages messages) {
         this.hub = hub;
@@ -64,6 +66,7 @@ public class PresenceTracker {
     /** The socket's user is on {@code item}/{@code field} of the list; {@code item == null} is in the list on no cell. */
     void focus(Outbound out, ListKey key, long userId, String name, Long item, String field) {
         listsBySession.computeIfAbsent(out.id(), id -> ConcurrentHashMap.newKeySet()).add(key);
+        beforeFocusStored.run();
         Focus f = new Focus(userId, name, item, field, seq.incrementAndGet());
         while (true) {
             ListPresence lp = lists.computeIfAbsent(key, k -> new ListPresence());
@@ -74,7 +77,10 @@ public class PresenceTracker {
                 break;
             }
         }
-        if (out.isClosed()) remove(out); // closed meanwhile: its cleanup may already have run
+        if (out.isClosed()) { // closed meanwhile: its cleanup may have run before this focus was stored
+            drop(out.id(), key);
+            listsBySession.remove(out.id());
+        }
     }
 
     /** The socket left the list. */

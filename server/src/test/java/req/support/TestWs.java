@@ -108,6 +108,22 @@ public class TestWs implements AutoCloseable {
         }
     }
 
+    /** The oldest received message of any type; fails when none arrives in time. */
+    public synchronized JsonNode next(Duration timeout) {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (inbox.isEmpty()) {
+            long left = deadline - System.nanoTime();
+            if (left <= 0) throw new AssertionError("no message within " + timeout.toMillis() + "ms");
+            try {
+                TimeUnit.NANOSECONDS.timedWait(this, left);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+        return inbox.remove(0);
+    }
+
     public synchronized List<JsonNode> inbox() {
         return List.copyOf(inbox);
     }

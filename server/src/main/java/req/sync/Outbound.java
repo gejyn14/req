@@ -97,6 +97,19 @@ final class Outbound {
         });
     }
 
+    /**
+     * Stops sending and closes the socket on the calling thread, so the close frame is out before the caller goes on.
+     * Goes straight to the socket: the decorator would turn the status into SESSION_NOT_RELIABLE while a send is stuck.
+     */
+    void closeNow(CloseStatus status) {
+        if (!stop()) return;
+        try {
+            socket.getDelegate().close(status);
+        } catch (IOException | RuntimeException e) {
+            log.debug("Closing WebSocket {} failed: {}", id(), e.toString());
+        }
+    }
+
     /** The socket is already closed: stop sending. */
     void closed() {
         stop();

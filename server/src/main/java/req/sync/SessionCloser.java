@@ -8,6 +8,9 @@ import org.springframework.stereotype.Component;
 /**
  * A socket lives only as long as the HTTP session it was opened under: when that session times out, is logged out, or
  * changes id at a new login, its sockets close with 4401. Socket traffic never refreshes the HTTP session.
+ *
+ * <p>The close happens on the listener thread. Tomcat closes sockets of a signed-in upgrade with 1008 when it unbinds
+ * the session's attributes, which comes right after the {@code sessionDestroyed} listeners; 4401 has to be sent first.
  */
 @Component
 public class SessionCloser implements HttpSessionListener, HttpSessionIdListener {

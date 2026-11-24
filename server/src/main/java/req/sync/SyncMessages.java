@@ -19,6 +19,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The /ws wire format: JSON text frames, each with a {@code "t"} type. Reads client messages and builds server
  * messages, each serialized once into a {@link TextMessage} that can go to any number of sockets.
+ *
+ * <p>Order on the sender's socket: the sender receives the {@code items} broadcast of its own batch before the
+ * {@code ack}; clients map temp ids on ack and dedupe by real id.
  */
 @Component
 public class SyncMessages {

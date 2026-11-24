@@ -28,6 +28,10 @@ import req.sync.SyncMessages.ClientMessage;
  * again for every message, so role and 업무 changes apply at once and a deactivated user's socket closes with 4401.
  * A bad message is answered with INVALID_MESSAGE and the socket stays open.
  *
+ * <p>The sender receives the {@code items} broadcast of its own batch before the {@code ack}; clients map temp ids on
+ * ack and dedupe by real id. This holds because the commit's listener queues {@code items} on this socket's FIFO
+ * inside {@link ItemService#apply}, and the ack is queued after it returns.
+ *
  * <p>Frames arrive in parts and are joined here up to {@code req.sync.max-message-size}, so the container keeps its
  * small per-socket buffer (Tomcat allocates the whole buffer for every socket); a longer message closes the socket
  * with 1009.
