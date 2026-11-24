@@ -33,6 +33,8 @@ class LinkServiceTest extends LinkTestSupport {
 
     @Autowired HistoryService history;
     @Autowired Recorder recorder;
+    @Autowired LinkRepository repository;
+    @Autowired org.springframework.transaction.PlatformTransactionManager txm;
 
     @Component
     static class Recorder {
@@ -210,6 +212,46 @@ class LinkServiceTest extends LinkTestSupport {
         restore(pgm);
         assertThat(links.forList(project, ItemType.SCREEN)).extracting(LinkView::id).containsExactly(v.id());
         assertThat(links.forItem(pgm)).extracting(LinkView::id).containsExactly(v.id());
+    }
+
+    @Test
+    void sameTypeLinkAppearsOnceAndUsesIndexes() {
+        long a = item(ItemType.PROGRAM), b = item(ItemType.PROGRAM);
+        LinkView v = links.add(admin, LinkType.USES, a, b, Map.of());
+        assertThat(links.forList(project, ItemType.PROGRAM)).extracting(LinkView::id).containsExactly(v.id());
+        // plan with seqscans off: both branches must be able to use the link indexes
+        String plan = jdbc.sql("select 1").query(Integer.class).single() == 1 ? explain() : "";
+        System.out.println("FORLIST PLAN\n" + plan);
+        assertThat(plan).contains("link_from").contains("link_to");
+    }
+
+    private String explain() {
+        return new org.springframework.transaction.support.TransactionTemplate(txm).execute(st -> {
+            jdbc.sql("set local enable_seqscan = off").update();
+            return String.join("\n", repository.explainForList(project, ItemType.PROGRAM));
+        });
+    }
+
+    @Test
+    void attrsChangeWritesHistoryOnBothEnds() {
+        long p1 = item(ItemType.PROGRAM), t1 = item(ItemType.TABLE);
+        LinkView v = links.add(admin, LinkType.USES, p1, t1, Map.of("crud", "R"));
+        Instant before = clock.instant();
+        clock.advance(Duration.ofSeconds(5));
+        long version = items.get(p1).version();
+        links.updateAttrs(admin, v.id(), Map.of("crud", "ru"));
+        for (long id : new long[] {p1, t1}) {
+            HistoryEntry h = history.list(id).stream().filter(x -> "link.USES".equals(x.field())).reduce((x, y) -> y).orElseThrow();
+            long other = id == p1 ? t1 : p1;
+            assertThat(h.op()).isEqualTo("UPDATE");
+            assertThat(h.oldValue()).isEqualTo(Map.of("id", (int) other, "code", items.get(other).code(), "attrs", Map.of("crud", "R")));
+            assertThat(h.newValue()).isEqualTo(Map.of("id", (int) other, "code", items.get(other).code(), "attrs", Map.of("crud", "RU")));
+        }
+        var batches = jdbc.sql("select distinct batch_id from item_history where field = 'link.USES' and changed_at > ? and item_id in (?, ?)")
+                .param(java.sql.Timestamp.from(before)).param(p1).param(t1).query(java.util.UUID.class).list();
+        assertThat(batches).hasSize(1);
+        assertThat(items.get(p1).version()).isEqualTo(version);
+        assertThat(history.asOf(p1, before)).isEqualTo(items.get(p1));
     }
 
     @Test

@@ -103,7 +103,10 @@ public class LinkService {
             if (repo.find(linkId).isEmpty()) throw notFound();
             Endpoint from = ends.get(first.fromId()), to = ends.get(first.toId());
             requireEdit(u, from, to);
-            repo.setAttrs(linkId, validate(first.type(), from.type(), to.type(), attrs));
+            Map<String, Object> oldAttrs = repo.view(linkId).orElseThrow().attrs();
+            Map<String, Object> newAttrs = validate(first.type(), from.type(), to.type(), attrs);
+            repo.setAttrs(linkId, newAttrs);
+            repo.insertAttrsHistory(UUID.randomUUID(), u.id(), clock.instant(), first.type(), from, to, oldAttrs, newAttrs);
             LinkView view = repo.view(linkId).orElseThrow();
             publishAfterCommit(new LinksChangedEvent(first.projectId(), List.of(view), List.of()));
             return view;

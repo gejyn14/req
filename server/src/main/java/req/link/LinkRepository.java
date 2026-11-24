@@ -42,6 +42,14 @@ class LinkRepository {
               left join item pf on pf.id = f.parent_id left join item pt on pt.id = t.parent_id
             """;
 
+    private static final String FOR_LIST = VIEW_FROM + """
+            join (select l2.id from item i join link l2 on l2.from_id = i.id
+                    where i.project_id = ? and i.item_type = ? and i.deleted_at is null
+                  union
+                  select l3.id from item i join link l3 on l3.to_id = i.id
+                    where i.project_id = ? and i.item_type = ? and i.deleted_at is null) ids on ids.id = l.id
+            where true""" + LIVE_ENDS + " order by l.id";
+
     private final JdbcClient jdbc;
     private final ObjectReader mapReader;
     private final ObjectWriter writer;
@@ -128,6 +136,23 @@ class LinkRepository {
                 .param(added ? null : value).param(added ? value : null).update();
     }
 
+    /** One UPDATE history row per endpoint for an attribute change, carrying the old and new attrs. */
+    void insertAttrsHistory(UUID batchId, long userId, Instant at, LinkType type, Endpoint from, Endpoint to, Map<String, Object> oldAttrs,
+            Map<String, Object> newAttrs) {
+        attrsHistory(batchId, userId, at, type, from.id(), to, oldAttrs, newAttrs);
+        attrsHistory(batchId, userId, at, type, to.id(), from, oldAttrs, newAttrs);
+    }
+
+    private void attrsHistory(UUID batchId, long userId, Instant at, LinkType type, long itemId, Endpoint other, Map<String, Object> oldAttrs,
+            Map<String, Object> newAttrs) {
+        jdbc.sql("insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value) "
+                + "values (?, ?, ?, ?, 'UPDATE', ?, ?::jsonb, ?::jsonb)")
+                .param(itemId).param(batchId).param(userId).param(utc(at)).param("link." + type.name())
+                .param(writer.writeValueAsString(Map.of("id", other.id(), "code", other.code(), "attrs", oldAttrs)))
+                .param(writer.writeValueAsString(Map.of("id", other.id(), "code", other.code(), "attrs", newAttrs)))
+                .update();
+    }
+
     // ---- reads
 
     Optional<LinkRow> find(long id) {
@@ -148,10 +173,18 @@ class LinkRepository {
                 .query(this::linkView).list();
     }
 
-    /** Links where either end is a live item of the type and both ends are live. */
+    /**
+     * Links where either end is a live item of the type and both ends are live. Two index-driven branches (live items of
+     * the type via item_list, then link_from or link_to) joined as a union, so a link with both ends of the type appears once.
+     */
     List<LinkView> forList(long projectId, ItemType type) {
-        return jdbc.sql(VIEW_FROM + "where l.project_id = ? and (f.item_type = ? or t.item_type = ?)" + LIVE_ENDS + " order by l.id")
-                .param(projectId).param(type.name()).param(type.name()).query(this::linkView).list();
+        return jdbc.sql(FOR_LIST).param(projectId).param(type.name()).param(projectId).param(type.name()).query(this::linkView).list();
+    }
+
+    /** The plan of {@link #forList}, for tests. */
+    List<String> explainForList(long projectId, ItemType type) {
+        return jdbc.sql("explain " + FOR_LIST).param(projectId).param(type.name()).param(projectId).param(type.name())
+                .query(String.class).list();
     }
 
     /** The live items reached in one step from {@code ids} along links of {@code types}, one query for the whole level. */
