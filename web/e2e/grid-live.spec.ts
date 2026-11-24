@@ -118,3 +118,40 @@ test('Enter moves down, Tab moves right, Esc cancels', async ({ page }) => {
   await expect.poll(() => nameOf(first)).toBe('E1')
   await expect.poll(() => nameOf(second)).toBe('T1+')
 })
+
+test('the active cell stays on its item when rows are inserted above, and Enter moves on from that item', async ({ page }) => {
+  const second = await topScreen(`다음 ${Date.now()}`)
+  const first = await topScreen(`대상 ${Date.now()}`)
+  await loginAs(page, 'ba1')
+  const grid = await openScreens(page)
+  await (await cell(page, 0, '화면명')).click()
+  await expect(grid).toHaveAttribute('data-active', '0:name')
+
+  const above = `위 ${Date.now()}`
+  await topScreen(above) // another client inserts a row above, over REST
+  await expect(await cell(page, 0, '화면명')).toHaveText(above)
+  await expect(grid).toHaveAttribute('data-active', '1:name') // still on the same item
+
+  await page.keyboard.type('v1')
+  const aboveAgain = `위 다시 ${Date.now()}`
+  await topScreen(aboveAgain) // and again while the editor is open
+  await expect(await cell(page, 0, '화면명')).toHaveText(aboveAgain)
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('v2')
+  await page.keyboard.press('Enter')
+
+  await expect.poll(() => nameOf(first)).toBe('v1')
+  await expect.poll(() => nameOf(second)).toBe('v2')
+})
+
+test('non-admins see 담당자 and 현행 시스템 by name', async ({ page }) => {
+  const id = await topScreen(`이름 ${Date.now()}`)
+  const r = (await ba1.post(`/api/projects/${projectId}/batch`, {
+    edits: [{ itemId: id, field: 'owner', value: 'ba1' }, { itemId: id, field: 'system', value: 'WINGS+' }],
+  })) as { rejected: unknown[] }
+  expect(r.rejected).toEqual([])
+  await loginAs(page, 'dev1')
+  await openScreens(page)
+  await expect(await cell(page, 0, '담당자')).toHaveText('김민준')
+  await expect(await cell(page, 0, '현행 시스템')).toHaveText('WINGS+')
+})

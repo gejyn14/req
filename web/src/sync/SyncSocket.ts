@@ -41,6 +41,18 @@ export type MsgOf<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>
 
 export type SocketState = 'connecting' | 'open' | 'closed'
 
+/** An unanswered batch whose store went away; the socket keeps sending it until the server answers. */
+export interface OutboxEntry {
+  op: string
+  project: number
+  /** May name temp ids (negative) of creates in other entries: it waits until their acks give the real ids. */
+  batch: Batch
+  /** The temp id of each create in `batch`, in order. */
+  tempIds: number[]
+  /** Already sent on the current connection. */
+  sent: boolean
+}
+
 /** What a ListStore needs from the socket; SyncSocket implements it and tests fake it. */
 export interface SocketLike {
   readonly state: SocketState
@@ -50,12 +62,19 @@ export interface SocketLike {
   onState(h: (s: SocketState) => void): () => void
   /** Resolves once the server has handled everything sent before it (ping → pong; one socket handles messages in order). */
   barrier(): Promise<void>
+  /** The store owes the server this op (sent or not) until it is answered; counts toward `unsaved`. */
+  track(op: string): void
+  untrack(op: string): void
+  /** Takes over a going store's unanswered batches: sent after every hello, with the same op ids, until answered. */
+  adopt(entries: OutboxEntry[]): void
 }
 
 export interface SocketStatus {
   state: SocketState
   /** The server runs another build: show "새 버전이 있습니다 · 새로고침"; never reload by ourselves. */
   reloadAvailable: boolean
+  /** Batches not answered yet, whether a store or the outbox holds them: reloading now would lose them. */
+  unsaved: number
 }
 
 export interface SyncSocketOptions {
@@ -74,6 +93,39 @@ const BACKOFF_MAX_MS = 10_000
 const KEEPALIVE_MS = 5 * 60_000
 const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'wheel'] as const
 
+/** Whether a batch still names a row whose create has not been acked. */
+function namesTemp(b: Batch): boolean {
+  return (b.edits ?? []).some((e) => e.itemId < 0) || (b.deletes ?? []).some((id) => id < 0)
+    || (b.restores ?? []).some((id) => id < 0) || (b.moves ?? []).some((m) => m.itemId < 0 || (m.afterId ?? 0) < 0)
+    || (b.creates ?? []).some((c) => (c.afterId ?? 0) < 0)
+}
+
+function mapTemp(b: Batch, temp: number, real: number): void {
+  const to = (id: number) => (id === temp ? real : id)
+  for (const x of b.edits ?? []) x.itemId = to(x.itemId)
+  b.deletes = b.deletes?.map(to)
+  b.restores = b.restores?.map(to)
+  for (const m of b.moves ?? []) {
+    m.itemId = to(m.itemId)
+    if (m.afterId != null) m.afterId = to(m.afterId)
+  }
+  for (const c of b.creates ?? []) if (c.afterId != null) c.afterId = to(c.afterId)
+}
+
+/** The create was refused: what waited for its row goes; creates placed after it take its anchor. True when empty. */
+function dropTemp(b: Batch, temp: number, anchor: number | null): boolean {
+  b.edits = b.edits?.filter((x) => x.itemId !== temp)
+  b.deletes = b.deletes?.filter((id) => id !== temp)
+  b.restores = b.restores?.filter((id) => id !== temp)
+  b.moves = b.moves?.filter((m) => m.itemId !== temp && m.afterId !== temp)
+  for (const c of b.creates ?? []) if (c.afterId === temp) c.afterId = anchor
+  return isEmptyBatch(b)
+}
+
+function isEmptyBatch(b: Batch): boolean {
+  return !b.creates?.length && !b.edits?.length && !b.deletes?.length && !b.restores?.length && !b.moves?.length
+}
+
 function defaultUrl(): string {
   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`
 }
@@ -84,10 +136,21 @@ function defaultUrl(): string {
  * reconnect. A connection that closes before opening may be a refused handshake (whose HTTP status a browser cannot
  * read), so the session is checked over REST first. While the user is active the HTTP session is kept alive with
  * GET /api/auth/me every 5 minutes: socket traffic does not refresh it.
+ *
+ * <p>The outbox: a ListStore that goes away (the user navigates off the list) hands its unanswered batches over, and
+ * they go out after each server hello with their op ids until answered (the server dedups by op). Their answers are
+ * dropped quietly: the server applied them and the lists get the `items` echo. `unsaved` counts these and every batch a
+ * live store still owes, so a reload can wait and an unload can warn.
  */
 export class SyncSocket implements SocketLike {
   state: SocketState = 'closed'
-  private status: SocketStatus = { state: 'closed', reloadAvailable: false }
+  private status: SocketStatus = { state: 'closed', reloadAvailable: false, unsaved: 0 }
+  private readonly tracked = new Set<string>()
+  private readonly outbox = new Map<string, OutboxEntry & { sentOn: number }>()
+  private savedWaiters: (() => void)[] = []
+  /** Connection generation, and whether this connection's server hello has arrived. */
+  private conn = 0
+  private greeted = false
   private ws: WebSocket | null = null
   private readonly handlers = new Map<string, Set<(m: ServerMsg) => void>>()
   private readonly stateHandlers = new Set<(s: SocketState) => void>()
@@ -165,7 +228,31 @@ export class SyncSocket implements SocketLike {
     })
   }
 
-  /** For useSyncExternalStore: the same object until the state or the reload flag changes. */
+  track(op: string): void {
+    this.tracked.add(op)
+    this.unsavedChanged()
+  }
+
+  untrack(op: string): void {
+    if (this.tracked.delete(op)) this.unsavedChanged()
+  }
+
+  adopt(entries: OutboxEntry[]): void {
+    for (const e of entries) {
+      this.tracked.delete(e.op)
+      this.outbox.set(e.op, { ...e, sentOn: e.sent && this.state === 'open' ? this.conn : 0 })
+    }
+    this.flushOutbox()
+    this.unsavedChanged()
+  }
+
+  /** Resolves once no batch is waiting for an answer. */
+  whenSaved(): Promise<void> {
+    if (this.status.unsaved === 0) return Promise.resolve()
+    return new Promise((resolve) => this.savedWaiters.push(resolve))
+  }
+
+  /** For useSyncExternalStore: the same object until the state, the reload flag or the unsaved count changes. */
   getStatus = (): SocketStatus => this.status
 
   subscribeStatus = (cb: () => void): (() => void) => {
@@ -182,6 +269,8 @@ export class SyncSocket implements SocketLike {
     this.setState('connecting')
     ws.onopen = () => {
       opened = true
+      this.conn++
+      this.greeted = false
       ws.send(JSON.stringify({ t: 'hello', build: this.build } satisfies ClientMsg))
       this.setState('open')
     }
@@ -190,6 +279,7 @@ export class SyncSocket implements SocketLike {
     ws.onclose = (e: CloseEvent) => {
       if (this.ws !== ws) return
       this.ws = null
+      this.greeted = false
       this.failBarriers()
       this.setState('closed')
       this.closed(e.code, opened)
@@ -227,9 +317,13 @@ export class SyncSocket implements SocketLike {
     }
     if (m.t === 'hello') {
       this.attempt = 0
+      this.greeted = true
       if (m.reload && !this.status.reloadAvailable) this.setStatus({ ...this.status, reloadAvailable: true })
+      this.flushOutbox()
     } else if (m.t === 'pong') {
       this.barriers.shift()?.resolve()
+    } else if ((m.t === 'ack' || m.t === 'error') && m.op && this.outbox.has(m.op)) {
+      this.settle(m.op, m.t === 'ack' ? m.createdIds ?? [] : [])
     }
     this.handlers.get(m.t)?.forEach((h) => {
       try {
@@ -238,6 +332,38 @@ export class SyncSocket implements SocketLike {
         console.error('sync handler failed', e)
       }
     })
+  }
+
+  private flushOutbox(): void {
+    if (this.state !== 'open' || !this.greeted) return
+    for (const e of this.outbox.values()) {
+      if (e.sentOn === this.conn || namesTemp(e.batch)) continue
+      if (this.send({ t: 'batch', op: e.op, project: e.project, batch: e.batch })) e.sentOn = this.conn
+    }
+  }
+
+  /** An outbox op was answered (an `error` is final): its creates' temp ids become real ids, or go with a refusal. */
+  private settle(op: string, createdIds: (number | null)[]): void {
+    const done = this.outbox.get(op)!
+    this.outbox.delete(op)
+    done.tempIds.forEach((temp, i) => {
+      const real = createdIds[i]
+      for (const [o, e] of this.outbox) {
+        if (real === null || real === undefined) {
+          if (dropTemp(e.batch, temp, done.batch.creates?.[i]?.afterId ?? null)) this.outbox.delete(o)
+        } else {
+          mapTemp(e.batch, temp, real)
+        }
+      }
+    })
+    this.flushOutbox()
+    this.unsavedChanged()
+  }
+
+  private unsavedChanged(): void {
+    const n = this.tracked.size + this.outbox.size
+    if (n !== this.status.unsaved) this.setStatus({ ...this.status, unsaved: n })
+    if (n === 0) this.savedWaiters.splice(0).forEach((r) => r())
   }
 
   private failBarriers(): void {

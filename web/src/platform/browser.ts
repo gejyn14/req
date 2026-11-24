@@ -30,4 +30,18 @@ export const browserPlatform: Platform = {
   async writeClipboardText(text) {
     await navigator.clipboard.writeText(text)
   },
+
+  onBeforeUnload(shouldStay) {
+    const guard = (e: BeforeUnloadEvent) => {
+      if (!shouldStay()) return
+      e.preventDefault()
+      e.returnValue = '' // older engines show the prompt only with returnValue set
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  },
+
+  reload() {
+    window.location.reload()
+  },
 }

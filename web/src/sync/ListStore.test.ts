@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ItemDto, LinkView, ListPayload } from '../api/types'
 import { ListStore } from './ListStore'
-import type { ClientMsg, MsgOf, ServerMsg, SocketLike, SocketState } from './SyncSocket'
+import type { ClientMsg, MsgOf, OutboxEntry, ServerMsg, SocketLike, SocketState } from './SyncSocket'
 
 const P = 1
 
@@ -9,6 +9,10 @@ const P = 1
 class FakeSocket implements SocketLike {
   state: SocketState = 'open'
   sent: ClientMsg[] = []
+  /** Ops the store said it still owes the server. */
+  tracked = new Set<string>()
+  /** What the store handed over when it went away. */
+  adopted: OutboxEntry[] = []
   /** When false, barrier() waits until pong() is called. */
   autoPong = true
   private handlers = new Map<string, Set<(m: ServerMsg) => void>>()
@@ -40,6 +44,19 @@ class FakeSocket implements SocketLike {
     return new Promise((resolve, reject) => this.barriers.push({ resolve, reject }))
   }
 
+  track(op: string): void {
+    this.tracked.add(op)
+  }
+
+  untrack(op: string): void {
+    this.tracked.delete(op)
+  }
+
+  adopt(entries: OutboxEntry[]): void {
+    for (const e of entries) this.tracked.delete(e.op)
+    this.adopted.push(...structuredClone(entries))
+  }
+
   pong(): void {
     this.barriers.shift()?.resolve()
   }
@@ -68,33 +85,34 @@ class FakeSocket implements SocketLike {
   }
 }
 
-/** A REST stand-in: answers list GETs with whatever `payload` holds at call time, or waits while `hold` is set. */
+/** A REST stand-in: answers list GETs with what `payload` holds at call time; held GETs wait for release(). */
 class FakeApi {
   payload: ListPayload
   calls: string[] = []
-  hold: { resolve: () => void } | null = null
-  private gate: Promise<void> | null = null
+  private toHold = 0
+  private held: (() => void)[] = []
 
   constructor(items: ItemDto[], links: LinkView[] = []) {
     this.payload = { templateVersion: 1, items, links, commentCounts: {}, attachmentCounts: {} }
   }
 
-  /** The next GET waits until release() is called. */
+  /** The next GET (one more per call) waits until release() is called. */
   holdNext(): void {
-    this.gate = new Promise((resolve) => (this.hold = { resolve }))
+    this.toHold++
   }
 
+  /** Lets the oldest held GET answer. */
   release(): void {
-    this.hold?.resolve()
-    this.hold = null
+    this.held.shift()?.()
   }
 
   get = async <T,>(path: string): Promise<T> => {
     this.calls.push(path)
-    const gate = this.gate
-    this.gate = null
     const snapshot = structuredClone(this.payload)
-    if (gate) await gate
+    if (this.toHold > 0) {
+      this.toHold--
+      await new Promise<void>((resolve) => this.held.push(resolve))
+    }
     return snapshot as T
   }
 }
@@ -422,6 +440,74 @@ describe('ListStore', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(socket.types()).toEqual(['sub', 'ping', 'batch'])
     expect(socket.batches()[0].op).toBe(op)
+  })
+
+  it('the REST fallback never overwrites a load that started over the socket first', async () => {
+    vi.useFakeTimers()
+    const socket = new FakeSocket()
+    socket.state = 'connecting'
+    const api = new FakeApi([item({ id: 1, name: 'a', version: 1 })])
+    const store = new ListStore({ project: P, type: 'SCREEN', socket, api })
+    const loading = store.load()
+    await vi.advanceTimersByTimeAsync(1900)
+    api.holdNext() // the resync's GET is slow
+    api.holdNext() // and so would be a fallback GET
+    socket.reopen()
+    await vi.advanceTimersByTimeAsync(500) // past the 2s open wait
+    api.release()
+    await vi.advanceTimersByTimeAsync(0)
+    await loading
+    expect(store.getSnapshot().live).toBe(true)
+    socket.emit(itemsMsg([item({ id: 1, name: 'live', version: 2 })]))
+    api.release() // a late fallback payload, had one been asked for
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(store.getSnapshot().items[0].name).toBe('live')
+    expect(api.calls).toHaveLength(1)
+  })
+
+  it('tracks every batch with the socket until it is answered', async () => {
+    const { socket, store } = await setup([item({ id: 1 })])
+    const a = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }] })
+    const b = store.applyBatch({ edits: [{ itemId: 1, field: 'code', value: 'y' }] })
+    expect([...socket.tracked]).toEqual([a, b])
+    socket.emit(ack(a))
+    socket.emit({ t: 'error', op: b, code: 'BAD', message: '안 됩니다.' })
+    expect(socket.tracked.size).toBe(0)
+  })
+
+  it('dispose hands every unanswered batch to the socket outbox with its op id', async () => {
+    const { socket, store } = await setup([item({ id: 1 })])
+    const sentHere = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'sent' }] })
+    store.dispose()
+    expect(socket.adopted).toEqual([
+      { op: sentHere, project: P, batch: { edits: [{ itemId: 1, field: 'name', value: 'sent' }] }, tempIds: [], sent: true },
+    ])
+
+    const again = await setup([item({ id: 1 })])
+    const sentBefore = again.store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'lost ack' }] })
+    again.socket.drop()
+    const whileDown = again.store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'down' }] })
+    const create = again.store.applyBatch({ creates: [{ values: { name: '새' } }] })
+    const [temp] = again.store.tempIdsOf(create)
+    const held = again.store.applyBatch({ edits: [{ itemId: temp, field: 'code', value: 'S-9' }] })
+    again.store.dispose()
+    expect(again.socket.adopted).toEqual([
+      { op: sentBefore, project: P, batch: { edits: [{ itemId: 1, field: 'name', value: 'lost ack' }] }, tempIds: [], sent: false },
+      { op: whileDown, project: P, batch: { edits: [{ itemId: 1, field: 'name', value: 'down' }] }, tempIds: [], sent: false },
+      { op: create, project: P, batch: { creates: [{ type: 'SCREEN', parentId: null, afterId: null, values: { name: '새' } }] }, tempIds: [temp], sent: false },
+      { op: held, project: P, batch: { edits: [{ itemId: temp, field: 'code', value: 'S-9' }] }, tempIds: [], sent: false },
+    ])
+    expect(again.socket.tracked.size).toBe(0)
+  })
+
+  it('temp ids are unique across stores, so handed-over batches cannot collide', async () => {
+    const one = await setup([])
+    const two = await setup([])
+    const [a] = one.store.tempIdsOf(one.store.applyBatch({ creates: [{}] }))
+    const [b] = two.store.tempIdsOf(two.store.applyBatch({ creates: [{}] }))
+    expect(a).toBeLessThan(0)
+    expect(b).toBeLessThan(0)
+    expect(a).not.toBe(b)
   })
 })
 

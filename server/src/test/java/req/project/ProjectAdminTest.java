@@ -118,6 +118,22 @@ class ProjectAdminTest extends IntegrationTest {
     }
 
     @Test
+    void everySignedInUserListsTheProjectSystems() {
+        TestSession admin = admin();
+        long p = bootstrapId(admin);
+        String name = "SYS" + uniqueLogin().substring(1, 8);
+        long id = admin.post("/api/admin/projects/" + p + "/systems", Map.of("name", name)).json().path("id").asLong();
+        TestResponse r = user(Role.VIEWER).get("/api/projects/" + p + "/systems");
+        assertThat(r.status()).isEqualTo(200);
+        JsonNode found = null;
+        for (JsonNode s : r.json()) if (s.path("id").asLong() == id) found = s;
+        assertThat(found).isNotNull();
+        assertThat(found.path("name").asString()).isEqualTo(name);
+        assertThat(found.path("sortKey").asString()).isNotEmpty();
+        assertThat(anon().get("/api/projects/" + p + "/systems").status()).isEqualTo(401);
+    }
+
+    @Test
     void nonAdminCannotCreateBiz() {
         TestSession ba = user(Role.BA);
         long p = bootstrapId(ba);

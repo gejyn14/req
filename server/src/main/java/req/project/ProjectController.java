@@ -38,6 +38,14 @@ public class ProjectController {
         return service.biz(p).stream().filter(BizView::active).toList();
     }
 
+    public record SystemRef(long id, String name, String sortKey) {}
+
+    /** The project's 현행 시스템, for every signed-in user (names in grids and pickers). */
+    @GetMapping("/api/projects/{p}/systems")
+    List<SystemRef> projectSystems(@PathVariable long p) {
+        return service.systems(p).stream().map(s -> new SystemRef(s.id(), s.name(), s.sortKey())).toList();
+    }
+
     @PostMapping("/api/admin/projects")
     Map<String, Object> createProject(@RequestBody CreateProject body) {
         return Map.of("id", service.createProject(body.code(), body.name(), body.copyTemplatesFrom()));

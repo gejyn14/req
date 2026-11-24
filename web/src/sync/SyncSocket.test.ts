@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/http'
+import type { ItemDto, ListPayload } from '../api/types'
+import { ListStore } from './ListStore'
 import { SyncSocket } from './SyncSocket'
 
 /** Just enough of a browser WebSocket for SyncSocket. */
@@ -42,6 +44,30 @@ class FakeWs {
 }
 
 const last = () => FakeWs.all[FakeWs.all.length - 1]
+const HELLO = { t: 'hello', build: '0.1.0-7', reload: false, user: { id: 1, name: '김', color: '#000' } }
+const batchesOf = (ws: FakeWs) => ws.sent.filter((m) => (m as { t: string }).t === 'batch')
+
+const ITEM: ItemDto = {
+  id: 1, type: 'SCREEN', code: 'SCR-1', name: 'a', bizId: null, systemId: null, origin: 'CURRENT', ownerId: null, status: null,
+  parentId: null, sortKey: 'a1', fields: {}, version: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
+}
+const listApi = {
+  get: async <T,>(): Promise<T> => ({ templateVersion: 1, items: [ITEM], links: [], commentCounts: {}, attachmentCounts: {} }) satisfies ListPayload as T,
+}
+
+/** An open, greeted socket and a loaded store on it. */
+async function liveStore() {
+  const made = make()
+  made.socket.connect()
+  last().open()
+  last().receive(HELLO)
+  const store = new ListStore({ project: 1, type: 'SCREEN', socket: made.socket, api: listApi })
+  const loading = store.load()
+  last().receive({ t: 'pong' })
+  await vi.advanceTimersByTimeAsync(0)
+  await loading
+  return { ...made, store }
+}
 
 function make(over: { checkSession?: () => Promise<void> } = {}) {
   const onSessionEnd = vi.fn()
@@ -208,6 +234,62 @@ describe('SyncSocket', () => {
     expect(socket.send({ t: 'ping' })).toBe(false)
     last().open()
     expect(socket.send({ t: 'ping' })).toBe(true)
+    socket.close()
+  })
+
+  it('an edit made while closed outlives its store: sent after the next hello with the same op id', async () => {
+    const { socket, store } = await liveStore()
+    last().serverClose(1006)
+    const op = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }] })
+    expect(socket.getStatus().unsaved).toBe(1)
+    store.dispose()
+    expect(socket.getStatus().unsaved).toBe(1)
+    let saved = false
+    void socket.whenSaved().then(() => (saved = true))
+
+    await vi.advanceTimersByTimeAsync(500)
+    last().open()
+    expect(batchesOf(last())).toEqual([]) // not before the server's hello
+    last().receive(HELLO)
+    expect(batchesOf(last())).toEqual([{ t: 'batch', op, project: 1, batch: { edits: [{ itemId: 1, field: 'name', value: 'x' }] } }])
+
+    last().receive({ t: 'ack', op, batchId: 'b', rejected: [], createdIds: [] }) // no store left: dropped quietly
+    await vi.advanceTimersByTimeAsync(0)
+    expect(socket.getStatus().unsaved).toBe(0)
+    expect(saved).toBe(true)
+    socket.close()
+  })
+
+  it('a handed-over batch waiting for a created row goes out with the real id once the create is acked', async () => {
+    const { socket, store } = await liveStore()
+    last().serverClose(1006)
+    const create = store.applyBatch({ creates: [{ values: { name: '새' } }] })
+    const [temp] = store.tempIdsOf(create)
+    const edit = store.applyBatch({ edits: [{ itemId: temp, field: 'code', value: 'S-9' }] })
+    store.dispose()
+    await vi.advanceTimersByTimeAsync(500)
+    last().open()
+    last().receive(HELLO)
+    expect(batchesOf(last()).map((m) => (m as { op: string }).op)).toEqual([create])
+    last().receive({ t: 'ack', op: create, batchId: 'b', rejected: [], createdIds: [77] })
+    expect(batchesOf(last())[1]).toEqual({ t: 'batch', op: edit, project: 1, batch: { edits: [{ itemId: 77, field: 'code', value: 'S-9' }] } })
+    expect(socket.getStatus().unsaved).toBe(1)
+    socket.close()
+  })
+
+  it('a handed-over batch already sent on this connection is not sent twice, but is resent after a reconnect', async () => {
+    const { socket, store } = await liveStore()
+    const op = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }] })
+    expect(batchesOf(last())).toHaveLength(1)
+    store.dispose()
+    expect(batchesOf(last())).toHaveLength(1)
+    last().serverClose(1006)
+    await vi.advanceTimersByTimeAsync(500)
+    last().open()
+    last().receive(HELLO)
+    expect(batchesOf(last())).toEqual([{ t: 'batch', op, project: 1, batch: { edits: [{ itemId: 1, field: 'name', value: 'x' }] } }])
+    last().receive({ t: 'error', op, code: 'FORBIDDEN', message: '권한이 없습니다.' }) // final, dropped quietly
+    expect(socket.getStatus().unsaved).toBe(0)
     socket.close()
   })
 

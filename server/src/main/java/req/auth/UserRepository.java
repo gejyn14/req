@@ -52,6 +52,29 @@ public class UserRepository {
         return jdbc.sql("select " + COLUMNS + " from app_user order by login").query(UserRepository::map).list();
     }
 
+    /** What every signed-in user may see of an account: enough to show and pick a name. */
+    public record UserRef(long id, String login, String displayName, String department, boolean active) {}
+
+    private static UserRef ref(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
+        return new UserRef(rs.getLong("id"), rs.getString("login"), rs.getString("display_name"),
+                rs.getString("department"), rs.getBoolean("active"));
+    }
+
+    /** Every user, inactive ones too (old owners keep their names), by display name. */
+    public List<UserRef> refs() {
+        return jdbc.sql("select id, login, display_name, department, active from app_user order by display_name, id")
+                .query(UserRepository::ref).list();
+    }
+
+    /** Active users whose login or display name contains {@code q}, ignoring case. */
+    public List<UserRef> searchActive(String q, int limit) {
+        return jdbc.sql("""
+                select id, login, display_name, department, active from app_user
+                where active and (strpos(lower(login), lower(:q)) > 0 or strpos(lower(display_name), lower(:q)) > 0)
+                order by display_name, id limit :limit""")
+                .param("q", q).param("limit", limit).query(UserRepository::ref).list();
+    }
+
     public Set<String> existingLogins(Set<String> logins) {
         if (logins.isEmpty()) return Set.of();
         return jdbc.sql("select login from app_user where login = any (?)").param(logins.toArray(String[]::new))

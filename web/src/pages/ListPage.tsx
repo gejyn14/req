@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useParams } from 'react-router'
 import { api } from '../api/http'
-import type { AdminUser, ResolvedTemplate } from '../api/types'
-import { useAuth } from '../auth/AuthContext'
+import type { ResolvedTemplate } from '../api/types'
 import { useBiz } from '../biz/BizContext'
 import { makeCellContext } from '../grid/cells'
 import { buildColumns } from '../grid/columns'
 import { Grid } from '../grid/Grid'
+import { loadSystems, loadUsers } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
 import { ListStore, type CellEdit, type ListSnapshot } from '../sync/ListStore'
 import { useSync, useSyncStatus } from '../sync/SyncContext'
@@ -19,24 +19,25 @@ const noSubscribe = () => () => {}
 const emptySnapshot = () => EMPTY
 const NOTICE_MS = 6000
 
-/** Names for the ids in 담당자 and 현행 시스템 cells; only admins may list users and systems. */
+/** Names for the ids in 담당자, USER and 현행 시스템 cells (shared, loaded once per page). */
 function useLookups(projectId: number | undefined) {
-  const { user } = useAuth()
-  const [users, setUsers] = useState<Map<number, string>>(new Map())
-  const [systems, setSystems] = useState<Map<number, string>>(new Map())
-  const admin = user?.role === 'ADMIN'
+  const [users, setUsers] = useState<Map<number, string>>(() => new Map())
+  const [systems, setSystems] = useState<Map<number, string>>(() => new Map())
   useEffect(() => {
-    if (!user) return
-    setUsers(new Map([[user.id, user.displayName]]))
-    if (!admin || projectId === undefined) return
     let live = true
-    api.get<AdminUser[]>('/api/admin/users').then((list) => live && setUsers(new Map(list.map((u) => [u.id, u.displayName]))), () => {})
-    api.get<{ id: number; name: string }[]>(`/api/admin/projects/${projectId}/systems`)
-      .then((list) => live && setSystems(new Map(list.map((s) => [s.id, s.name]))), () => {})
+    loadUsers().then((list) => live && setUsers(new Map(list.map((u) => [u.id, u.displayName]))), () => {})
     return () => {
       live = false
     }
-  }, [user, admin, projectId])
+  }, [])
+  useEffect(() => {
+    if (projectId === undefined) return
+    let live = true
+    loadSystems(projectId).then((list) => live && setSystems(new Map(list.map((x) => [x.id, x.name]))), () => {})
+    return () => {
+      live = false
+    }
+  }, [projectId])
   return { users, systems }
 }
 

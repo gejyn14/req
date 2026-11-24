@@ -1,6 +1,6 @@
 import { ApiError } from '../api/http'
 import type { Batch, FieldEdit, ItemDto, LinkView, ListPayload, Move, NewItem } from '../api/types'
-import type { ListKeyMsg, MsgOf, ServerMsg, SocketLike, SocketState } from './SyncSocket'
+import type { ListKeyMsg, MsgOf, OutboxEntry, ServerMsg, SocketLike, SocketState } from './SyncSocket'
 
 /** `${itemId}|${field}`, where field is an address such as `name` or `fields.content`. */
 export type CellKey = `${number}|${string}`
@@ -110,6 +110,9 @@ const REJECTED_MS = 8000
 const OPEN_WAIT_MS = 2000
 const NOTIFY_FALLBACK_MS = 50
 
+/** Temp ids are unique per page, not per store: batches handed to the socket outbox may name them. */
+let nextTempId = -1
+
 /** A random UUID without crypto.randomUUID, which needs a secure context (the LAN may serve plain http). */
 function newOpId(): string {
   const b = new Uint8Array(16)
@@ -133,6 +136,7 @@ function newOpId(): string {
  *
  * <p>Loading, and again on every reconnect: `sub`, a ping barrier, the REST GET; list messages arriving from the sub
  * until the payload lands are buffered and replayed on top of it; then pending batches are resent with the same ops.
+ * Every batch is tracked with the socket until answered; on dispose the unanswered ones go to the socket's outbox.
  */
 export class ListStore {
   readonly project: number
@@ -153,7 +157,6 @@ export class ListStore {
   private readonly rejected = new Map<CellKey, CellError>()
   private readonly rejectTimers = new Map<CellKey, ReturnType<typeof setTimeout>>()
   private readonly tempToReal = new Map<number, number>()
-  private nextTemp = -1
   private templateVersion = 0
   private loaded = false
   private error: string | null = null
@@ -169,6 +172,8 @@ export class ListStore {
   private syncGen = 0
   private started: Promise<void> | null = null
   private firstLoad: (() => void) | null = null
+  /** The wait before loading over REST alone; cleared once a socket load starts. */
+  private openWait: ReturnType<typeof setTimeout> | null = null
   private disposed = false
 
   private snap: ListSnapshot | null = null
@@ -202,14 +207,16 @@ export class ListStore {
   load(): Promise<void> {
     if (this.started) return this.started
     this.started = new Promise<void>((resolve) => {
-      let timer: ReturnType<typeof setTimeout> | null = null
       this.firstLoad = () => {
-        if (timer) clearTimeout(timer)
+        this.clearOpenWait()
         this.firstLoad = null
         resolve()
       }
       if (this.socket.state === 'open') void this.resync()
-      else timer = setTimeout(() => void this.fetchOnly(), OPEN_WAIT_MS)
+      else this.openWait = setTimeout(() => {
+        this.openWait = null
+        void this.fetchOnly()
+      }, OPEN_WAIT_MS)
     })
     return this.started
   }
@@ -270,7 +277,7 @@ export class ListStore {
       sentOn: 0,
     }
     for (const c of b.creates ?? []) {
-      const tempId = this.nextTemp--
+      const tempId = nextTempId--
       const wire: NewItem = {
         type: c.type ?? this.type,
         parentId: c.parentId !== undefined ? c.parentId : this.parent,
@@ -281,6 +288,7 @@ export class ListStore {
       this.addTempRow(tempId, wire)
     }
     this.batches.set(op, pb)
+    this.socket.track(op)
     this.send(pb)
     this.changed(true)
     return op
@@ -303,11 +311,20 @@ export class ListStore {
     return this.fetchAndReplay(gen).then(() => {})
   }
 
+  /** Stops listening; batches the server has not answered go on through the socket's outbox. */
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
     this.offs.forEach((off) => off())
-    if (this.socket.state === 'open') this.socket.send({ t: 'unsub', ...this.key() })
+    this.clearOpenWait()
+    const open = this.socket.state === 'open'
+    const entries: OutboxEntry[] = [...this.batches.values()].map((pb) => ({
+      op: pb.op, project: this.project, batch: this.wire(pb), tempIds: pb.creates.map((c) => c.tempId),
+      sent: open && pb.sentOn === this.conn,
+    }))
+    this.batches.clear()
+    if (entries.length) this.socket.adopt(entries)
+    if (open) this.socket.send({ t: 'unsub', ...this.key() })
     this.rejectTimers.forEach((t) => clearTimeout(t))
     this.rejectTimers.clear()
     if (this.notifyTimer) clearTimeout(this.notifyTimer)
@@ -338,9 +355,15 @@ export class ListStore {
     }
   }
 
+  private clearOpenWait(): void {
+    if (this.openWait) clearTimeout(this.openWait)
+    this.openWait = null
+  }
+
   /** sub → barrier → GET → replay what arrived meanwhile → resend pending batches with their op ids. */
   private async resync(): Promise<void> {
     const gen = ++this.syncGen
+    this.clearOpenWait() // the socket load wins over the REST-only fallback
     this.live = false
     // Anything buffered on an earlier connection predates this sub; only the answers to our ops still matter.
     this.buffer = this.buffer.filter((m) => m.t === 'ack' || m.t === 'error')
@@ -354,7 +377,10 @@ export class ListStore {
       }
     }
     if (!subscribed) {
-      if (!this.loaded && gen === this.syncGen) void this.fetchOnly() // show the list even if the socket keeps failing
+      if (gen === this.syncGen) {
+        this.buffering = false
+        if (!this.loaded) void this.fetchOnly() // show the list even if the socket keeps failing
+      }
       return
     }
     if (gen !== this.syncGen || this.disposed) return
@@ -393,17 +419,19 @@ export class ListStore {
     return true
   }
 
-  /** REST only, while the socket is not open; a resync started meanwhile wins. */
+  /** REST only, while the socket is not open. A socket load under way or done wins: its payload is newer. */
   private async fetchOnly(): Promise<void> {
+    if (this.buffering || this.live) return
     const gen = this.syncGen
+    const superseded = () => gen !== this.syncGen || this.buffering || this.live || this.disposed
     try {
       const p = await this.api.get<ListPayload>(this.listUrl())
-      if (gen !== this.syncGen || this.disposed) return
+      if (superseded()) return
       this.applyPayload(p)
       this.loaded = true
       this.error = null
     } catch (e) {
-      if (gen !== this.syncGen || this.disposed) return
+      if (superseded()) return
       this.error = e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다.'
     }
     this.changed()
@@ -536,21 +564,31 @@ export class ListStore {
       || pb.moves.some((m) => m.itemId < 0 || (m.afterId ?? 0) < 0) || pb.creates.some((c) => (c.wire.afterId ?? 0) < 0)
   }
 
+  /** The batch as the server takes it: fresh objects, no empty lists. */
+  private wire(pb: PendingBatch): Batch {
+    const batch: Batch = {}
+    if (pb.creates.length) batch.creates = pb.creates.map((c) => ({ ...c.wire, values: { ...c.wire.values } }))
+    if (pb.edits.length) batch.edits = pb.edits.map(({ itemId, field, value }) => ({ itemId, field, value }))
+    if (pb.deletes.length) batch.deletes = [...pb.deletes]
+    if (pb.restores.length) batch.restores = [...pb.restores]
+    if (pb.moves.length) batch.moves = pb.moves.map((m) => ({ ...m }))
+    return batch
+  }
+
   private send(pb: PendingBatch): void {
     if (!this.live || pb.sentOn === this.conn || this.unresolved(pb)) return
-    const batch: Batch = {}
-    if (pb.creates.length) batch.creates = pb.creates.map((c) => c.wire)
-    if (pb.edits.length) batch.edits = pb.edits.map(({ itemId, field, value }) => ({ itemId, field, value }))
-    if (pb.deletes.length) batch.deletes = pb.deletes
-    if (pb.restores.length) batch.restores = pb.restores
-    if (pb.moves.length) batch.moves = pb.moves
-    if (this.socket.send({ t: 'batch', op: pb.op, project: this.project, batch })) pb.sentOn = this.conn
+    if (this.socket.send({ t: 'batch', op: pb.op, project: this.project, batch: this.wire(pb) })) pb.sentOn = this.conn
+  }
+
+  private forget(op: string): void {
+    this.batches.delete(op)
+    this.socket.untrack(op)
   }
 
   private ackBatch(m: MsgOf<'ack'>): void {
     const pb = this.batches.get(m.op)
     if (!pb) return
-    this.batches.delete(m.op)
+    this.forget(m.op)
     const createdIds = m.createdIds ?? []
     pb.creates.forEach((c, i) => {
       const real = createdIds[i]
@@ -575,7 +613,7 @@ export class ListStore {
   private failBatch(m: MsgOf<'error'>): void {
     const pb = m.op ? this.batches.get(m.op) : undefined
     if (!pb) return
-    this.batches.delete(pb.op)
+    this.forget(pb.op)
     for (const c of pb.creates) this.dropTemp(c.tempId, c.wire.afterId ?? null)
     for (const e of pb.edits) if (e.itemId >= 0) this.markRejected(cellKey(e.itemId, e.field), m)
     this.setNotice(m)
@@ -624,7 +662,7 @@ export class ListStore {
       b.restores = b.restores.filter((id) => id !== temp)
       b.moves = b.moves.filter((mv) => mv.itemId !== temp && mv.afterId !== temp)
       for (const c of b.creates) if (c.wire.afterId === temp) c.wire.afterId = anchor
-      if (!b.creates.length && !b.edits.length && !b.deletes.length && !b.restores.length && !b.moves.length) this.batches.delete(op)
+      if (!b.creates.length && !b.edits.length && !b.deletes.length && !b.restores.length && !b.moves.length) this.forget(op)
     }
   }
 

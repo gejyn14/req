@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ItemDto } from '../api/types'
 import { keymap, matches } from '../keymap'
 import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
+import { anchorSel, gridIndex, sameAnchor, toSel, type SelAnchor } from './anchor'
 import type { CellContext } from './cells'
 import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, initialText, isChoiceKind, toEdit, type EditorKind } from './CellEditor'
 import type { ColumnDef } from './columns'
@@ -57,20 +58,31 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
   const { lead, dataCols, offsets, totalWidth, frozenCount, frozenWidth, rowV, colV } = useGridLayout(scrollRef, columns, rows.length, rowHeight, frozen)
   const bounds: Bounds = { rows: rows.length, cols: dataCols.length }
 
-  const [sel, setSelState] = useState<Sel>(() => single(0, 0))
+  // The selection is held by item id and column key: in a live list rows move under the user (others insert and
+  // delete; a template push inserts a field), and every move starts from where the anchored item is now.
+  const ix = useMemo(() => gridIndex(rows.map((r) => r.id), dataCols.map((c) => c.key)), [rows, dataCols])
+  const [pos, setPosState] = useState<SelAnchor>(() => anchorSel(single(0, 0), ix))
   const [editing, setEditingState] = useState<Editing | null>(null)
-  const selRef = useRef(sel)
+  const posRef = useRef(pos)
   const editRef = useRef(editing)
-  const setSel = useCallback((s: Sel) => {
-    selRef.current = s
-    setSelState(s)
+  const setPos = useCallback((p: SelAnchor) => {
+    posRef.current = p
+    setPosState(p)
   }, [])
   const setEditing = useCallback((e: Editing | null) => {
     editRef.current = e
     setEditingState(e)
   }, [])
-  const latest = useRef({ rows, dataCols, ctx, onEdit, bounds, rowHeight })
-  latest.current = { rows, dataCols, ctx, onEdit, bounds, rowHeight }
+  const latest = useRef({ rows, dataCols, ix, ctx, onEdit, bounds, rowHeight })
+  latest.current = { rows, dataCols, ix, ctx, onEdit, bounds, rowHeight }
+  /** The selection in the rows last rendered. */
+  const getSel = (): Sel => toSel(posRef.current, latest.current.ix)
+  const setSel = useCallback((s: Sel) => setPos(anchorSel(s, latest.current.ix)), [setPos])
+  // Re-anchor once rows or columns change: a deleted item gives way to the row now in its place.
+  useLayoutEffect(() => {
+    const next = anchorSel(toSel(posRef.current, ix), ix)
+    if (!sameAnchor(next, posRef.current)) setPos(next)
+  }, [ix, setPos])
 
   // The first paint that shows rows (Task 18 measures navigation → this mark).
   const marked = useRef(false)
@@ -79,12 +91,6 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
     marked.current = true
     requestAnimationFrame(() => setTimeout(() => performance.mark('list:first-render'), 0))
   }, [rows.length])
-
-  const rowIndexOf = useMemo(() => {
-    const m = new Map<number, number>()
-    rows.forEach((r, i) => m.set(r.id, i))
-    return m
-  }, [rows])
 
   // ---- focus, scrolling, moving
 
@@ -112,7 +118,7 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
     ensureVisible(s.focus)
   }
 
-  const moveBy = (dr: number, dc: number, extend = false) => select(move(selRef.current, dr, dc, extend, latest.current.bounds))
+  const moveBy = (dr: number, dc: number, extend = false) => select(move(getSel(), dr, dc, extend, latest.current.bounds))
 
   // ---- editing
 
@@ -125,7 +131,7 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
 
   const beginEdit = (mode: Editing['mode'], fromSink: boolean): boolean => {
     const { rows: rs, dataCols: cols, ctx: cx } = latest.current
-    const f = selRef.current.focus
+    const f = getSel().focus
     const item = rs[f.r]
     const col = cols[f.c]
     const sink = sinkRef.current
@@ -160,7 +166,7 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
     const ed = editRef.current
     if (!ed) return
     const { rows: rs, dataCols: cols, ctx: cx, onEdit: send } = latest.current
-    const idx = rowIndexOf.get(ed.itemId)
+    const idx = latest.current.ix.rowOf.get(ed.itemId)
     const item = idx === undefined ? undefined : rs[idx]
     const col = cols.find((c) => c.key === ed.key)
     let edit: CellEdit | null = null
@@ -254,8 +260,8 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
       moveBy(0, e.shiftKey ? -1 : 1)
     } else if ((e.key === 'Home' || e.key === 'End') && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault()
-      const f = selRef.current.focus
-      select(moveTo(selRef.current, { r: f.r, c: e.key === 'Home' ? 0 : latest.current.bounds.cols - 1 }, e.shiftKey, latest.current.bounds))
+      const s0 = getSel()
+      select(moveTo(s0, { r: s0.focus.r, c: e.key === 'Home' ? 0 : latest.current.bounds.cols - 1 }, e.shiftKey, latest.current.bounds))
     } else if ((e.key === 'PageDown' || e.key === 'PageUp') && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault()
       const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight ?? 0) - HEADER_HEIGHT) / latest.current.rowHeight) - 1)
@@ -267,7 +273,8 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
       e.preventDefault()
       setSel(selectAll(latest.current.bounds))
     } else if (e.key === 'Escape') {
-      setSel(single(selRef.current.focus.r, selRef.current.focus.c))
+      const f = getSel().focus
+      setSel(single(f.r, f.c))
     }
   }
 
@@ -327,7 +334,7 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
     }
     e.preventDefault()
     if (editRef.current) commit()
-    select(moveTo(selRef.current, cell, e.shiftKey, latest.current.bounds))
+    select(moveTo(getSel(), cell, e.shiftKey, latest.current.bounds))
     dragging.current = true
     focusSink()
   }
@@ -335,8 +342,8 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
   const onMouseOver = (e: React.MouseEvent) => {
     if (!dragging.current || editRef.current) return
     const cell = cellAt(e.target)
-    const f = selRef.current.focus
-    if (cell && (cell.r !== f.r || cell.c !== f.c)) setSel(moveTo(selRef.current, cell, true, latest.current.bounds))
+    const s0 = getSel()
+    if (cell && (cell.r !== s0.focus.r || cell.c !== s0.focus.c)) setSel(moveTo(s0, cell, true, latest.current.bounds))
   }
 
   const onDoubleClick = (e: React.MouseEvent) => {
@@ -345,10 +352,7 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
 
   // ---- render
 
-  const cur: Sel = {
-    anchor: { r: Math.min(sel.anchor.r, Math.max(0, rows.length - 1)), c: Math.min(sel.anchor.c, Math.max(0, dataCols.length - 1)) },
-    focus: { r: Math.min(sel.focus.r, Math.max(0, rows.length - 1)), c: Math.min(sel.focus.c, Math.max(0, dataCols.length - 1)) },
-  }
+  const cur = toSel(pos, ix)
   const rng = range(cur)
   const multiCell = rng.r1 !== rng.r2 || rng.c1 !== rng.c2
   const vCols = colV.getVirtualItems()
@@ -361,7 +365,7 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
   const spacer = scrolling.length ? scrolling[0].start - frozenWidth : 0
   const scrollLeft = colV.scrollOffset ?? 0
 
-  const editRow = editing ? rowIndexOf.get(editing.itemId) ?? cur.focus.r : cur.focus.r
+  const editRow = editing ? ix.rowOf.get(editing.itemId) ?? cur.focus.r : cur.focus.r
   const editCol = editing ? Math.max(0, dataCols.findIndex((c) => c.key === editing.key)) : cur.focus.c
   const ci = editCol + lead
   const sinkLeft = ci < frozenCount ? scrollLeft + offsets[ci] : offsets[ci] ?? 0

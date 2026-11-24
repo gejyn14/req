@@ -33,6 +33,22 @@ describe('browserPlatform', () => {
     expect(open).toHaveBeenCalledWith('/items/1', '_blank', 'noopener')
   })
 
+  it('onBeforeUnload asks to stay only while the check says so, until it is removed', () => {
+    let unsaved = true
+    const off = browserPlatform.onBeforeUnload(() => unsaved)
+    const fire = () => {
+      const e = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    expect(fire()).toBe(true)
+    unsaved = false
+    expect(fire()).toBe(false)
+    unsaved = true
+    off()
+    expect(fire()).toBe(false)
+  })
+
   it('is not desktop', () => {
     expect(browserPlatform.isDesktop).toBe(false)
   })
