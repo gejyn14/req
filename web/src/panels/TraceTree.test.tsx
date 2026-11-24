@@ -73,12 +73,12 @@ describe('TraceTree', () => {
     expect(p.onReroot).toHaveBeenCalledTimes(1)
   })
 
-  it('a node shown above is greyed with 위에 표시됨, which points at the first one; it can still be re-rooted on', () => {
+  it('a node already shown is greyed with 이미 표시됨, which points at the first one (above or below); it can still be re-rooted on', () => {
     const p = renderTree()
     const seen = document.querySelector('.tnode.seen') as HTMLElement
     expect(seen.dataset.id).toBe('6')
     expect(within(seen).queryByRole('list')).toBeNull()
-    fireEvent.click(within(seen).getByRole('button', { name: '위에 표시됨' }))
+    fireEvent.click(within(seen).getByRole('button', { name: '이미 표시됨' }))
     const first = document.querySelector('.tnode.flash') as HTMLElement
     expect(first).not.toBe(seen)
     expect(first.dataset.id).toBe('6')

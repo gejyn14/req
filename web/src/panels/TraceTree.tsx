@@ -36,9 +36,9 @@ export function OriginPill({ label }: { label: string }) {
 
 /**
  * 연결 보기 as a tree: what leads to the root (위로) and what it leads to (아래로), each level grouped by item type. A
- * node re-roots the tree on itself when clicked, and 열기 opens its detail; a node already shown above in the same
- * direction is a grey leaf whose 위에 표시됨 points at the first one. Presentation only: the caller fetches and keeps
- * the trail.
+ * node re-roots the tree on itself when clicked, and 열기 opens its detail; a node already shown in the same direction
+ * is a grey leaf whose 이미 표시됨 points at the first one (above it or, in a level ordered by type and code, below).
+ * Presentation only: the caller fetches and keeps the trail.
  */
 export function TraceTree({ trace, meta, trail, depth, onDepth, onReroot, onOpen, onBack, error, actions }: TraceTreeProps) {
   const box = useRef<HTMLElement>(null)
@@ -169,7 +169,7 @@ function Node({ n, dir, meta, origin, flash, onReroot, onOpen, onSeen }: Omit<Gr
         </button>
         <OriginPill label={origin(n.item)} />
         {n.item.status && <span className="tstatus">{n.item.status}</span>}
-        {n.seen && <button type="button" className="tseen" onClick={() => onSeen(dir, n.item.id)}>위에 표시됨</button>}
+        {n.seen && <button type="button" className="tseen" onClick={() => onSeen(dir, n.item.id)} title="처음 표시된 곳으로">이미 표시됨</button>}
         <div className="grow" />
         <button type="button" className="btn ghost sm" aria-label={`${n.item.code} 열기`} onClick={() => onOpen(n.item)}>열기</button>
       </div>

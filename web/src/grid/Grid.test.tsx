@@ -375,11 +375,14 @@ describe('Grid', () => {
 
     it('the row being edited deleted by someone else: nothing goes to another row, and the typed text is kept', () => {
       const write = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue()
-      const { store, grid, sink, key } = renderViewed([gridItem(1), gridItem(2), gridItem(3, { name: '셋' })], DEFAULT_VIEW)
-      key('ArrowDown')
+      const { store, grid, sink, key } = renderViewed([gridItem(1, { name: '하나' }), gridItem(2), gridItem(3, { name: '셋' })], DEFAULT_VIEW)
       key('ArrowRight')
+      key('Delete') // a change of this user's that Mod+Z would undo
+      key('ArrowDown')
       fireEvent.input(sink, { target: { value: '쓰던 글' } })
       act(() => store.remove(2))
+      const before = structuredClone(store.applied)
+      expect(before).toHaveLength(1)
       expect(sink.className).not.toContain('on')
       const note = screen.getByRole('status', { name: '삭제된 행' })
       expect(note.textContent).toContain('편집하던 행이 삭제되었습니다')
@@ -391,7 +394,13 @@ describe('Grid', () => {
       fireEvent.input(sink, { target: { value: 'x' } })
       expect(sink.className).not.toContain('on')
       key('Enter')
-      expect(store.applied).toEqual([])
+      // A paste, an undo or a fill meant for the deleted row's editor would land on the row now here, or elsewhere.
+      fireEvent.paste(sink, { clipboardData: { getData: (t: string) => (t === 'text/plain' ? '붙여\n넣기' : '') } })
+      key('z', { ctrlKey: true })
+      key('y', { ctrlKey: true })
+      key('d', { ctrlKey: true })
+      key('-', { ctrlKey: true })
+      expect(store.applied).toEqual(before)
       fireEvent.click(screen.getByRole('button', { name: '복사' }))
       expect(write).toHaveBeenCalledWith('쓰던 글')
       fireEvent.click(screen.getByRole('button', { name: '닫기' }))
@@ -400,7 +409,7 @@ describe('Grid', () => {
       fireEvent.input(sink, { target: { value: 'y' } })
       expect(sink.className).toContain('on')
       key('Enter')
-      expect(store.applied).toEqual([{ edits: [{ itemId: 3, field: 'name', value: 'y', local: 'y' }] }])
+      expect(store.applied).toEqual([...before, { edits: [{ itemId: 3, field: 'name', value: 'y', local: 'y' }] }])
     })
   })
 

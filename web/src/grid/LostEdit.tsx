@@ -1,9 +1,66 @@
+import { useState } from 'react'
+import { keymap, matches } from '../keymap'
 import { platform } from '../platform'
+
+/** The text of an edit whose row someone else deleted; `blocked` until the user acts deliberately. */
+export interface Lost {
+  text: string
+  blocked: boolean
+}
+
+/**
+ * The keys that, while blocked, do nothing: each would write to the row now in the deleted row's place (start an edit,
+ * clear, fill, delete) or, as an undo or redo, to whatever row this user last changed. They were meant for the
+ * deleted row's editor.
+ */
+const BLOCKED_KEYS = [keymap.editCell, keymap.clearCells, keymap.undo, keymap.redo, keymap.fillDown, keymap.deleteRow]
+
+export interface LostEditControl {
+  /** The edit ended unsent: keep its text and block writes until the user acts deliberately. */
+  keep(text: string): void
+  /** A deliberate act (a click on a cell): writes work again, the notice stays. */
+  unblock(): void
+  /** 닫기 or Esc: the notice goes, writes work again. */
+  close(): void
+  /** Typing, IME composition and paste start nothing while true. */
+  blocked(): boolean
+  /** Whether the grid must swallow this key (see BLOCKED_KEYS). */
+  swallows(e: KeyboardEvent): boolean
+}
+
+/**
+ * The state behind LostEdit, for the grid: what was typed into a row someone else deleted, and whether the
+ * keystrokes, pastes and undos still on their way are kept from landing anywhere. The control is stable and reads
+ * the latest state, so the grid's handlers can use it without re-rendering.
+ */
+export function useLostEdit(): [Lost | null, LostEditControl] {
+  const [lost, setLost] = useState<Lost | null>(null)
+  const control = useState<LostEditControl>(() => {
+    let current: Lost | null = null
+    const set = (l: Lost | null) => {
+      current = l
+      setLost(l)
+    }
+    const blocked = () => current?.blocked === true
+    return {
+      keep: (text) => set({ text, blocked: true }),
+      unblock: () => {
+        if (current?.blocked) set({ ...current, blocked: false })
+      },
+      close: () => {
+        if (current) set(null)
+      },
+      blocked,
+      swallows: (e) => blocked() && BLOCKED_KEYS.some((k) => matches(e, k)),
+    }
+  })[0]
+  return [lost, control]
+}
 
 /**
  * The row being edited was deleted by someone else: the edit went nowhere, and what was typed is kept here to copy.
- * Until it is closed (or the user clicks a cell or presses Esc), typing starts no edit, so keystrokes meant for the
- * deleted row never land in the row now in its place.
+ * Until it is closed (or the user clicks a cell or presses Esc), typing, pasting, undo and the other writing keys do
+ * nothing, so input meant for the deleted row never lands in the row now in its place.
  */
 export function LostEdit({ text, onClose }: { text: string; onClose: () => void }) {
   return (

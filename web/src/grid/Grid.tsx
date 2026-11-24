@@ -10,7 +10,7 @@ import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, init
 import type { ColumnDef } from './columns'
 import { FillHandle, type Box } from './FillHandle'
 import { useFind } from './FindBar'
-import { LostEdit } from './LostEdit'
+import { LostEdit, useLostEdit } from './LostEdit'
 import { GroupRow, Row } from './GridRow'
 import { headerRect, HeaderRow, type HeaderControls } from './HeaderRow'
 import { displayRows, scrollLeftFor, useGridLayout } from './layout'
@@ -125,16 +125,8 @@ export function Grid({
     editRef.current = e
     setEditingState(e)
   }, [])
-  /**
-   * The edit whose row someone else deleted, its text kept (LostEdit); while `blocked`, typing starts no edit, so the
-   * keystrokes meant for that row do not go into the row now in its place.
-   */
-  const [lost, setLostState] = useState<{ text: string; blocked: boolean } | null>(null)
-  const lostRef = useRef(lost)
-  const setLost = useCallback((l: { text: string; blocked: boolean } | null) => {
-    lostRef.current = l
-    setLostState(l)
-  }, [])
+  /** The edit whose row someone else deleted, its text kept; input meant for it goes nowhere (LostEdit.tsx). */
+  const [lost, lostEdit] = useLostEdit()
   const latest = useRef({ rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail })
   latest.current = { rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail }
   const realIdOf = (id: number) => latest.current.store.realIdOf(id)
@@ -157,10 +149,10 @@ export function Grid({
         const text = isChoiceKind(ed.kind) ? (ed.kind === 'multi' ? ed.checked.join(', ') : ed.filter) : sinkRef.current?.value ?? ''
         setEditing(null)
         clearSink()
-        setLost({ text, blocked: true })
+        lostEdit.keep(text)
       }
     }
-  }, [ix, setPos, setEditing, setLost])
+  }, [ix, setPos, setEditing, lostEdit])
 
   // Where the cursor is, for presence and for the list to keep the active row where it is (pins.ts).
   const [focused, setFocused] = useState(false)
@@ -289,12 +281,6 @@ export function Grid({
     clearSink()
   }
 
-  /** A deliberate act (a click on a cell, Esc, 닫기): typing edits again. */
-  const unblock = () => {
-    const l = lostRef.current
-    if (l?.blocked) setLost({ ...l, blocked: false })
-  }
-
   /** Ends the edit and sends what changed; `picked` overrides the highlighted choice (a click). */
   const commit = (picked?: string) => {
     const ed = editRef.current
@@ -404,9 +390,11 @@ export function Grid({
       e.preventDefault()
       const id = latest.current.rows[getSel().focus.r]?.id
       if (id !== undefined) latest.current.onOpenDetail?.(id, matches(ne, keymap.openDetailWindow))
+    } else if (lostEdit.swallows(ne)) {
+      e.preventDefault()
     } else if (matches(ne, keymap.editCell)) {
       e.preventDefault()
-      if (!lostRef.current?.blocked) beginEdit('edit', false)
+      beginEdit('edit', false)
     } else if (matches(ne, keymap.selectAll)) {
       e.preventDefault()
       setSel(selectAll(latest.current.bounds))
@@ -416,14 +404,12 @@ export function Grid({
     } else if (matches(ne, keymap.columnMenu)) {
       e.preventDefault()
       openColumnMenu()
-    } else if (lostRef.current?.blocked && matches(ne, keymap.clearCells)) {
-      e.preventDefault() // a Backspace meant for the deleted row's text must not clear the row now here
     } else if (actions.runKey(ne)) {
       e.preventDefault()
     } else if (e.key === 'Escape') {
       const f = getSel().focus
       setSel(single(f.r, f.c))
-      if (lostRef.current) setLost(null)
+      lostEdit.close()
     }
   }
 
@@ -442,11 +428,11 @@ export function Grid({
       return
     }
     if ((e.nativeEvent as InputEvent).isComposing) return // compositionstart decided; a read-only cell clears at its end
-    if (lostRef.current?.blocked || !beginEdit('enter', true)) clearSink()
+    if (lostEdit.blocked() || !beginEdit('enter', true)) clearSink()
   }
 
   const onCompositionStart = () => {
-    if (!editRef.current && !lostRef.current?.blocked) beginEdit('enter', true)
+    if (!editRef.current && !lostEdit.blocked()) beginEdit('enter', true)
   }
 
   const onCompositionEnd = () => {
@@ -471,7 +457,7 @@ export function Grid({
   const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     if (editRef.current) return
     e.preventDefault()
-    actions.paste(e.clipboardData.getData('text/plain'))
+    if (!lostEdit.blocked()) actions.paste(e.clipboardData.getData('text/plain')) // else: meant for the deleted row
   }
 
   useImperativeHandle(ref, () => ({
@@ -535,7 +521,7 @@ export function Grid({
     }
     e.preventDefault()
     if (editRef.current) commit()
-    unblock()
+    lostEdit.unblock()
     select(moveTo(getSel(), cell, e.shiftKey, latest.current.bounds))
     dragging.current = 'cells'
     focusSink()
@@ -610,7 +596,7 @@ export function Grid({
       {find.bar}
       {lost && (
         <LostEdit text={lost.text} onClose={() => {
-          setLost(null)
+          lostEdit.close()
           focusSink()
         }} />
       )}

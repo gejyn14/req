@@ -343,6 +343,25 @@ main > .meta {
 .trash .tbl {
   margin-top: 0;
 }
+.trash caption {
+  caption-side: top;
+  text-align: left;
+  padding: 0 0 6px;
+}
+.trash thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.trash td {
+  box-sizing: border-box;
+  padding-block: 0;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.trash tr.spacer {
+  border: 0;
+}
 .trash td .ierr {
   margin-left: 8px;
 }

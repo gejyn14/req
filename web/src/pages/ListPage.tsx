@@ -120,7 +120,7 @@ export function ListPage() {
   )
   const { users, systems } = useNames(projectId)
   const refIdList = useMemo(() => (columns ? refIds(snap.items, columns) : NO_IDS), [snap.items, columns])
-  const refs = useRefs(projectId, refIdList)
+  const refs = useRefs(projectId, refIdList, snap.byId)
 
   // The detail drawer: Mod+Enter on a row, a chip (연결 보기 at the chip's item), 열기 on a trace node.
   const [drawerState, setDrawer] = useState<Drawer | null>(null)

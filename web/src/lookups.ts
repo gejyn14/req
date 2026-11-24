@@ -46,21 +46,43 @@ export function loadSystems(projectId: number): Promise<SystemRef[]> {
 /** At most this many ids per labels request (the server's limit). */
 export const MAX_LABELS = 500
 
-/** By `${projectId}:${id}`: the item's label, or null when it has no live item. */
-const labels = new Map<string, ItemLabel | null>()
+/** A label is asked again after this long (a code changes when a temporary one is replaced, an item is restored). */
+export const LABELS_MS = 60_000
+
+interface LabelEntry {
+  at: number
+  /** null: no live item. */
+  label: ItemLabel | null
+}
+
+/** By project, then id. */
+const labels = new Map<number, Map<number, LabelEntry>>()
 const labelLoads = new Map<string, Promise<void>>()
 
+function labelsOf(projectId: number): Map<number, LabelEntry> {
+  let m = labels.get(projectId)
+  if (!m) {
+    m = new Map()
+    labels.set(projectId, m)
+  }
+  return m
+}
+
 /**
- * Code and name of these items (ITEM_REF cells, a child's parent, link targets), each fetched once per page, 500 ids to a
- * request. Only the live items are in the result; a failed fetch is not cached.
+ * Code and name of these items (ITEM_REF cells, a child's parent), 500 ids to a request. A label is kept for a minute
+ * (LABELS_MS), an id with no live item too, then asked again, so a renamed or restored item shows its code by the next
+ * time the cells ask. Only the live items are in the result; a failed fetch keeps what was known.
  */
 export async function loadLabels(projectId: number, ids: Iterable<number>): Promise<Map<number, ItemLabel>> {
   const want = [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0)
+  const cache = labelsOf(projectId)
   const key = (id: number) => `${projectId}:${id}`
+  const now = Date.now()
   const waits: Promise<void>[] = []
   const missing: number[] = []
   for (const id of want) {
-    if (labels.has(key(id))) continue
+    const hit = cache.get(id)
+    if (hit && now - hit.at < LABELS_MS) continue
     const p = labelLoads.get(key(id))
     if (p) waits.push(p)
     else missing.push(id)
@@ -68,8 +90,14 @@ export async function loadLabels(projectId: number, ids: Iterable<number>): Prom
   for (let i = 0; i < missing.length; i += MAX_LABELS) {
     const chunk = missing.slice(i, i + MAX_LABELS)
     const p = api.get<ItemLabel[]>(`/api/projects/${projectId}/items/refs?ids=${chunk.join(',')}`).then((found) => {
+      const at = Date.now()
       const byId = new Map(found.map((l) => [l.id, l]))
-      for (const id of chunk) labels.set(key(id), byId.get(id) ?? null)
+      for (const id of chunk) {
+        const l = byId.get(id) ?? null
+        const old = cache.get(id)?.label
+        // The same label object when nothing changed, so the cells that show it do not draw again.
+        cache.set(id, { at, label: old && l && sameLabel(old, l) ? old : l })
+      }
     }).finally(() => {
       for (const id of chunk) labelLoads.delete(key(id))
     })
@@ -79,10 +107,28 @@ export async function loadLabels(projectId: number, ids: Iterable<number>): Prom
   await Promise.allSettled(waits)
   const out = new Map<number, ItemLabel>()
   for (const id of want) {
-    const l = labels.get(key(id))
+    const l = cache.get(id)?.label
     if (l) out.set(id, l)
   }
   return out
+}
+
+const sameLabel = (a: ItemLabel, b: ItemLabel) => a.code === b.code && a.name === b.name && a.type === b.type
+
+/**
+ * The items a store of this client holds are as new as it gets: each label already asked for takes their code and
+ * name with no request, so a code changed here shows at once wherever the item is named.
+ */
+export function noteItems(projectId: number, byId: ReadonlyMap<number, ItemDto>): void {
+  const cache = labels.get(projectId)
+  if (!cache) return
+  const at = Date.now()
+  for (const [id, hit] of cache) {
+    const it = byId.get(id)
+    if (!it) continue
+    const l = { id, type: it.type, code: it.code, name: it.name }
+    cache.set(id, { at, label: hit.label && sameLabel(hit.label, l) ? hit.label : l })
+  }
 }
 
 const TARGETS_MS = 60_000
