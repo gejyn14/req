@@ -33,8 +33,9 @@ export interface ListSnapshot {
   error: string | null
   notice: Notice | null
   /**
-   * Open comment threads by item id, then field address (`_row`: the row's own). A `comments` message replaces one
-   * item's entry and gives a new map, so cells that show it draw again.
+   * Open comment threads by item id, then field address (`_row`: the row's own). A `comments` message whose counts
+   * differ replaces one item's entry and gives a new map (the other entries kept), so cells that show it draw again;
+   * one with the same counts (a reply, an edit) leaves the snapshot as it was: see {@link ListStore.watchComments}.
    */
   commentCounts: ReadonlyMap<number, Readonly<Record<string, number>>>
   attachmentCounts: Record<string, number>
@@ -167,6 +168,7 @@ export class ListStore {
   private foreignTemps = new Set<number>()
   private readonly tempListeners = new Set<(temp: number, real: number | null) => void>()
   private readonly settleListeners = new Set<(op: string, rejectedCells: number) => void>()
+  private readonly commentWatchers = new Set<(itemId: number) => void>()
   private templateVersion = 0
   private loaded = false
   private error: string | null = null
@@ -349,6 +351,15 @@ export class ListStore {
     return () => void this.settleListeners.delete(cb)
   }
 
+  /**
+   * Called on every `comments` message of the list (of the item, in single-item mode), its counts changed or not: a
+   * reply or an edit leaves them as they were, so the snapshot does not change, but the threads shown are stale.
+   */
+  watchComments = (cb: (itemId: number) => void): (() => void) => {
+    this.commentWatchers.add(cb)
+    return () => void this.commentWatchers.delete(cb)
+  }
+
   /** The temp ids given to a pending batch's creates, in order. */
   tempIdsOf(op: string): number[] {
     return this.batches.get(op)?.creates.map((c) => c.tempId) ?? []
@@ -394,6 +405,7 @@ export class ListStore {
     this.listeners.clear()
     this.tempListeners.clear()
     this.settleListeners.clear()
+    this.commentWatchers.clear()
     this.firstLoad?.()
   }
 
@@ -647,8 +659,7 @@ export class ListStore {
       void this.refetch()
       return
     }
-    this.apply(m)
-    this.changed()
+    if (this.apply(m)) this.changed()
   }
 
   /** Answers to our own ops; while a load is replaying they wait their turn behind the buffered list messages. */
@@ -662,7 +673,8 @@ export class ListStore {
     this.changed()
   }
 
-  private apply(m: ServerMsg): void {
+  /** Applies one message; false when the snapshot stays as it was. */
+  private apply(m: ServerMsg): boolean {
     switch (m.t) {
       case 'items':
         for (const it of m.items) if (this.itemId === null || it.id === this.itemId) this.upsert(it)
@@ -677,11 +689,15 @@ export class ListStore {
         this.templateVersion = m.version
         break
       case 'comments': {
-        const next = new Map(this.commentCounts)
-        if (Object.keys(m.counts).length) next.set(m.item, m.counts)
-        else next.delete(m.item)
-        this.commentCounts = next
-        break
+        const changed = !sameCounts(this.commentCounts.get(m.item), m.counts)
+        if (changed) {
+          const next = new Map(this.commentCounts)
+          if (Object.keys(m.counts).length) next.set(m.item, m.counts)
+          else next.delete(m.item)
+          this.commentCounts = next
+        }
+        this.commentWatchers.forEach((cb) => cb(m.item))
+        return changed
       }
       case 'ack':
         if (this.foreign.has(m.op)) this.foreignAnswered(m.op, m.createdIds ?? [])
@@ -692,6 +708,7 @@ export class ListStore {
         else this.failBatch(m)
         break
     }
+    return true
   }
 
   private touches(l: LinkView): boolean {
@@ -989,6 +1006,13 @@ export class ListStore {
     this.notifyFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fire) : null
     this.notifyTimer = setTimeout(fire, NOTIFY_FALLBACK_MS)
   }
+}
+
+/** One item's open counts alike (no entry: none). */
+function sameCounts(a: Readonly<Record<string, number>> | undefined, b: Readonly<Record<string, number>>): boolean {
+  const keys = Object.keys(b)
+  if (!a) return keys.length === 0
+  return Object.keys(a).length === keys.length && keys.every((k) => a[k] === b[k])
 }
 
 function isEmpty(b: PendingBatch): boolean {

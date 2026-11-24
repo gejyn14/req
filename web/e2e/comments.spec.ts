@@ -31,9 +31,9 @@ async function openScreens(page: Page): Promise<Locator> {
   return grid
 }
 
-async function cell(page: Page, row: number, label: string): Promise<Locator> {
-  const key = await page.getByRole('columnheader', { name: label, exact: true }).getAttribute('data-col')
-  return page.locator(`[role=gridcell][data-r="${row}"][data-col="${key}"]`)
+async function cell(page: Page | Locator, row: number, label: string): Promise<Locator> {
+  const key = await page.getByRole('columnheader', { name: label, exact: true }).first().getAttribute('data-col')
+  return page.locator(`[role=gridcell][data-r="${row}"][data-col="${key}"]`).first()
 }
 
 test('ba1 comments on a cell with Shift+F2, mentioning dev1; dev1 sees the corner mark and the thread, live', async ({ browser }) => {
@@ -113,4 +113,42 @@ test('Shift+F2 on the row number starts a row thread; Esc closes the composer, n
   await page.keyboard.press('Escape')
   await expect(drawer.getByRole('textbox', { name: '새 댓글' })).toHaveCount(0)
   await expect(drawer).toBeVisible()
+})
+
+test('a 화면 IO 항목\'s comments mark its cells in the 화면\'s 하위 항목 grid, live; Shift+F2 there opens that row\'s 댓글', async ({ page }) => {
+  const code = `CMP${Date.now()}`
+  const parent = await topScreen(`하위 댓글 ${code}`)
+  const made = (await ba1.post(`/api/projects/${projectId}/batch`, {
+    creates: [{ type: 'SCREEN_IO', parentId: parent, values: { code: 'ACCT_NO', name: '계좌번호' } }],
+  })) as { createdIds: (number | null)[]; rejected: unknown[] }
+  expect(made.rejected).toEqual([])
+  const child = made.createdIds[0]!
+  await ba1.post(`/api/items/${child}/comments`, { field: 'name', body: '항목명 확인 부탁드립니다' })
+
+  await loginAs(page, 'dev1')
+  await openScreens(page)
+  await (await cell(page, 0, '화면명')).click()
+  await page.keyboard.press('ControlOrMeta+Enter')
+  const drawer = page.getByRole('complementary', { name: '항목 상세' })
+  await drawer.getByRole('tab', { name: '하위 항목' }).click()
+  const grid = drawer.getByRole('grid', { name: '화면 IO 항목' })
+  const name = await cell(grid, 0, '항목명')
+  await expect(name).toHaveText('계좌번호')
+  await expect(name).toHaveClass(/hascmt/)
+  await expect(grid.locator('[role=rowheader][data-rh="0"] .grncmt')).toHaveText('1')
+  // Another user's comment on the child arrives through the parent's child list.
+  const childCode = await cell(grid, 0, '항목ID')
+  await expect(childCode).not.toHaveClass(/hascmt/)
+  await ba1.post(`/api/items/${child}/comments`, { field: 'code', body: '항목ID 규칙 확인' })
+  await expect(childCode).toHaveClass(/hascmt/, { timeout: 2000 })
+  await expect(grid.locator('[role=rowheader][data-rh="0"] .grncmt')).toHaveText('2')
+
+  // Shift+F2 on the child's cell: the drawer shows that child on 댓글, the composer on its cell.
+  await name.click()
+  await page.keyboard.press('Shift+F2')
+  await expect(drawer.getByRole('heading', { level: 3 })).toContainText('ACCT_NO')
+  await expect(drawer.getByRole('tab', { name: /댓글/ })).toHaveAttribute('aria-selected', 'true')
+  await expect(drawer.getByRole('textbox', { name: '새 댓글' })).toBeFocused()
+  await expect(drawer.getByLabel('댓글 대상')).toHaveValue('name')
+  await expect(drawer.getByRole('article', { name: '댓글 스레드 · 항목명' })).toContainText('항목명 확인 부탁드립니다')
 })

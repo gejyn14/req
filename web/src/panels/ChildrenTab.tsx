@@ -14,8 +14,11 @@ import { useNames } from '../useLookups'
 /**
  * 하위 항목: the parent's child rows (화면 IO 항목 of a 화면…) in a nested grid over their own store, the list
  * `(child type, parent)`: edits, 행 추가, paste and undo work as in any list, and the rows show in the flat list too.
+ * Its comment marks come from that store; keymap.comment on a row calls `onComment` with the child.
  */
-export function ChildrenTab({ parent, childType, meta, projectId }: { parent: ItemDto; childType: ItemTypeMeta; meta: Meta; projectId: number }) {
+export function ChildrenTab({ parent, childType, meta, projectId, onComment }: {
+  parent: ItemDto; childType: ItemTypeMeta; meta: Meta; projectId: number; onComment?: (child: ItemDto, field: string | null) => void
+}) {
   const socket = useSync()
   const notify = useNotify()
   const [store, setStore] = useState<ListStore | null>(null)
@@ -68,7 +71,11 @@ export function ChildrenTab({ parent, childType, meta, projectId }: { parent: It
       </div>
       {snap.error && <p className="error" role="alert">{snap.error}</p>}
       <Grid ref={grid} label={childType.label} columns={columns} frozen={2} rows={snap.items} pending={snap.pending} rejected={snap.rejected}
-        ctx={ctx} store={store} list={list} notify={notify} />
+        ctx={ctx} commentCounts={snap.commentCounts} store={store} list={list} notify={notify}
+        onComment={onComment && ((id, field) => {
+          const child = snap.byId.get(id)
+          if (child) onComment(child, field)
+        })} />
     </div>
   )
 }

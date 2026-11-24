@@ -19,8 +19,8 @@ export interface CommentsTabProps {
   item: ItemDto
   /** The item's columns: anchor labels and the cells a thread may take. */
   columns: ColumnDef[] | null
-  /** The store's open counts for the item: a new value means its comments changed, so they load again. */
-  counts: Readonly<Record<string, number>> | undefined
+  /** ListStore.watchComments of the item's store: the threads load again on each comments message for the item. */
+  watch: (cb: (itemId: number) => void) => () => void
   projectId: number
   meId: number | null
   /** keymap.comment on a cell or row: the composer for a thread there, focused. */
@@ -29,9 +29,9 @@ export interface CommentsTabProps {
 
 /**
  * 댓글: the item's threads (open first, then 해결됨), each with replies; 댓글 쓰기 starts one on the row or on a cell. It
- * loads on its own, again after each change made here and whenever the item's counts change (anyone's change).
+ * loads on its own, again after each change made here and on each comments message for the item (anyone's change).
  */
-export function CommentsTab({ item, columns, counts, projectId, meId, compose }: CommentsTabProps) {
+export function CommentsTab({ item, columns, watch, projectId, meId, compose }: CommentsTabProps) {
   const { users } = useNames(projectId)
   const [threads, setThreads] = useState<ThreadView[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -50,7 +50,10 @@ export function CommentsTab({ item, columns, counts, projectId, meId, compose }:
     return () => {
       live = false
     }
-  }, [item.id, counts, tick])
+  }, [item.id, tick])
+  useEffect(() => watch((id) => {
+    if (id === item.id) reload()
+  }), [watch, item.id, reload])
 
   const [draft, setDraft] = useState<CommentCompose | null>(compose ?? null)
   useEffect(() => {

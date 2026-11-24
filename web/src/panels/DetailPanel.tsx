@@ -34,8 +34,11 @@ export interface DetailPanelProps {
   traceKey?: number
   /** keymap.comment from the list: 댓글 opens with a focused composer for a thread on that cell or row. */
   comment?: CommentCompose
-  /** 열기 on a node of 연결 보기: that item's own detail. */
-  onOpen: (ref: ItemRef) => void
+  /**
+   * 열기 on a node of 연결 보기: that item's own detail; keymap.comment in 하위 항목: the child's, on 댓글 with a
+   * composer for that cell (`comment`).
+   */
+  onOpen: (ref: ItemRef, comment?: CommentCompose) => void
   /** The drawer's 닫기 (and Esc inside it). */
   onClose?: () => void
 }
@@ -73,12 +76,13 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
               onEdit={(edit) => store.applyBatch({ edits: [edit] })} />
           : <p className="meta">불러오는 중…</p>
       case 'children':
-        return childType ? <ChildrenTab key={item.id} parent={item} childType={childType} meta={meta} projectId={projectId} /> : null
+        return childType ? <ChildrenTab key={item.id} parent={item} childType={childType} meta={meta} projectId={projectId}
+          onComment={(child, field) => onOpen(child, { field, key: Date.now() })} /> : null
       case 'links':
         return <LinksTab key={`${item.id}:${traceRoot ?? ''}:${traceKey ?? 0}`} item={item} links={snap.links} meta={meta} projectId={projectId}
           traceRoot={traceRoot} onOpen={onOpen} />
       case 'comments':
-        return <CommentsTab key={item.id} item={item} columns={columns} counts={snap.commentCounts.get(item.id)} projectId={projectId}
+        return <CommentsTab key={item.id} item={item} columns={columns} watch={store.watchComments} projectId={projectId}
           meId={user?.id ?? null} compose={comment} />
       case 'history':
         return columns && ctx ? <HistoryTab key={item.id} item={item} columns={columns} ctx={ctx} meta={meta} /> : <p className="meta">불러오는 중…</p>

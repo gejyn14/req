@@ -73,6 +73,21 @@ export function makeCellContext(o: {
   }
 }
 
+/**
+ * The context with the list's comment counts. They are kept apart from the rest (built once per links, lookups…
+ * change) so a counts change neither rebuilds the link index nor, through {@link sameButComments}, plans the view again.
+ */
+export function withComments(ctx: CellContext, counts: CommentCounts): CellContext {
+  return ctx.commentCounts === counts ? ctx : { ...ctx, commentCounts: counts }
+}
+
+/** Whether two contexts differ in their comment counts alone. */
+export function sameButComments(a: CellContext, b: CellContext): boolean {
+  if (a === b) return true
+  for (const k of Object.keys(a) as (keyof CellContext)[]) if (k !== 'commentCounts' && a[k] !== b[k]) return false
+  return true
+}
+
 /** The stored value behind a column: a field address, or null for derived columns. */
 export function rawValue(col: ColumnDef, item: ItemDto): unknown {
   if (col.kind === 'link' || col.kind === 'count' || col.key === ROW_NUM || col.key === 'originLabel' || col.key === 'parent') return null

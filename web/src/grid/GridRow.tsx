@@ -2,7 +2,7 @@ import { memo } from 'react'
 import type { ItemDto } from '../api/types'
 import { cellKey, type CellError, type CellKey } from '../sync/ListStore'
 import { CellContent, isEmpty, rawValue, type CellContext } from './cells'
-import { openOnCell, openOnRow } from './commentMarks'
+import { rowTotal, type ItemCommentCounts } from './commentMarks'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { contains } from './selection'
 import type { GroupHeader } from './viewModel'
@@ -32,7 +32,14 @@ export interface RowProps {
   /** 줄 높이 3: up to three lines per cell. */
   lines: 1 | 3
   ctx: CellContext
+  /**
+   * The row's open comment threads by field (ctx's counts are not read here): its own prop, so new counts redraw only
+   * the rows whose entry changed.
+   */
+  comments: ItemCommentCounts | undefined
 }
+
+const COMMENT_COUNT = 'count:comments'
 
 /**
  * Memoized: scrolling re-renders only the rows that come into view. The row header and frozen cells are sticky in the
@@ -40,12 +47,12 @@ export interface RowProps {
  */
 export const Row = memo(function Row(p: RowProps) {
   const rng = { r1: p.r, r2: p.r, c1: p.selC1, c2: p.selC2 }
+  const open = rowTotal(p.comments)
   const cell = (i: number) => {
     const col = p.columns[i]
     const frozen = i < p.frozenCount
     const style = { width: col.width, left: p.offsets[i] }
     if (col.key === ROW_NUM) {
-      const open = openOnRow(p.ctx.commentCounts, p.item.id)
       return (
         <div key={col.key} role="rowheader" data-rh={p.r} className={`gcell grn frozen${p.rowSel ? ' rsel' : ''}`} style={style}>
           {open > 0 && <span className="grncmt" title={`열린 댓글 ${open}개`}>{open}</span>}
@@ -65,9 +72,9 @@ export const Row = memo(function Row(p: RowProps) {
     if (c === p.curC) cls.push('cur')
     if (rej) cls.push('rejected')
     if (p.pending.has(k)) cls.push('pending')
-    const cmt = openOnCell(p.ctx.commentCounts, p.item.id, col.key)
+    const cmt = p.comments?.[col.key] ?? 0
     if (cmt) cls.push('hascmt')
-    const content = <CellContent col={col} item={p.item} ctx={p.ctx} />
+    const content = col.key === COMMENT_COUNT ? (open || '') : <CellContent col={col} item={p.item} ctx={p.ctx} />
     return (
       <div key={col.key} role="gridcell" aria-colindex={i + 1} aria-selected={c === p.curC || undefined} aria-readonly={col.readOnly || undefined}
         data-r={p.r} data-c={c} data-col={col.key} data-cmt={cmt || undefined} title={rej?.message ?? (cmt ? `열린 댓글 ${cmt}개` : undefined)}

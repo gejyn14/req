@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ItemDto } from '../api/types'
 import { platform } from '../platform'
 import { forgetCopy } from './actions'
+import type { CommentCounts } from './commentMarks'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { Grid, type GridHandle, type GridProps } from './Grid'
 import { usePins } from './pins'
@@ -441,7 +442,7 @@ describe('Grid', () => {
 
     it('a cell with an open thread gets the corner mark; the row number shows the row\'s total', () => {
       sizeGrids(1200, 400)
-      const { grid } = renderWith([gridItem(1), gridItem(2)], { ctx: counted() })
+      const { grid } = renderWith([gridItem(1), gridItem(2)], { commentCounts: counted().commentCounts })
       const name2 = grid.querySelector('[data-r="1"][data-col="name"]') as HTMLElement
       expect(name2.classList.contains('hascmt')).toBe(true)
       expect(name2.dataset.cmt).toBe('2')
@@ -449,6 +450,31 @@ describe('Grid', () => {
       expect(grid.querySelector('[data-r="0"][data-col="name"]')!.classList.contains('hascmt')).toBe(false)
       expect(grid.querySelector('[data-rh="1"] .grncmt')?.textContent).toBe('3')
       expect(grid.querySelector('[data-rh="0"] .grncmt')).toBeNull()
+    })
+
+    it('counts are their own prop: new counts redraw the marks and 댓글 while ctx stays the same', () => {
+      sizeGrids(1200, 400)
+      const ctx = gridContext()
+      const columns = [...COLUMNS, { key: 'count:comments', label: '댓글', kind: 'count', readOnly: true, required: false, width: 56 } as const]
+      const rows = [gridItem(1), gridItem(2)]
+      const store = new FakeGridStore(rows)
+      const draw = (counts: CommentCounts) => (
+        <Grid label="화면" columns={columns} rows={rows} pending={new Map()} rejected={new Map()} ctx={ctx} commentCounts={counts}
+          store={store} list={LIST} notify={vi.fn()} />
+      )
+      const { rerender } = render(draw(new Map([[2, { name: 2, _row: 1 }]])))
+      const grid = screen.getByRole('grid')
+      const at = (r: number, col: string) => grid.querySelector(`[data-r="${r}"][data-col="${col}"]`) as HTMLElement
+      expect(at(1, 'name').classList.contains('hascmt')).toBe(true)
+      expect(at(1, 'count:comments').textContent).toBe('3')
+      expect(at(0, 'count:comments').textContent).toBe('')
+      rerender(draw(new Map([[1, { code: 1 }]])))
+      expect(at(1, 'name').classList.contains('hascmt')).toBe(false)
+      expect(at(1, 'count:comments').textContent).toBe('')
+      expect(at(0, 'code').classList.contains('hascmt')).toBe(true)
+      expect(at(0, 'count:comments').textContent).toBe('1')
+      expect(grid.querySelector('[data-rh="0"] .grncmt')?.textContent).toBe('1')
+      expect(grid.querySelector('[data-rh="1"] .grncmt')).toBeNull()
     })
 
     it('Shift+F2 comments on the active cell, on the row from the row number or a derived column', () => {

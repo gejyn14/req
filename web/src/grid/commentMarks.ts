@@ -6,11 +6,14 @@ import { range, type Sel } from './selection'
  * Comment marks in the grid: the open threads of each item by field address (`_row` for row threads), as the list
  * store holds them. Every lookup is O(1) for a cell and O(fields with threads) for a row: nothing scans the list.
  */
-export type CommentCounts = ReadonlyMap<number, Readonly<Record<string, number>>>
+export type CommentCounts = ReadonlyMap<number, ItemCommentCounts>
 
 export const ROW_THREAD = '_row'
 
 const CORE_CELLS = new Set(['code', 'name', 'biz', 'system', 'owner', 'status'])
+
+/** One item's entry: open threads by field address. */
+export type ItemCommentCounts = Readonly<Record<string, number>>
 
 /** Open threads on one cell (its column key is the field address). */
 export function openOnCell(counts: CommentCounts, itemId: number, key: string): number {
@@ -19,7 +22,11 @@ export function openOnCell(counts: CommentCounts, itemId: number, key: string): 
 
 /** Every open thread of the row: its cells' and the row's own. */
 export function openOnRow(counts: CommentCounts, itemId: number): number {
-  const c = counts.get(itemId)
+  return rowTotal(counts.get(itemId))
+}
+
+/** Every open thread of one item's entry. */
+export function rowTotal(c: ItemCommentCounts | undefined): number {
   if (!c) return 0
   let n = 0
   for (const k in c) n += c[k]

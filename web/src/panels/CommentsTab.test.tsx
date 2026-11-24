@@ -35,6 +35,21 @@ function thread(id: number, field: string | null, comments: CommentView[], over:
   }
 }
 
+/** ListStore.watchComments over a fake socket: `fire(id)` is a comments message for that item. */
+function watcher() {
+  const cbs = new Set<(id: number) => void>()
+  return {
+    watch: (cb: (id: number) => void) => {
+      cbs.add(cb)
+      return () => void cbs.delete(cb)
+    },
+    fire: (id: number) => cbs.forEach((cb) => cb(id)),
+    get size() {
+      return cbs.size
+    },
+  }
+}
+
 function routeGets(routes: Record<string, unknown>) {
   return vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
     if (path in routes) return structuredClone(routes[path])
@@ -56,7 +71,7 @@ describe('CommentsTab', () => {
 
   it('shows open threads, then resolved ones; deleted comments as such; mentions with the current name', async () => {
     routeGets({ '/api/items/5/comments': threads, '/api/users': USERS })
-    render(<CommentsTab item={ITEM} columns={COLS} counts={undefined} projectId={1} meId={3} />)
+    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} meId={3} />)
     const open = await screen.findByRole('article', { name: '댓글 스레드 · 화면명' })
     expect(within(open).getByText('삭제된 댓글입니다')).toBeTruthy()
     await waitFor(() => expect(within(open).getByText('@박개발')).toBeTruthy())
@@ -72,7 +87,7 @@ describe('CommentsTab', () => {
   it('opened for a cell (Shift+F2): a focused composer anchored to it; it posts, reloads, and Esc closes it', async () => {
     const get = routeGets({ '/api/items/5/comments': [], '/api/users': USERS })
     const post = vi.spyOn(api, 'post').mockResolvedValue(thread(3, 'fields.content', [comment(30, 3, 3, '내용 확인')]))
-    render(<CommentsTab item={ITEM} columns={COLS} counts={undefined} projectId={1} meId={3} compose={{ field: 'fields.content', key: 1 }} />)
+    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} meId={3} compose={{ field: 'fields.content', key: 1 }} />)
     const box = await screen.findByLabelText('새 댓글')
     expect(document.activeElement).toBe(box)
     expect((screen.getByLabelText('댓글 대상') as HTMLSelectElement).value).toBe('fields.content')
@@ -92,12 +107,19 @@ describe('CommentsTab', () => {
     expect(screen.queryByLabelText('새 댓글')).toBeNull()
   })
 
-  it('loads again when the item\'s counts change (someone else commented)', async () => {
+  it('loads again on every comments message for the item (a reply leaves the counts as they were), not for others', async () => {
     const get = routeGets({ '/api/items/5/comments': [], '/api/users': USERS })
-    const { rerender } = render(<CommentsTab item={ITEM} columns={COLS} counts={undefined} projectId={1} meId={3} />)
-    await waitFor(() => expect(get).toHaveBeenCalledWith('/api/items/5/comments'))
-    rerender(<CommentsTab item={ITEM} columns={COLS} counts={{ name: 1 }} projectId={1} meId={3} />)
-    await waitFor(() => expect(get.mock.calls.filter(([p]) => p === '/api/items/5/comments')).toHaveLength(2))
+    const w = watcher()
+    const { unmount } = render(<CommentsTab item={ITEM} columns={COLS} watch={w.watch} projectId={1} meId={3} />)
+    const loads = () => get.mock.calls.filter(([p]) => p === '/api/items/5/comments').length
+    await waitFor(() => expect(loads()).toBe(1))
+    act(() => w.fire(6))
+    act(() => w.fire(5))
+    await waitFor(() => expect(loads()).toBe(2))
+    act(() => w.fire(5))
+    await waitFor(() => expect(loads()).toBe(3))
+    unmount()
+    expect(w.size).toBe(0)
   })
 })
 
@@ -118,7 +140,8 @@ describe('CommentsPanel', () => {
       '/api/projects/1/threads?type=SCREEN&mentioned=me': [open],
     })
     const onPick = vi.fn()
-    render(<CommentsPanel projectId={1} type="SCREEN" columns={COLS} items={new Map([[5, ITEM]])} counts={new Map()} onPick={onPick}
+    const w = watcher()
+    render(<CommentsPanel projectId={1} type="SCREEN" columns={COLS} items={new Map([[5, ITEM]])} watch={w.watch} onPick={onPick}
       onClose={vi.fn()} />)
     const panel = screen.getByRole('complementary', { name: '댓글' })
     const entry = await within(panel).findByRole('button', { name: /SCR-5/ })
@@ -133,5 +156,14 @@ describe('CommentsPanel', () => {
     expect(get).toHaveBeenCalledWith('/api/projects/1/threads?type=SCREEN&mentioned=me')
     fireEvent.click(within(panel).getByRole('button', { name: /SCR-5/ }))
     expect(onPick).toHaveBeenCalledWith(open)
+
+    // Comments messages (a burst of them) load the shown tab once more, after they settle.
+    const mentioned = () => get.mock.calls.filter(([p]) => p === '/api/projects/1/threads?type=SCREEN&mentioned=me').length
+    const before = mentioned()
+    act(() => {
+      w.fire(5)
+      w.fire(7)
+    })
+    await waitFor(() => expect(mentioned()).toBe(before + 1))
   })
 })

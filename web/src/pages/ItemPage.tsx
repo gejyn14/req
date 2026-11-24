@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { ItemDto } from '../api/types'
 import { useBiz } from '../biz/BizContext'
 import { loadMeta, type Meta } from '../meta'
+import type { CommentCompose } from '../panels/CommentsTab'
 import { DetailPanel, type DetailTab } from '../panels/DetailPanel'
 import { ListStore } from '../sync/ListStore'
 import { useSync } from '../sync/SyncContext'
@@ -21,7 +22,10 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const [meta, setMeta] = useState<Meta | null>(null)
   const [type, setType] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [tab, setTab] = useState<DetailTab>('info')
+  // Opened by keymap.comment in another item's 하위 항목: 댓글, with a composer for that cell.
+  const opened = (useLocation().state as { comment?: CommentCompose } | null)?.comment
+  const [tab, setTab] = useState<DetailTab>(opened ? 'comments' : 'info')
+  const [comment, setComment] = useState(opened)
   useEffect(() => {
     loadMeta().then(setMeta, () => setError('메타 정보를 불러오지 못했습니다.'))
   }, [])
@@ -56,8 +60,12 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   if (!store || !meta || projectId === undefined) return <p className="meta">불러오는 중…</p>
   return (
     <div className="page itempage">
-      <DetailPanel mode="page" store={store} itemId={itemId} meta={meta} projectId={projectId} tab={tab} onTab={setTab}
-        onOpen={(ref) => navigate(`/items/${ref.id}`)} />
+      <DetailPanel mode="page" store={store} itemId={itemId} meta={meta} projectId={projectId} tab={tab} comment={comment}
+        onTab={(t) => {
+          setTab(t)
+          setComment(undefined)
+        }}
+        onOpen={(ref, c) => navigate(`/items/${ref.id}`, c ? { state: { comment: c } } : undefined)} />
     </div>
   )
 }

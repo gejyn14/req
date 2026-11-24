@@ -5,8 +5,8 @@ import { platform } from '../platform'
 import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
 import { GridActions, type GridList, type GridStore } from './actions'
 import { anchorSel, followIds, gridIndex, rowIndexOf, sameAnchor, toSel, type SelAnchor } from './anchor'
-import type { CellContext } from './cells'
-import { commentTarget } from './commentMarks'
+import { withComments, type CellContext } from './cells'
+import { commentTarget, type CommentCounts } from './commentMarks'
 import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, initialText, isChoiceKind, toEdit, type EditorKind } from './CellEditor'
 import type { ColumnDef } from './columns'
 import { FillHandle, type Box } from './FillHandle'
@@ -58,6 +58,11 @@ export interface GridProps {
   onCursor?: (cell: GridCursor | null, focused: boolean) => void
   /** keymap.openDetail / openDetailWindow on the active row. */
   onOpenDetail?: (itemId: number, inWindow: boolean) => void
+  /**
+   * Open comment threads (ListSnapshot.commentCounts; ctx's own when not given). Kept apart from ctx: new counts redraw
+   * only the rows whose counts changed, and ctx (with its link index) stays as it was.
+   */
+  commentCounts?: CommentCounts
   /** keymap.comment: a new thread on the active cell (`field`), or on the row (null: the row number, a derived column). */
   onComment?: (itemId: number, field: string | null) => void
   /** Where the others viewing the list are. */
@@ -106,8 +111,11 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  */
 export function Grid({
   columns, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
-  onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref,
+  onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref, commentCounts,
 }: GridProps) {
+  const counts = commentCounts ?? ctx.commentCounts
+  /** ctx with the counts, for what reads every cell's text (copy, find); rows get ctx and their own counts. */
+  const cells = useMemo(() => withComments(ctx, counts), [ctx, counts])
   const scrollRef = useRef<HTMLDivElement>(null)
   const sinkRef = useRef<HTMLTextAreaElement>(null)
   const rowHeight = ROW_HEIGHTS[rowLines]
@@ -132,8 +140,8 @@ export function Grid({
   }, [])
   /** The edit whose row someone else deleted, its text kept; input meant for it goes nowhere (LostEdit.tsx). */
   const [lost, lostEdit] = useLostEdit()
-  const latest = useRef({ rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment })
-  latest.current = { rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment }
+  const latest = useRef({ rows, dataCols, ix, ctx: cells, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment })
+  latest.current = { rows, dataCols, ix, ctx: cells, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment }
   const realIdOf = (id: number) => latest.current.store.realIdOf(id)
   /** The selection in the rows last rendered. */
   const getSel = (): Sel => toSel(posRef.current, latest.current.ix)
@@ -231,7 +239,7 @@ export function Grid({
 
   // 찾기·바꾸기 (see FindBar.tsx): the bar above the grid, its found cells highlighted.
   const find = useFind({
-    rows, cols: dataCols, ctx, ix,
+    rows, cols: dataCols, ctx: cells, ix,
     sel: getSel,
     go: (c) => select(single(c.r, c.c)),
     replace: (edits) => actions.replace(edits),
@@ -640,7 +648,8 @@ export function Grid({
               <Row key={rows[r].id} item={rows[r]} r={r} ariaRow={vr.index + 2} top={HEADER_HEIGHT + vr.start} height={rowHeight} width={totalWidth}
                 columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead}
                 selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1} rowSel={inRows}
-                curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} found={find.found} lines={rowLines} ctx={ctx} />
+                curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} found={find.found} lines={rowLines} ctx={ctx}
+                comments={counts.get(rows[r].id)} />
             )
           })}
           <textarea ref={sinkRef} className={editing ? 'sink on' : 'sink'} aria-label="셀 입력" rows={1} spellCheck={false}

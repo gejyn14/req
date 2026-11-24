@@ -1,6 +1,6 @@
 import type { ItemDto } from '../api/types'
 import { fieldValue, isBlank, sameValue } from '../sync/fields'
-import { cellText, type CellContext } from './cells'
+import { cellText, sameButComments, type CellContext } from './cells'
 import { ROW_NUM, type ColumnDef } from './columns'
 
 /**
@@ -626,10 +626,17 @@ function decidingChange(a: ItemDto, b: ItemDto, cols: ColumnDef[]): boolean {
   return false
 }
 
+const COMMENT_COUNT = 'count:comments'
+
+/** The rows come out the same under both: one context, or new comment counts that no sort, filter or group reads. */
+function sameCells(a: CellContext, b: CellContext, view: ViewState, ctx: RowsContext): boolean {
+  return a === b || (sameButComments(a, b) && !decidingKeys(view, ctx).includes(COMMENT_COUNT))
+}
+
 /**
  * {@link computeRows} for a live list, which hands in a new items array on every change: the last order is kept when
  * the list is the same rows in the same order and only cells outside the sort, filter and group columns changed
- * (they then show their new objects); anything else computes again.
+ * (they then show their new objects), or only comment counts the view does not decide on; anything else computes again.
  */
 export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsContext) => Row[] {
   let last: {
@@ -640,8 +647,11 @@ export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: Colu
     const t0 = performance.now()
     const l = last
     const same = l !== null && l.sort === view.sort && l.filters === view.filters && l.groupBy === view.groupBy && l.cols === cols
-      && l.cells === ctx.cells && l.bizId === ctx.bizId && l.pinned === ctx.pinned
-    if (same && l.items === items) return l.rows
+      && sameCells(l.cells, ctx.cells, view, ctx) && l.bizId === ctx.bizId && l.pinned === ctx.pinned
+    if (same && l.items === items) {
+      if (l.cells !== ctx.cells) last = { ...l, cells: ctx.cells }
+      return l.rows
+    }
     if (same && l.items.length === items.length && (view.sort.length || view.filters.length || view.groupBy || ctx.bizId !== null)) {
       const byKey = new Map(cols.map((c) => [c.key, c]))
       const deciding = decidingKeys(view, ctx).flatMap((k) => byKey.get(k) ?? [])

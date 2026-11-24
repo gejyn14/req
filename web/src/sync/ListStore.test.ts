@@ -851,6 +851,35 @@ describe('ListStore', () => {
     expect(store.getSnapshot().commentCounts.get(2)).toEqual({ name: 1 })
   })
 
+  it('a comments message with the counts the store holds (a reply, an edit) changes nothing; watchers hear every one', async () => {
+    const socket = new FakeSocket()
+    const api = new FakeApi([item({ id: 1 }), item({ id: 2 })])
+    api.payload.commentCounts = { 1: { name: 1 } }
+    const store = new ListStore({ project: P, type: 'SCREEN', socket, api })
+    await store.load()
+    const heard: number[] = []
+    const off = store.watchComments((id) => heard.push(id))
+    await new Promise((r) => setTimeout(r, 120)) // the load's own notification
+    const notified = vi.fn()
+    store.subscribe(notified)
+    const s0 = store.getSnapshot()
+    socket.emit({ t: 'comments', project: P, type: 'SCREEN', item: 1, counts: { name: 1 } })
+    socket.emit({ t: 'comments', project: P, type: 'SCREEN', item: 2, counts: {} })
+    await new Promise((r) => setTimeout(r, 120))
+    expect(store.getSnapshot()).toBe(s0)
+    expect(notified).not.toHaveBeenCalled()
+    expect(heard).toEqual([1, 2])
+
+    socket.emit({ t: 'comments', project: P, type: 'SCREEN', item: 1, counts: { name: 1, _row: 1 } })
+    expect(store.getSnapshot().commentCounts.get(1)).toEqual({ name: 1, _row: 1 })
+    await new Promise((r) => setTimeout(r, 120))
+    expect(notified).toHaveBeenCalledTimes(1)
+    socket.emit({ t: 'comments', project: P, type: 'PROGRAM', item: 1, counts: {} }) // not this list's
+    off()
+    socket.emit({ t: 'comments', project: P, type: 'SCREEN', item: 2, counts: {} })
+    expect(heard).toEqual([1, 2, 1])
+  })
+
   it('a comments message arriving while the list loads is applied over the payload', async () => {
     const socket = new FakeSocket()
     const api = new FakeApi([item({ id: 1 })])

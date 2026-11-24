@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ItemDto } from '../api/types'
+import { withComments } from './cells'
+import type { CommentCounts } from './commentMarks'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { GRID_COLS, gridContext, gridItem } from './testing'
 import {
@@ -154,6 +156,37 @@ describe('createRowsMemo', () => {
     const renamed = [list[0], { ...list[1], name: 'c' }]
     expect(items(memo(renamed, v, COLS, ctx)).map((i) => i.id)).toEqual([1, 2])
     expect(memo(renamed, v, COLS, ctx)).toBe(memo(renamed, v, COLS, ctx))
+  })
+})
+
+describe('createRowsMemo and comment counts', () => {
+  const CMT: ColumnDef = { key: 'count:comments', label: '댓글', kind: 'count', readOnly: true, required: false, width: 56 }
+  const cols = [...COLS, CMT]
+  const list = [gridItem(1, { name: 'b' }), gridItem(2, { name: 'a' })]
+  const cells = gridContext()
+  const at = (counts: CommentCounts) => ({ ...ctx, cells: withComments(cells, counts) })
+  const ids = (rows: Row[]) => items(rows).map((i) => i.id)
+
+  it('new counts alone keep the rows as planned (no sort, filter or group on 댓글); other cells plan again', () => {
+    const memo = createRowsMemo()
+    for (const v of [view(), view({ sort: [{ key: 'name', dir: 'asc' }] }), view({ groupBy: 'status' })]) {
+      const first = memo(list, v, cols, at(new Map()))
+      expect(memo(list, v, cols, at(new Map([[1, { _row: 3 }]])))).toBe(first) // the same array: neither planned nor rebuilt
+      expect(memo(list, v, cols, at(new Map([[2, { name: 1 }]])))).toBe(first)
+    }
+    const v = view({ sort: [{ key: 'name', dir: 'asc' }] })
+    const first = memo(list, v, cols, at(new Map()))
+    expect(memo(list, v, cols, { ...ctx, cells: withComments(gridContext(), new Map()) })).not.toBe(first)
+  })
+
+  it('a view sorted or filtered on 댓글 plans again when the counts change', () => {
+    const memo = createRowsMemo()
+    const byComments = view({ sort: [{ key: 'count:comments', dir: 'desc' }] })
+    expect(ids(memo(list, byComments, cols, at(new Map([[2, { name: 1 }]]))))).toEqual([2, 1])
+    expect(ids(memo(list, byComments, cols, at(new Map([[1, { _row: 3 }]]))))).toEqual([1, 2])
+    const withAny = view({ filters: [{ key: 'count:comments', op: 'between', value: [1, 99] }] })
+    expect(ids(memo(list, withAny, cols, at(new Map([[2, { name: 1 }]]))))).toEqual([2])
+    expect(ids(memo(list, withAny, cols, at(new Map([[1, { name: 1 }]]))))).toEqual([1])
   })
 })
 

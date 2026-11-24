@@ -5,7 +5,7 @@ import type { ItemRef, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
-import { makeCellContext, refIds } from '../grid/cells'
+import { makeCellContext, refIds, withComments } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
 import { buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
@@ -142,15 +142,17 @@ export function ListPage() {
   // The list's 댓글 panel; a thread picked there selects its cell and opens the drawer on 댓글.
   const [commentsFor, setCommentsFor] = useState<string | null>(null)
 
-  const ctx = useMemo(
+  // The cells' lookups and link index; comment counts join them apart (withComments), so a counts change neither
+  // rebuilds the index nor plans the view again (createRowsMemo), and the grid redraws only the rows whose counts changed.
+  const cells = useMemo(
     () => meta && typeMeta
       ? makeCellContext({
-          kind: typeMeta.kind, meta, links: snap.links, bizList, users, systems, attachmentCounts: snap.attachmentCounts,
-          commentCounts: snap.commentCounts, refs, onChip,
+          kind: typeMeta.kind, meta, links: snap.links, bizList, users, systems, attachmentCounts: snap.attachmentCounts, refs, onChip,
         })
       : null,
-    [meta, typeMeta, snap.links, bizList, users, systems, snap.attachmentCounts, snap.commentCounts, refs, onChip],
+    [meta, typeMeta, snap.links, bizList, users, systems, snap.attachmentCounts, refs, onChip],
   )
+  const ctx = useMemo(() => (cells ? withComments(cells, snap.commentCounts) : null), [cells, snap.commentCounts])
   // Rows created here: after the active row, under the selected 업무 (a child list's rows take their parent's).
   const list = useMemo<GridList | null>(
     () => typeMeta ? { type: typeMeta.code, parent: null, child: typeMeta.kind === 'CHILD', bizId } : null,
@@ -278,18 +280,18 @@ export function ListPage() {
       {snap.error && <p className="error" role="alert">{snap.error}</p>}
       {snap.notice && noticeShown === snap.notice.at && <p className="error" role="status">{snap.notice.message}</p>}
       <div className="listbody">
-        {!snap.loaded || !columns || !shown || !split || !ctx || !store || !list ? (
+        {!snap.loaded || !columns || !shown || !split || !cells || !store || !list ? (
           <p className="meta">목록을 불러오는 중…</p>
         ) : trash ? (
           <TrashView store={store} label={typeMeta.label} />
         ) : (
           <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
-            groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={ctx} store={store} list={list}
+            groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cells} commentCounts={snap.commentCounts} store={store} list={list}
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
             onCursor={onCursor} onOpenDetail={onOpenDetail} onComment={onComment} presence={marks} />
         )}
-        {commentsFor === type && projectId !== undefined && (
-          <CommentsPanel projectId={projectId} type={typeMeta.code} columns={columns} items={snap.byId} counts={snap.commentCounts}
+        {commentsFor === type && projectId !== undefined && store && (
+          <CommentsPanel projectId={projectId} type={typeMeta.code} columns={columns} items={snap.byId} watch={store.watchComments}
             onClose={() => setCommentsFor(null)} onPick={(t) => {
               grid.current?.goTo(t.item.id, t.field)
               setDrawer({ listType: type, type, itemId: t.item.id, tab: 'comments', traceKey: 0 })
@@ -299,7 +301,7 @@ export function ListPage() {
           <DetailPanel mode="drawer" store={drawerStore} itemId={drawer.itemId} meta={meta} projectId={projectId} tab={drawer.tab}
             onTab={(tab) => setDrawer({ ...drawer, tab, comment: undefined })} traceRoot={drawer.traceRoot} traceKey={drawer.traceKey}
             comment={drawer.comment}
-            onOpen={(ref) => setDrawer({ listType: type, type: ref.type, itemId: ref.id, tab: 'info', traceKey: 0 })}
+            onOpen={(ref, comment) => setDrawer({ listType: type, type: ref.type, itemId: ref.id, tab: comment ? 'comments' : 'info', traceKey: 0, comment })}
             onClose={() => {
               setDrawer(null)
               grid.current?.focus()

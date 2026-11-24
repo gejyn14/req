@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ApiError } from '../api/http'
 import type { ItemDto } from '../api/types'
 import { anchorLabel } from '../comments/anchors'
 import { commentApi } from '../comments/api'
 import { MentionText } from '../comments/MentionText'
 import type { PanelFilter, ThreadView } from '../comments/types'
-import type { CommentCounts } from '../grid/commentMarks'
 import type { ColumnDef } from '../grid/columns'
 import { keymap, matches } from '../keymap'
 import { seoulText } from '../time'
@@ -23,27 +22,31 @@ export interface CommentsPanelProps {
   columns: ColumnDef[] | null
   /** The list's live rows: a thread of a row not among them (deleted meanwhile) is left out. */
   items: ReadonlyMap<number, ItemDto>
-  /** The list's comment counts: when they change, the panel loads again. */
-  counts: CommentCounts
+  /** ListStore.watchComments of the list: after its comments messages settle, the panel loads again. */
+  watch: (cb: (itemId: number) => void) => () => void
   /** A thread was clicked: the list selects its row and cell and opens the drawer on 댓글. */
   onPick: (t: ThreadView) => void
   onClose: () => void
 }
 
 /** The list's 댓글 panel: its threads with the newest activity first, as 열림, 해결됨 or 나를 언급. */
-export function CommentsPanel({ projectId, type, columns, items, counts, onPick, onClose }: CommentsPanelProps) {
+export function CommentsPanel({ projectId, type, columns, items, watch, onPick, onClose }: CommentsPanelProps) {
   const { users } = useNames(projectId)
   const [filter, setFilter] = useState<PanelFilter>('open')
   const [threads, setThreads] = useState<ThreadView[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
-  const seen = useRef(counts)
   useEffect(() => {
-    if (seen.current === counts) return
-    seen.current = counts
-    const t = setTimeout(() => setTick((n) => n + 1), RELOAD_MS)
-    return () => clearTimeout(t)
-  }, [counts])
+    let t: ReturnType<typeof setTimeout> | null = null
+    const off = watch(() => {
+      if (t) clearTimeout(t)
+      t = setTimeout(() => setTick((n) => n + 1), RELOAD_MS)
+    })
+    return () => {
+      off()
+      if (t) clearTimeout(t)
+    }
+  }, [watch])
   useEffect(() => {
     let live = true
     commentApi.forList(projectId, type, filter).then(
