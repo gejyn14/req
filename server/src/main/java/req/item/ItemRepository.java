@@ -203,6 +203,11 @@ public class ItemRepository {
         return sortKey(scope(projectId, type, parentId).plus(" and id = ?", id));
     }
 
+    /** A live item of the list other than {@code excludeId} already has the key. */
+    boolean sortKeyTaken(long projectId, ItemType type, Long parentId, String key, long excludeId) {
+        return sortKey(scope(projectId, type, parentId).plus(" and sort_key = ? and id <> ? limit 1", key, excludeId)).isPresent();
+    }
+
     String lastSortKey(long projectId, ItemType type, Long parentId) {
         return sortKey(scope(projectId, type, parentId).plus(" order by sort_key desc limit 1")).orElse(null);
     }

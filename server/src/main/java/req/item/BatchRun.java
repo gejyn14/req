@@ -339,6 +339,14 @@ final class BatchRun {
         record(r.id, "RESTORE", null, null, null);
         deleted.remove(r.id);
         changed.add(r.id);
+        // The old place is kept unless a live sibling took the key meanwhile; then it goes right after that sibling.
+        if (repo.sortKeyTaken(projectId, r.type, r.parentId, r.sortKey, r.id)) {
+            String old = r.sortKey;
+            r.sortKey = SortKeys.between(old, repo.nextSortKey(projectId, r.type, r.parentId, old, r.id));
+            repo.setSortKey(r.id, r.sortKey, u.id(), now);
+            touch(r);
+            record(r.id, "MOVE", null, old, r.sortKey);
+        }
         return true;
     }
 

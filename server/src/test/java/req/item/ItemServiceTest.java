@@ -404,6 +404,31 @@ class ItemServiceTest extends IntegrationTest {
     }
 
     @Test
+    void restoreMovesOffASortKeyTakenMeanwhile() {
+        long p = newProject();
+        UserPrincipal admin = adminUser();
+        create(admin, p, ItemType.SCREEN, Map.of("code", "A"));
+        create(admin, p, ItemType.SCREEN, Map.of("code", "B"));
+        long last = create(admin, p, ItemType.SCREEN, Map.of("code", "C"));
+        String oldKey = items.get(last).sortKey();
+        items.apply(admin, p, new Batch(List.of(), List.of(), List.of(last), List.of(), List.of()));
+        long appended = create(admin, p, ItemType.SCREEN, Map.of("code", "D"));
+        assertThat(items.get(appended).sortKey()).isEqualTo(oldKey); // the freed key was reused
+
+        BatchResult r = items.apply(admin, p, new Batch(List.of(), List.of(), List.of(), List.of(last), List.of()));
+        assertThat(r.rejected()).isEmpty();
+        List<ItemDto> live = items.list(p, ItemType.SCREEN, null);
+        assertThat(live).extracting(ItemDto::sortKey).doesNotHaveDuplicates();
+        assertThat(live).extracting(ItemDto::code).containsExactly("A", "B", "D", "C");
+        assertThat(items.get(last).sortKey()).isGreaterThan(items.get(appended).sortKey());
+        assertThat(history.list(last)).extracting(HistoryEntry::op).endsWith("RESTORE", "MOVE");
+        assertThat(history.list(last)).last().satisfies(h -> {
+            assertThat(h.oldValue()).isEqualTo(oldKey);
+            assertThat(h.newValue()).isEqualTo(items.get(last).sortKey());
+        });
+    }
+
+    @Test
     void deletingParentDeletesChildrenAndRestoreBringsThemBack() {
         long p = newProject();
         UserPrincipal admin = adminUser();
