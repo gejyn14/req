@@ -51,6 +51,7 @@ About 400–500 people use the platform at the same time.
 - Generating the 현행 lists by reading current databases or source code. This is a possible later importer (§7 phase 5).
 - Email or messenger notifications. Notifications are in-app only.
 - LDAP/SSO login in the first release. Local accounts come first and LDAP comes later.
+- Spreadsheet formulas, free cell formatting (bold, colors, borders, merged cells, conditional formats), charts and pivot tables. Every cell holds a typed field value so tracing and export stay exact. Computed values (구분, link and attachment counts) are filled in by the system, and ad-hoc calculation happens in an Excel export.
 
 **Anti-goals (would count as failure even if everything technically works)**
 - **Bloat.** Creating a project per system or per 업무, or copying templates per team. 신원장 is one project, and 업무 are slices of it (§6.1).
@@ -185,7 +186,7 @@ Everything a user edits is an **item** of an **item type**. Item types:
 
 ### 6.7 Table editing (server-authoritative, live)
 
-- **Excel-like grid**: arrow and Tab navigation, typing to edit, pasting a block copied from Excel (grows rows as needed), fill-down, multi-cell select and clear, per-user undo and redo, column resize, reorder, hide, freeze, sort, filter and group, and saved views.
+- **Excel-like grid**: arrow and Tab navigation, typing to edit, pasting a block copied from Excel (grows rows as needed), fill-down and a fill handle that continues series (1, 2 → 3; AC0110 → AC0111; dates), multi-cell select and clear, per-user undo and redo, find and replace, column resize, reorder, hide, freeze, sort, filter and group, a 1-line/3-line row height toggle, and saved views. A BA can add a column to their own 업무 straight from the column header (added 2026-11-24 at the user's request).
 - **Rendering only draws visible rows and columns**, so tens of thousands of rows stay smooth.
 - **Sync**: each edit is an operation (item, field, new value, the version it was based on) sent over a WebSocket. The server validates it, applies it, records history and broadcasts it to everyone viewing that list. The UI applies edits optimistically and rolls back if the server rejects one.
 - **Conflicts**: per cell, the last write wins, and the overwritten value stays in history. Presence shows who is viewing and which row or cell they're on, with colored cell outlines.

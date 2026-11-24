@@ -867,12 +867,12 @@ test('Enter moves down, Tab moves right, Esc cancels', …);
 
 ---
 
-### Task 9: Grid clipboard, fill-down, clear, undo/redo
+### Task 9: Grid clipboard, fill-down, fill handle, clear, undo/redo
 
 **Files:**
-- Create: `web/src/grid/{tsv,pastePlan,undo}.ts`
+- Create: `web/src/grid/{tsv,pastePlan,fillPlan,undo}.ts`
 - Modify: `Grid.tsx`
-- Test: `web/src/grid/{tsv,pastePlan,undo}.test.ts`, `web/e2e/grid-clipboard.spec.ts`
+- Test: `web/src/grid/{tsv,pastePlan,fillPlan,undo}.test.ts`, `web/e2e/grid-clipboard.spec.ts`
 
 **Interfaces:**
 - Produces:
@@ -887,6 +887,13 @@ test('Enter moves down, Tab moves right, Esc cancels', …);
     - Columns past the last one are dropped.
     - Rows past the end become creates with `afterId` chained, a child list's parent, and the selected 업무 as the default `biz`.
     - More than 10,000 cells throws `PasteTooLarge`, shown as "한 번에 10,000칸까지 붙여넣을 수 있습니다".
+  - **`planFill(source: Range, target: Range, cols: ColumnDef[], rows: ItemDto[], opts: {copyOnly: boolean}) → FieldEdit[]`** is the fill handle (added 2026-11-24 at the user's request). The target extends the source down, up, left or right. Read-only cells are skipped, and the fill stops at the last existing row; it never creates rows.
+    - Each column (or row, for a sideways fill) fills on its own. A run of two or more numbers in arithmetic progression continues the step (1, 2 → 3, 4), and so do two or more dates (by their day difference).
+    - A single DATE cell steps by one day.
+    - A single text ending in digits steps the trailing number and keeps its zero padding: `AC0110` → `AC0111`, `화면9` → `화면10`.
+    - Anything else (a single number, plain text, SELECT, BOOLEAN, USER) repeats the source cells in order.
+    - `copyOnly` (Ctrl/Cmd held when the drag ends) always repeats.
+  - **`nextInSeries(values: unknown[], fieldType, n: number) → unknown[]`** is the pure helper behind `planFill`.
   - **`UndoStack`** holds up to 100 groups.
     - `push(group: {edits: {itemId, field, before, after}[], createdIds: number[], deletedIds: number[]})`.
     - `undo(current: (itemId, field) => unknown) → { batch: Batch, skipped: number }` builds the inverse: creates become deletes, deletes become restores, and each edit gets its `before`. A cell whose current value no longer equals `after` is skipped and counted.
@@ -895,6 +902,7 @@ test('Enter moves down, Tab moves right, Esc cancels', …);
     - Copy writes `toTsv` of the cells' display text through `platform.writeClipboardText`, and also sets `text/plain` on the copy event.
     - Paste reads `text/plain`.
     - `keymap.fillDown` copies the top row of the selection into the rest of it.
+    - **Fill handle.** A 6px square at the bottom-right corner of the selection. Dragging it shows a dashed target outline. On release it applies `planFill` as one batch, which is one undo group. Double-clicking it fills down to the last row of the contiguous block in the column to its left, as in Excel.
     - Delete and Backspace clear the selection, skipping `code` and read-only cells.
     - When an undo skips cells, a toast says "다른 사람이 바꾼 {n}칸은 되돌리지 않았습니다".
     - **Row actions.**
@@ -919,12 +927,19 @@ it('1×1 clip fills a 3×2 selection', …); it('skips read-only 구분 column',
 // grid-clipboard.spec.ts also: Ctrl+- deletes two selected rows and Ctrl+Z brings them back; dragging row 3 above row 1 (no sort) persists after reload
 // undo.test.ts
 it('inverts edits, creates and deletes', …); it('skips cells changed by someone else and reports the count', …)
+// fillPlan.test.ts
+expect(nextInSeries([1,2], 'NUMBER', 3)).toEqual([3,4,5]); expect(nextInSeries([5], 'NUMBER', 2)).toEqual([5,5]);
+expect(nextInSeries(['2026-11-24'], 'DATE', 2)).toEqual(['2026-11-25','2026-11-26']); expect(nextInSeries(['2026-11-01','2026-11-08'], 'DATE', 1)).toEqual(['2026-11-15']);
+expect(nextInSeries(['AC0110'], 'TEXT', 2)).toEqual(['AC0111','AC0112']); expect(nextInSeries(['화면9'], 'TEXT', 1)).toEqual(['화면10']);
+expect(nextInSeries(['조회'], 'SELECT', 2)).toEqual(['조회','조회']); expect(nextInSeries(['a','b'], 'TEXT', 3)).toEqual(['a','b','a']);
+it('copyOnly repeats a numeric series', …); it('skips read-only columns and stops at the last row', …)
 ```
 
 ```ts
 // grid-clipboard.spec.ts
 test('paste three rows from Excel including a Korean date', …) // clipboard '화면A\t2026. 11. 24.\r\n…' into name/희망 일자 of BIZ_REQ → stored and shown as 2026-11-24
 test('Ctrl+D fills down and Ctrl+Z undoes it in one step', …)
+test('dragging the fill handle continues AC0110 to AC0113 and one Ctrl+Z undoes it', …)
 ```
 
 - [ ] **Step 2: Run to verify they fail.** **Step 3: Implement.** **Step 4: Run tests to verify they pass.**
@@ -932,12 +947,12 @@ test('Ctrl+D fills down and Ctrl+Z undoes it in one step', …)
 
 ---
 
-### Task 10: Columns, sort, filter, group, saved views, 업무 filter
+### Task 10: Columns, sort, filter, group, saved views, 업무 filter, find & replace, 열 추가, 줄 높이
 
 **Files:**
-- Create: `db/migration/V7__views.sql`, `req/view/*`, `web/src/grid/viewModel.ts`
-- Modify: `Grid.tsx`, `ListPage.tsx`
-- Test: `req/view/SavedViewTest.java`, `web/src/grid/viewModel.test.ts`
+- Create: `db/migration/V7__views.sql`, `req/view/*`, `web/src/grid/{viewModel,findReplace}.ts`, `web/src/grid/{FindBar,AddColumnDialog}.tsx`
+- Modify: `Grid.tsx`, `ListPage.tsx`, `web/src/keymap.ts` (add `find: 'Mod+F'`, `replace: ['Mod+H','Mod+Shift+H']`), `req/template/{TemplateService,TemplateController}.java`
+- Test: `req/view/SavedViewTest.java`, `req/template/BizFieldTest.java`, `web/src/grid/{viewModel,findReplace}.test.ts`, `web/e2e/grid-find.spec.ts`
 
 ```sql
 -- V7__views.sql
@@ -949,7 +964,8 @@ create table saved_view (id bigint generated always as identity primary key, pro
 
 **Interfaces:**
 - Produces:
-  - **`ViewState`.** `{ columns: {key, width, hidden}[] (order), frozen: number, sort: {key, dir: 'asc'|'desc'}[], filters: Filter[], groupBy: string | null }`.
+  - **`ViewState`.** `{ columns: {key, width, hidden}[] (order), frozen: number, sort: {key, dir: 'asc'|'desc'}[], filters: Filter[], groupBy: string | null, rowLines: 1 | 3 }`.
+  - **줄 높이 (row height toggle).** The toolbar button 줄 높이 switches `rowLines` between 1 (32px rows, one line, ellipsis) and 3 (72px rows, up to three lines with `line-clamp`). Every row in a list has the same height, so virtualization stays cheap. Saved views keep the setting.
   - **`Filter`.** `{ key, op: 'contains'|'eq'|'neq'|'empty'|'notEmpty'|'in'|'gt'|'lt'|'between', value? }`.
   - **`computeRows(items, view, cols, ctx) → Row[]`**, where `Row = {kind:'item', item} | {kind:'group', key, label, count}`.
     - Text compares with `Intl.Collator('ko', {numeric: true, sensitivity: 'base'})`.
@@ -962,6 +978,22 @@ create table saved_view (id bigint generated always as identity primary key, pro
     - `GET/POST /api/projects/{p}/views?type=`, `PATCH/DELETE /api/views/{id}`.
     - Personal views (`owner_id`) can be edited only by their owner. Shared 업무 views (`biz_id`) can be edited by BA in that 업무 and by ADMIN.
     - The last view used per list is kept in `localStorage['req.view.<type>']`, wrapped in try/catch.
+  - **찾기·바꾸기 (find & replace).** `keymap.find` opens the `FindBar` above the grid, and `keymap.replace` opens it with the replace row.
+    - The scope is the current selection when it covers more than one cell; otherwise it is every visible row and column of the current view.
+    - Options: 대소문자 구분 (off by default) and 칸 전체 일치 (off by default).
+    - Next and previous (Enter / Shift+Enter) move the active cell to the next match. Matches are highlighted, and the bar shows "{i}/{n}".
+    - 모두 바꾸기 replaces in `code`, `name`, TEXT and LONG_TEXT cells only. It skips read-only cells, sends one batch (the 10,000-cell limit applies) and makes one undo group. A toast reports "{n}칸 바꿈" plus "{m}칸은 바꾸지 못했습니다" for rejected cells.
+    - `findMatches(rows, cols, query, opts) → Cell[]` and `planReplace(matches, rows, cols, query, replacement, opts) → FieldEdit[]` are pure functions.
+  - **열 추가 (BA adds a column to their own 업무).** The column menu has 열 추가 when a 업무 is selected in the top bar. With 전체 selected it is disabled, with the tooltip "업무를 선택하면 열을 추가할 수 있습니다".
+    - `AddColumnDialog` asks for 이름, 형식 (TEXT, LONG_TEXT, NUMBER, DATE, SELECT, MULTI_SELECT, USER, BOOLEAN), 선택지 and 필수.
+    - Server endpoints:
+      - `POST /api/projects/{p}/templates/{type}/biz-fields?biz=<id>` → `FieldDef`.
+      - `PATCH …/biz-fields/{key}` (label, options, required).
+      - `DELETE …/biz-fields/{key}` (soft delete).
+    - Allowed for ADMIN, and for BA when `biz ∈ u.bizIds()`. Everyone else gets 403 `FORBIDDEN`.
+    - They only touch fields whose `biz_id` is that 업무. A project-wide field gives 403 `FORBIDDEN`.
+    - They reuse `TemplateService.addField/updateField/deleteField`, so the version bump and `TemplateChangedEvent` happen as for admins. The grid rebuilds its columns from the `template` push.
+    - The new column header gets a small 업무 mark, with the tooltip "증거금 업무에서 추가한 열".
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -976,10 +1008,20 @@ it('filters and sorts 20,000 rows in under 200ms', …) // generated items, cont
 
 ```java
 // SavedViewTest: personalViewOnlyOwner; sharedBizViewEditableByBaOfThatBiz; viewerCannotCreateShared; checkConstraintRejectsBothNull
+// BizFieldTest: baAddsFieldToOwnBiz (resolve(SCREEN, MG) has it, resolve(SCREEN, AC) does not, version+1); baCannotAddToOtherBiz → 403;
+//   devCannotAdd → 403; baCannotEditProjectWideField → 403; baRenamesAndDeletesOwnBizField
+```
+
+```ts
+// findReplace.test.ts
+it('finds Hangul substrings case-insensitively within the selection only', …); it('whole-cell match', …)
+it('planReplace touches only code/name/TEXT/LONG_TEXT and skips read-only cells', …)
+// grid-find.spec.ts: Ctrl+H, replace "전표" with "회계전표" in 화면명 → cells updated, one Ctrl+Z restores all;
+//   ba1 adds column "결재 단계" with 증거금 selected → dev1 in 증거금 sees the new column without reload; 줄 높이 toggle shows 3 lines
 ```
 
 - [ ] **Step 2: Run to verify they fail.** **Step 3: Implement.** **Step 4: Run tests to verify they pass.**
-- [ ] **Step 5: Commit.** `feat(grid): column ops, sort/filter/group, saved views`.
+- [ ] **Step 5: Commit.** `feat(grid): column ops, sort/filter/group, saved views, find & replace, add column, row height`.
 
 ---
 
