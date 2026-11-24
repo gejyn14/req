@@ -436,6 +436,56 @@ describe('Grid', () => {
     expect(onCursor).toHaveBeenLastCalledWith({ id: 1, key: 'biz' }, false)
   })
 
+  describe('comments', () => {
+    const counted = () => ({ ...gridContext(), commentCounts: new Map([[2, { name: 2, _row: 1 }]]) })
+
+    it('a cell with an open thread gets the corner mark; the row number shows the row\'s total', () => {
+      sizeGrids(1200, 400)
+      const { grid } = renderWith([gridItem(1), gridItem(2)], { ctx: counted() })
+      const name2 = grid.querySelector('[data-r="1"][data-col="name"]') as HTMLElement
+      expect(name2.classList.contains('hascmt')).toBe(true)
+      expect(name2.dataset.cmt).toBe('2')
+      expect(grid.querySelector('[data-r="1"][data-col="code"]')!.classList.contains('hascmt')).toBe(false)
+      expect(grid.querySelector('[data-r="0"][data-col="name"]')!.classList.contains('hascmt')).toBe(false)
+      expect(grid.querySelector('[data-rh="1"] .grncmt')?.textContent).toBe('3')
+      expect(grid.querySelector('[data-rh="0"] .grncmt')).toBeNull()
+    })
+
+    it('Shift+F2 comments on the active cell, on the row from the row number or a derived column', () => {
+      sizeGrids(1200, 400)
+      const onComment = vi.fn()
+      const notify = vi.fn()
+      const { key, grid } = renderWith([gridItem(1), gridItem(-3)], { onComment, notify })
+      key('ArrowRight')
+      key('F2', { shiftKey: true })
+      expect(onComment).toHaveBeenLastCalledWith(1, 'name')
+      key('ArrowRight')
+      key('ArrowRight')
+      key('ArrowRight') // 구분: derived
+      key('F2', { shiftKey: true })
+      expect(onComment).toHaveBeenLastCalledWith(1, null)
+      fireEvent.mouseDown(grid.querySelector('[data-rh="0"]')!, { button: 0 })
+      key('F2', { shiftKey: true })
+      expect(onComment).toHaveBeenLastCalledWith(1, null)
+      expect(onComment).toHaveBeenCalledTimes(3)
+      key('ArrowDown') // a row whose create is not answered yet
+      key('F2', { shiftKey: true })
+      expect(onComment).toHaveBeenCalledTimes(3)
+      expect(notify).toHaveBeenCalledWith('저장된 행에만 댓글을 달 수 있습니다.')
+    })
+
+    it('goTo selects a row\'s cell (the first one for a row thread)', () => {
+      sizeGrids(1200, 400)
+      const { ref, grid } = renderWith([gridItem(1), gridItem(2)])
+      act(() => ref.current!.goTo(2, 'status'))
+      expect(grid.dataset.active).toBe('1:status')
+      act(() => ref.current!.goTo(1, null))
+      expect(grid.dataset.active).toBe('0:code')
+      act(() => ref.current!.goTo(9, 'name')) // not shown: stays
+      expect(grid.dataset.active).toBe('0:code')
+    })
+  })
+
   it('draws where others are: a 2px outline in their color with their name', () => {
     sizeGrids(1200, 400)
     const { grid } = renderWith([gridItem(1), gridItem(2)], { presence: [{ userId: 7, name: '김민준', color: '#e5484d', id: 2, key: 'name' }] })

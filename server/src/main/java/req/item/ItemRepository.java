@@ -298,6 +298,11 @@ public class ItemRepository {
         return jdbc.sql("select " + DTO_COLS + " from item i where i.id = ?").param(id).query(this::dto).optional();
     }
 
+    /** Live or deleted, unlocked: for permission checks outside a batch. */
+    Optional<ItemRow> findRow(long id) {
+        return jdbc.sql("select " + ROW_COLS + " from item i where i.id = ?").param(id).query(this::row).optional();
+    }
+
     List<ItemDto> byIds(Collection<Long> ids) {
         if (ids.isEmpty()) return List.of();
         return jdbc.sql("select " + DTO_COLS + " from item i where i.id = any(?)").param(longs(ids)).query(this::dto).list();

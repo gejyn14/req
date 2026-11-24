@@ -1,0 +1,241 @@
+package req.comment;
+
+import java.time.Clock;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import req.auth.Role;
+import req.auth.UserPrincipal;
+import req.comment.CommentRepository.CommentRow;
+import req.comment.CommentRepository.ItemInfo;
+import req.comment.CommentRepository.ListQuery;
+import req.comment.CommentRepository.ThreadRow;
+import req.common.ApiException;
+import req.item.ItemDto;
+import req.item.ItemService;
+import req.item.ItemsChangedEvent;
+import req.meta.ItemType;
+import req.project.Permissions;
+
+/**
+ * Comment threads on an item's row or on one of its cells, with replies, @-mentions, resolve and reopen.
+ *
+ * <p>Rules: every signed-in role may read and comment. Only its author edits or deletes a comment (delete is soft). The
+ * thread's creator, those who may edit the item ({@link ItemService#canEdit}) and ADMIN resolve and reopen. A thread
+ * whose comments are all deleted is gone for clients; threads of a deleted item (or of a child of a deleted parent) are
+ * left out of counts and the list panel until it is restored.
+ *
+ * <p>Each change runs in one transaction holding the item's comment lock, reads the item's open counts there and
+ * publishes a {@link CommentsChangedEvent} after commit.
+ */
+@Service
+public class CommentService {
+
+    /** The counts key of row threads. */
+    public static final String ROW = "_row";
+    public static final int MAX_BODY = 10_000;
+    /** Threads the list panel shows at most. */
+    public static final int PANEL_LIMIT = 200;
+    private static final Logger log = LoggerFactory.getLogger(CommentService.class);
+
+    private final CommentRepository repo;
+    private final ItemService items;
+    private final Mentions mentions;
+    private final ApplicationEventPublisher events;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+
+    public CommentService(CommentRepository repo, ItemService items, Mentions mentions, ApplicationEventPublisher events, Clock clock,
+            PlatformTransactionManager txManager) {
+        this.repo = repo;
+        this.items = items;
+        this.mentions = mentions;
+        this.events = events;
+        this.clock = clock;
+        this.tx = new TransactionTemplate(txManager);
+    }
+
+    // ---- changes
+
+    /** A new thread with its first comment; a null {@code field} is a row comment. */
+    public ThreadView create(UserPrincipal u, long itemId, String field, String body) {
+        String text = body(body);
+        return tx.execute(status -> {
+            ItemInfo item = liveItem(itemId);
+            if (field != null && !items.hasCell(item.projectId(), item.type(), item.bizId(), field)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FIELD", "이 항목에 없는 칸입니다: " + field);
+            }
+            repo.lockItem(itemId);
+            long threadId = repo.insertThread(item.projectId(), itemId, field, u.id(), clock.instant());
+            repo.insertComment(threadId, u.id(), text, mentions.extract(text), clock.instant());
+            changed(item);
+            return repo.view(threadId).orElseThrow();
+        });
+    }
+
+    public CommentView reply(UserPrincipal u, long threadId, String body) {
+        String text = body(body);
+        return tx.execute(status -> {
+            ThreadRow t = repo.thread(threadId).orElseThrow(CommentService::threadNotFound);
+            ItemInfo item = liveItem(t.itemId());
+            repo.lockItem(t.itemId());
+            if (!repo.hasLiveComment(threadId)) throw threadNotFound();
+            long id = repo.insertComment(threadId, u.id(), text, mentions.extract(text), clock.instant());
+            changed(item);
+            return repo.commentView(id).orElseThrow();
+        });
+    }
+
+    /** Author only. */
+    public CommentView edit(UserPrincipal u, long commentId, String body) {
+        String text = body(body);
+        return tx.execute(status -> {
+            CommentRow c = ownComment(u, commentId);
+            ItemInfo item = itemOfThread(c.threadId());
+            repo.lockItem(item.id());
+            repo.updateBody(commentId, text, mentions.extract(text), clock.instant());
+            changed(item);
+            return repo.commentView(commentId).orElseThrow();
+        });
+    }
+
+    /** Author only; soft. */
+    public void delete(UserPrincipal u, long commentId) {
+        tx.executeWithoutResult(status -> {
+            CommentRow c = ownComment(u, commentId);
+            ItemInfo item = itemOfThread(c.threadId());
+            repo.lockItem(item.id());
+            repo.softDelete(commentId, clock.instant());
+            changed(item);
+        });
+    }
+
+    public ThreadView resolve(UserPrincipal u, long threadId) {
+        return setResolved(u, threadId, true);
+    }
+
+    public ThreadView reopen(UserPrincipal u, long threadId) {
+        return setResolved(u, threadId, false);
+    }
+
+    private ThreadView setResolved(UserPrincipal u, long threadId, boolean resolved) {
+        return tx.execute(status -> {
+            ThreadRow t = repo.thread(threadId).orElseThrow(CommentService::threadNotFound);
+            repo.lockItem(t.itemId());
+            if (!repo.hasLiveComment(threadId)) throw threadNotFound();
+            if (t.createdBy() != u.id() && u.role() != Role.ADMIN && !items.canEdit(u, t.itemId())) throw Permissions.forbidden();
+            t = repo.thread(threadId).orElseThrow(CommentService::threadNotFound); // as of the lock
+            if ((t.resolvedAt() != null) != resolved) {
+                repo.setResolved(threadId, resolved ? clock.instant() : null, resolved ? u.id() : null);
+                changed(repo.item(t.itemId()).orElseThrow(CommentService::itemNotFound));
+            }
+            return repo.view(threadId).orElseThrow();
+        });
+    }
+
+    // ---- reads
+
+    /** The item's threads (open and resolved) that have a comment not deleted, oldest first. 404 for no such item. */
+    public List<ThreadView> forItem(long itemId) {
+        repo.item(itemId).orElseThrow(CommentService::itemNotFound);
+        return repo.forItem(itemId);
+    }
+
+    /**
+     * The list panel: the {@value #PANEL_LIMIT} threads of the list (project, type, optionally one parent) with the newest
+     * activity, newest first. {@code resolved} null for both states; {@code mentionedUserId} keeps the threads with a
+     * comment mentioning that user.
+     */
+    public List<ThreadView> forList(long projectId, ItemType type, Long parentId, Boolean resolved, Long mentionedUserId) {
+        return repo.forList(new ListQuery(projectId, type, parentId, resolved, mentionedUserId, PANEL_LIMIT));
+    }
+
+    /** The open threads of a list's live items, by item id, then field ({@value #ROW} for row threads). One query. */
+    public Map<Long, Map<String, Integer>> openCounts(long projectId, ItemType type) {
+        return repo.openCounts(projectId, type);
+    }
+
+    /** One item's open threads by field; 404 for no such item. */
+    public Map<String, Integer> countsFor(long itemId) {
+        repo.item(itemId).orElseThrow(CommentService::itemNotFound);
+        return repo.countsFor(itemId);
+    }
+
+    /** A restored item gets its counts back on every list showing it (the lists had dropped the row). */
+    @EventListener
+    public void onItems(ItemsChangedEvent e) {
+        try {
+            List<ItemDto> changed = e.result().changed();
+            if (changed.isEmpty()) return;
+            Map<Long, Map<String, Integer>> restored = repo.restoredCounts(changed.stream().map(ItemDto::id).toList(), e.result().batchId());
+            for (ItemDto d : changed) {
+                Map<String, Integer> counts = restored.get(d.id());
+                if (counts != null) events.publishEvent(new CommentsChangedEvent(e.projectId(), d.type(), d.parentId(), d.id(), counts));
+            }
+        } catch (RuntimeException ex) {
+            log.error("Could not push the comment counts of restored items in project {}", e.projectId(), ex);
+        }
+    }
+
+    // ---- helpers
+
+    /** Trimmed; 1 to {@value #MAX_BODY} characters. */
+    static String body(String body) {
+        String text = body == null ? "" : body.strip();
+        int n = text.codePointCount(0, text.length());
+        if (n == 0) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BODY", "댓글 내용을 입력하세요.");
+        if (n > MAX_BODY) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BODY", "댓글은 10,000자까지 쓸 수 있습니다.");
+        return text;
+    }
+
+    private ItemInfo liveItem(long itemId) {
+        ItemInfo item = repo.item(itemId).orElseThrow(CommentService::itemNotFound);
+        if (!item.live()) throw itemNotFound();
+        return item;
+    }
+
+    private ItemInfo itemOfThread(long threadId) {
+        ThreadRow t = repo.thread(threadId).orElseThrow(CommentService::threadNotFound);
+        return repo.item(t.itemId()).orElseThrow(CommentService::itemNotFound);
+    }
+
+    /** The live comment, locked; 404 when missing or deleted, 403 when someone else wrote it. */
+    private CommentRow ownComment(UserPrincipal u, long commentId) {
+        CommentRow c = repo.lockComment(commentId).orElseThrow(CommentService::commentNotFound);
+        if (c.deletedAt() != null) throw commentNotFound();
+        if (c.authorId() != u.id()) throw Permissions.forbidden();
+        return c;
+    }
+
+    /** Reads the item's counts now (under its lock) and publishes them once the transaction commits. */
+    private void changed(ItemInfo item) {
+        CommentsChangedEvent e = new CommentsChangedEvent(item.projectId(), item.type(), item.parentId(), item.id(), repo.countsFor(item.id()));
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                events.publishEvent(e);
+            }
+        });
+    }
+
+    private static ApiException itemNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "항목을 찾을 수 없습니다.");
+    }
+
+    private static ApiException threadNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "댓글 스레드를 찾을 수 없습니다.");
+    }
+
+    private static ApiException commentNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "댓글을 찾을 수 없습니다.");
+    }
+}

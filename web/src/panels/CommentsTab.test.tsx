@@ -1,0 +1,137 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../api/http'
+import type { ItemDto } from '../api/types'
+import type { CommentView, ThreadView } from '../comments/types'
+import type { ColumnDef } from '../grid/columns'
+import { resetLookups } from '../lookups'
+import { CommentsPanel } from './CommentsPanel'
+import { CommentsTab } from './CommentsTab'
+
+const ITEM: ItemDto = {
+  id: 5, type: 'SCREEN', code: 'SCR-5', name: '주문 화면', bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, status: '작성중',
+  parentId: null, sortKey: 'a', fields: {}, version: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
+}
+const COLS: ColumnDef[] = [
+  { key: 'rowNum', label: '#', kind: 'core', readOnly: true, required: false, width: 56 },
+  { key: 'code', label: '화면ID', kind: 'core', readOnly: false, required: false, width: 100 },
+  { key: 'name', label: '화면명', kind: 'core', readOnly: false, required: false, width: 100 },
+  { key: 'fields.content', label: '화면 내용', kind: 'field', fieldType: 'LONG_TEXT', readOnly: false, required: false, width: 100 },
+  { key: 'link:USES:out', label: '사용', kind: 'link', readOnly: true, required: false, width: 100 },
+]
+const USERS = [
+  { id: 3, login: 'ba1', displayName: '김민준', department: '증거금운영팀', active: true },
+  { id: 4, login: 'dev1', displayName: '박개발', department: '증거금개발팀', active: true },
+]
+
+function comment(id: number, threadId: number, authorId: number, body: string | null, over: Partial<CommentView> = {}): CommentView {
+  return { id, threadId, authorId, body, mentions: [], createdAt: '2026-11-24T01:00:00Z', editedAt: null, deleted: body === null, ...over }
+}
+
+function thread(id: number, field: string | null, comments: CommentView[], over: Partial<ThreadView> = {}): ThreadView {
+  return {
+    id, item: { id: 5, type: 'SCREEN', code: 'SCR-5', name: '주문 화면' }, field, resolvedAt: null, resolvedBy: null, createdBy: 3,
+    createdAt: '2026-11-24T01:00:00Z', lastActivityAt: '2026-11-24T01:00:00Z', comments, ...over,
+  }
+}
+
+function routeGets(routes: Record<string, unknown>) {
+  return vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+    if (path in routes) return structuredClone(routes[path])
+    throw new Error(`unexpected GET ${path}`)
+  })
+}
+
+describe('CommentsTab', () => {
+  beforeEach(() => resetLookups())
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  const threads = [
+    thread(1, 'name', [comment(10, 1, 4, null), comment(11, 1, 3, '@[옛이름](user:4) 이름 확인해 주세요')]),
+    thread(2, null, [comment(20, 2, 4, '행 전체 의견')], { resolvedAt: '2026-11-24T02:00:00Z', resolvedBy: 3 }),
+  ]
+
+  it('shows open threads, then resolved ones; deleted comments as such; mentions with the current name', async () => {
+    routeGets({ '/api/items/5/comments': threads, '/api/users': USERS })
+    render(<CommentsTab item={ITEM} columns={COLS} counts={undefined} projectId={1} meId={3} />)
+    const open = await screen.findByRole('article', { name: '댓글 스레드 · 화면명' })
+    expect(within(open).getByText('삭제된 댓글입니다')).toBeTruthy()
+    await waitFor(() => expect(within(open).getByText('@박개발')).toBeTruthy())
+    expect(open.textContent).not.toContain('옛이름')
+    // Only my own live comment can be edited or deleted.
+    expect(within(open).getAllByRole('button', { name: '수정' })).toHaveLength(1)
+    const resolved = screen.getByRole('article', { name: '댓글 스레드 · 행 전체' })
+    expect(within(resolved).getByText('해결됨')).toBeTruthy()
+    expect(within(resolved).getByRole('button', { name: '다시 열기' })).toBeTruthy()
+    expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['댓글 스레드 · 화면명', '댓글 스레드 · 행 전체'])
+  })
+
+  it('opened for a cell (Shift+F2): a focused composer anchored to it; it posts, reloads, and Esc closes it', async () => {
+    const get = routeGets({ '/api/items/5/comments': [], '/api/users': USERS })
+    const post = vi.spyOn(api, 'post').mockResolvedValue(thread(3, 'fields.content', [comment(30, 3, 3, '내용 확인')]))
+    render(<CommentsTab item={ITEM} columns={COLS} counts={undefined} projectId={1} meId={3} compose={{ field: 'fields.content', key: 1 }} />)
+    const box = await screen.findByLabelText('새 댓글')
+    expect(document.activeElement).toBe(box)
+    expect((screen.getByLabelText('댓글 대상') as HTMLSelectElement).value).toBe('fields.content')
+    expect([...(screen.getByLabelText('댓글 대상') as HTMLSelectElement).options].map((o) => o.text)).toEqual(['행 전체', '화면ID', '화면명', '화면 내용'])
+    fireEvent.change(box, { target: { value: '내용 확인' } })
+    await act(async () => {
+      fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true })
+    })
+    expect(post).toHaveBeenCalledWith('/api/items/5/comments', { field: 'fields.content', body: '내용 확인' })
+    await waitFor(() => expect(get.mock.calls.filter(([p]) => p === '/api/items/5/comments')).toHaveLength(2))
+    expect(screen.queryByLabelText('새 댓글')).toBeNull() // posted: closed
+
+    fireEvent.click(screen.getByRole('button', { name: '댓글 쓰기' }))
+    const again = screen.getByLabelText('새 댓글')
+    expect((screen.getByLabelText('댓글 대상') as HTMLSelectElement).value).toBe('')
+    fireEvent.keyDown(again, { key: 'Escape' })
+    expect(screen.queryByLabelText('새 댓글')).toBeNull()
+  })
+
+  it('loads again when the item\'s counts change (someone else commented)', async () => {
+    const get = routeGets({ '/api/items/5/comments': [], '/api/users': USERS })
+    const { rerender } = render(<CommentsTab item={ITEM} columns={COLS} counts={undefined} projectId={1} meId={3} />)
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/api/items/5/comments'))
+    rerender(<CommentsTab item={ITEM} columns={COLS} counts={{ name: 1 }} projectId={1} meId={3} />)
+    await waitFor(() => expect(get.mock.calls.filter(([p]) => p === '/api/items/5/comments')).toHaveLength(2))
+  })
+})
+
+describe('CommentsPanel', () => {
+  beforeEach(() => resetLookups())
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('열림 / 해결됨 / 나를 언급; threads of rows not in the list are left out; a click picks the thread', async () => {
+    const gone = { ...thread(8, null, [comment(80, 8, 3, '지운 행')]), item: { id: 99, type: 'SCREEN', code: 'SCR-99', name: '없음' } }
+    const open = thread(1, 'name', [comment(11, 1, 3, '@[x](user:4) 확인'), comment(12, 1, 4, '네')])
+    const get = routeGets({
+      '/api/users': USERS,
+      '/api/projects/1/threads?type=SCREEN&state=open': [open, gone],
+      '/api/projects/1/threads?type=SCREEN&state=resolved': [],
+      '/api/projects/1/threads?type=SCREEN&mentioned=me': [open],
+    })
+    const onPick = vi.fn()
+    render(<CommentsPanel projectId={1} type="SCREEN" columns={COLS} items={new Map([[5, ITEM]])} counts={new Map()} onPick={onPick}
+      onClose={vi.fn()} />)
+    const panel = screen.getByRole('complementary', { name: '댓글' })
+    const entry = await within(panel).findByRole('button', { name: /SCR-5/ })
+    expect(entry.textContent).toContain('화면명')
+    expect(entry.textContent).toContain('답글 1')
+    expect(within(panel).queryByText(/SCR-99/)).toBeNull()
+
+    fireEvent.click(within(panel).getByRole('tab', { name: '해결됨' }))
+    await within(panel).findByText('댓글이 없습니다.')
+    fireEvent.click(within(panel).getByRole('tab', { name: '나를 언급' }))
+    await within(panel).findByRole('button', { name: /SCR-5/ })
+    expect(get).toHaveBeenCalledWith('/api/projects/1/threads?type=SCREEN&mentioned=me')
+    fireEvent.click(within(panel).getByRole('button', { name: /SCR-5/ }))
+    expect(onPick).toHaveBeenCalledWith(open)
+  })
+})

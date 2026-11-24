@@ -828,6 +828,42 @@ describe('ListStore', () => {
     expect(store.getSnapshot().items.map((i) => i.id)).toEqual([4, 1, 2, 3])
   })
 
+  it('comment counts come with the list; a comments message replaces one item\'s and leaves the rest alone', async () => {
+    const socket = new FakeSocket()
+    const api = new FakeApi([item({ id: 1 }), item({ id: 2 })])
+    api.payload.commentCounts = { 1: { 'fields.content': 1, _row: 2 } }
+    const store = new ListStore({ project: P, type: 'SCREEN', socket, api })
+    await store.load()
+    const s0 = store.getSnapshot()
+    expect(s0.commentCounts.get(1)).toEqual({ 'fields.content': 1, _row: 2 })
+    expect(s0.commentCounts.has(2)).toBe(false)
+
+    socket.emit({ t: 'comments', project: P, type: 'SCREEN', item: 2, counts: { name: 1 } })
+    const s1 = store.getSnapshot()
+    expect(s1.commentCounts).not.toBe(s0.commentCounts) // a new map: the grid draws again
+    expect(s1.commentCounts.get(2)).toEqual({ name: 1 })
+    expect(s1.commentCounts.get(1)).toBe(s0.commentCounts.get(1))
+
+    socket.emit({ t: 'comments', project: P, type: 'SCREEN', item: 1, counts: {} })
+    expect(store.getSnapshot().commentCounts.has(1)).toBe(false)
+    socket.emit({ t: 'comments', project: P, type: 'PROGRAM', item: 2, counts: {} })
+    socket.emit({ t: 'comments', project: 2, type: 'SCREEN', item: 2, counts: {} })
+    expect(store.getSnapshot().commentCounts.get(2)).toEqual({ name: 1 })
+  })
+
+  it('a comments message arriving while the list loads is applied over the payload', async () => {
+    const socket = new FakeSocket()
+    const api = new FakeApi([item({ id: 1 })])
+    api.holdNext()
+    const store = new ListStore({ project: P, type: 'SCREEN', socket, api })
+    const loading = store.load()
+    await flush()
+    socket.emit({ t: 'comments', project: P, type: 'SCREEN', item: 1, counts: { _row: 1 } })
+    api.release()
+    await loading
+    expect(store.getSnapshot().commentCounts.get(1)).toEqual({ _row: 1 })
+  })
+
   it('temp ids are unique across stores, so handed-over batches cannot collide', async () => {
     const one = await setup([])
     const two = await setup([])
@@ -869,11 +905,18 @@ describe('ListStore for one item (the item page, a detail panel outside its list
 
   it('loads the item and its links alone, from its type\'s list messages for that id, and edits it as a list would', async () => {
     const socket = new FakeSocket()
-    const api = routes({ '/api/items/5': item({ id: 5, name: '하나' }), '/api/items/5/links': [link(1, 'USES', 5, 300)] })
+    const api = routes({
+      '/api/items/5': item({ id: 5, name: '하나' }), '/api/items/5/links': [link(1, 'USES', 5, 300)],
+      '/api/items/5/comment-counts': { 'fields.content': 2 },
+    })
     const store = new ListStore({ project: P, type: 'SCREEN', itemId: 5, socket, api })
     await store.load()
     expect(socket.sent[0]).toEqual({ t: 'sub', project: P, type: 'SCREEN', parent: null })
-    expect(api.calls.sort()).toEqual(['/api/items/5', '/api/items/5/links'])
+    expect(api.calls.sort()).toEqual(['/api/items/5', '/api/items/5/comment-counts', '/api/items/5/links'])
+    expect([...store.getSnapshot().commentCounts]).toEqual([[5, { 'fields.content': 2 }]])
+    socket.emit({ t: 'comments', project: P, type: 'SCREEN', item: 6, counts: { _row: 1 } })
+    socket.emit({ t: 'comments', project: P, type: 'SCREEN', item: 5, counts: { _row: 1 } })
+    expect([...store.getSnapshot().commentCounts]).toEqual([[5, { _row: 1 }]])
     let s = store.getSnapshot()
     expect(s.loaded).toBe(true)
     expect(s.items.map((i) => [i.id, i.name])).toEqual([[5, '하나']])

@@ -190,6 +190,30 @@
   font-size: 11.5px;
   cursor: default;
 }
+/* An open comment thread on the cell: a small corner triangle; the row number shows the row's total. */
+.gcell.hascmt::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-style: solid;
+  border-width: 0 8px 8px 0;
+  border-color: transparent var(--p1) transparent transparent;
+  pointer-events: none;
+}
+.gcell.grn .grncmt {
+  display: inline-block;
+  min-width: 16px;
+  margin-right: 4px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--p1-weak);
+  color: var(--p1);
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+  vertical-align: middle;
+}
 .gcell .chip {
   display: inline-block;
   margin-right: 4px;

@@ -6,6 +6,7 @@ import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
 import { GridActions, type GridList, type GridStore } from './actions'
 import { anchorSel, followIds, gridIndex, rowIndexOf, sameAnchor, toSel, type SelAnchor } from './anchor'
 import type { CellContext } from './cells'
+import { commentTarget } from './commentMarks'
 import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, initialText, isChoiceKind, toEdit, type EditorKind } from './CellEditor'
 import type { ColumnDef } from './columns'
 import { FillHandle, type Box } from './FillHandle'
@@ -57,6 +58,8 @@ export interface GridProps {
   onCursor?: (cell: GridCursor | null, focused: boolean) => void
   /** keymap.openDetail / openDetailWindow on the active row. */
   onOpenDetail?: (itemId: number, inWindow: boolean) => void
+  /** keymap.comment: a new thread on the active cell (`field`), or on the row (null: the row number, a derived column). */
+  onComment?: (itemId: number, field: string | null) => void
   /** Where the others viewing the list are. */
   presence?: readonly PresenceMark[]
   label?: string
@@ -77,6 +80,8 @@ export interface GridHandle {
   insertRow(): void
   /** Gives the grid the keyboard again (after a menu or dialog). */
   focus(): void
+  /** Makes a row's cell active and scrolls to it (key null: the row's first cell); nothing when the row is not shown. */
+  goTo(itemId: number, key: string | null): void
 }
 
 interface Editing {
@@ -101,7 +106,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  */
 export function Grid({
   columns, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
-  onCursor, onOpenDetail, presence = NO_MARKS, label, ref,
+  onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref,
 }: GridProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const sinkRef = useRef<HTMLTextAreaElement>(null)
@@ -127,8 +132,8 @@ export function Grid({
   }, [])
   /** The edit whose row someone else deleted, its text kept; input meant for it goes nowhere (LostEdit.tsx). */
   const [lost, lostEdit] = useLostEdit()
-  const latest = useRef({ rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail })
-  latest.current = { rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail }
+  const latest = useRef({ rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment })
+  latest.current = { rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment }
   const realIdOf = (id: number) => latest.current.store.realIdOf(id)
   /** The selection in the rows last rendered. */
   const getSel = (): Sel => toSel(posRef.current, latest.current.ix)
@@ -390,6 +395,11 @@ export function Grid({
       e.preventDefault()
       const id = latest.current.rows[getSel().focus.r]?.id
       if (id !== undefined) latest.current.onOpenDetail?.(id, matches(ne, keymap.openDetailWindow))
+    } else if (matches(ne, keymap.comment)) {
+      e.preventDefault()
+      const t = commentTarget(getSel(), latest.current.rows, latest.current.dataCols)
+      if (t === 'unsaved') latest.current.notify?.('저장된 행에만 댓글을 달 수 있습니다.')
+      else if (t) latest.current.onComment?.(t.itemId, t.field)
     } else if (lostEdit.swallows(ne)) {
       e.preventDefault()
     } else if (matches(ne, keymap.editCell)) {
@@ -467,7 +477,15 @@ export function Grid({
       focusSink()
     },
     focus: () => focusSink(),
-  }), [actions]) // commit reads refs
+    goTo: (itemId, key) => {
+      const r = latest.current.ix.rowOf.get(itemId)
+      if (r === undefined) return
+      if (editRef.current) commit()
+      const c = Math.max(0, key === null ? 0 : latest.current.dataCols.findIndex((col) => col.key === key))
+      setSel(single(r, c))
+      ensureVisibleRef.current({ r, c })
+    },
+  }), [actions, setSel]) // commit reads refs
 
   // ---- mouse
 

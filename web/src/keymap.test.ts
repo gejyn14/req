@@ -34,6 +34,13 @@ describe('keymap', () => {
     expect(matches(kd({ key: 'F2', shiftKey: true }), keymap.comment)).toBe(true)
   })
 
+  it('a comment is sent with Mod+Enter, never with Enter alone', () => {
+    setPlatform('Win32')
+    expect(matches(kd({ key: 'Enter', ctrlKey: true }), keymap.commentSubmit)).toBe(true)
+    expect(matches(kd({ key: 'Enter' }), keymap.commentSubmit)).toBe(false)
+    expect(matches(kd({ key: 'Escape' }), keymap.commentCancel)).toBe(true)
+  })
+
   it('undo does not match when shift is also held', () => {
     setPlatform('Win32')
     expect(matches(kd({ key: 'z', ctrlKey: true }), keymap.undo)).toBe(true)

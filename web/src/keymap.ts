@@ -3,7 +3,7 @@ export type KeyAction =
   | 'copy' | 'paste' | 'selectAll'
   | 'openDetail' | 'openDetailWindow'
   | 'insertRow' | 'deleteRow'
-  | 'search' | 'comment' | 'editCell' | 'clearCells'
+  | 'search' | 'comment' | 'commentSubmit' | 'commentCancel' | 'editCell' | 'clearCells'
   | 'find' | 'replace' | 'findNext' | 'findPrevious' | 'columnMenu'
   | 'closePanel'
 
@@ -20,7 +20,11 @@ export const keymap: Record<KeyAction, string | string[]> = {
   insertRow: 'Mod+Shift+=',
   deleteRow: 'Mod+-',
   search: 'Mod+K',
+  /** A comment thread on the active cell (on the row from the row number), in the detail drawer's 댓글 tab. */
   comment: 'Shift+F2',
+  /** In a comment composer: send, and close it (Enter alone is a line break; @-picker keys come first). */
+  commentSubmit: 'Mod+Enter',
+  commentCancel: 'Escape',
   editCell: ['Enter', 'F2'],
   clearCells: ['Delete', 'Backspace'],
   /** 찾기·바꾸기 over the grid; Mod+Shift+H where the system takes Mod+H (Cmd+H hides the app on macOS). */

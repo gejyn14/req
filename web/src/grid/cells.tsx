@@ -2,6 +2,7 @@ import type { ItemDto, ItemLabel, ItemRef, LinkView } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import type { ItemKind, Meta } from '../meta'
 import { fieldValue } from '../sync/ListStore'
+import { openOnRow, type CommentCounts } from './commentMarks'
 import { originLabel, ROW_NUM, type ColumnDef } from './columns'
 
 /** The other ends of each item's links, by link type and direction. */
@@ -34,7 +35,8 @@ export interface CellContext {
   users: Map<number, string>
   systems: Map<number, string>
   attachmentCounts: Record<string, number>
-  commentCounts: Record<string, Record<string, number>>
+  /** Open comment threads by item id, then field address (ListSnapshot.commentCounts). */
+  commentCounts: CommentCounts
   /** Codes of the items ITEM_REF values and a child's parent point to, as far as they are loaded (lookups.loadLabels). */
   refs: ReadonlyMap<number, ItemLabel>
   /** A link chip was clicked: the row's item and the item the chip shows. Without it, chips are plain text. */
@@ -42,6 +44,7 @@ export interface CellContext {
 }
 
 const NO_REFS: ReadonlyMap<number, ItemLabel> = new Map()
+const NO_COUNTS: CommentCounts = new Map()
 
 export function makeCellContext(o: {
   kind: ItemKind
@@ -51,7 +54,7 @@ export function makeCellContext(o: {
   users?: Map<number, string>
   systems?: Map<number, string>
   attachmentCounts?: Record<string, number>
-  commentCounts?: Record<string, Record<string, number>>
+  commentCounts?: CommentCounts
   refs?: ReadonlyMap<number, ItemLabel>
   onChip?: (rowId: number, ref: ItemRef) => void
 }): CellContext {
@@ -64,7 +67,7 @@ export function makeCellContext(o: {
     users: o.users ?? new Map(),
     systems: o.systems ?? new Map(),
     attachmentCounts: o.attachmentCounts ?? {},
-    commentCounts: o.commentCounts ?? {},
+    commentCounts: o.commentCounts ?? NO_COUNTS,
     refs: o.refs ?? NO_REFS,
     onChip: o.onChip,
   }
@@ -100,7 +103,7 @@ export function cellText(col: ColumnDef, item: ItemDto, ctx: CellContext): strin
     case 'count': {
       const n = col.key === 'count:attachments'
         ? ctx.attachmentCounts[String(item.id)]
-        : Object.values(ctx.commentCounts[String(item.id)] ?? {}).reduce((a, b) => a + b, 0)
+        : openOnRow(ctx.commentCounts, item.id)
       return n ? String(n) : ''
     }
   }

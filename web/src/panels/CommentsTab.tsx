@@ -1,0 +1,104 @@
+import { useCallback, useEffect, useState } from 'react'
+import { ApiError } from '../api/http'
+import type { ItemDto } from '../api/types'
+import { anchorLabel, anchorOptions } from '../comments/anchors'
+import { commentApi } from '../comments/api'
+import { Composer } from '../comments/Composer'
+import { ThreadCard } from '../comments/Thread'
+import type { ThreadView } from '../comments/types'
+import type { ColumnDef } from '../grid/columns'
+import { useNames } from '../useLookups'
+
+/** A new thread to start: on `field` (null: the row); a new `key` opens and focuses the composer again. */
+export interface CommentCompose {
+  field: string | null
+  key: number
+}
+
+export interface CommentsTabProps {
+  item: ItemDto
+  /** The item's columns: anchor labels and the cells a thread may take. */
+  columns: ColumnDef[] | null
+  /** The store's open counts for the item: a new value means its comments changed, so they load again. */
+  counts: Readonly<Record<string, number>> | undefined
+  projectId: number
+  meId: number | null
+  /** keymap.comment on a cell or row: the composer for a thread there, focused. */
+  compose?: CommentCompose
+}
+
+/**
+ * 댓글: the item's threads (open first, then 해결됨), each with replies; 댓글 쓰기 starts one on the row or on a cell. It
+ * loads on its own, again after each change made here and whenever the item's counts change (anyone's change).
+ */
+export function CommentsTab({ item, columns, counts, projectId, meId, compose }: CommentsTabProps) {
+  const { users } = useNames(projectId)
+  const [threads, setThreads] = useState<ThreadView[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
+  const reload = useCallback(() => setTick((n) => n + 1), [])
+  useEffect(() => {
+    let live = true
+    commentApi.forItem(item.id).then(
+      (list) => {
+        if (!live) return
+        setThreads(list)
+        setError(null)
+      },
+      (e) => live && setError(e instanceof ApiError ? e.message : '댓글을 불러오지 못했습니다.'),
+    )
+    return () => {
+      live = false
+    }
+  }, [item.id, counts, tick])
+
+  const [draft, setDraft] = useState<CommentCompose | null>(compose ?? null)
+  useEffect(() => {
+    if (compose) setDraft(compose)
+  }, [compose])
+
+  const open = threads?.filter((t) => t.resolvedAt === null) ?? []
+  const resolved = threads?.filter((t) => t.resolvedAt !== null) ?? []
+  const card = (t: ThreadView) => (
+    <ThreadCard key={t.id} thread={t} anchor={anchorLabel(t.field, columns)} meId={meId} users={users} onChanged={reload} />
+  )
+
+  return (
+    <div className="commentstab">
+      {draft ? (
+        <section className="cnew" aria-label="새 댓글 쓰기">
+          <label className="depth">
+            대상
+            <select className="sel sm" aria-label="댓글 대상" value={draft.field ?? ''}
+              onChange={(e) => setDraft({ ...draft, field: e.target.value || null })}>
+              {anchorOptions(columns, draft.field).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </label>
+          <Composer key={draft.key} label="새 댓글" submitLabel="등록" placeholder="댓글을 입력하세요" autoFocus
+            onCancel={() => setDraft(null)}
+            onSubmit={async (body) => {
+              await commentApi.create(item.id, draft.field, body)
+              setDraft(null)
+              reload()
+            }} />
+        </section>
+      ) : (
+        <div className="tabbar">
+          <button type="button" className="btn sm" onClick={() => setDraft({ field: null, key: Date.now() })}>댓글 쓰기</button>
+        </div>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+      {!threads ? <p className="meta">댓글을 불러오는 중…</p> : threads.length === 0 ? <p className="meta">댓글이 없습니다.</p> : (
+        <>
+          {open.map(card)}
+          {resolved.length > 0 && (
+            <details className="cresolved" open={open.length === 0}>
+              <summary>해결됨 {resolved.length}</summary>
+              {resolved.map(card)}
+            </details>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

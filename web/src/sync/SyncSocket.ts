@@ -35,6 +35,8 @@ export type ServerMsg =
   | { t: 'links'; added: LinkView[]; removed: number[] }
   | ({ t: 'presence'; users: PresenceUser[] } & ListKeyMsg)
   | { t: 'template'; project: number; type: string; version: number }
+  /** One item's open comment threads by field address (`_row`: the row's), replacing what the client had. */
+  | { t: 'comments'; project: number; type: string; item: number; counts: Record<string, number> }
   | { t: 'pong' }
 
 export type MsgOf<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>

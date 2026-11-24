@@ -88,6 +88,24 @@ public class ItemService {
         return repo.labels(projectId, new java.util.LinkedHashSet<>(ids));
     }
 
+    /**
+     * Whether the user may edit the item: the check every batch makes on a cell (its type, current 업무 and creator).
+     * False when there is no such item.
+     */
+    public boolean canEdit(UserPrincipal u, long itemId) {
+        return repo.findRow(itemId).map(r -> deps.permissions().canEdit(u, r.type, r.bizId, r.createdBy)).orElse(false);
+    }
+
+    /**
+     * Whether {@code field} addresses a cell an item of the type in the 업무 has, as a batch edit would accept it: a core
+     * field of the type, or a template field visible under that 업무.
+     */
+    public boolean hasCell(long projectId, ItemType type, Long bizId, String field) {
+        FieldAddress a = FieldAddress.parse(field);
+        if (a == null || !a.allowedFor(type)) return false;
+        return !a.isField() || Cells.field(deps.templates().resolve(projectId, type, bizId), a.key()) != null;
+    }
+
     /** Live or deleted; 404 when there is no such item. */
     public ItemDto get(long id) {
         return repo.get(id).orElseThrow(ItemService::notFound);

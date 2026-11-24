@@ -1,20 +1,23 @@
 import { useSyncExternalStore } from 'react'
 import type { ItemRef } from '../api/types'
+import { useAuth } from '../auth/AuthContext'
+import { openOnRow } from '../grid/commentMarks'
 import { originLabel } from '../grid/columns'
 import { keymap, matches } from '../keymap'
 import type { Meta } from '../meta'
 import { platform } from '../platform'
 import type { ListStore } from '../sync/ListStore'
 import { ChildrenTab } from './ChildrenTab'
+import { CommentsTab, type CommentCompose } from './CommentsTab'
 import { HistoryTab } from './HistoryTab'
 import { InfoTab } from './InfoTab'
 import { LinksTab } from './LinksTab'
 import { OriginPill } from './TraceTree'
 import { usePanelCells } from './usePanelCells'
 
-export type DetailTab = 'info' | 'children' | 'links' | 'history'
+export type DetailTab = 'info' | 'children' | 'links' | 'comments' | 'history'
 
-const TAB_LABELS: Record<DetailTab, string> = { info: '정보', children: '하위 항목', links: '연결', history: '이력' }
+const TAB_LABELS: Record<DetailTab, string> = { info: '정보', children: '하위 항목', links: '연결', comments: '댓글', history: '이력' }
 
 export interface DetailPanelProps {
   /** The store that holds the item: its list's own (never a second store on that list), or one for the item alone. */
@@ -29,6 +32,8 @@ export interface DetailPanelProps {
   /** Where 연결 보기 starts (a chip's item); changing `traceKey` starts it again. */
   traceRoot?: number
   traceKey?: number
+  /** keymap.comment from the list: 댓글 opens with a focused composer for a thread on that cell or row. */
+  comment?: CommentCompose
   /** 열기 on a node of 연결 보기: that item's own detail. */
   onOpen: (ref: ItemRef) => void
   /** The drawer's 닫기 (and Esc inside it). */
@@ -37,15 +42,17 @@ export interface DetailPanelProps {
 
 /**
  * One item in detail: a header (code, name, type, 구분, status) and the tabs 정보, 하위 항목 (types with children),
- * 연결 and 이력. Each tab loads what it shows; every item edit goes through `store.applyBatch`, as in the grid.
+ * 연결, 댓글 and 이력. Each tab loads what it shows; every item edit goes through `store.applyBatch`, as in the grid.
  */
-export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, onOpen, onClose }: DetailPanelProps) {
+export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, onOpen, onClose }: DetailPanelProps) {
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  const { user } = useAuth()
   const item = snap.byId.get(itemId)
   const typeMeta = meta.itemTypes.find((t) => t.code === (item?.type ?? store.type))
   const childType = meta.itemTypes.find((t) => t.parent === typeMeta?.code)
   const { columns, ctx } = usePanelCells(meta, projectId, item, snap.links, snap.templateVersion)
-  const tabs: DetailTab[] = childType ? ['info', 'children', 'links', 'history'] : ['info', 'links', 'history']
+  const tabs: DetailTab[] = childType ? ['info', 'children', 'links', 'comments', 'history'] : ['info', 'links', 'comments', 'history']
+  const openComments = openOnRow(snap.commentCounts, itemId)
   const current = tabs.includes(tab) ? tab : 'info'
   const reqLinks = snap.links.filter((l) => l.type === 'REQ_ITEM' && l.to.id === itemId).length
 
@@ -70,6 +77,9 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
       case 'links':
         return <LinksTab key={`${item.id}:${traceRoot ?? ''}:${traceKey ?? 0}`} item={item} links={snap.links} meta={meta} projectId={projectId}
           traceRoot={traceRoot} onOpen={onOpen} />
+      case 'comments':
+        return <CommentsTab key={item.id} item={item} columns={columns} counts={snap.commentCounts.get(item.id)} projectId={projectId}
+          meId={user?.id ?? null} compose={comment} />
       case 'history':
         return columns && ctx ? <HistoryTab key={item.id} item={item} columns={columns} ctx={ctx} meta={meta} /> : <p className="meta">불러오는 중…</p>
     }
@@ -98,7 +108,9 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
       <div className="dtabs" role="tablist" aria-label="상세 탭">
         {tabs.map((t) => (
           <button key={t} type="button" role="tab" id={`dtab-${t}`} aria-selected={t === current} aria-controls="dtab-panel"
-            className={t === current ? 'on' : undefined} onClick={() => onTab(t)}>{TAB_LABELS[t]}</button>
+            className={t === current ? 'on' : undefined} onClick={() => onTab(t)}>
+            {TAB_LABELS[t]}{t === 'comments' && openComments > 0 && <span className="tcount"> {openComments}</span>}
+          </button>
         ))}
       </div>
       <div className="dbody" role="tabpanel" id="dtab-panel" aria-labelledby={`dtab-${current}`}>

@@ -23,6 +23,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
+import req.comment.CommentsChangedEvent;
 import req.common.ApiException;
 import req.item.ItemDto;
 import req.item.ItemService;
@@ -38,7 +39,7 @@ import req.template.TemplateChangedEvent;
  *
  * <p>A changed item goes to its type's whole list and, for a child, to its parent's child list; a list with more than
  * {@value #RELOAD_THRESHOLD} changed items in one event gets {@code reload} instead. A link change goes to the lists of
- * both ends; a template change to every list of its type. Each message is serialized once and the same instance is
+ * both ends; a template change to every list of its type; an item's comment counts to the same lists as its changes. Each message is serialized once and the same instance is
  * queued on every recipient's {@link Outbound}, so the committing thread never waits on a socket. Listeners log their
  * failures and never throw: an exception from an after-commit listener would surface in the caller of the change.
  *
@@ -172,6 +173,18 @@ public class ListHub {
             publish(keys, messages.links(e.added(), e.removed().stream().map(LinkView::id).toList()));
         } catch (RuntimeException ex) {
             log.error("Could not broadcast link changes in project {}", e.projectId(), ex);
+        }
+    }
+
+    @EventListener
+    public void onComments(CommentsChangedEvent e) {
+        try {
+            ListKey all = new ListKey(e.projectId(), e.type(), null);
+            List<ListKey> keys = e.parentId() == null ? List.of(all) : List.of(all, new ListKey(e.projectId(), e.type(), e.parentId()));
+            if (keys.stream().allMatch(k -> subscriberCount(k) == 0)) return;
+            publish(keys, messages.comments(e.projectId(), e.type(), e.itemId(), e.counts()));
+        } catch (RuntimeException ex) {
+            log.error("Could not broadcast the comment counts of item {} in project {}", e.itemId(), e.projectId(), ex);
         }
     }
 

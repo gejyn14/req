@@ -2,6 +2,7 @@ import { memo } from 'react'
 import type { ItemDto } from '../api/types'
 import { cellKey, type CellError, type CellKey } from '../sync/ListStore'
 import { CellContent, isEmpty, rawValue, type CellContext } from './cells'
+import { openOnCell, openOnRow } from './commentMarks'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { contains } from './selection'
 import type { GroupHeader } from './viewModel'
@@ -44,7 +45,13 @@ export const Row = memo(function Row(p: RowProps) {
     const frozen = i < p.frozenCount
     const style = { width: col.width, left: p.offsets[i] }
     if (col.key === ROW_NUM) {
-      return <div key={col.key} role="rowheader" data-rh={p.r} className={`gcell grn frozen${p.rowSel ? ' rsel' : ''}`} style={style}>{p.r + 1}</div>
+      const open = openOnRow(p.ctx.commentCounts, p.item.id)
+      return (
+        <div key={col.key} role="rowheader" data-rh={p.r} className={`gcell grn frozen${p.rowSel ? ' rsel' : ''}`} style={style}>
+          {open > 0 && <span className="grncmt" title={`열린 댓글 ${open}개`}>{open}</span>}
+          {p.r + 1}
+        </div>
+      )
     }
     const c = i - p.lead
     const k = cellKey(p.item.id, col.key)
@@ -58,10 +65,13 @@ export const Row = memo(function Row(p: RowProps) {
     if (c === p.curC) cls.push('cur')
     if (rej) cls.push('rejected')
     if (p.pending.has(k)) cls.push('pending')
+    const cmt = openOnCell(p.ctx.commentCounts, p.item.id, col.key)
+    if (cmt) cls.push('hascmt')
     const content = <CellContent col={col} item={p.item} ctx={p.ctx} />
     return (
       <div key={col.key} role="gridcell" aria-colindex={i + 1} aria-selected={c === p.curC || undefined} aria-readonly={col.readOnly || undefined}
-        data-r={p.r} data-c={c} data-col={col.key} title={rej?.message} className={cls.join(' ')} style={style}>
+        data-r={p.r} data-c={c} data-col={col.key} data-cmt={cmt || undefined} title={rej?.message ?? (cmt ? `열린 댓글 ${cmt}개` : undefined)}
+        className={cls.join(' ')} style={style}>
         {p.lines === 3 ? <div className="gtx">{content}</div> : content}
       </div>
     )

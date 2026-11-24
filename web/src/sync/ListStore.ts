@@ -32,7 +32,11 @@ export interface ListSnapshot {
   live: boolean
   error: string | null
   notice: Notice | null
-  commentCounts: Record<string, Record<string, number>>
+  /**
+   * Open comment threads by item id, then field address (`_row`: the row's own). A `comments` message replaces one
+   * item's entry and gives a new map, so cells that show it draw again.
+   */
+  commentCounts: ReadonlyMap<number, Readonly<Record<string, number>>>
   attachmentCounts: Record<string, number>
 }
 
@@ -167,7 +171,7 @@ export class ListStore {
   private loaded = false
   private error: string | null = null
   private notice: Notice | null = null
-  private commentCounts: Record<string, Record<string, number>> = {}
+  private commentCounts: ReadonlyMap<number, Readonly<Record<string, number>>> = new Map()
   private attachmentCounts: Record<string, number> = {}
 
   /** Subscribed and loaded on the current connection: batches go out at once. */
@@ -202,6 +206,7 @@ export class ListStore {
       s.on('reload', (m) => this.onList(m)),
       s.on('links', (m) => this.onList(m)),
       s.on('template', (m) => this.onList(m)),
+      s.on('comments', (m) => this.onList(m)),
       s.on('ack', (m) => this.onOp(m)),
       s.on('error', (m) => this.onOp(m)),
       s.onState((st) => this.onSocketState(st)),
@@ -403,19 +408,26 @@ export class ListStore {
     return `/api/projects/${this.project}/items?type=${encodeURIComponent(this.type)}${parent}`
   }
 
-  /** The list, or for one item that item and its links (a deleted item's links are a 404: it loads as none). */
+  /**
+   * The list, or for one item that item, its links and its comment counts (a deleted item's links are a 404: it loads as
+   * none; counts that fail to load show as none).
+   */
   private async fetchPayload(): Promise<ListPayload> {
     const id = this.itemId
     if (id === null) return this.api.get<ListPayload>(this.listUrl())
-    const [item, links] = await Promise.all([
+    const [item, links, counts] = await Promise.all([
       this.api.get<ItemDto>(`/api/items/${id}`),
       this.api.get<LinkView[]>(`/api/items/${id}/links`).catch((e: unknown) => {
         if (e instanceof ApiError && e.status === 404) return null
         throw e
       }),
+      this.api.get<Record<string, number>>(`/api/items/${id}/comment-counts`).catch(() => ({})),
     ])
     if (links === null) throw new ApiError(404, 'NOT_FOUND', GONE)
-    return { templateVersion: this.templateVersion, items: [item], links, commentCounts: {}, attachmentCounts: {} }
+    return {
+      templateVersion: this.templateVersion, items: [item], links, commentCounts: Object.keys(counts).length ? { [id]: counts } : {},
+      attachmentCounts: {},
+    }
   }
 
   private onSocketState(s: SocketState): void {
@@ -544,7 +556,7 @@ export class ListStore {
     this.links = new Map((p.links ?? []).map((l) => [l.id, l]))
     this.linksDirty = true
     this.templateVersion = p.templateVersion
-    this.commentCounts = p.commentCounts ?? {}
+    this.commentCounts = new Map(Object.entries(p.commentCounts ?? {}).map(([id, c]) => [Number(id), c]))
     this.attachmentCounts = p.attachmentCounts ?? {}
     this.readForeign()
   }
@@ -618,6 +630,8 @@ export class ListStore {
         return m.project === this.project && m.type === this.type && (m.parent ?? null) === this.parent
       case 'template':
         return m.project === this.project && m.type === this.type
+      case 'comments':
+        return m.project === this.project && m.type === this.type && (this.itemId === null || m.item === this.itemId)
       default:
         return m.t === 'links'
     }
@@ -662,6 +676,13 @@ export class ListStore {
       case 'template':
         this.templateVersion = m.version
         break
+      case 'comments': {
+        const next = new Map(this.commentCounts)
+        if (Object.keys(m.counts).length) next.set(m.item, m.counts)
+        else next.delete(m.item)
+        this.commentCounts = next
+        break
+      }
       case 'ack':
         if (this.foreign.has(m.op)) this.foreignAnswered(m.op, m.createdIds ?? [])
         else this.ackBatch(m)

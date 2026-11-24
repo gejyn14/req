@@ -467,6 +467,202 @@ main > .meta {
   border-radius: 4px;
   padding: 0 6px;
 }
+/* 댓글: the list's panel beside the grid, threads in the drawer's tab, the composer with its @-picker. */
+.cpanel {
+  flex: none;
+  width: min(340px, 30%);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.cpanel .dhead {
+  align-items: center;
+}
+.cpanel h3 {
+  font-size: 15px;
+}
+.cplist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cpitem {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.cpitem:hover {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+.cptitle {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.cpname,
+.cpbody {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cpbody {
+  font-size: 13px;
+}
+.canchor {
+  align-self: flex-start;
+  font-size: 11.5px;
+  color: var(--p1);
+  background: var(--p1-weak);
+  border-radius: 4px;
+  padding: 0 6px;
+}
+.commentstab {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cnew {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r);
+  background: var(--accent-weak);
+}
+.cthread {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.cthread.resolved {
+  background: var(--surface-2);
+}
+.cthead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cthead .grow {
+  flex: 1;
+}
+.ccomments {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cmeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.cmeta .who {
+  font-weight: 600;
+  font-size: 13px;
+}
+.cactions,
+.cconfirm {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.cbody {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cbody.deleted {
+  color: var(--muted);
+  font-style: italic;
+}
+.mention {
+  color: var(--accent);
+  background: var(--accent-weak);
+  border-radius: 3px;
+  padding: 0 3px;
+  font-weight: 600;
+}
+.cresolved summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.cresolved > .cthread + .cthread {
+  margin-top: 6px;
+}
+.composer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.composer textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+.composerbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.composerbar .meta {
+  flex: 1;
+}
+.mentionpick {
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  left: 0;
+  min-width: 220px;
+  max-height: 240px;
+  overflow: auto;
+  margin: 2px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+}
+.mentionpick li {
+  padding: 4px 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mentionpick li.hi {
+  background: var(--accent-weak);
+}
+.dtabs .tcount {
+  font-size: 11px;
+  color: var(--p1);
+}
+
 .pill {
   font-size: 11px;
   line-height: 17px;

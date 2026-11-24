@@ -19,6 +19,8 @@ import {
   applyView, createRowsMemo, moveColumn, resizeColumn, splitRows, toggleRowLines, toggleSort, type ViewState,
 } from '../grid/viewModel'
 import { loadMeta, type Meta } from '../meta'
+import { CommentsPanel } from '../panels/CommentsPanel'
+import type { CommentCompose } from '../panels/CommentsTab'
 import { DetailPanel, type DetailTab } from '../panels/DetailPanel'
 import { platform } from '../platform'
 import { ListStore, type CellKey, type ListSnapshot } from '../sync/ListStore'
@@ -29,7 +31,7 @@ import { TrashView } from './TrashView'
 
 const EMPTY: ListSnapshot = {
   items: [], byId: new Map(), links: [], pending: new Map(), rejected: new Map(), templateVersion: 0, loaded: false,
-  live: false, error: null, notice: null, commentCounts: {}, attachmentCounts: {},
+  live: false, error: null, notice: null, commentCounts: new Map(), attachmentCounts: {},
 }
 const noSubscribe = () => () => {}
 const emptySnapshot = () => EMPTY
@@ -53,6 +55,8 @@ interface Drawer {
   traceRoot?: number
   /** Changes on every chip click, so 연결 보기 starts again at the chip's item. */
   traceKey: number
+  /** keymap.comment: 댓글 with a composer for that cell or row. */
+  comment?: CommentCompose
 }
 
 /** Who may add columns to the selected 업무: ADMIN, and a BA of that 업무. */
@@ -132,6 +136,11 @@ export function ListPage() {
     if (inWindow) platform.openWindow(`/items/${itemId}`)
     else setDrawer({ listType: type, type, itemId, tab: 'info', traceKey: 0 })
   }, [type])
+  const onComment = useCallback((itemId: number, field: string | null) => {
+    setDrawer({ listType: type, type, itemId, tab: 'comments', traceKey: 0, comment: { field, key: Date.now() } })
+  }, [type])
+  // The list's 댓글 panel; a thread picked there selects its cell and opens the drawer on 댓글.
+  const [commentsFor, setCommentsFor] = useState<string | null>(null)
 
   const ctx = useMemo(
     () => meta && typeMeta
@@ -258,6 +267,9 @@ export function ListPage() {
           if (!trash) presenceFocus(null) // the grid goes away without a blur
           setTrashFor(trash ? null : type)
         }}>휴지통</button>
+        <button type="button" className="btn" aria-pressed={commentsFor === type} onClick={() => setCommentsFor(commentsFor === type ? null : type)}>
+          댓글
+        </button>
         {snap.loaded && store && !trash && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}>행 추가</button>}
         {status.state !== 'open' && (
           <span className="connstate" role="status">{status.state === 'connecting' ? '연결 중…' : '연결 끊김 · 다시 연결하는 중…'}</span>
@@ -274,11 +286,19 @@ export function ListPage() {
           <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
             groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={ctx} store={store} list={list}
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
-            onCursor={onCursor} onOpenDetail={onOpenDetail} presence={marks} />
+            onCursor={onCursor} onOpenDetail={onOpenDetail} onComment={onComment} presence={marks} />
+        )}
+        {commentsFor === type && projectId !== undefined && (
+          <CommentsPanel projectId={projectId} type={typeMeta.code} columns={columns} items={snap.byId} counts={snap.commentCounts}
+            onClose={() => setCommentsFor(null)} onPick={(t) => {
+              grid.current?.goTo(t.item.id, t.field)
+              setDrawer({ listType: type, type, itemId: t.item.id, tab: 'comments', traceKey: 0 })
+            }} />
         )}
         {drawer && drawerStore && projectId !== undefined && (
           <DetailPanel mode="drawer" store={drawerStore} itemId={drawer.itemId} meta={meta} projectId={projectId} tab={drawer.tab}
-            onTab={(tab) => setDrawer({ ...drawer, tab })} traceRoot={drawer.traceRoot} traceKey={drawer.traceKey}
+            onTab={(tab) => setDrawer({ ...drawer, tab, comment: undefined })} traceRoot={drawer.traceRoot} traceKey={drawer.traceKey}
+            comment={drawer.comment}
             onOpen={(ref) => setDrawer({ listType: type, type: ref.type, itemId: ref.id, tab: 'info', traceKey: 0 })}
             onClose={() => {
               setDrawer(null)

@@ -75,7 +75,10 @@ export interface LinkView {
   attrs: Record<string, unknown>
 }
 
-/** GET /api/projects/{p}/items (req.item.ListPayload). Map keys are item ids as JSON strings. */
+/**
+ * GET /api/projects/{p}/items (req.item.ListPayload). Map keys are item ids as JSON strings; `commentCounts` holds each
+ * item's open comment threads by field address (`_row`: the row's own).
+ */
 export interface ListPayload {
   templateVersion: number
   items: ItemDto[]

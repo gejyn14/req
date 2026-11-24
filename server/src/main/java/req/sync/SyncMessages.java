@@ -120,6 +120,19 @@ public class SyncMessages {
         return message(m);
     }
 
+    /**
+     * The open comment threads of one item, which replace what the client had: by field address, {@code _row} for row
+     * threads, empty when none is open. Sent to the type's lists (a child's to its parent's child list too).
+     */
+    public TextMessage comments(long projectId, ItemType type, long itemId, Map<String, Integer> counts) {
+        var m = typed("comments");
+        m.put("project", projectId);
+        m.put("type", type);
+        m.put("item", itemId);
+        m.put("counts", counts);
+        return message(m);
+    }
+
     public TextMessage pong() {
         return pong;
     }
