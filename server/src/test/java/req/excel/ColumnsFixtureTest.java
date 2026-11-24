@@ -96,7 +96,7 @@ class ColumnsFixtureTest {
 
     @Test
     void theCheckedInFileMatchesWhatTheServerProduces() throws Exception {
-        if (System.getenv("EXPORT_FIXTURE_WRITE") != null) {
+        if ("1".equals(System.getenv("EXPORT_FIXTURE_WRITE"))) {
             Files.createDirectories(FILE.getParent());
             Files.writeString(FILE, JSON.writeValueAsString(generate()) + "\n");
         }

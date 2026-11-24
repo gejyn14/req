@@ -96,7 +96,12 @@ public class ApiErrorHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    ResponseEntity<Map<String, Object>> other(Exception e) {
+    ResponseEntity<Map<String, Object>> other(Exception e, jakarta.servlet.http.HttpServletResponse response) throws Exception {
+        if (response.isCommitted()) {
+            // a stream (the xlsx export) failed after its first bytes went out: no JSON can follow them, and whoever threw has
+            // logged it. Pass it on so the container aborts the connection, rather than ending the body as if it were whole.
+            throw e;
+        }
         if (e instanceof ErrorResponse er) {
             HttpStatus status = HttpStatus.resolve(er.getStatusCode().value());
             String code = status == null ? "ERROR" : status.name();

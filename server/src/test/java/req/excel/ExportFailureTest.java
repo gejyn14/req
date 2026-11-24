@@ -28,6 +28,8 @@ class ExportFailureTest extends ExportFixture {
     @MockitoSpyBean ExportRepository repo;
 
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+    /** Every ERROR during the test (the root logger); the application's own are the ones from req.* loggers. */
+    private final ListAppender<ILoggingEvent> allErrors = new ListAppender<>();
     private Logger logger;
     private List<Long> ids;
 
@@ -44,15 +46,33 @@ class ExportFailureTest extends ExportFixture {
         logger = (Logger) LoggerFactory.getLogger(XlsxExporter.class);
         logs.start();
         logger.addAppender(logs);
+        allErrors.start();
+        ((Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)).addAppender(allErrors);
     }
 
     @AfterEach
     void detach() {
         logger.detachAppender(logs);
+        ((Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)).detachAppender(allErrors);
     }
 
     private ExportSpec spec() {
         return new ExportSpec(project, ItemType.SCREEN, ids, List.of("code", "name", "fields.content"), Map.of());
+    }
+
+    private List<ILoggingEvent> errorEvents() {
+        var out = new java.util.ArrayList<ILoggingEvent>();
+        for (ILoggingEvent e : List.copyOf(allErrors.list)) if (e.getLevel() == Level.ERROR && e.getLoggerName().startsWith("req.")) out.add(e);
+        return out;
+    }
+
+    /** The request thread may log after the client has seen the break. */
+    private void awaitQuiet() {
+        try {
+            Thread.sleep(500);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void assertLoggedAsError() {
@@ -77,5 +97,8 @@ class ExportFailureTest extends ExportFixture {
                 Map.of("type", "SCREEN", "itemIds", ids, "columns", List.of("code", "name", "fields.content"))))
                 .isInstanceOf(IllegalStateException.class); // the HTTP client reports the body ended early (an IOException)
         assertLoggedAsError();
+        awaitQuiet();
+        // one failure, one application ERROR: the committed response gets no second "Unhandled error" from ApiErrorHandler
+        assertThat(errorEvents()).hasSize(1);
     }
 }
