@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { api } from '../api/http'
 import type { ItemRef, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
@@ -28,6 +28,7 @@ import { usePresence } from '../sync/presence'
 import { useNotify, useSync, useSyncStatus } from '../sync/SyncContext'
 import { useNames, useRefs } from '../useLookups'
 import { exportList } from './exportList'
+import { canImport } from './import/model'
 import { TrashView } from './TrashView'
 
 const EMPTY: ListSnapshot = {
@@ -283,6 +284,11 @@ export function ListPage() {
             whenSaved: () => socket?.whenSaved() ?? Promise.resolve(), unsaved: () => socket?.getStatus().unsaved ?? 0,
             postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExporting,
           })}>{exporting ?? '엑셀 내보내기'}</button>
+        )}
+        {!trash && canImport(user, typeMeta) && (
+          <Link className="btn" to={`/import?type=${encodeURIComponent(typeMeta.code)}`} title="엑셀 파일의 행을 이 목록에 추가하거나 갱신">
+            엑셀 가져오기
+          </Link>
         )}
         {status.state !== 'open' && (
           <span className="connstate" role="status">{status.state === 'connecting' ? '연결 중…' : '연결 끊김 · 다시 연결하는 중…'}</span>

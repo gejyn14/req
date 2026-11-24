@@ -106,6 +106,11 @@ public class ItemService {
         return !a.isField() || Cells.field(deps.templates().resolve(projectId, type, bizId), a.key()) != null;
     }
 
+    /** The 업무 a create without one gets in a batch: the user's first active 업무 in the project, or null (GOAL keeps none). */
+    public Long defaultBiz(UserPrincipal u, long projectId) {
+        return repo.defaultBiz(u.id(), projectId);
+    }
+
     /** Live or deleted; 404 when there is no such item. */
     public ItemDto get(long id) {
         return repo.get(id).orElseThrow(ItemService::notFound);

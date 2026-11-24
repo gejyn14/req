@@ -1162,3 +1162,148 @@ main > .meta {
   min-height: 0;
   flex: 1;
 }
+
+/* 엑셀 가져오기 */
+.importpage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  flex: 1;
+}
+.isteps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.isteps li[aria-current='step'] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.isteps li.done {
+  color: var(--fg);
+}
+.istep {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.istep .inline-form {
+  margin: 0;
+}
+.iactions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.ipresets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.isample {
+  overflow: auto;
+  max-height: 50vh;
+}
+.isample .tbl {
+  margin-top: 0;
+}
+.isample td {
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.isample tr.ihead td {
+  font-weight: 600;
+  background: var(--accent-weak);
+}
+.isample tr.iabove td {
+  color: var(--muted);
+}
+.imapping {
+  max-width: 640px;
+}
+.imapping tr.imark td:first-child {
+  padding-left: 24px;
+  color: var(--muted);
+}
+.ifilter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.ichip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  padding: 3px 9px;
+  cursor: pointer;
+}
+.ichip:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+.ichip.if-error {
+  color: var(--bad);
+}
+.ipreview {
+  overflow: auto;
+  flex: 1;
+  min-height: 240px;
+  max-height: 60vh;
+}
+.ipreview .tbl {
+  margin-top: 0;
+}
+.ipreview thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.ipreview td {
+  box-sizing: border-box;
+  padding-block: 0;
+  vertical-align: middle;
+}
+.ipreview tr.spacer {
+  border: 0;
+}
+.ipreview td.idetail {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 0;
+  width: 100%;
+}
+.ipreview td.idetail .meta {
+  margin-left: 6px;
+}
+.ipreview tr.ia-error .iaction {
+  color: var(--bad);
+  font-weight: 600;
+}
+.ipreview tr.ia-create .iaction,
+.ipreview tr.ia-update .iaction {
+  color: var(--ok);
+}

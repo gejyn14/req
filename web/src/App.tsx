@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 import { AuthProvider } from './auth/AuthContext'
 import { AppShell } from './pages/AppShell'
@@ -9,6 +10,9 @@ import { TracePage } from './pages/TracePage'
 import { ProjectPage } from './pages/admin/ProjectPage'
 import { TemplatesPage } from './pages/admin/TemplatesPage'
 import { UsersPage } from './pages/admin/UsersPage'
+
+/** The import wizard is opened now and then: its code loads when it is. */
+const ImportPage = lazy(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })))
 
 function Home() {
   return <p className="meta">왼쪽 메뉴에서 목록을 고르세요.</p>
@@ -23,6 +27,7 @@ export function App() {
           <Route index element={<Home />} />
           <Route path="/password" element={<PasswordPage />} />
           <Route path="/lists/:type" element={<ListPage />} />
+          <Route path="/import" element={<Suspense fallback={null}><ImportPage /></Suspense>} />
           <Route path="/items/:id" element={<ItemPage />} />
           <Route path="/items/:id/trace" element={<TracePage />} />
           <Route path="/admin/project" element={<ProjectPage />} />

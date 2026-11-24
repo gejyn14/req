@@ -1,0 +1,483 @@
+package req.excel;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.multipart.MultipartFile;
+import req.auth.Role;
+import req.auth.UserDirectory;
+import req.auth.UserPrincipal;
+import req.common.ApiException;
+import req.excel.ImportPlanner.Plan;
+import req.excel.ImportPlanner.Ref;
+import req.excel.ImportSession.Stored;
+import req.item.BatchResult;
+import req.item.ItemDto;
+import req.item.ItemService;
+import req.item.Rejection;
+import req.meta.ItemType;
+import req.project.Permissions;
+import req.project.ProjectService;
+import req.template.CoreContext;
+import req.template.FieldCoercer;
+import req.template.FieldValueException;
+import req.template.ResolvedTemplate;
+import req.template.TemplateContexts;
+import req.template.TemplateService;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The Excel import: upload a workbook, preview what a request would do row by row, then commit it.
+ *
+ * <p>Rows are written through {@link ItemService#applySystem} with the importer's own rights: one batch in one
+ * transaction (planning included), so a failure anywhere leaves nothing behind, and the list's viewers hear of it as of
+ * any batch (above 500 items, a {@code reload}). It is not bound by the client batch limit, but by
+ * {@value #MAX_ROWS} data rows per import. A row the importer may not create or change is ERROR FORBIDDEN in the preview
+ * and left out, with every other ERROR row, while the rest commit. An upload belongs to its uploader (404 to anyone
+ * else) and is gone once committed. There is no undo: each change is in its item's history under the batch.
+ *
+ * <p>Mappings are saved per project, type and name, with the header row they were made for; an upload whose header row
+ * reads the same (trimmed, spaces collapsed, trailing blanks ignored) is offered that mapping, else one built from header
+ * labels equal to the list's column labels ({@link ExportColumns}).
+ */
+@Service
+public class ImportService {
+
+    static final int MAX_ROWS = 50_000;
+    private static final int MAX_NAME = 100;
+    private static final Set<String> DEFAULT_KEYS = Set.of("biz", "system", "origin");
+    private static final String SEPARATOR = "\t";
+
+    /** A saved mapping as the wizard lists it. */
+    public record SavedMapping(String name, ImportRequest request, Instant updatedAt) {}
+
+    private final ImportSession sessions;
+    private final ImportMappingRepository repo;
+    private final ItemService items;
+    private final TemplateService templates;
+    private final TemplateContexts lookups;
+    private final Permissions permissions;
+    private final ProjectService projects;
+    private final UserDirectory directory;
+    private final JsonMapper json;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+
+    public ImportService(ImportSession sessions, ImportMappingRepository repo, ItemService items, TemplateService templates,
+            TemplateContexts lookups, Permissions permissions, ProjectService projects, UserDirectory directory, JsonMapper json, Clock clock,
+            PlatformTransactionManager txManager) {
+        this.sessions = sessions;
+        this.repo = repo;
+        this.items = items;
+        this.templates = templates;
+        this.lookups = lookups;
+        this.permissions = permissions;
+        this.projects = projects;
+        this.directory = directory;
+        this.json = json;
+        this.clock = clock;
+        this.tx = new TransactionTemplate(txManager);
+    }
+
+    // ---- upload
+
+    /** Stores the workbook and describes it; {@code type} (the wizard's list) picks the suggestion, null for none. */
+    public ImportUpload upload(UserPrincipal u, long projectId, ItemType type, MultipartFile file) {
+        if (u.role() == Role.VIEWER) throw Permissions.forbidden();
+        if (projects.projects().stream().noneMatch(p -> p.id() == projectId)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "프로젝트를 찾을 수 없습니다.");
+        }
+        if (file == null || file.isEmpty()) throw SheetReader.invalid("빈 파일입니다.");
+        String fileName = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        Stored s;
+        try {
+            try (InputStream in = file.getInputStream()) {
+                SheetReader.checkHeader(in.readNBytes(8));
+            }
+            try (InputStream in = file.getInputStream()) {
+                s = sessions.put(u, projectId, fileName, in);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        List<ImportUpload.Sheet> sheets;
+        try {
+            sheets = SheetReader.describe(s.file());
+        } catch (RuntimeException e) {
+            sessions.remove(s.id());
+            throw e;
+        }
+        ImportRequest suggested = null;
+        String suggestedName = null;
+        if (type != null) {
+            for (ImportMappingRepository.Row m : repo.list(projectId, type)) {
+                ImportRequest cfg = parse(m.config());
+                if (cfg == null || cfg.headerRow() <= 0 || m.headerSignature().isEmpty()) continue;
+                int sheet = Math.max(cfg.sheet(), 0);
+                if (sheet >= sheets.size()) continue;
+                if (signature(header(s, sheets, sheet, cfg.headerRow())).equals(m.headerSignature())) {
+                    suggested = cfg;
+                    suggestedName = m.name();
+                    break;
+                }
+            }
+            if (suggested == null && !sheets.isEmpty()) suggested = byLabels(u, projectId, type, header(s, sheets, 0, 1));
+        }
+        return new ImportUpload(s.id(), fileName, sheets, suggested, suggestedName);
+    }
+
+    /** Header cells to columns whose label (as the list and the export name them) reads the same; null when none does. */
+    private ImportRequest byLabels(UserPrincipal u, long projectId, ItemType type, List<String> header) {
+        ResolvedTemplate t = templates.resolve(projectId, type, items.defaultBiz(u, projectId));
+        Map<String, String> targets = new LinkedHashMap<>(); // header key -> target
+        ExportColumns.available(type, t.fields(), !t.statuses().isEmpty()).forEach((key, col) -> {
+            String target = key.equals("originLabel") ? "origin" : key;
+            boolean importable = target.equals("parent") || target.startsWith("fields.") || Set.of("code", "name", "system", "origin", "owner",
+                    "status").contains(target) || (target.equals("biz") && type.kind() != ItemType.Kind.CHILD);
+            if (importable) targets.putIfAbsent(CellText.headerKey(col.label()), target);
+        });
+        List<ColumnMap> mapping = new ArrayList<>();
+        Set<String> used = new java.util.HashSet<>();
+        for (int c = 0; c < header.size(); c++) {
+            String target = targets.get(CellText.headerKey(header.get(c)));
+            if (target != null && used.add(target)) mapping.add(new ColumnMap(c, target));
+        }
+        if (mapping.isEmpty()) return null;
+        boolean code = used.contains("code");
+        return new ImportRequest(0, 1, 2, type, mapping, code, true, Map.of(), null, null);
+    }
+
+    // ---- presets, preview, commit
+
+    /** The preset's request for this upload ({@code sheet}: the sheet whose row 1 is the header, for 전체화면목록). */
+    public ImportRequest preset(UserPrincipal u, UUID id, String preset, int sheet) {
+        Stored s = sessions.get(u, id);
+        if (preset == null || !ImportPresets.NAMES.contains(preset)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_PRESET", "알 수 없는 가져오기 형식입니다: " + preset);
+        }
+        int at = Math.max(sheet, 0);
+        Object[] header = ImportPresets.WINGS_SCREEN_LIST.equals(preset) ? SheetReader.row(s.file(), at, 1) : new Object[0];
+        return ImportPresets.request(preset, at, header);
+    }
+
+    /** What a commit of the request would do; writes nothing. */
+    public ImportPreview preview(UserPrincipal u, UUID id, ImportRequest r) {
+        Stored s = sessions.get(u, id);
+        return plan(u, s, r).preview();
+    }
+
+    /** Plans again and applies the CREATE and UPDATE rows as one batch, in one transaction; the upload is gone after. */
+    public ImportResult commit(UserPrincipal u, UUID id, ImportRequest r) {
+        Stored s = sessions.get(u, id);
+        return sessions.commitOnce(id, () -> tx.execute(status -> {
+            Plan plan = plan(u, s, r);
+            var b = plan.batch();
+            if (b.creates().isEmpty() && b.edits().isEmpty()) {
+                return result(plan.rows(), null);
+            }
+            BatchResult done = items.applySystem(u, s.projectId(), b);
+            return result(merge(plan, done), done.batchId());
+        }));
+    }
+
+    private static ImportResult result(List<ImportPreview.Row> rows, UUID batchId) {
+        List<ImportPreview.Row> errors = rows.stream().filter(x -> x.action().equals(ImportPlanner.ERROR)).toList();
+        return new ImportResult(ImportPlanner.summary(rows), batchId, errors);
+    }
+
+    /**
+     * The batch's own refusals (only when the list changed between planning and the batch's locks: a code taken
+     * meanwhile, a right withdrawn) added to their rows; a refused create makes its row ERROR.
+     */
+    private static List<ImportPreview.Row> merge(Plan plan, BatchResult done) {
+        List<ImportPreview.Row> rows = new ArrayList<>(plan.rows());
+        Map<Integer, Integer> createOfRow = new HashMap<>();
+        plan.rowOfCreate().forEach((create, row) -> createOfRow.put(row, create));
+        Map<Integer, List<ImportPreview.Error>> extra = new LinkedHashMap<>();
+        for (Rejection rj : done.rejected()) {
+            Integer at = rj.createIndex() != null ? plan.rowOfCreate().get(rj.createIndex())
+                    : rj.itemId() != null ? plan.rowOfItem().get(rj.itemId()) : null;
+            if (at != null) extra.computeIfAbsent(at, k -> new ArrayList<>()).add(new ImportPreview.Error(rj.field(), rj.code(), rj.message()));
+        }
+        extra.forEach((at, errors) -> {
+            ImportPreview.Row row = rows.get(at);
+            Integer create = createOfRow.get(at);
+            boolean failed = create == null || done.createdIds().get(create) == null;
+            List<ImportPreview.Error> all = new ArrayList<>(row.errors());
+            all.addAll(errors);
+            rows.set(at, new ImportPreview.Row(row.sheet(), row.rowNum(), failed ? ImportPlanner.ERROR : row.action(), row.code(),
+                    failed ? Map.of() : row.changes(), all, row.note()));
+        });
+        return rows;
+    }
+
+    private Plan plan(UserPrincipal u, Stored s, ImportRequest r) {
+        ImportPlanner planner = planner(u, s, r);
+        List<SheetReader.Grid> grids = SheetReader.read(s.file(), r.sheet(), r.dataStartRow(), MAX_ROWS);
+        if (r.sheet() >= 0 && grids.isEmpty()) throw badRequest("INVALID_REQUEST", "그 시트가 없습니다: " + (r.sheet() + 1) + "번째");
+        return planner.plan(grids);
+    }
+
+    /** Checks the request (400 on anything wrong with it as a whole) and readies a planner for it. */
+    private ImportPlanner planner(UserPrincipal u, Stored s, ImportRequest r) {
+        if (r == null || r.type() == null) throw badRequest("INVALID_REQUEST", "목록 종류가 없습니다.");
+        if (r.sheet() < -1) throw badRequest("INVALID_REQUEST", "시트 번호가 올바르지 않습니다.");
+        if (r.headerRow() < 0 || r.dataStartRow() < 1 || r.dataStartRow() <= r.headerRow()) {
+            throw badRequest("INVALID_REQUEST", "데이터 시작 행은 1 이상이고 머리글 행보다 아래여야 합니다.");
+        }
+        if (r.preset() != null) {
+            if (!ImportPresets.NAMES.contains(r.preset())) throw badRequest("UNKNOWN_PRESET", "알 수 없는 가져오기 형식입니다: " + r.preset());
+            if (r.type() != ItemType.SCREEN) throw badRequest("INVALID_REQUEST", "WINGS 형식은 화면 목록에만 쓸 수 있습니다.");
+        }
+        Db ctx = new Db(u, s.projectId(), r.type());
+        return new ImportPlanner(r, defaults(u, ctx, r), ctx);
+    }
+
+    /** {@code biz}: a 업무 the importer may add to for the type; {@code system}: one of the project's; {@code origin}: 현행 or 신규. */
+    private ImportPlanner.Defaults defaults(UserPrincipal u, Db ctx, ImportRequest r) {
+        for (String k : r.defaults().keySet()) if (!DEFAULT_KEYS.contains(k)) throw badRequest("INVALID_REQUEST", "알 수 없는 기본값입니다: " + k);
+        try {
+            Long biz = null;
+            Object b = r.defaults().get("biz");
+            if (b instanceof Number n) {
+                biz = projects.biz(ctx.projectId).stream().filter(x -> x.id() == n.longValue() && x.active()).findFirst().map(x -> x.id())
+                        .orElseThrow(() -> new FieldValueException("UNKNOWN_BIZ", "알 수 없는 업무입니다: " + n));
+            } else if (text(b) != null) {
+                biz = (Long) FieldCoercer.coerceCore("biz", text(b), ctx.lookups());
+            }
+            if (biz != null && !permissions.canCreate(u, r.type(), biz)) throw badRequest("FORBIDDEN", "기본 업무에 추가할 권한이 없습니다.");
+            Long system = null;
+            Object sys = r.defaults().get("system");
+            if (sys instanceof Number n) {
+                system = projects.systems(ctx.projectId).stream().filter(x -> x.id() == n.longValue()).findFirst().map(x -> x.id())
+                        .orElseThrow(() -> new FieldValueException("UNKNOWN_SYSTEM", "알 수 없는 현행 시스템입니다: " + n));
+            } else if (text(sys) != null) {
+                system = (Long) FieldCoercer.coerceCore("system", text(sys), ctx.lookups());
+            }
+            String origin = (String) FieldCoercer.coerceCore("origin", text(r.defaults().get("origin")), ctx.lookups());
+            return new ImportPlanner.Defaults(biz, system, origin);
+        } catch (FieldValueException e) {
+            throw badRequest(e.code(), e.getMessage());
+        }
+    }
+
+    private static String text(Object v) {
+        return v == null ? null : (String) FieldCoercer.coerceCore("name", v, null);
+    }
+
+    // ---- saved mappings
+
+    /** Saves (or replaces, by name) the request as a mapping of its type, with this upload's header row as its signature. */
+    public SavedMapping saveMapping(UserPrincipal u, UUID id, String name, ImportRequest r) {
+        Stored s = sessions.get(u, id);
+        String n = name == null ? "" : name.strip();
+        if (n.isEmpty() || n.length() > MAX_NAME) throw badRequest("INVALID_REQUEST", "매핑 이름은 1~" + MAX_NAME + "자로 입력하세요.");
+        planner(u, s, r);
+        String signature = r.headerRow() <= 0 ? "" : signature(texts(SheetReader.row(s.file(), Math.max(r.sheet(), 0), r.headerRow())));
+        Instant now = clock.instant();
+        repo.upsert(s.projectId(), r.type(), n, signature, json.writeValueAsString(r), u.id(), now);
+        return new SavedMapping(n, r, now);
+    }
+
+    public List<SavedMapping> mappings(long projectId, ItemType type) {
+        List<SavedMapping> out = new ArrayList<>();
+        for (ImportMappingRepository.Row m : repo.list(projectId, type)) {
+            ImportRequest cfg = parse(m.config());
+            if (cfg != null) out.add(new SavedMapping(m.name(), cfg, m.updatedAt()));
+        }
+        return out;
+    }
+
+    private ImportRequest parse(String config) {
+        try {
+            return json.readValue(config, ImportRequest.class);
+        } catch (RuntimeException e) {
+            return null; // a mapping saved under an older shape: not offered
+        }
+    }
+
+    /** The header row's cells as text: from the upload's sample when it is in the first 20 rows. */
+    private static List<String> header(Stored s, List<ImportUpload.Sheet> sheets, int sheet, int headerRow) {
+        List<List<String>> sample = sheets.get(sheet).sample();
+        if (headerRow <= SheetReader.SAMPLE_ROWS) return headerRow <= sample.size() ? sample.get(headerRow - 1) : List.of();
+        return texts(SheetReader.row(s.file(), sheet, headerRow));
+    }
+
+    private static List<String> texts(Object[] cells) {
+        List<String> out = new ArrayList<>();
+        for (Object c : cells) {
+            String t = CellText.text(c);
+            out.add(t == null ? "" : t);
+        }
+        return out;
+    }
+
+    /** The header cells, each trimmed with its spaces collapsed, trailing blank ones left out, joined by a tab. */
+    static String signature(List<String> header) {
+        List<String> parts = header.stream().map(CellText::signaturePart).toList();
+        int end = parts.size();
+        while (end > 0 && parts.get(end - 1).isEmpty()) end--;
+        return String.join(SEPARATOR, parts.subList(0, end));
+    }
+
+    private static ApiException badRequest(String code, String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, code, message);
+    }
+
+    // ---- the planner's view of the database
+
+    /** One request's lookups, remembered for its length (a preview or a commit). */
+    private final class Db implements ImportPlanner.Context {
+        final UserPrincipal u;
+        final long projectId;
+        final ItemType type;
+        private final Map<Long, ResolvedTemplate> resolved = new HashMap<>();
+        private final Map<String, Object> memo = new HashMap<>();
+        private CoreContext core;
+        private Long defaultBiz;
+        private boolean defaultBizKnown;
+        private Map<Long, Long> creators;
+        private Map<Long, String> bizNames;
+        private Map<Long, String> systemNames;
+        private final Map<Long, String> itemCodes = new HashMap<>();
+
+        Db(UserPrincipal u, long projectId, ItemType type) {
+            this.u = u;
+            this.projectId = projectId;
+            this.type = type;
+        }
+
+        @Override
+        public ResolvedTemplate template(Long bizId) {
+            return resolved.computeIfAbsent(bizId == null ? -1L : bizId, k -> templates.resolve(projectId, type, bizId));
+        }
+
+        @Override
+        public CoreContext lookups() {
+            if (core == null) {
+                CoreContext base = lookups.forProject(projectId, template(null).statuses());
+                core = new CoreContext() {
+                    @Override
+                    public Long userByLoginOrName(String text) {
+                        return remember("user:" + text, () -> base.userByLoginOrName(text));
+                    }
+
+                    @Override
+                    public Long itemByCode(ItemType t, String code) {
+                        return remember("item:" + t + ":" + code, () -> base.itemByCode(t, code));
+                    }
+
+                    @Override
+                    public Long bizByCodeOrName(String text) {
+                        return remember("biz:" + text, () -> base.bizByCodeOrName(text));
+                    }
+
+                    @Override
+                    public Long systemByName(String name) {
+                        return remember("system:" + name, () -> base.systemByName(name));
+                    }
+
+                    @Override
+                    public List<String> statuses() {
+                        return base.statuses();
+                    }
+                };
+            }
+            return core;
+        }
+
+        /** Remembers answers and refusals alike. */
+        private Long remember(String key, Supplier<Long> lookup) {
+            if (memo.containsKey(key)) {
+                Object v = memo.get(key);
+                if (v instanceof FieldValueException e) throw e;
+                return (Long) v;
+            }
+            try {
+                Long v = lookup.get();
+                memo.put(key, v);
+                return v;
+            } catch (FieldValueException e) {
+                memo.put(key, e);
+                throw e;
+            }
+        }
+
+        @Override
+        public List<ItemDto> existing() {
+            return items.list(projectId, type, null);
+        }
+
+        @Override
+        public List<ItemDto> parents() {
+            return type.parent() == null ? List.of() : items.list(projectId, type.parent(), null);
+        }
+
+        @Override
+        public Long defaultBiz() {
+            if (!defaultBizKnown) {
+                defaultBiz = items.defaultBiz(u, projectId);
+                defaultBizKnown = true;
+            }
+            return defaultBiz;
+        }
+
+        @Override
+        public boolean canCreate(Long bizId) {
+            return permissions.canCreate(u, type, bizId);
+        }
+
+        @Override
+        public boolean canEdit(ItemDto item, Long bizId) {
+            long createdBy = -1;
+            if (u.role() == Role.BUSINESS) {
+                if (creators == null) creators = repo.creators(projectId, type);
+                createdBy = creators.getOrDefault(item.id(), -1L);
+            }
+            return permissions.canEdit(u, type, bizId, createdBy);
+        }
+
+        @Override
+        public String name(Ref ref, long id) {
+            String n = switch (ref) {
+                case BIZ -> {
+                    if (bizNames == null) {
+                        bizNames = new HashMap<>();
+                        projects.biz(projectId).forEach(b -> bizNames.put(b.id(), b.name()));
+                    }
+                    yield bizNames.get(id);
+                }
+                case SYSTEM -> {
+                    if (systemNames == null) {
+                        systemNames = new HashMap<>();
+                        projects.systems(projectId).forEach(x -> systemNames.put(x.id(), x.name()));
+                    }
+                    yield systemNames.get(id);
+                }
+                case USER -> directory.find(id).map(UserPrincipal::displayName).orElse(null);
+                case ITEM -> itemCodes.computeIfAbsent(id, k -> {
+                    try {
+                        return items.get(k).code();
+                    } catch (ApiException e) {
+                        return null;
+                    }
+                });
+            };
+            return n != null ? n : "#" + id;
+        }
+    }
+}

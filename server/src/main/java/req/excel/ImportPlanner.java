@@ -1,0 +1,543 @@
+package req.excel;
+
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.http.HttpStatus;
+import req.common.ApiException;
+import req.excel.SheetReader.Grid;
+import req.excel.SheetReader.GridRow;
+import req.item.Batch;
+import req.item.FieldEdit;
+import req.item.ItemDto;
+import req.item.NewItem;
+import req.meta.FieldType;
+import req.meta.ItemType;
+import req.template.CoreContext;
+import req.template.FieldCoercer;
+import req.template.FieldDef;
+import req.template.FieldValueException;
+import req.template.ResolvedTemplate;
+
+/**
+ * The row rules: what each data row becomes, given the rows, the request and the list as it is. It reads and writes
+ * nothing itself ({@link Context} answers its questions), so a preview and a commit plan alike.
+ *
+ * <ul>
+ *   <li>A row with a blank code and a blank name is SKIP; so is one whose code or name contains {@code skipIfContains}.
+ *   <li>A row matches by code within the type, and within its parent for a child type ({@code parent} is the parent's
+ *       code; an unknown one is ERROR UNKNOWN_PARENT). A code twice in the file is ERROR DUPLICATE_CODE the second time.
+ *   <li>A match is UPDATE (with {@code matchOnCode}) of the mapped targets whose cell is not blank, blank meaning no
+ *       change; nothing to change is SKIP 변경 없음. No match is CREATE, or SKIP 목록에 없는 항목 without
+ *       {@code createMissing}. Without {@code matchOnCode} a code already in the list is ERROR DUPLICATE_CODE.
+ *   <li>Every value goes through {@link FieldCoercer}; one that does not fit, or a row the importer may not create or
+ *       change (FORBIDDEN), makes the row ERROR, and an ERROR row changes nothing.
+ * </ul>
+ */
+final class ImportPlanner {
+
+    static final String CREATE = "CREATE";
+    static final String UPDATE = "UPDATE";
+    static final String SKIP = "SKIP";
+    static final String ERROR = "ERROR";
+    static final String PARENT = "parent";
+    static final String NOT_LISTED = "목록에 없는 항목";
+    static final String UNCHANGED = "변경 없음";
+    private static final Set<String> CORE = Set.of("code", "name", "biz", "system", "origin", "owner", "status");
+    private static final String FIELDS = "fields.";
+    private static final MathContext EXCEL_DIGITS = new MathContext(15);
+    private static final FieldDef MARK = new FieldDef("mark", "표시", FieldType.BOOLEAN, Map.of(), false, null);
+    private static final Object ABSENT = new Object();
+
+    /** Names of what ids refer to, for display. */
+    enum Ref { BIZ, SYSTEM, USER, ITEM }
+
+    /** What the planner needs to know about the list and the importer. */
+    interface Context {
+        /** The template of the request's type under the 업무 (null: project-wide fields only). */
+        ResolvedTemplate template(Long bizId);
+
+        /** Name lookups (업무, 현행 시스템, users, items by code) and the type's statuses. */
+        CoreContext lookups();
+
+        /** The live items of the type (every child of a live parent, for a child type). */
+        List<ItemDto> existing();
+
+        /** The live items of the parent type (child types only). */
+        List<ItemDto> parents();
+
+        /** The 업무 a create without one gets (the batch's rule: the importer's first). */
+        Long defaultBiz();
+
+        boolean canCreate(Long bizId);
+
+        /** Whether the importer may change the item while it is, or once it is moved, in {@code bizId}. */
+        boolean canEdit(ItemDto item, Long bizId);
+
+        String name(Ref ref, long id);
+    }
+
+    /** The request's defaults, resolved and checked. */
+    record Defaults(Long biz, Long system, String origin) {}
+
+    /** The rows as the preview shows them and the batch that does the CREATE and UPDATE rows. */
+    record Plan(List<ImportPreview.Row> rows, Batch batch, Map<Integer, Integer> rowOfCreate, Map<Long, Integer> rowOfItem) {
+
+        ImportPreview preview() {
+            return new ImportPreview(rows, summary(rows));
+        }
+    }
+
+    /** One mapped column; {@code choice} is set for a mark column. */
+    private record Column(int col, String choice) {}
+
+    private final ImportRequest r;
+    private final ItemType type;
+    private final Context ctx;
+    private final Defaults defaults;
+    private final boolean child;
+    /** Address ({@code code}, {@code fields.k}, {@code parent}, ...) to its columns, in mapping order. */
+    private final Map<String, List<Column>> columns = new LinkedHashMap<>();
+    private final Map<String, ItemDto> index = new HashMap<>();
+    private final Set<String> ambiguous = new HashSet<>();
+    private final Map<String, ItemDto> parentIndex = new HashMap<>();
+    private final Set<String> ambiguousParents = new HashSet<>();
+    private final Map<Long, ResolvedTemplate> templates = new HashMap<>();
+
+    /** Checks the mapping against the type (400 INVALID_MAPPING or UNKNOWN_FIELD) and indexes the list. */
+    ImportPlanner(ImportRequest r, Defaults defaults, Context ctx) {
+        this.r = r;
+        this.type = r.type();
+        this.ctx = ctx;
+        this.defaults = defaults;
+        this.child = type.kind() == ItemType.Kind.CHILD;
+        parseMapping();
+        for (ItemDto it : ctx.existing()) put(index, ambiguous, scope(it.parentId()) + key(it.code()), it);
+        if (child) for (ItemDto p : ctx.parents()) put(parentIndex, ambiguousParents, key(p.code()), p);
+    }
+
+    // ---- the mapping
+
+    private void parseMapping() {
+        if (r.mapping().isEmpty()) throw invalidMapping("가져올 열을 하나 이상 지정하세요.");
+        Map<String, FieldDef> fields = new HashMap<>();
+        Set<Long> bizes = new LinkedHashSet<>(java.util.Arrays.asList(null, defaults.biz(), ctx.defaultBiz()));
+        for (Long b : bizes) for (FieldDef f : template(b).fields()) fields.putIfAbsent(f.key(), f);
+        for (ColumnMap m : r.mapping()) {
+            if (m.col() < 0 || m.col() > 16_383) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "열 번호가 올바르지 않습니다: " + m.col());
+            String t = m.target() == null ? "" : m.target().strip();
+            String address = t;
+            String choice = null;
+            int eq = t.indexOf('=');
+            if (t.startsWith(FIELDS) && eq > 0) {
+                address = t.substring(0, eq);
+                choice = t.substring(eq + 1).strip();
+            }
+            if (address.equals(PARENT)) {
+                if (!child) throw invalidMapping("상위 항목 열은 하위 목록에만 있습니다.");
+            } else if (CORE.contains(address)) {
+                if (child && address.equals("biz")) throw invalidMapping("하위 항목의 업무는 상위 항목을 따릅니다.");
+                if (child && address.equals("status")) throw invalidMapping("하위 항목에는 상태가 없습니다.");
+            } else if (address.startsWith(FIELDS) && address.length() > FIELDS.length()) {
+                FieldDef def = fields.get(address.substring(FIELDS.length()));
+                if (def == null) throw unknownField("템플릿에 없는 필드입니다: " + address);
+                if (choice != null && (def.type() != FieldType.MULTI_SELECT || !choices(def).contains(choice))) {
+                    throw unknownField(def.label() + "에 없는 선택지입니다: " + choice);
+                }
+            } else {
+                throw invalidMapping("알 수 없는 대상입니다: " + t);
+            }
+            List<Column> cols = columns.computeIfAbsent(address, k -> new ArrayList<>());
+            Column c = new Column(m.col(), choice);
+            if (cols.contains(c)) continue;
+            boolean multi = address.startsWith(FIELDS) && fields.get(address.substring(FIELDS.length())).type() == FieldType.MULTI_SELECT;
+            if (!cols.isEmpty() && !multi) throw invalidMapping("같은 대상에 열이 둘 이상입니다: " + address);
+            cols.add(c);
+        }
+        if (child && !columns.containsKey(PARENT)) throw invalidMapping("상위 항목의 코드가 있는 열을 지정하세요.");
+    }
+
+    // ---- planning
+
+    Plan plan(List<Grid> sheets) {
+        List<ImportPreview.Row> rows = new ArrayList<>();
+        List<NewItem> creates = new ArrayList<>();
+        List<FieldEdit> edits = new ArrayList<>();
+        Map<Integer, Integer> rowOfCreate = new HashMap<>();
+        Map<Long, Integer> rowOfItem = new HashMap<>();
+        Map<String, String> seen = new HashMap<>();
+        for (Grid g : sheets) {
+            for (GridRow row : g.rows()) {
+                RowPlan p = planRow(g, row, seen);
+                int at = rows.size();
+                rows.add(p.row);
+                if (p.create != null) {
+                    rowOfCreate.put(creates.size(), at);
+                    creates.add(p.create);
+                }
+                if (!p.edits.isEmpty()) {
+                    rowOfItem.put(p.edits.get(0).itemId(), at);
+                    edits.addAll(p.edits);
+                }
+            }
+        }
+        return new Plan(rows, new Batch(creates, edits, List.of(), List.of(), List.of()), rowOfCreate, rowOfItem);
+    }
+
+    private static final class RowPlan {
+        ImportPreview.Row row;
+        NewItem create;
+        List<FieldEdit> edits = List.of();
+    }
+
+    private RowPlan planRow(Grid g, GridRow row, Map<String, String> seen) {
+        RowPlan p = new RowPlan();
+        String codeText = text(row, "code");
+        String nameText = text(row, "name");
+        if (codeText == null && nameText == null) return skip(p, g, row, null, "코드와 이름이 비어 있음");
+        String skip = r.skipIfContains() == null || r.skipIfContains().isBlank() ? null : r.skipIfContains().strip();
+        if (skip != null && ((codeText != null && codeText.contains(skip)) || (nameText != null && nameText.contains(skip)))) {
+            return skip(p, g, row, codeText, "'" + skip + "' 포함");
+        }
+        List<ImportPreview.Error> errors = new ArrayList<>();
+
+        ItemDto parent = null;
+        if (child) {
+            String parentText = text(row, PARENT);
+            String k = key(parentText);
+            if (parentText == null) errors.add(error(PARENT, "UNKNOWN_PARENT", "상위 항목의 코드가 비어 있습니다."));
+            else if (ambiguousParents.contains(k)) errors.add(error(PARENT, "AMBIGUOUS_CODE", "같은 코드로 읽히는 상위 항목이 여럿입니다: " + parentText));
+            else if ((parent = parentIndex.get(k)) == null) errors.add(error(PARENT, "UNKNOWN_PARENT", "상위 항목을 찾을 수 없습니다: " + parentText));
+            if (parent == null) return error(p, g, row, codeText, errors);
+        }
+
+        String code = null;
+        if (codeText != null) {
+            try {
+                code = (String) FieldCoercer.coerceCore("code", codeText, null);
+            } catch (FieldValueException e) {
+                errors.add(error("code", e.code(), e.getMessage()));
+                return error(p, g, row, codeText, errors);
+            }
+        }
+        String k = code == null ? null : scope(parent == null ? null : parent.id()) + key(code);
+        if (k != null && ambiguous.contains(k)) {
+            errors.add(error("code", "AMBIGUOUS_CODE", "같은 코드로 읽히는 항목이 여럿입니다: " + code));
+            return error(p, g, row, code, errors);
+        }
+        ItemDto found = k == null ? null : index.get(k);
+        if (found == null && !r.createMissing()) return skip(p, g, row, code, NOT_LISTED);
+        if (found != null && !r.matchOnCode()) {
+            errors.add(error("code", "DUPLICATE_CODE", "이미 있는 코드입니다: " + found.code()));
+            return error(p, g, row, code, errors);
+        }
+        // only rows that would write count: a header row repeated on each sheet is just 목록에 없는 항목
+        String before = k == null ? null : seen.putIfAbsent(k, where(g, row));
+        if (before != null) {
+            errors.add(error("code", "DUPLICATE_CODE", "같은 코드가 앞의 " + before + "에도 있습니다: " + code));
+            return error(p, g, row, code, errors);
+        }
+        return found != null ? update(p, g, row, found, errors) : create(p, g, row, code, parent, errors);
+    }
+
+    private RowPlan create(RowPlan p, Grid g, GridRow row, String code, ItemDto parent, List<ImportPreview.Error> errors) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        Map<String, List<String>> changes = new LinkedHashMap<>();
+        if (code != null) {
+            values.put("code", code);
+            changes.put("code", pair(null, code));
+        }
+        Long biz;
+        if (parent != null) {
+            biz = parent.bizId();
+        } else {
+            Object b = core(row, "biz", errors);
+            if (b != ABSENT && b != null) {
+                values.put("biz", b);
+                changes.put("biz", pair(null, display("biz", null, b)));
+            }
+            biz = b != ABSENT ? (Long) b : defaults.biz() != null ? defaults.biz() : type == ItemType.GOAL ? null : ctx.defaultBiz();
+            if (b == ABSENT && defaults.biz() != null) values.put("biz", defaults.biz());
+        }
+        ResolvedTemplate t = template(biz);
+        for (String address : columns.keySet()) {
+            if (address.equals("code") || address.equals("biz") || address.equals(PARENT)) continue;
+            FieldDef def = def(t, address, errors);
+            if (address.startsWith(FIELDS) && def == null) continue;
+            Object v = value(row, address, def, errors);
+            if (v == ABSENT || v == null) continue;
+            values.put(address, v);
+            changes.put(address, pair(null, display(address, def, v)));
+        }
+        if (parent == null && defaults.system() != null) values.putIfAbsent("system", defaults.system());
+        if (defaults.origin() != null) values.putIfAbsent("origin", defaults.origin());
+        if (!errors.isEmpty()) return error(p, g, row, code, errors);
+        if (!ctx.canCreate(biz)) {
+            errors.add(error(null, "FORBIDDEN", biz == null ? "담당 업무가 없어 추가할 수 없습니다." : "이 업무에 추가할 권한이 없습니다."));
+            return error(p, g, row, code, errors);
+        }
+        p.create = new NewItem(type, parent == null ? null : parent.id(), null, values);
+        p.row = new ImportPreview.Row(g.index(), row.rowNum(), CREATE, code, changes, List.of(), null);
+        return p;
+    }
+
+    private RowPlan update(RowPlan p, Grid g, GridRow row, ItemDto item, List<ImportPreview.Error> errors) {
+        Map<String, Object> next = new LinkedHashMap<>();
+        Long biz = item.bizId();
+        if (!child) {
+            Object b = core(row, "biz", errors);
+            if (b != ABSENT && b != null) {
+                next.put("biz", b);
+                biz = (Long) b;
+            }
+        }
+        ResolvedTemplate t = template(biz);
+        Map<String, FieldDef> defs = new HashMap<>();
+        for (String address : columns.keySet()) {
+            if (address.equals("code") || address.equals("biz") || address.equals(PARENT)) continue;
+            FieldDef def = def(t, address, errors);
+            if (address.startsWith(FIELDS) && def == null) continue;
+            Object v = value(row, address, def, errors);
+            if (v == ABSENT) continue;
+            next.put(address, v);
+            defs.put(address, def);
+        }
+        if (!errors.isEmpty()) return error(p, g, row, item.code(), errors);
+        Map<String, List<String>> changes = new LinkedHashMap<>();
+        List<FieldEdit> edits = new ArrayList<>();
+        for (var e : next.entrySet()) {
+            Object old = current(item, e.getKey());
+            if (same(old, e.getValue())) continue;
+            FieldDef def = defs.get(e.getKey());
+            changes.put(e.getKey(), pair(display(e.getKey(), def, old), display(e.getKey(), def, e.getValue())));
+            edits.add(new FieldEdit(item.id(), e.getKey(), e.getValue()));
+        }
+        if (edits.isEmpty()) return skip(p, g, row, item.code(), UNCHANGED);
+        boolean moves = changes.containsKey("biz");
+        if (!ctx.canEdit(item, item.bizId()) || (moves && !ctx.canEdit(item, biz))) {
+            errors.add(error(moves && ctx.canEdit(item, item.bizId()) ? "biz" : null, "FORBIDDEN", "이 항목을 바꿀 권한이 없습니다."));
+            return error(p, g, row, item.code(), errors);
+        }
+        p.edits = edits;
+        p.row = new ImportPreview.Row(g.index(), row.rowNum(), UPDATE, item.code(), changes, List.of(), null);
+        return p;
+    }
+
+    // ---- values
+
+    /** A single-column core value: ABSENT when the cell is blank. */
+    private Object core(GridRow row, String address, List<ImportPreview.Error> errors) {
+        if (!columns.containsKey(address)) return ABSENT;
+        return value(row, address, null, errors);
+    }
+
+    private FieldDef def(ResolvedTemplate t, String address, List<ImportPreview.Error> errors) {
+        if (!address.startsWith(FIELDS)) return null;
+        String k = address.substring(FIELDS.length());
+        for (FieldDef f : t.fields()) if (f.key().equals(k)) return f;
+        errors.add(error(address, "UNKNOWN_FIELD", "이 업무의 템플릿에 없는 필드입니다: " + address));
+        return null;
+    }
+
+    /**
+     * The canonical value of the address in the row: ABSENT when every cell it reads is blank (no change); null only for
+     * a multi-select whose marks are all off. A value that does not fit adds an error and gives ABSENT.
+     */
+    private Object value(GridRow row, String address, FieldDef def, List<ImportPreview.Error> errors) {
+        List<Column> cols = columns.get(address);
+        try {
+            if (def == null) {
+                String t = CellText.text(row.cell(cols.get(0).col()));
+                if (t == null) return ABSENT;
+                return FieldCoercer.coerceCore(address, t, ctx.lookups());
+            }
+            if (def.type() == FieldType.MULTI_SELECT) {
+                boolean any = false;
+                Set<String> chosen = new LinkedHashSet<>();
+                for (Column c : cols) {
+                    Object v = row.cell(c.col());
+                    if (c.choice() != null) {
+                        Boolean on = mark(v);
+                        if (on == null) continue;
+                        any = true;
+                        if (on) chosen.add(c.choice());
+                    } else if (v != null) {
+                        any = true;
+                        Object list = FieldCoercer.coerce(def, CellText.text(v), ctx.lookups());
+                        if (list instanceof Collection<?> l) l.forEach(x -> chosen.add(String.valueOf(x)));
+                    }
+                }
+                return any ? FieldCoercer.coerce(def, new ArrayList<>(chosen), ctx.lookups()) : ABSENT;
+            }
+            Object v = row.cell(cols.get(0).col());
+            if (v == null) return ABSENT;
+            return FieldCoercer.coerce(def, input(def, v), ctx.lookups());
+        } catch (FieldValueException e) {
+            errors.add(error(address, e.code(), e.getMessage()));
+            return ABSENT;
+        }
+    }
+
+    /** What the coercer gets for a cell: text, except numbers for NUMBER and values for DATE and BOOLEAN. */
+    private static Object input(FieldDef def, Object v) {
+        return switch (def.type()) {
+            case NUMBER -> v instanceof BigDecimal d ? d.round(EXCEL_DIGITS) : CellText.text(v);
+            case DATE -> v instanceof LocalDate || v instanceof LocalDateTime || v instanceof BigDecimal ? v : CellText.text(v);
+            case BOOLEAN -> v instanceof Boolean || v instanceof BigDecimal ? v : CellText.text(v);
+            default -> CellText.text(v);
+        };
+    }
+
+    /** A check mark by the BOOLEAN rules; text that is not a mark (일부, 엑셀 내려받기) is on too; blank is null. */
+    static Boolean mark(Object v) {
+        if (v == null) return null;
+        try {
+            return (Boolean) FieldCoercer.coerce(MARK, v, null);
+        } catch (FieldValueException e) {
+            return true;
+        }
+    }
+
+    private String text(GridRow row, String address) {
+        List<Column> cols = columns.get(address);
+        return cols == null ? null : CellText.text(row.cell(cols.get(0).col()));
+    }
+
+    private static Object current(ItemDto it, String address) {
+        return switch (address) {
+            case "code" -> it.code();
+            case "name" -> blankToNull(it.name());
+            case "biz" -> it.bizId();
+            case "system" -> it.systemId();
+            case "origin" -> it.origin();
+            case "owner" -> it.ownerId();
+            case "status" -> blankToNull(it.status());
+            default -> it.fields().get(address.substring(FIELDS.length()));
+        };
+    }
+
+    /** Equal canonical values: numbers by value, lists by their items. */
+    static boolean same(Object a, Object b) {
+        if (a == null || b == null) return a == b;
+        if (a instanceof Number x && b instanceof Number y) return new BigDecimal(x.toString()).compareTo(new BigDecimal(y.toString())) == 0;
+        if (a instanceof Collection<?> x && b instanceof Collection<?> y) {
+            return x.stream().map(String::valueOf).toList().equals(y.stream().map(String::valueOf).toList());
+        }
+        return a.equals(b);
+    }
+
+    /** A value as the preview shows it: names for ids, 현행/신규, 예/아니오, lists joined. */
+    private String display(String address, FieldDef def, Object v) {
+        if (v == null) return null;
+        switch (address) {
+            case "biz" -> {
+                return ctx.name(Ref.BIZ, ((Number) v).longValue());
+            }
+            case "system" -> {
+                return ctx.name(Ref.SYSTEM, ((Number) v).longValue());
+            }
+            case "owner" -> {
+                return ctx.name(Ref.USER, ((Number) v).longValue());
+            }
+            case "origin" -> {
+                return "NEW".equals(v) ? "신규" : "CURRENT".equals(v) ? "현행" : v.toString();
+            }
+            default -> { }
+        }
+        if (def == null) return v.toString();
+        return switch (def.type()) {
+            case USER -> v instanceof Number n ? ctx.name(Ref.USER, n.longValue()) : v.toString();
+            case ITEM_REF -> v instanceof Number n ? ctx.name(Ref.ITEM, n.longValue()) : v.toString();
+            case BOOLEAN -> Boolean.TRUE.equals(v) ? "예" : "아니오";
+            case MULTI_SELECT -> v instanceof Collection<?> c ? String.join(", ", c.stream().map(String::valueOf).toList()) : v.toString();
+            case NUMBER -> v instanceof BigDecimal d ? d.stripTrailingZeros().toPlainString() : v.toString();
+            default -> v.toString();
+        };
+    }
+
+    // ---- helpers
+
+    private ResolvedTemplate template(Long bizId) {
+        return templates.computeIfAbsent(bizId == null ? -1L : bizId, k -> ctx.template(bizId));
+    }
+
+    private String key(String code) {
+        return ImportPresets.matchKey(r.preset(), code);
+    }
+
+    private static String scope(Long parentId) {
+        return (parentId == null ? "" : parentId.toString()) + "|";
+    }
+
+    private static void put(Map<String, ItemDto> index, Set<String> ambiguous, String k, ItemDto it) {
+        ItemDto before = index.putIfAbsent(k, it);
+        if (before != null && before.id() != it.id()) ambiguous.add(k);
+    }
+
+    private static String where(Grid g, GridRow row) {
+        return (g.index() > 0 ? "'" + g.name() + "' 시트 " : "") + row.rowNum() + "행";
+    }
+
+    private static RowPlan skip(RowPlan p, Grid g, GridRow row, String code, String note) {
+        p.row = new ImportPreview.Row(g.index(), row.rowNum(), SKIP, code, Map.of(), List.of(), note);
+        return p;
+    }
+
+    private static RowPlan error(RowPlan p, Grid g, GridRow row, String code, List<ImportPreview.Error> errors) {
+        p.create = null;
+        p.edits = List.of();
+        p.row = new ImportPreview.Row(g.index(), row.rowNum(), ERROR, code, Map.of(), List.copyOf(errors), null);
+        return p;
+    }
+
+    private static ImportPreview.Error error(String target, String code, String message) {
+        return new ImportPreview.Error(target, code, message);
+    }
+
+    private static List<String> pair(String old, String next) {
+        return java.util.Arrays.asList(old, next);
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isEmpty() ? null : s;
+    }
+
+    private static List<String> choices(FieldDef def) {
+        Object c = def.options().get("choices");
+        return c instanceof Collection<?> col ? col.stream().map(String::valueOf).toList() : List.of();
+    }
+
+    static ImportPreview.Summary summary(List<ImportPreview.Row> rows) {
+        int c = 0;
+        int u = 0;
+        int s = 0;
+        int e = 0;
+        for (ImportPreview.Row row : rows) {
+            switch (row.action()) {
+                case CREATE -> c++;
+                case UPDATE -> u++;
+                case SKIP -> s++;
+                default -> e++;
+            }
+        }
+        return new ImportPreview.Summary(c, u, s, e);
+    }
+
+    private static ApiException invalidMapping(String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_MAPPING", message);
+    }
+
+    private static ApiException unknownField(String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_FIELD", message);
+    }
+}
