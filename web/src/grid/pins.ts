@@ -21,29 +21,35 @@ export function addPins(pins: Pins, created: readonly CreatedRow[]): Pins {
   return next
 }
 
-/** A create answered: its temp id becomes `real` everywhere, or (null: refused) it goes and rows after it take its place. */
-export function remapPin(pins: Pins, temp: number, real: number | null): Pins {
-  if (!pins.has(temp) && ![...pins.values()].includes(temp)) return pins
-  const anchor = pins.get(temp) ?? null
-  const next = new Map<number, number | null>()
-  for (const [id, after] of pins) {
-    if (id === temp) {
-      if (real !== null) next.set(real, after)
-      continue
-    }
-    next.set(id, after === temp ? (real ?? anchor) : after)
-  }
-  return next
-}
+const NONE: ReadonlySet<number> = new Set()
 
-/** The pins with the temp ids already acked followed to their real ids; the same map when there are none. */
-export function resolvePins(pins: Pins, realIdOf: (id: number) => number | null): Pins {
-  let next: Pins = pins
-  for (const id of [...pins.keys(), ...pins.values()]) {
-    if (id === null || id >= 0) continue
-    const real = realIdOf(id)
-    if (real !== null) next = remapPin(next, id, real)
+/**
+ * The pins after creates were answered, in one pass however many: each id and afterId that `realIdOf` knows becomes the
+ * real one; a `refused` row goes, and rows created after it take its own anchor. The same map when nothing changed.
+ */
+export function remapPins(pins: Pins, realIdOf: (id: number) => number | null, refused: ReadonlySet<number> = NONE): Pins {
+  const answered = (id: number | null) => id !== null && id < 0 && (refused.has(id) || realIdOf(id) !== null)
+  let any = false
+  for (const [id, after] of pins) {
+    if (answered(id) || answered(after)) {
+      any = true
+      break
+    }
   }
+  if (!any) return pins
+  const follow = (id: number) => (id < 0 ? realIdOf(id) ?? id : id)
+  const anchors = new Map<number, number | null>() // a refused row's anchor, through refused rows before it
+  const anchorOf = (after: number | null): number | null => {
+    if (after === null || !refused.has(after)) return after === null ? null : follow(after)
+    let a = anchors.get(after)
+    if (a === undefined) {
+      a = anchorOf(pins.get(after) ?? null)
+      anchors.set(after, a)
+    }
+    return a
+  }
+  const next = new Map<number, number | null>()
+  for (const [id, after] of pins) if (!refused.has(id)) next.set(follow(id), anchorOf(after))
   return next
 }
 
@@ -66,7 +72,18 @@ export function usePins(store: Pick<GridStore, 'onTempMapped' | 'realIdOf'> | nu
   const keyRef = useRef(viewKey)
   keyRef.current = viewKey
 
-  useEffect(() => store?.onTempMapped((temp, real) => setState((s) => ({ ...s, pins: remapPin(s.pins, temp, real) }))), [store])
+  // An ack maps its temps one by one: the first queues one update, which then remaps them all in one pass.
+  const refused = useRef(new Set<number>())
+  const queued = useRef(false)
+  useEffect(() => store?.onTempMapped((temp, real) => {
+    if (real === null) refused.current.add(temp)
+    if (queued.current) return
+    queued.current = true
+    setState((s) => {
+      queued.current = false
+      return { ...s, pins: remapPins(s.pins, (id) => store.realIdOf(id), refused.current) }
+    })
+  }), [store])
 
   const pin = useCallback((created: readonly CreatedRow[]) => {
     if (!created.length) return
@@ -77,6 +94,6 @@ export function usePins(store: Pick<GridStore, 'onTempMapped' | 'realIdOf'> | nu
   }, [])
 
   // An ack whose rows render before its onTempMapped update: follow it now, or the row would drop out for a render.
-  const pins = store && cur.pins.size ? resolvePins(cur.pins, (id) => store.realIdOf(id)) : cur.pins
+  const pins = store && cur.pins.size ? remapPins(cur.pins, (id) => store.realIdOf(id)) : cur.pins
   return { pins, pin }
 }

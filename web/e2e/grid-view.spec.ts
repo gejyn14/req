@@ -39,6 +39,7 @@ test('header sorts, the column menu filters and groups, and a saved view brings 
   const tag = `보${Date.now()}`
   const r = await batch({ creates: ['다', '가', '나10', '나9'].map((n) => ({ type: 'SCREEN', values: { name: `${tag} ${n}` } })) })
   expect(r.rejected).toEqual([])
+  await batch({ creates: [{ type: 'SCREEN', values: { name: `다른 화면 ${Date.now()}` } }] }) // one the filter leaves out, on a fresh database too
   const ids = r.createdIds as number[]
   await batch({ edits: [{ itemId: ids[1], field: 'status', value: '검토중' }] })
   await loginAs(page, 'ba1')
