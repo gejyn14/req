@@ -1,0 +1,30 @@
+package req.sync;
+
+import jakarta.servlet.http.HttpSessionEvent;
+import jakarta.servlet.http.HttpSessionIdListener;
+import jakarta.servlet.http.HttpSessionListener;
+import org.springframework.stereotype.Component;
+
+/**
+ * A socket lives only as long as the HTTP session it was opened under: when that session times out, is logged out, or
+ * changes id at a new login, its sockets close with 4401. Socket traffic never refreshes the HTTP session.
+ */
+@Component
+public class SessionCloser implements HttpSessionListener, HttpSessionIdListener {
+
+    private final ListHub hub;
+
+    public SessionCloser(ListHub hub) {
+        this.hub = hub;
+    }
+
+    @Override
+    public void sessionDestroyed(HttpSessionEvent e) {
+        hub.closeHttpSession(e.getSession().getId(), SyncMessages.SESSION_EXPIRED);
+    }
+
+    @Override
+    public void sessionIdChanged(HttpSessionEvent e, String oldSessionId) {
+        hub.closeHttpSession(oldSessionId, SyncMessages.SESSION_EXPIRED);
+    }
+}

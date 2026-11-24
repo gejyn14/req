@@ -38,3 +38,7 @@ req:
       minutes: 15
     password:
       min-length: 10
+  sync:
+    send-time-limit-ms: 5000
+    queue-limit: 1000
+    max-message-size: 8MB

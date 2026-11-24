@@ -8,9 +8,13 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
+import java.net.http.WebSocketHandshakeException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -106,6 +110,40 @@ public class TestSession {
     private String xsrfToken() {
         return cookies.getCookieStore().getCookies().stream()
                 .filter(c -> c.getName().equals("XSRF-TOKEN")).map(HttpCookie::getValue).findFirst().orElse(null);
+    }
+
+    /** A WebSocket on /ws carrying this session's cookies. */
+    public TestWs ws() {
+        return ws(Map.of());
+    }
+
+    public TestWs ws(Map<String, String> headers) {
+        TestWs ws = new TestWs(json);
+        ws.attach(wsBuilder(headers).buildAsync(wsUri(), ws.listener()).orTimeout(10, TimeUnit.SECONDS).join());
+        return ws;
+    }
+
+    /** The HTTP status of a /ws handshake with these extra headers: 101 when it succeeds (the socket is closed again). */
+    public int wsHandshakeStatus(Map<String, String> headers) {
+        TestWs ws = new TestWs(json);
+        try {
+            WebSocket socket = wsBuilder(headers).buildAsync(wsUri(), ws.listener()).orTimeout(10, TimeUnit.SECONDS).join();
+            socket.abort();
+            return 101;
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof WebSocketHandshakeException h) return h.getResponse().statusCode();
+            throw e;
+        }
+    }
+
+    private WebSocket.Builder wsBuilder(Map<String, String> headers) {
+        WebSocket.Builder b = client.newWebSocketBuilder();
+        headers.forEach(b::header);
+        return b;
+    }
+
+    private URI wsUri() {
+        return URI.create(base.replace("http://", "ws://") + "/ws");
     }
 
     public Map<String, String> cookieValues() {

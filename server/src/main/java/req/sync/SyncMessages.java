@@ -1,0 +1,139 @@
+package req.sync;
+
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import req.item.Batch;
+import req.item.BatchResult;
+import req.item.ItemDto;
+import req.link.LinkView;
+import req.meta.ItemType;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The /ws wire format: JSON text frames, each with a {@code "t"} type. Reads client messages and builds server
+ * messages, each serialized once into a {@link TextMessage} that can go to any number of sockets.
+ */
+@Component
+public class SyncMessages {
+
+    /** Sent when the HTTP session behind a socket ends (timeout, logout, new login) or its user can no longer sign in. */
+    public static final CloseStatus SESSION_EXPIRED = new CloseStatus(4401, "session expired");
+
+    /** Any client message; fields a type does not use are null. {@code batch} stays a tree until a batch is handled. */
+    public record ClientMessage(String t, String build, Long project, ItemType type, Long parent, String op, JsonNode batch,
+            Long item, String field) {}
+
+    /** One user in a presence message. */
+    public record PresenceUser(long id, String name, String color, Long item, String field) {}
+
+    private final JsonMapper json;
+    private final TextMessage pong;
+
+    public SyncMessages(JsonMapper json) {
+        this.json = json;
+        this.pong = message(Map.of("t", "pong"));
+    }
+
+    /** Throws when the text is not JSON or a field has the wrong type. */
+    public ClientMessage parse(String text) {
+        return json.readValue(text, ClientMessage.class);
+    }
+
+    public Batch batch(JsonNode node) {
+        return json.treeToValue(node, Batch.class);
+    }
+
+    public TextMessage hello(String build, boolean reload, long userId, String name, String color) {
+        var user = new LinkedHashMap<String, Object>();
+        user.put("id", userId);
+        user.put("name", name);
+        user.put("color", color);
+        var m = typed("hello");
+        m.put("build", build);
+        m.put("reload", reload);
+        m.put("user", user);
+        return message(m);
+    }
+
+    public TextMessage ack(String op, BatchResult r) {
+        var m = typed("ack");
+        m.put("op", op);
+        m.put("batchId", r.batchId());
+        m.put("rejected", r.rejected());
+        m.put("createdIds", r.createdIds());
+        return message(m);
+    }
+
+    /** {@code op} is set when the error answers a batch. */
+    public TextMessage error(String op, String code, String message) {
+        var m = typed("error");
+        if (op != null) m.put("op", op);
+        m.put("code", code);
+        m.put("message", message);
+        return message(m);
+    }
+
+    public TextMessage items(ListKey key, long by, UUID batchId, List<ItemDto> items, List<Long> deleted) {
+        var m = list("items", key);
+        m.put("by", by);
+        m.put("batchId", batchId);
+        m.put("items", items);
+        m.put("deleted", deleted);
+        return message(m);
+    }
+
+    public TextMessage reload(ListKey key) {
+        return message(list("reload", key));
+    }
+
+    public TextMessage links(List<LinkView> added, List<Long> removed) {
+        var m = typed("links");
+        m.put("added", added);
+        m.put("removed", removed);
+        return message(m);
+    }
+
+    public TextMessage presence(ListKey key, Collection<PresenceUser> users) {
+        var m = list("presence", key);
+        m.put("users", users);
+        return message(m);
+    }
+
+    public TextMessage template(long projectId, ItemType type, int version) {
+        var m = typed("template");
+        m.put("project", projectId);
+        m.put("type", type);
+        m.put("version", version);
+        return message(m);
+    }
+
+    public TextMessage pong() {
+        return pong;
+    }
+
+    private static LinkedHashMap<String, Object> typed(String t) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("t", t);
+        return m;
+    }
+
+    private static LinkedHashMap<String, Object> list(String t, ListKey key) {
+        var m = typed(t);
+        m.put("project", key.projectId());
+        m.put("type", key.type());
+        m.put("parent", key.parentId());
+        return m;
+    }
+
+    /** Built from bytes so the payload length is never re-encoded per socket. */
+    private TextMessage message(Map<String, Object> body) {
+        return new TextMessage(json.writeValueAsBytes(body));
+    }
+}

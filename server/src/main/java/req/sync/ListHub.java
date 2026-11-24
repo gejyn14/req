@@ -1,0 +1,229 @@
+package req.sync;
+
+import jakarta.annotation.PreDestroy;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import req.common.ApiException;
+import req.item.ItemDto;
+import req.item.ItemService;
+import req.item.ItemsChangedEvent;
+import req.link.ItemRef;
+import req.link.LinkView;
+import req.link.LinksChangedEvent;
+import req.meta.ItemType;
+import req.template.TemplateChangedEvent;
+
+/**
+ * The open sockets, the lists each one subscribes to, and the fan-out of committed changes to them.
+ *
+ * <p>A changed item goes to its type's whole list and, for a child, to its parent's child list; a list with more than
+ * {@value #RELOAD_THRESHOLD} changed items in one event gets {@code reload} instead. A link change goes to the lists of
+ * both ends; a template change to every list of its type. Each message is serialized once and the same instance is
+ * queued on every recipient's {@link Outbound}, so the committing thread never waits on a socket. Listeners log their
+ * failures and never throw: an exception from an after-commit listener would surface in the caller of the change.
+ *
+ * <p>Locking: {@code sessions} is always entered before {@code subscribers}, never the other way.
+ */
+@Component
+public class ListHub {
+
+    static final int RELOAD_THRESHOLD = 500;
+    private static final Logger log = LoggerFactory.getLogger(ListHub.class);
+
+    private final SyncMessages messages;
+    private final ItemService items;
+    private final int sendTimeLimitMs;
+    private final int queueLimit;
+    /** Live sockets and the lists each is subscribed to. */
+    private final ConcurrentHashMap<Outbound, Set<ListKey>> sessions = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<ListKey, Set<Outbound>> subscribers = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService sweeper = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().name("ws-sweep").factory());
+
+    public ListHub(SyncMessages messages, ItemService items, @Value("${req.sync.send-time-limit-ms:5000}") int sendTimeLimitMs,
+            @Value("${req.sync.queue-limit:1000}") int queueLimit) {
+        this.messages = messages;
+        this.items = items;
+        this.sendTimeLimitMs = sendTimeLimitMs;
+        this.queueLimit = queueLimit;
+        long period = Math.clamp(sendTimeLimitMs / 4, 25, 1000);
+        sweeper.scheduleWithFixedDelay(this::sweep, period, period, TimeUnit.MILLISECONDS);
+    }
+
+    @PreDestroy
+    void stop() {
+        sweeper.shutdownNow();
+    }
+
+    /** Registers a new socket; {@code onClosed} must end in {@link #remove}. */
+    Outbound open(WebSocketSession ws, long userId, String httpSessionId, Consumer<Outbound> onClosed) {
+        Outbound out = new Outbound(ws, userId, httpSessionId, sendTimeLimitMs, queueLimit, onClosed);
+        sessions.put(out, ConcurrentHashMap.newKeySet());
+        return out;
+    }
+
+    /** Forgets the socket and all its subscriptions. */
+    void remove(Outbound out) {
+        Set<ListKey> keys = sessions.remove(out);
+        if (keys != null) keys.forEach(k -> leave(out, k));
+    }
+
+    /** False when the socket has been closed meanwhile. */
+    boolean subscribe(Outbound out, ListKey key) {
+        return sessions.computeIfPresent(out, (o, keys) -> {
+            keys.add(key);
+            subscribers.compute(key, (k, set) -> {
+                Set<Outbound> s = set == null ? ConcurrentHashMap.newKeySet() : set;
+                s.add(o);
+                return s;
+            });
+            return keys;
+        }) != null;
+    }
+
+    void unsubscribe(Outbound out, ListKey key) {
+        sessions.computeIfPresent(out, (o, keys) -> {
+            keys.remove(key);
+            leave(o, key);
+            return keys;
+        });
+    }
+
+    boolean isSubscribed(Outbound out, ListKey key) {
+        Set<ListKey> keys = sessions.get(out);
+        return keys != null && keys.contains(key);
+    }
+
+    int subscriberCount(ListKey key) {
+        Set<Outbound> s = subscribers.get(key);
+        return s == null ? 0 : s.size();
+    }
+
+    /** Queues the message once on every socket subscribed to any of the lists. */
+    void publish(Collection<ListKey> keys, TextMessage m) {
+        Set<Outbound> targets = new HashSet<>();
+        for (ListKey k : keys) {
+            Set<Outbound> s = subscribers.get(k);
+            if (s != null) targets.addAll(s);
+        }
+        targets.forEach(o -> o.send(m));
+    }
+
+    /** Closes every socket opened under the HTTP session. */
+    void closeHttpSession(String httpSessionId, CloseStatus status) {
+        for (Outbound o : sessions.keySet()) {
+            if (o.httpSessionId().equals(httpSessionId)) o.close(status);
+        }
+    }
+
+    @EventListener
+    public void onItems(ItemsChangedEvent e) {
+        try {
+            Map<ListKey, Changes> byList = new LinkedHashMap<>();
+            for (ItemDto d : e.result().changed()) {
+                for (ListKey k : listsOf(e.projectId(), d)) byList.computeIfAbsent(k, x -> new Changes()).items.add(d);
+            }
+            for (ItemDto d : e.result().deleted()) {
+                for (ListKey k : listsOf(e.projectId(), d)) byList.computeIfAbsent(k, x -> new Changes()).deleted.add(d.id());
+            }
+            byList.forEach((k, c) -> {
+                if (subscriberCount(k) == 0) return;
+                publish(List.of(k), c.items.size() + c.deleted.size() > RELOAD_THRESHOLD ? messages.reload(k)
+                        : messages.items(k, e.userId(), e.result().batchId(), c.items, c.deleted));
+            });
+        } catch (RuntimeException ex) {
+            log.error("Could not broadcast item changes in project {}", e.projectId(), ex);
+        }
+    }
+
+    @EventListener
+    public void onLinks(LinksChangedEvent e) {
+        try {
+            Set<ListKey> keys = new HashSet<>();
+            for (List<LinkView> list : List.of(e.added(), e.removed())) {
+                for (LinkView l : list) {
+                    addLists(keys, e.projectId(), l.from());
+                    addLists(keys, e.projectId(), l.to());
+                }
+            }
+            if (keys.stream().allMatch(k -> subscriberCount(k) == 0)) return;
+            publish(keys, messages.links(e.added(), e.removed().stream().map(LinkView::id).toList()));
+        } catch (RuntimeException ex) {
+            log.error("Could not broadcast link changes in project {}", e.projectId(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onTemplate(TemplateChangedEvent e) {
+        try {
+            List<ListKey> keys = new ArrayList<>();
+            for (ListKey k : subscribers.keySet()) if (k.projectId() == e.projectId() && k.type() == e.type()) keys.add(k);
+            if (!keys.isEmpty()) publish(keys, messages.template(e.projectId(), e.type(), e.version()));
+        } catch (RuntimeException ex) {
+            log.error("Could not broadcast the template change of {} in project {}", e.type(), e.projectId(), ex);
+        }
+    }
+
+    private void leave(Outbound o, ListKey key) {
+        subscribers.computeIfPresent(key, (k, set) -> {
+            set.remove(o);
+            return set.isEmpty() ? null : set;
+        });
+    }
+
+    private void sweep() {
+        try {
+            for (Outbound o : sessions.keySet()) {
+                if (o.stalled()) o.terminate("a send took longer than " + sendTimeLimitMs + "ms");
+            }
+        } catch (RuntimeException e) {
+            log.error("WebSocket sweep failed", e); // a throw would cancel the schedule
+        }
+    }
+
+    private static List<ListKey> listsOf(long projectId, ItemDto d) {
+        ListKey all = new ListKey(projectId, d.type(), null);
+        return d.parentId() == null ? List.of(all) : List.of(all, new ListKey(projectId, d.type(), d.parentId()));
+    }
+
+    /** The end's type list, plus its parent's child list when the end is a child someone watches by parent. */
+    private void addLists(Set<ListKey> keys, long projectId, ItemRef end) {
+        keys.add(new ListKey(projectId, end.type(), null));
+        if (end.type().parent() == null || !watchedByParent(projectId, end.type())) return;
+        try {
+            Long parent = items.get(end.id()).parentId();
+            if (parent != null) keys.add(new ListKey(projectId, end.type(), parent));
+        } catch (ApiException ex) {
+            log.debug("Link end {} is gone: {}", end.id(), ex.getMessage());
+        }
+    }
+
+    private boolean watchedByParent(long projectId, ItemType type) {
+        for (ListKey k : subscribers.keySet()) if (k.projectId() == projectId && k.type() == type && k.parentId() != null) return true;
+        return false;
+    }
+
+    private static final class Changes {
+        final List<ItemDto> items = new ArrayList<>();
+        final List<Long> deleted = new ArrayList<>();
+    }
+}

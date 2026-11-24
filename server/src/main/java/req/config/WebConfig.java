@@ -2,6 +2,7 @@ package req.config;
 
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
@@ -16,8 +17,10 @@ public class WebConfig implements WebMvcConfigurer {
     /** Identifies the running build to clients (WebSocket hello); "dev" when not built by Gradle. */
     public record BuildId(String value) {}
 
+    /** {@code req.build.id}, when set, replaces the Gradle build id (tests pin it). */
     @Bean
-    BuildId buildId(ObjectProvider<BuildProperties> build) {
+    BuildId buildId(ObjectProvider<BuildProperties> build, @Value("${req.build.id:}") String override) {
+        if (!override.isBlank()) return new BuildId(override);
         BuildProperties props = build.getIfAvailable();
         String id = props == null ? null : props.get("id");
         return new BuildId(id == null ? "dev" : id);
