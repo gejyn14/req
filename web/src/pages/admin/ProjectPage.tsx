@@ -23,8 +23,7 @@ export function ProjectPage() {
   const [systemName, setSystemName] = useState('')
 
   const load = useCallback(async () => {
-    if (user?.role !== 'ADMIN') return <Navigate to="/" replace />
-  if (!project) return
+    if (!project) return
     try {
       const [b, s, u] = await Promise.all([
         api.get<BizItem[]>(`/api/admin/projects/${project.id}/biz`),
@@ -34,10 +33,7 @@ export function ProjectPage() {
       setBiz(b)
       setSystems(s)
       setUsers(u)
-      const entries = await Promise.all(
-        u.map(async (x) => [x.id, (await api.get<{ bizIds: number[] }>(`/api/admin/users/${x.id}/biz`)).bizIds] as const),
-      )
-      setAssigned(Object.fromEntries(entries))
+      setAssigned(await api.get<Record<number, number[]>>(`/api/admin/projects/${project.id}/user-biz`))
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다.')
     }

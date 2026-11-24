@@ -8,7 +8,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import req.auth.UserDirectory;
-import req.auth.UserRepository;
 import req.common.ApiException;
 
 @Service
@@ -16,13 +15,11 @@ public class ProjectService {
 
     private final ProjectRepository repo;
     private final UserDirectory directory;
-    private final UserRepository users;
     private final ApplicationEventPublisher events;
 
-    public ProjectService(ProjectRepository repo, UserDirectory directory, UserRepository users,
+    public ProjectService(ProjectRepository repo, UserDirectory directory,
             ApplicationEventPublisher events) {
         this.repo = repo;
-        this.users = users;
         this.directory = directory;
         this.events = events;
     }
@@ -101,9 +98,9 @@ public class ProjectService {
         directory.invalidate(userId);
     }
 
-    public Set<Long> userBizIds(long userId) {
-        if (!repo.userExists(userId)) throw notFound("사용자를 찾을 수 없습니다.");
-        return users.bizIds(userId);
+    public java.util.Map<Long, List<Long>> userBiz(long projectId) {
+        requireProject(projectId);
+        return repo.userBizByProject(projectId);
     }
 
     private void requireProject(long projectId) {

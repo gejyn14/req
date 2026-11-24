@@ -73,9 +73,9 @@ public class ProjectController {
         return service.renameSystem(p, id, body.name());
     }
 
-    @GetMapping("/api/admin/users/{id}/biz")
-    Map<String, Object> userBiz(@PathVariable long id) {
-        return Map.of("bizIds", service.userBizIds(id));
+    @GetMapping("/api/admin/projects/{p}/user-biz")
+    Map<Long, List<Long>> userBiz(@PathVariable long p) {
+        return service.userBiz(p);
     }
 
     @PutMapping("/api/admin/users/{id}/biz")

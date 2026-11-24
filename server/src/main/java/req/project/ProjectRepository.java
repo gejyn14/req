@@ -100,6 +100,19 @@ public class ProjectRepository {
                 .param(bizIds.toArray(Long[]::new)).update();
     }
 
+    /** user id to assigned 업무 ids, for the project's 업무 only. */
+    public java.util.Map<Long, List<Long>> userBizByProject(long projectId) {
+        var out = new java.util.LinkedHashMap<Long, List<Long>>();
+        jdbc.sql("""
+                select ub.user_id, ub.biz_id from user_biz ub join biz b on b.id = ub.biz_id
+                where b.project_id = ? order by ub.user_id, b.sort_key""").param(projectId)
+                .query((rs, n) -> {
+                    out.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(rs.getLong(2));
+                    return null;
+                }).list();
+        return out;
+    }
+
     public boolean userExists(long userId) {
         return jdbc.sql("select count(*) from app_user where id = ?").param(userId).query(Long.class).single() > 0;
     }

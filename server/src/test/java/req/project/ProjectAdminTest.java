@@ -53,6 +53,26 @@ class ProjectAdminTest extends IntegrationTest {
     }
 
     @Test
+    void bulkUserBizReturnsAllAssignments() {
+        TestSession admin = admin();
+        long p = bootstrapId(admin);
+        String code = "U" + uniqueLogin().substring(1, 8);
+        long bizId = admin.post("/api/admin/projects/" + p + "/biz", Map.of("code", code, "name", "a")).json().path("id").asLong();
+        String l1 = uniqueLogin(), l2 = uniqueLogin();
+        createUser(l1, Role.BA);
+        createUser(l2, Role.DEV);
+        long u1 = jdbc.sql("select id from app_user where login = ?").param(l1).query(Long.class).single();
+        long u2 = jdbc.sql("select id from app_user where login = ?").param(l2).query(Long.class).single();
+        assertThat(putBiz(admin, u1, List.of(bizId)).status()).isEqualTo(200);
+        assertThat(putBiz(admin, u2, List.of(bizId)).status()).isEqualTo(200);
+        TestResponse r = admin.get("/api/admin/projects/" + p + "/user-biz");
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.json().path(String.valueOf(u1)).get(0).asLong()).isEqualTo(bizId);
+        assertThat(r.json().path(String.valueOf(u2)).get(0).asLong()).isEqualTo(bizId);
+        assertThat(user(Role.BA).get("/api/admin/projects/" + p + "/user-biz").status()).isEqualTo(403);
+    }
+
+    @Test
     void duplicateBizCodeIsRejected() {
         TestSession admin = admin();
         long p = bootstrapId(admin);
