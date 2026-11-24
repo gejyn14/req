@@ -77,6 +77,13 @@ describe('Grid', () => {
     expect(sink.className).not.toContain('on')
   })
 
+  it('a paste without text/plain (a screenshot) sends nothing', () => {
+    const { store, sink, key } = renderGrid([gridItem(1, { name: 'a' })])
+    key('ArrowRight', { shiftKey: true })
+    fireEvent.paste(sink, { clipboardData: { getData: () => '' } })
+    expect(store.applied).toEqual([])
+  })
+
   it('copy sets text/plain on the event and writes through the platform', () => {
     const write = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue()
     const { sink, key } = renderGrid([gridItem(1, { name: 'a' }), gridItem(2, { name: 'b\tc' })])

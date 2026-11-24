@@ -1,6 +1,7 @@
 import type { FieldEdit, FieldType, ItemDto } from '../api/types'
 import { fieldValue, sameValue } from '../sync/fields'
 import type { ColumnDef } from './columns'
+import { domainOf } from './pastePlan'
 import type { Bounds, Cell, Range } from './selection'
 
 const DAY_MS = 86_400_000
@@ -106,13 +107,30 @@ function span(from: number, to: number): number[] {
   return out
 }
 
+export interface FillOptions {
+  /** Ctrl/Cmd held at release: repeat, never continue a series. */
+  copyOnly: boolean
+  /** What a cell shows (cellText); a sideways fill sends it into a column of another kind. */
+  text?: (item: ItemDto, col: ColumnDef) => string
+}
+
+/** Without a cell context: the stored value as text. */
+function storedText(item: ItemDto, col: ColumnDef): string {
+  const v = fieldValue(item, col.key)
+  return v == null ? '' : Array.isArray(v) ? v.join(', ') : String(v)
+}
+
 /**
  * The fill handle: fills `target`, the cells next to `source` on one side, from it. Each column (each row, for a
  * sideways fill) is filled on its own by {@link nextInSeries}, running away from the source; `copyOnly` (Ctrl/Cmd held
  * at release) always repeats. Read-only cells are skipped, the fill stops at the last row (it never creates rows), and
  * cells that already hold their value are left out. Indices are data-column indices.
+ *
+ * A sideways fill crosses kinds of column. As in a paste, a stored value goes only into a column of its own kind
+ * ({@link domainOf}: an 업무, system or user id, an item ref, a list); any other column gets the series of what the
+ * source cells show, as text for the server to read, so an id never lands as another kind of id.
  */
-export function planFill(source: Range, target: Range, cols: ColumnDef[], rows: ItemDto[], opts: { copyOnly: boolean }): FieldEdit[] {
+export function planFill(source: Range, target: Range, cols: ColumnDef[], rows: ItemDto[], opts: FillOptions): FieldEdit[] {
   const dir = directionOf(source, target)
   if (!dir) return []
   const lastRow = rows.length - 1
@@ -144,9 +162,18 @@ export function planFill(source: Range, target: Range, cols: ColumnDef[], rows: 
   const to = dir === 'right' ? span(target.c1, end) : span(end, target.c1)
   const types = new Set(from.map((c) => seriesType(cols[c])))
   const type = types.size === 1 ? [...types][0] : undefined
+  const domains = new Set(from.map((c) => domainOf(cols[c])))
+  const domain = domains.size === 1 ? [...domains][0] : undefined // undefined: the source mixes kinds
+  const show = opts.text ?? storedText
   for (let r = source.r1; r <= Math.min(source.r2, lastRow); r++) {
-    const next = series(from.map((c) => fieldValue(rows[r], cols[c].key)), type, to.length)
-    to.forEach((c, k) => put(rows[r], cols[c], next[k]))
+    const row = rows[r]
+    const stored = domain === undefined ? [] : series(from.map((c) => fieldValue(row, cols[c].key)), type, to.length)
+    let shown: unknown[] | null = null
+    to.forEach((c, k) => {
+      if (domainOf(cols[c]) === domain) return put(row, cols[c], stored[k])
+      shown ??= series(from.map((s) => show(row, cols[s])), type, to.length)
+      put(row, cols[c], shown[k])
+    })
   }
   return edits
 }

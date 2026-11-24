@@ -53,6 +53,15 @@ describe('GridActions', () => {
     expect(notices).toEqual(['한 번에 10,000칸까지 붙여넣을 수 있습니다'])
   })
 
+  it('a paste with no text (only an image on the clipboard) changes nothing; an Excel blank cell still clears', () => {
+    const { store, actions, view } = setup([gridItem(1, { name: 'a' })], { sel: rows(0, 0, 0, 1) })
+    actions.paste('')
+    expect(store.applied).toEqual([])
+    view.sel = single(0, 1)
+    actions.paste('\r\n')
+    expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: '' }] }])
+  })
+
   it('a paste past the end creates rows and selects what it pasted, created rows included', () => {
     const { store, actions, anchors } = setup([gridItem(1), gridItem(2)], { sel: rows(1, 1, 1, 1) })
     actions.paste('n2\tMG\r\nn3\t\r\nn4\t\r\n')

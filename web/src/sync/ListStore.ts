@@ -71,10 +71,15 @@ export interface ListStoreOptions {
 
 export { fieldValue, withField } from './fields'
 
-/** A batch another store of this list handed to the socket's outbox: shown as pending until it is answered. */
+/**
+ * A batch another store of this list handed to the socket's outbox: shown until it is answered. Its creates are temp
+ * rows here too; restores are not shown (this store has no copy of a deleted row: it comes back with the echo).
+ */
 interface ForeignBatch {
+  creates: { tempId: number; afterId: number | null }[]
   edits: { itemId: number; field: string; value: unknown }[]
   deletes: number[]
+  moves: Move[]
 }
 
 interface PendingBatch {
@@ -144,6 +149,8 @@ export class ListStore {
   /** Temp ids whose create the server refused. */
   private readonly droppedTemps = new Set<number>()
   private foreign = new Map<string, ForeignBatch>()
+  /** The temp rows of outbox creates. */
+  private foreignTemps = new Set<number>()
   private readonly tempListeners = new Set<(temp: number, real: number | null) => void>()
   private readonly settleListeners = new Set<(op: string) => void>()
   private templateVersion = 0
@@ -223,11 +230,12 @@ export class ListStore {
       if (!list) byItem.set(itemId, (list = []))
       list.push([field, local])
     }
+    const moves: Move[] = []
     for (const f of this.foreign.values()) { // older than any batch of this store
       for (const e of f.edits) overlay(e.itemId, e.field, e.value)
       for (const id of f.deletes) hidden.add(id)
+      moves.push(...f.moves)
     }
-    const moves: Move[] = []
     for (const b of this.batches.values()) {
       for (const e of b.edits) overlay(e.itemId, e.field, 'local' in e ? e.local : e.value)
       for (const id of b.deletes) hidden.add(id)
@@ -278,7 +286,9 @@ export class ListStore {
       sentOn: 0,
     }
     // A store that is gone (an edit committed while its grid unmounts): the outbox takes the batch, as on dispose.
-    const known = this.disposed ? (id: number) => !this.droppedTemps.has(id) : (id: number) => this.pendingTemp(id)
+    const known = this.disposed
+      ? (id: number) => !this.droppedTemps.has(id)
+      : (id: number) => this.pendingTemp(id) || this.foreignTemps.has(id)
     this.resolveTemps(pb, known)
     for (const c of b.creates ?? []) {
       const tempId = nextTempId--
@@ -500,15 +510,51 @@ export class ListStore {
     this.readForeign()
   }
 
-  /** The batches of this list still in the socket's outbox, as the store that made them showed them. */
+  /**
+   * The batches of this list still in the socket's outbox, as the store that made them showed them. Their creates
+   * become temp rows (placed again each time, after their anchors as now loaded); rows of creates answered meanwhile
+   * go, as the payload or the echo has them.
+   */
   private readForeign(): void {
-    this.foreign = new Map(this.socket.pendingFor(this.key()).map((e) => [e.op, {
-      edits: (e.batch.edits ?? []).map(({ itemId, field, value }) => {
-        const k = cellKey(itemId, field)
-        return { itemId, field, value: e.locals && k in e.locals ? e.locals[k] : value }
-      }),
-      deletes: [...(e.batch.deletes ?? [])],
-    }]))
+    const id = (x: number) => this.tempToReal.get(x) ?? x
+    const temps = new Set<number>()
+    this.foreign = new Map(this.socket.pendingFor(this.key()).map((e) => {
+      const creates = (e.batch.creates ?? []).map((wire, i) => {
+        const tempId = e.tempIds[i]
+        const afterId = wire.afterId == null ? null : id(wire.afterId)
+        temps.add(tempId)
+        this.addTempRow(tempId, { ...wire, afterId })
+        return { tempId, afterId }
+      })
+      return [e.op, {
+        creates,
+        edits: (e.batch.edits ?? []).map(({ itemId, field, value }) => {
+          const k = cellKey(itemId, field)
+          return { itemId: id(itemId), field, value: e.locals && k in e.locals ? e.locals[k] : value }
+        }),
+        deletes: (e.batch.deletes ?? []).map(id),
+        moves: (e.batch.moves ?? []).map((m) => ({ itemId: id(m.itemId), afterId: m.afterId === null ? null : id(m.afterId) })),
+      }]
+    }))
+    for (const t of this.foreignTemps) if (!temps.has(t)) this.removeItem(t)
+    this.foreignTemps = temps
+  }
+
+  /**
+   * An outbox batch of this list was answered: its rows take their real ids as this store's own do (the echo came
+   * first, so the real row is usually here already and the temp row just goes), or go with a refusal.
+   */
+  private foreignAnswered(op: string, createdIds: (number | null)[]): void {
+    const f = this.foreign.get(op)!
+    this.foreign.delete(op)
+    f.creates.forEach((c, i) => {
+      const real = createdIds[i]
+      this.foreignTemps.delete(c.tempId)
+      if (real === null || real === undefined) this.dropTemp(c.tempId, c.afterId)
+      else this.mapTemp(c.tempId, real)
+    })
+    this.readForeign() // the socket has already moved later entries onto the real ids
+    this.flush() // this store's batches that waited for those rows
   }
 
   // ---- server messages
@@ -565,10 +611,12 @@ export class ListStore {
         this.templateVersion = m.version
         break
       case 'ack':
-        if (!this.foreign.delete(m.op)) this.ackBatch(m)
+        if (this.foreign.has(m.op)) this.foreignAnswered(m.op, m.createdIds ?? [])
+        else this.ackBatch(m)
         break
       case 'error':
-        if (!(m.op && this.foreign.delete(m.op))) this.failBatch(m)
+        if (m.op && this.foreign.has(m.op)) this.foreignAnswered(m.op, [])
+        else this.failBatch(m)
         break
     }
   }

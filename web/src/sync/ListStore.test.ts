@@ -609,6 +609,84 @@ describe('ListStore', () => {
     expect(s.pending.size).toBe(0)
   })
 
+  it('a new store shows rows created offline that are still in the outbox, and each becomes one real row', async () => {
+    vi.useFakeTimers()
+    const first = await setup([item({ id: 1 }), item({ id: 2 })])
+    first.socket.drop()
+    const create = first.store.applyBatch({ creates: [{ afterId: 1, values: { name: '새' } }] })
+    const [temp] = first.store.tempIdsOf(create)
+    const edit = first.store.applyBatch({ edits: [{ itemId: temp, field: 'code', value: 'S-9' }] })
+    first.store.dispose() // the user left the list while offline
+
+    const second = new ListStore({ project: P, type: 'SCREEN', socket: first.socket, api: first.api })
+    const loading = second.load()
+    await vi.advanceTimersByTimeAsync(3000) // REST alone while the socket is down
+    await loading
+    const rows = () => second.getSnapshot().items.map((i) => [i.id, i.name, i.code])
+    expect(rows()).toEqual([[1, '화면 1', 'SCR-1'], [temp, '새', 'S-9'], [2, '화면 2', 'SCR-2']])
+
+    first.socket.reopen() // the store syncs again; the socket's outbox sends the create
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rows()).toEqual([[1, '화면 1', 'SCR-1'], [temp, '새', 'S-9'], [2, '화면 2', 'SCR-2']])
+    // Echo first, then the ack. The real SyncSocket rewrites the held edit to the real id; this fake leaves it on the temp id.
+    first.socket.emit(itemsMsg([item({ id: 50, name: '새', code: 'SCR-50', sortKey: 'a1m' })]))
+    first.socket.emit(ack(create, { createdIds: [50] }))
+    expect(rows()).toEqual([[1, '화면 1', 'SCR-1'], [50, '새', 'S-9'], [2, '화면 2', 'SCR-2']])
+    expect([...second.getSnapshot().pending.keys()]).toEqual(['50|code'])
+
+    first.socket.emit(itemsMsg([item({ id: 50, name: '새', code: 'S-9', sortKey: 'a1m', version: 2 })]))
+    first.socket.emit(ack(edit))
+    expect(rows()).toEqual([[1, '화면 1', 'SCR-1'], [50, '새', 'S-9'], [2, '화면 2', 'SCR-2']])
+    expect(second.getSnapshot().pending.size).toBe(0)
+  })
+
+  it('an edit made in the new store on an outbox row waits for its real id instead of being dropped', async () => {
+    const first = await setup([item({ id: 1 })])
+    first.socket.drop()
+    const create = first.store.applyBatch({ creates: [{ values: { name: '새' } }] })
+    const [temp] = first.store.tempIdsOf(create)
+    first.store.dispose()
+    first.socket.reopen()
+    const second = new ListStore({ project: P, type: 'SCREEN', socket: first.socket, api: first.api })
+    await second.load()
+    first.socket.sent = []
+    const mine = second.applyBatch({ edits: [{ itemId: temp, field: 'name', value: '고침' }] })
+    expect(second.getSnapshot().byId.get(temp)?.name).toBe('고침')
+    expect(first.socket.batches()).toEqual([])
+    first.socket.emit(itemsMsg([item({ id: 50, name: '새', sortKey: 'b' })]))
+    first.socket.emit(ack(create, { createdIds: [50] }))
+    expect(first.socket.batches()).toEqual([{ t: 'batch', op: mine, project: P, batch: { edits: [{ itemId: 50, field: 'name', value: '고침' }] } }])
+    expect(second.getSnapshot().items.map((i) => [i.id, i.name])).toEqual([[1, '화면 1'], [50, '고침']])
+  })
+
+  it('a refused outbox create takes its row away in the new store', async () => {
+    const first = await setup([item({ id: 1 })])
+    first.socket.drop()
+    const create = first.store.applyBatch({ creates: [{ values: { name: '새' } }] })
+    first.store.dispose()
+    first.socket.reopen()
+    const second = new ListStore({ project: P, type: 'SCREEN', socket: first.socket, api: first.api })
+    await second.load()
+    expect(second.getSnapshot().items).toHaveLength(2)
+    first.socket.emit({ t: 'error', op: create, code: 'FORBIDDEN', message: '권한이 없습니다.' })
+    expect(second.getSnapshot().items.map((i) => i.id)).toEqual([1])
+  })
+
+  it('a new store shows a move still in the outbox in the order', async () => {
+    const first = await setup([item({ id: 1 }), item({ id: 2 }), item({ id: 3 })])
+    first.socket.drop()
+    const op = first.store.applyBatch({ moves: [{ itemId: 3, afterId: null }] })
+    first.store.dispose()
+    first.socket.reopen()
+    const second = new ListStore({ project: P, type: 'SCREEN', socket: first.socket, api: first.api })
+    await second.load()
+    const ids = () => second.getSnapshot().items.map((i) => i.id)
+    expect(ids()).toEqual([3, 1, 2])
+    first.socket.emit(itemsMsg([item({ id: 3, sortKey: 'a0', version: 2 })]))
+    first.socket.emit(ack(op))
+    expect(ids()).toEqual([3, 1, 2])
+  })
+
   it('outbox edits answered while the new store loads are not shown over the payload', async () => {
     const first = await setup([item({ id: 1, name: 'a' })])
     const op = first.store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }] })

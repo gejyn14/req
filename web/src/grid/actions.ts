@@ -153,8 +153,12 @@ export class GridActions {
     return out
   }
 
-  /** Excel text into the selection (see planPaste); cells that would not change are left out. */
+  /**
+   * Excel text into the selection (see planPaste); cells that would not change are left out. No text at all (only an
+   * image on the clipboard) pastes nothing: an Excel blank cell arrives as a line break, not as ''.
+   */
   paste(text: string): void {
+    if (text === '') return
     const { rows, cols, ctx, sel } = this.d.view()
     const list = this.d.list()
     const clip = parseTsv(text)
@@ -199,8 +203,8 @@ export class GridActions {
 
   /** The fill handle: `target` from `source` (see planFill), then the two selected together. */
   fill(source: Range, target: Range, copyOnly: boolean, select = true): void {
-    const { rows, cols } = this.d.view()
-    const edits = planFill(source, target, cols, rows, { copyOnly })
+    const { rows, cols, ctx } = this.d.view()
+    const edits = planFill(source, target, cols, rows, { copyOnly, text: (item, col) => cellText(col, item, ctx) })
     if (edits.length > MAX_CELLS) {
       this.d.notify(TOO_MANY)
       return

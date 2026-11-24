@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ItemDto } from '../api/types'
+import { fieldValue } from '../sync/fields'
 import type { ColumnDef } from './columns'
 import { autoFillEnd, fillTarget, nextInSeries, planFill } from './fillPlan'
 
@@ -98,6 +99,43 @@ describe('planFill', () => {
   it('fills right across a row, skipping read-only cells', () => {
     const edits = planFill({ r1: 0, r2: 0, c1: 0, c2: 0 }, { r1: 0, r2: 0, c1: 1, c2: 3 }, COLS, [item(1, { code: 'X7' })], { copyOnly: false })
     expect(edits).toEqual([{ itemId: 1, field: 'name', value: 'X8' }, { itemId: 1, field: 'fields.count', value: 'X10' }])
+  })
+
+  describe('sideways across kinds of column', () => {
+    // 0 업무, 1 현행 시스템, 2 구분 (read-only), 3 담당자, 4 a, 5 b, 6 c (NUMBER), 7 검토자 (USER)
+    const SIDE = [
+      col('biz', { fieldType: 'SELECT' }), col('system'), col('originLabel', { readOnly: true }), col('owner', { fieldType: 'USER' }),
+      col('fields.a', { fieldType: 'NUMBER' }), col('fields.b', { fieldType: 'NUMBER' }), col('fields.c', { fieldType: 'NUMBER' }),
+      col('fields.reviewer', { fieldType: 'USER' }),
+    ]
+    const NAMES: Record<string, Record<number, string>> = { biz: { 3: '증거금' }, system: { 2: 'WINGS+' }, owner: { 5: '김민준' }, 'fields.reviewer': { 5: '김민준' } }
+    const shown = (it: ItemDto, c: ColumnDef) => {
+      const v = fieldValue(it, c.key)
+      return v == null ? '' : NAMES[c.key]?.[v as number] ?? String(v)
+    }
+    const right = (c1: number, c2: number, t2: number, row: ItemDto) =>
+      planFill({ r1: 0, r2: 0, c1, c2 }, { r1: 0, r2: 0, c1: c2 + 1, c2: t2 }, SIDE, [row], { copyOnly: false, text: shown })
+
+    it('업무 into 현행 시스템 sends the 업무 as shown, never its id as a system id', () => {
+      expect(right(0, 0, 1, item(1, { bizId: 3 }))).toEqual([{ itemId: 1, field: 'system', value: '증거금' }])
+    })
+
+    it('현행 시스템 across 구분 into 담당자 sends the system name, never its id as a user id', () => {
+      expect(right(1, 1, 3, item(1, { systemId: 2 }))).toEqual([{ itemId: 1, field: 'owner', value: 'WINGS+' }])
+    })
+
+    it('a number run counts on in number columns and reaches an id column only as text', () => {
+      expect(right(4, 5, 7, item(1, { fields: { a: 1, b: 2 } }))).toEqual([
+        { itemId: 1, field: 'fields.c', value: 3 }, { itemId: 1, field: 'fields.reviewer', value: '4' },
+      ])
+    })
+
+    it('ids keep their stored form into a column of the same kind', () => {
+      expect(right(3, 3, 7, item(1, { ownerId: 5 }))).toEqual([
+        { itemId: 1, field: 'fields.a', value: '김민준' }, { itemId: 1, field: 'fields.b', value: '김민준' },
+        { itemId: 1, field: 'fields.c', value: '김민준' }, { itemId: 1, field: 'fields.reviewer', value: 5 },
+      ])
+    })
   })
 
   it('leaves cells that already hold the value out', () => {
