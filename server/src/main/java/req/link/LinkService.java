@@ -1,0 +1,204 @@
+package req.link;
+
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import req.auth.UserPrincipal;
+import req.common.ApiException;
+import req.link.LinkRepository.Endpoint;
+import req.link.LinkRepository.LinkRow;
+import req.meta.ItemType;
+import req.meta.LinkType;
+import req.project.Permissions;
+
+/**
+ * Typed links between items. Every change runs in one transaction that first locks both endpoint items ({@code select ...
+ * for update}, ascending id), so two writers of the same item serialize and the cardinality check cannot be raced. A
+ * change writes one history row on each endpoint (field {@code link.<TYPE>}) under one batch id, and publishes a
+ * {@link LinksChangedEvent} after commit. Link changes do not bump the endpoints' item version: they change no item field.
+ */
+@Service
+public class LinkService {
+
+    private static final Set<String> CRUD_CHARS = Set.of("C", "R", "U", "D");
+    private static final Set<String> CARDINALITIES = Set.of("1:1", "1:N", "N:M");
+    private static final int MAX_LABEL = 100;
+
+    private final LinkRepository repo;
+    private final Permissions permissions;
+    private final ApplicationEventPublisher events;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+
+    public LinkService(LinkRepository repo, Permissions permissions, ApplicationEventPublisher events, Clock clock,
+            PlatformTransactionManager txManager) {
+        this.repo = repo;
+        this.permissions = permissions;
+        this.events = events;
+        this.clock = clock;
+        this.tx = new TransactionTemplate(txManager);
+    }
+
+    /** The caller must be able to edit either endpoint. */
+    public LinkView add(UserPrincipal u, LinkType type, long fromId, long toId, Map<String, Object> attrs) {
+        if (type == null) throw invalid("INVALID_REQUEST", "연결 종류가 필요합니다.");
+        if (fromId == toId) throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH", "자기 자신과는 연결할 수 없습니다.");
+        return tx.execute(status -> {
+            Map<Long, Endpoint> ends = lock(fromId, toId);
+            Endpoint from = ends.get(fromId), to = ends.get(toId);
+            if (from == null || to == null || from.deleted() || to.deleted()) throw notFound();
+            if (from.projectId() != to.projectId()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH", "다른 프로젝트의 항목과는 연결할 수 없습니다.");
+            }
+            requireEdit(u, from, to);
+            if (!type.allows(from.type(), to.type())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH",
+                        from.type().label() + "에서 " + to.type().label() + "(으)로는 '" + type.forwardLabel() + "' 연결을 만들 수 없습니다.");
+            }
+            Map<String, Object> clean = validate(type, from.type(), to.type(), attrs);
+            Integer max = type.maxIncomingPerTarget();
+            if (max != null && repo.countIncoming(type, toId) >= max) {
+                throw new ApiException(HttpStatus.CONFLICT, "CARDINALITY", to.type().label() + "에는 '" + type.reverseLabel()
+                        + "' 연결을 " + max + "개까지만 둘 수 있습니다.");
+            }
+            if (type.lateral() && repo.exists(type, toId, fromId)) throw duplicate();
+            long id = repo.insert(from.projectId(), type, fromId, toId, clean, u.id(), clock.instant()).orElseThrow(LinkService::duplicate);
+            repo.insertHistory(UUID.randomUUID(), u.id(), clock.instant(), type, from, to, true);
+            LinkView view = repo.view(id).orElseThrow();
+            publishAfterCommit(new LinksChangedEvent(from.projectId(), List.of(view), List.of()));
+            return view;
+        });
+    }
+
+    public void remove(UserPrincipal u, long linkId) {
+        tx.executeWithoutResult(status -> {
+            LinkRow first = repo.find(linkId).orElseThrow(LinkService::notFound);
+            Map<Long, Endpoint> ends = lock(first.fromId(), first.toId());
+            LinkView view = repo.view(linkId).orElseThrow(LinkService::notFound); // gone meanwhile
+            Endpoint from = ends.get(first.fromId()), to = ends.get(first.toId());
+            requireEdit(u, from, to);
+            repo.delete(linkId);
+            repo.insertHistory(UUID.randomUUID(), u.id(), clock.instant(), first.type(), from, to, false);
+            publishAfterCommit(new LinksChangedEvent(first.projectId(), List.of(), List.of(view)));
+        });
+    }
+
+    /** Replaces the link's attributes. */
+    public LinkView updateAttrs(UserPrincipal u, long linkId, Map<String, Object> attrs) {
+        return tx.execute(status -> {
+            LinkRow first = repo.find(linkId).orElseThrow(LinkService::notFound);
+            Map<Long, Endpoint> ends = lock(first.fromId(), first.toId());
+            if (repo.find(linkId).isEmpty()) throw notFound();
+            Endpoint from = ends.get(first.fromId()), to = ends.get(first.toId());
+            requireEdit(u, from, to);
+            repo.setAttrs(linkId, validate(first.type(), from.type(), to.type(), attrs));
+            LinkView view = repo.view(linkId).orElseThrow();
+            publishAfterCommit(new LinksChangedEvent(first.projectId(), List.of(view), List.of()));
+            return view;
+        });
+    }
+
+    /** Every link touching the item whose ends are both live. 404 when there is no such item. */
+    public List<LinkView> forItem(long itemId) {
+        if (repo.liveRef(itemId).isEmpty()) throw notFound();
+        return repo.forItem(itemId);
+    }
+
+    /** Links where either end is a live item of {@code type} and both ends are live. */
+    public List<LinkView> forList(long projectId, ItemType type) {
+        return repo.forList(projectId, type);
+    }
+
+    private Map<Long, Endpoint> lock(long a, long b) {
+        Map<Long, Endpoint> out = new LinkedHashMap<>();
+        for (Endpoint e : repo.lockItems(new TreeSet<>(List.of(a, b)))) out.put(e.id(), e);
+        return out;
+    }
+
+    private void requireEdit(UserPrincipal u, Endpoint from, Endpoint to) {
+        if (!permissions.canEdit(u, from.type(), from.bizId(), from.createdBy()) && !permissions.canEdit(u, to.type(), to.bizId(), to.createdBy())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다.");
+        }
+    }
+
+    /** Checks the attribute keys and values for the link type and pair, and returns them normalized. */
+    private static Map<String, Object> validate(LinkType type, ItemType from, ItemType to, Map<String, Object> attrs) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (attrs == null) return out;
+        for (var e : attrs.entrySet()) {
+            String key = e.getKey();
+            Object v = e.getValue();
+            if (v == null) continue;
+            if (!type.attrKeys().contains(key)) throw invalidAttr("이 연결에는 '" + key + "' 속성을 쓸 수 없습니다.");
+            switch (key) {
+                case "crud" -> {
+                    if (type != LinkType.USES || from != ItemType.PROGRAM || to != ItemType.TABLE) {
+                        throw invalidAttr("CRUD는 프로그램에서 테이블로의 연결에만 쓸 수 있습니다.");
+                    }
+                    out.put(key, crud(v));
+                }
+                case "cardinality" -> {
+                    if (!(v instanceof String s) || !CARDINALITIES.contains(s)) throw invalidAttr("관계 차수는 1:1, 1:N, N:M 중 하나여야 합니다.");
+                    out.put(key, s);
+                }
+                case "label" -> {
+                    if (!(v instanceof String s) || s.length() > MAX_LABEL) throw invalidAttr("관계 이름은 " + MAX_LABEL + "자까지 쓸 수 있습니다.");
+                    out.put(key, s);
+                }
+                default -> throw invalidAttr("알 수 없는 속성입니다: " + key);
+            }
+        }
+        return out;
+    }
+
+    /** C, R, U and D in that order, each once. */
+    private static String crud(Object v) {
+        if (!(v instanceof String s) || s.isEmpty()) throw invalidAttr("CRUD는 C, R, U, D 중 하나 이상이어야 합니다.");
+        var seen = new java.util.HashSet<String>();
+        for (char c : s.toUpperCase().toCharArray()) {
+            String x = String.valueOf(c);
+            if (!CRUD_CHARS.contains(x)) throw invalidAttr("CRUD는 C, R, U, D 중 하나 이상이어야 합니다.");
+            seen.add(x);
+        }
+        var sb = new StringBuilder();
+        for (String x : List.of("C", "R", "U", "D")) if (seen.contains(x)) sb.append(x);
+        return sb.toString();
+    }
+
+    private void publishAfterCommit(LinksChangedEvent e) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                events.publishEvent(e);
+            }
+        });
+    }
+
+    private static ApiException invalid(String code, String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, code, message);
+    }
+
+    private static ApiException invalidAttr(String message) {
+        return invalid("INVALID_ATTR", message);
+    }
+
+    private static ApiException duplicate() {
+        return new ApiException(HttpStatus.CONFLICT, "DUPLICATE_LINK", "이미 연결되어 있습니다.");
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "항목을 찾을 수 없습니다.");
+    }
+}

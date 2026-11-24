@@ -351,7 +351,8 @@ public class ItemRepository {
     }
 
     Optional<HistoryEntry> lastHistoryAtOrBefore(long itemId, Instant at) {
-        return jdbc.sql("select " + HISTORY_COLS + HISTORY_FROM + "where h.item_id = ? and h.changed_at <= ? order by h.id desc limit 1")
+        return jdbc.sql("select " + HISTORY_COLS + HISTORY_FROM + "where h.item_id = ? and h.changed_at <= ? "
+                + "and (h.field is null or (h.field not like 'link.%' and h.field <> 'attachments')) order by h.id desc limit 1")
                 .param(itemId).param(utc(at)).query(this::entry).optional();
     }
 

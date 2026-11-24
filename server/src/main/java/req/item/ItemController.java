@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import req.auth.UserPrincipal;
+import req.link.LinkService;
 import req.meta.ItemType;
 import req.template.TemplateService;
 
@@ -23,11 +24,13 @@ public class ItemController {
     private final ItemService items;
     private final HistoryService history;
     private final TemplateService templates;
+    private final LinkService links;
 
-    public ItemController(ItemService items, HistoryService history, TemplateService templates) {
+    public ItemController(ItemService items, HistoryService history, TemplateService templates, LinkService links) {
         this.items = items;
         this.history = history;
         this.templates = templates;
+        this.links = links;
     }
 
     /** {@code deleted=true} gives the 휴지통: only the soft-deleted items of the type. */
@@ -36,7 +39,7 @@ public class ItemController {
             @RequestParam(defaultValue = "false") boolean deleted) {
         int version = templates.resolve(p, type, null).version();
         List<ItemDto> list = deleted ? items.listDeleted(p, type, parent) : items.list(p, type, parent);
-        return new ListPayload(version, list, List.of(), Map.of(), Map.of());
+        return new ListPayload(version, list, deleted ? List.of() : links.forList(p, type), Map.of(), Map.of());
     }
 
     @GetMapping("/api/items/{id}")

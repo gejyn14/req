@@ -1,0 +1,278 @@
+package req.link;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+import req.auth.Role;
+import req.common.ApiException;
+import req.item.HistoryEntry;
+import req.item.HistoryService;
+import req.item.ItemDto;
+import req.meta.ItemType;
+import req.meta.LinkType;
+import req.support.TestResponse;
+import req.support.TestSession;
+
+@org.springframework.context.annotation.Import(LinkServiceTest.Recorder.class)
+class LinkServiceTest extends LinkTestSupport {
+
+    @Autowired HistoryService history;
+    @Autowired Recorder recorder;
+
+    @Component
+    static class Recorder {
+        final List<LinksChangedEvent> events = new ArrayList<>();
+
+        @EventListener
+        void on(LinksChangedEvent e) {
+            synchronized (events) {
+                events.add(e);
+            }
+        }
+
+        List<LinksChangedEvent> of(long projectId) {
+            synchronized (events) {
+                return events.stream().filter(e -> e.projectId() == projectId).toList();
+            }
+        }
+    }
+
+    @BeforeEach
+    void init() {
+        setUpProject();
+    }
+
+    private ApiException failure(Runnable r) {
+        try {
+            r.run();
+        } catch (ApiException e) {
+            return e;
+        }
+        throw new AssertionError("expected ApiException");
+    }
+
+    private void expect(Runnable r, int status, String code) {
+        ApiException e = failure(r);
+        assertThat(e.status().value()).isEqualTo(status);
+        assertThat(e.code()).isEqualTo(code);
+    }
+
+    @Test
+    void rulesEnforced() {
+        long ba = item(ItemType.BA_REQ), biz = item(ItemType.BIZ_REQ), scr = item(ItemType.SCREEN), tbl = item(ItemType.TABLE);
+        long pgm = item(ItemType.PROGRAM), pgm2 = item(ItemType.PROGRAM);
+        expect(() -> links.add(admin, LinkType.REFINES, ba, biz, Map.of()), 400, "LINK_TYPE_MISMATCH");
+        expect(() -> links.add(admin, LinkType.USES, scr, tbl, Map.of()), 400, "LINK_TYPE_MISMATCH");
+        expect(() -> links.add(admin, LinkType.USES, pgm, pgm, Map.of()), 400, "LINK_TYPE_MISMATCH");
+        expect(() -> links.add(admin, LinkType.USES, pgm, tbl, Map.of("crud", "CRX")), 400, "INVALID_ATTR");
+        expect(() -> links.add(admin, LinkType.USES, pgm, tbl, Map.of("crud", "")), 400, "INVALID_ATTR");
+        expect(() -> links.add(admin, LinkType.USES, pgm, tbl, Map.of("other", "x")), 400, "INVALID_ATTR");
+        // crud only on PROGRAM -> TABLE
+        expect(() -> links.add(admin, LinkType.USES, pgm, pgm2, Map.of("crud", "R")), 400, "INVALID_ATTR");
+        expect(() -> links.add(admin, LinkType.USES, scr, pgm, Map.of("crud", "R")), 400, "INVALID_ATTR");
+        // normalised
+        LinkView v = links.add(admin, LinkType.USES, pgm, tbl, Map.of("crud", "rc"));
+        assertThat(v.attrs()).containsEntry("crud", "CR");
+        assertThat(v.from().id()).isEqualTo(pgm);
+        assertThat(v.to().type()).isEqualTo(ItemType.TABLE);
+        // duplicates
+        expect(() -> links.add(admin, LinkType.USES, pgm, tbl, Map.of()), 409, "DUPLICATE_LINK");
+        // ERD attrs
+        long e1 = item(ItemType.ENTITY), e2 = item(ItemType.ENTITY);
+        expect(() -> links.add(admin, LinkType.ERD_REL, e1, e2, Map.of("cardinality", "2:2")), 400, "INVALID_ATTR");
+        expect(() -> links.add(admin, LinkType.ERD_REL, e1, e2, Map.of("label", "x".repeat(101))), 400, "INVALID_ATTR");
+        LinkView rel = links.add(admin, LinkType.ERD_REL, e1, e2, Map.of("cardinality", "1:N", "label", "소유"));
+        assertThat(rel.attrs()).containsEntry("cardinality", "1:N").containsEntry("label", "소유");
+        expect(() -> links.add(admin, LinkType.ERD_REL, e2, e1, Map.of()), 409, "DUPLICATE_LINK");
+        // attrs only on their type
+        expect(() -> links.add(admin, LinkType.REFINES, biz, ba, Map.of("label", "x")), 400, "INVALID_ATTR");
+        // missing, deleted and cross-project endpoints
+        expect(() -> links.add(admin, LinkType.REFINES, biz, 999_999_999L, Map.of()), 404, "NOT_FOUND");
+        long gone = item(ItemType.BA_REQ);
+        delete(gone);
+        expect(() -> links.add(admin, LinkType.REFINES, biz, gone, Map.of()), 404, "NOT_FOUND");
+        long otherProject = projects.createProject("L" + java.util.UUID.randomUUID().toString().substring(0, 8), "다른", null);
+        long foreign = item(otherProject, ItemType.BA_REQ);
+        expect(() -> links.add(admin, LinkType.REFINES, biz, foreign, Map.of()), 400, "LINK_TYPE_MISMATCH");
+    }
+
+    @Test
+    void goalCardinality() {
+        long g1 = item(ItemType.GOAL), g2 = item(ItemType.GOAL), biz = item(ItemType.BIZ_REQ);
+        links.add(admin, LinkType.GOAL_REQ, g1, biz, Map.of());
+        expect(() -> links.add(admin, LinkType.GOAL_REQ, g2, biz, Map.of()), 409, "CARDINALITY");
+    }
+
+    @Test
+    void concurrentGoalAddsLeaveOneLink() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            long biz = item(ItemType.BIZ_REQ);
+            long[] goals = {item(ItemType.GOAL), item(ItemType.GOAL)};
+            CountDownLatch start = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            try {
+                List<Future<String>> runs = new ArrayList<>();
+                for (long g : goals) {
+                    runs.add(pool.submit(() -> {
+                        start.await();
+                        try {
+                            links.add(admin, LinkType.GOAL_REQ, g, biz, Map.of());
+                            return "OK";
+                        } catch (ApiException e) {
+                            return e.code();
+                        }
+                    }));
+                }
+                start.countDown();
+                List<String> out = new ArrayList<>();
+                for (Future<String> f : runs) out.add(f.get(30, TimeUnit.SECONDS));
+                assertThat(out).containsExactlyInAnyOrder("OK", "CARDINALITY");
+            } finally {
+                pool.shutdownNow();
+            }
+            assertThat(jdbc.sql("select count(*) from link where link_type = 'GOAL_REQ' and to_id = ?").param(biz).query(Long.class).single())
+                    .isEqualTo(1L);
+        }
+    }
+
+    @Test
+    void historyOnBothEnds() {
+        long ba = item(ItemType.BA_REQ), scr = item(ItemType.SCREEN);
+        ItemDto before = items.get(scr);
+        LinkView v = links.add(admin, LinkType.REQ_ITEM, ba, scr, Map.of());
+        for (long id : new long[] {ba, scr}) {
+            HistoryEntry h = history.list(id).stream().filter(x -> "link.REQ_ITEM".equals(x.field())).findFirst().orElseThrow();
+            assertThat(h.op()).isEqualTo("UPDATE");
+            assertThat(h.oldValue()).isNull();
+            long other = id == ba ? scr : ba;
+            assertThat(h.newValue()).isEqualTo(Map.of("id", (int) other, "code", items.get(other).code()));
+        }
+        // links do not change item fields or version
+        assertThat(items.get(scr).version()).isEqualTo(before.version());
+        var rows = jdbc.sql("select distinct batch_id from item_history where field = 'link.REQ_ITEM' and item_id in (?, ?)")
+                .param(ba).param(scr).query(java.util.UUID.class).list();
+        assertThat(rows).hasSize(1);
+
+        links.remove(admin, v.id());
+        HistoryEntry removed = history.list(scr).stream().filter(x -> "link.REQ_ITEM".equals(x.field())).reduce((a, b) -> b).orElseThrow();
+        assertThat(removed.newValue()).isNull();
+        assertThat(removed.oldValue()).isEqualTo(Map.of("id", (int) ba, "code", items.get(ba).code()));
+        assertThat(links.forItem(scr)).isEmpty();
+    }
+
+    @Test
+    void asOfWorksAcrossALinkAdd() {
+        long scr = item(ItemType.SCREEN), ba = item(ItemType.BA_REQ);
+        Instant t0 = clock.instant();
+        clock.advance(Duration.ofSeconds(10));
+        items.apply(admin, project, new req.item.Batch(List.of(), List.of(new req.item.FieldEdit(scr, "name", "새이름")), List.of(), List.of(),
+                List.of()));
+        clock.advance(Duration.ofSeconds(10));
+        Instant tMid = clock.instant();
+        clock.advance(Duration.ofSeconds(10));
+        links.add(admin, LinkType.REQ_ITEM, ba, scr, Map.of());
+        ItemDto cur = items.get(scr);
+        ItemDto atMid = history.asOf(scr, tMid);
+        assertThat(atMid.name()).isEqualTo("새이름");
+        assertThat(atMid.version()).isEqualTo(cur.version());
+        assertThat(atMid.updatedAt()).isEqualTo(cur.updatedAt());
+        ItemDto atStart = history.asOf(scr, t0.plusMillis(1));
+        assertThat(atStart.name()).isEqualTo("n");
+        assertThat(atStart.version()).isEqualTo(1);
+        assertThat(history.asOf(scr, clock.instant())).isEqualTo(cur);
+    }
+
+    @Test
+    void deletedEndpointHiddenFromList() {
+        long scr = item(ItemType.SCREEN), pgm = item(ItemType.PROGRAM);
+        LinkView v = links.add(admin, LinkType.USES, scr, pgm, Map.of());
+        assertThat(links.forList(project, ItemType.SCREEN)).extracting(LinkView::id).containsExactly(v.id());
+        assertThat(links.forList(project, ItemType.PROGRAM)).extracting(LinkView::id).containsExactly(v.id());
+        assertThat(links.forList(project, ItemType.TABLE)).isEmpty();
+        delete(pgm);
+        assertThat(links.forList(project, ItemType.SCREEN)).isEmpty();
+        assertThat(links.forItem(scr)).isEmpty();
+        restore(pgm);
+        assertThat(links.forList(project, ItemType.SCREEN)).extracting(LinkView::id).containsExactly(v.id());
+        assertThat(links.forItem(pgm)).extracting(LinkView::id).containsExactly(v.id());
+    }
+
+    @Test
+    void listPayloadIncludesLinks() {
+        long scr = item(ItemType.SCREEN), pgm = item(ItemType.PROGRAM), ba = item(ItemType.BA_REQ);
+        LinkView uses = links.add(admin, LinkType.USES, scr, pgm, Map.of());
+        LinkView reqItem = links.add(admin, LinkType.REQ_ITEM, ba, scr, Map.of());
+        TestResponse r = admin().get("/api/projects/" + project + "/items?type=SCREEN");
+        assertThat(r.status()).isEqualTo(200);
+        var ids = new ArrayList<Long>();
+        r.json().path("links").forEach(n -> ids.add(n.path("id").asLong()));
+        assertThat(ids).containsExactlyInAnyOrder(uses.id(), reqItem.id());
+        assertThat(r.json().path("links").get(0).path("from").path("code").asString()).isNotEmpty();
+    }
+
+    @Test
+    void restApiAndPermissions() {
+        long ba = item(ItemType.BA_REQ), scr = item(ItemType.SCREEN);
+        TestSession admin = admin();
+        TestResponse created = admin.post("/api/links", Map.of("type", "REQ_ITEM", "fromId", ba, "toId", scr));
+        assertThat(created.status()).isEqualTo(200);
+        long id = created.json().path("id").asLong();
+        assertThat(admin.post("/api/links", Map.of("type", "REQ_ITEM", "fromId", ba, "toId", scr)).status()).isEqualTo(409);
+        assertThat(admin.post("/api/links", Map.of("type", "BOGUS", "fromId", ba, "toId", scr)).status()).isEqualTo(400);
+
+        TestSession viewer = user(Role.VIEWER);
+        assertThat(viewer.get("/api/items/" + scr + "/links").json().size()).isEqualTo(1);
+        assertThat(viewer.get("/api/items/" + scr + "/trace").status()).isEqualTo(200);
+        assertThat(viewer.post("/api/links", Map.of("type", "TESTS", "fromId", scr, "toId", item(ItemType.UNIT_TEST))).status())
+                .isEqualTo(403);
+        assertThat(viewer.delete("/api/links/" + id, null).status()).isEqualTo(403);
+        assertThat(viewer.patch("/api/links/" + id, Map.of("attrs", Map.of())).status()).isEqualTo(403);
+
+        long pgm = item(ItemType.PROGRAM), tbl = item(ItemType.TABLE);
+        long uses = admin.post("/api/links", Map.of("type", "USES", "fromId", pgm, "toId", tbl)).json().path("id").asLong();
+        TestResponse patched = admin.patch("/api/links/" + uses, Map.of("attrs", Map.of("crud", "du")));
+        assertThat(patched.status()).isEqualTo(200);
+        assertThat(patched.json().path("attrs").path("crud").asString()).isEqualTo("UD");
+        assertThat(admin.patch("/api/links/" + uses, Map.of("attrs", Map.of("crud", "Z"))).status()).isEqualTo(400);
+
+        assertThat(admin.delete("/api/links/" + id, null).status()).isEqualTo(200);
+        assertThat(admin.delete("/api/links/" + id, null).status()).isEqualTo(404);
+        assertThat(admin.get("/api/items/999999999/links").status()).isEqualTo(404);
+    }
+
+    @Test
+    void eventsPublishedAfterCommit() {
+        long pgm = item(ItemType.PROGRAM), tbl = item(ItemType.TABLE);
+        LinkView v = links.add(admin, LinkType.USES, pgm, tbl, Map.of());
+        LinkView upd = links.updateAttrs(admin, v.id(), Map.of("crud", "R"));
+        links.remove(admin, v.id());
+        var ev = recorder.of(project);
+        assertThat(ev).hasSize(3);
+        assertThat(ev.get(0).added()).extracting(LinkView::id).containsExactly(v.id());
+        assertThat(ev.get(1).added().get(0).attrs()).isEqualTo(upd.attrs());
+        assertThat(ev.get(2).removed()).extracting(LinkView::id).containsExactly(v.id());
+        assertThat(ev.get(2).added()).isEmpty();
+        // a rejected add publishes nothing
+        expectFail(() -> links.add(admin, LinkType.USES, tbl, pgm, Map.of()));
+        assertThat(recorder.of(project)).hasSize(3);
+    }
+
+    private void expectFail(Runnable r) {
+        assertThatThrownBy(r::run).isInstanceOf(ApiException.class);
+    }
+}
