@@ -1,0 +1,107 @@
+import type { ItemDto } from '../api/types'
+import type { Meta } from '../meta'
+import { fieldValue, withField, type LocalBatch } from '../sync/ListStore'
+import type { GridStore } from './actions'
+import { makeCellContext, type CellContext } from './cells'
+import type { ColumnDef } from './columns'
+
+/** Test helpers for the grid: a store that records batches, items, columns and a cell context. */
+
+export class FakeGridStore implements GridStore {
+  /** What the grid shows: the server's items with this client's edits over them. */
+  items: ItemDto[]
+  /** What the server has. */
+  server: ItemDto[]
+  applied: LocalBatch[] = []
+  private n = 0
+  private nextTemp = -100
+  private readonly temps = new Map<string, number[]>()
+  private readonly real = new Map<number, number>()
+  private readonly tempCbs = new Set<(temp: number, real: number | null) => void>()
+  private readonly settleCbs = new Set<(op: string) => void>()
+
+  constructor(items: ItemDto[]) {
+    this.items = items
+    this.server = items
+  }
+
+  applyBatch(b: LocalBatch): string {
+    this.applied.push(structuredClone(b))
+    for (const e of b.edits ?? []) {
+      this.items = this.items.map((i) => (i.id === e.itemId ? withField(i, e.field, 'local' in e ? e.local : e.value) : i))
+    }
+    const op = `op${++this.n}`
+    this.temps.set(op, (b.creates ?? []).map(() => this.nextTemp--))
+    return op
+  }
+
+  getSnapshot() {
+    return { byId: new Map(this.items.map((i) => [i.id, i])) }
+  }
+
+  tempIdsOf(op: string): number[] {
+    return this.temps.get(op) ?? []
+  }
+
+  realIdOf(id: number): number | null {
+    return id >= 0 ? id : this.real.get(id) ?? null
+  }
+
+  serverValue(itemId: number, field: string): unknown {
+    const it = this.server.find((i) => i.id === itemId)
+    return it ? fieldValue(it, field) : undefined
+  }
+
+  onTempMapped(cb: (temp: number, real: number | null) => void): () => void {
+    this.tempCbs.add(cb)
+    return () => void this.tempCbs.delete(cb)
+  }
+
+  onSettled(cb: (op: string) => void): () => void {
+    this.settleCbs.add(cb)
+    return () => void this.settleCbs.delete(cb)
+  }
+
+  mapTemp(temp: number, real: number | null): void {
+    if (real !== null) this.real.set(temp, real)
+    this.tempCbs.forEach((cb) => cb(temp, real))
+  }
+
+  settle(op: string): void {
+    this.settleCbs.forEach((cb) => cb(op))
+  }
+
+  /** A value the server stored (an echo of ours, or someone else's edit): shown and stored. */
+  set(itemId: number, patch: Partial<ItemDto>): void {
+    const put = (list: ItemDto[]) => list.map((i) => (i.id === itemId ? { ...i, ...patch } : i))
+    this.items = put(this.items)
+    this.server = put(this.server)
+  }
+}
+
+export function gridItem(id: number, over: Partial<ItemDto> = {}): ItemDto {
+  return {
+    id, type: 'SCREEN', code: `C${id}`, name: null, bizId: null, systemId: null, origin: 'CURRENT', ownerId: null, status: null,
+    parentId: null, sortKey: `a${id}`, fields: {}, version: 1, updatedBy: 1, updatedAt: '', ...over,
+  }
+}
+
+function col(key: string, over: Partial<ColumnDef> = {}): ColumnDef {
+  return { key, label: key, kind: key.startsWith('fields.') ? 'field' : 'core', fieldType: 'TEXT', readOnly: false, required: false, width: 100, ...over }
+}
+
+/** Data columns: 0 code, 1 name, 2 biz, 3 system, 4 구분, 5 owner, 6 status, 7 menu_path, 8 functions. */
+export const GRID_COLS: ColumnDef[] = [
+  col('code', { label: '화면ID' }), col('name', { label: '화면명' }), col('biz', { label: '업무', fieldType: 'SELECT' }),
+  col('system', { label: '현행 시스템' }), col('originLabel', { label: '구분', readOnly: true }), col('owner', { label: '담당자', fieldType: 'USER' }),
+  col('status', { label: '상태', fieldType: 'SELECT', choices: ['작성중', '검토중'] }), col('fields.menu_path', { label: '메뉴 경로' }),
+  col('fields.functions', { label: '기능 구분', fieldType: 'MULTI_SELECT', choices: ['조회', '등록'] }),
+]
+
+export function gridContext(): CellContext {
+  const meta = { itemTypes: [], linkTypes: [], roles: [], fieldTypes: [], build: 'dev' } satisfies Meta
+  return makeCellContext({
+    kind: 'DELIVERABLE', meta, links: [], bizList: [{ id: 3, code: 'MG', name: '증거금', active: true }],
+    users: new Map([[5, '김민준'], [6, '이서연']]), systems: new Map([[2, 'WINGS+']]),
+  })
+}

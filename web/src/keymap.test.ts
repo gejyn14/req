@@ -51,4 +51,11 @@ describe('keymap', () => {
     expect(matches(kd({ key: 'Enter' }), keymap.editCell)).toBe(true)
     expect(matches(kd({ key: 'F2' }), keymap.editCell)).toBe(true)
   })
+
+  it('clearCells is Delete or Backspace with no modifier', () => {
+    setPlatform('Win32')
+    expect(matches(kd({ key: 'Delete' }), keymap.clearCells)).toBe(true)
+    expect(matches(kd({ key: 'Backspace' }), keymap.clearCells)).toBe(true)
+    expect(matches(kd({ key: 'Backspace', ctrlKey: true }), keymap.clearCells)).toBe(false)
+  })
 })

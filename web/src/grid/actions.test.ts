@@ -1,0 +1,193 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { ItemDto } from '../api/types'
+import { forgetCopy, GridActions, type GridList } from './actions'
+import type { SelAnchor } from './anchor'
+import { single, type Sel } from './selection'
+import { FakeGridStore, GRID_COLS, gridContext, gridItem } from './testing'
+
+function setup(items: ItemDto[], o: { sel?: Sel; sorted?: boolean; list?: Partial<GridList> } = {}) {
+  const store = new FakeGridStore(items)
+  const notices: string[] = []
+  const anchors: SelAnchor[] = []
+  const view = { rows: items, cols: GRID_COLS, ctx: gridContext(), sel: o.sel ?? single(0, 0), sorted: o.sorted ?? false }
+  const actions = new GridActions({
+    store,
+    list: () => ({ type: 'SCREEN', parent: null, child: false, bizId: 3, ...o.list }),
+    view: () => view,
+    notify: (t) => notices.push(t),
+    setAnchor: (s) => anchors.push(s),
+  })
+  actions.attach()
+  return { store, actions, notices, anchors, view }
+}
+
+const rows = (r1: number, r2: number, c1: number, c2: number): Sel => ({ anchor: { r: r1, c: c1 }, focus: { r: r2, c: c2 } })
+
+describe('GridActions', () => {
+  beforeEach(() => forgetCopy())
+
+  it('clear sends null for each editable cell but code, skipping empty ones, as one undo group', () => {
+    const items = [gridItem(1, { name: 'a', ownerId: 5, bizId: 3, fields: { menu_path: 'm' } }), gridItem(2)]
+    const { store, actions } = setup(items, { sel: rows(0, 1, 0, 8) })
+    actions.clear()
+    expect(store.applied).toEqual([{
+      edits: [
+        { itemId: 1, field: 'name', value: null }, { itemId: 1, field: 'biz', value: null },
+        { itemId: 1, field: 'owner', value: null }, { itemId: 1, field: 'fields.menu_path', value: null },
+      ],
+    }])
+    store.set(1, { name: null, ownerId: null, bizId: null, fields: {} })
+    actions.undo()
+    expect(store.applied[1]).toEqual({
+      edits: [
+        { itemId: 1, field: 'name', value: 'a' }, { itemId: 1, field: 'biz', value: 3 },
+        { itemId: 1, field: 'owner', value: 5 }, { itemId: 1, field: 'fields.menu_path', value: 'm' },
+      ],
+    })
+  })
+
+  it('a paste of more than 10,000 cells only says so', () => {
+    const { store, actions, notices } = setup([gridItem(1)], { sel: rows(0, 0, 1, 1) })
+    actions.paste(Array.from({ length: 5001 }, () => 'a\tb').join('\r\n'))
+    expect(store.applied).toEqual([])
+    expect(notices).toEqual(['한 번에 10,000칸까지 붙여넣을 수 있습니다'])
+  })
+
+  it('a paste past the end creates rows and selects what it pasted, created rows included', () => {
+    const { store, actions, anchors } = setup([gridItem(1), gridItem(2)], { sel: rows(1, 1, 1, 1) })
+    actions.paste('n2\tMG\r\nn3\t\r\nn4\t\r\n')
+    expect(store.applied).toEqual([{
+      edits: [{ itemId: 2, field: 'name', value: 'n2' }, { itemId: 2, field: 'biz', value: 'MG' }],
+      creates: [{ type: 'SCREEN', afterId: 2, values: { name: 'n3', biz: 3 } }, { type: 'SCREEN', afterId: 2, values: { name: 'n4', biz: 3 } }],
+    }])
+    expect(anchors.at(-1)).toEqual({ anchor: { id: 2, key: 'name', r: 1, c: 1 }, focus: { id: -101, key: 'biz', r: 3, c: 2 } })
+    actions.undo()
+    expect(store.applied[1]).toEqual({ edits: [{ itemId: 2, field: 'name', value: null }, { itemId: 2, field: 'biz', value: null }], deletes: [-100, -101] })
+  })
+
+  it('copy gives the shown text, and pasting that copy back sends the ids for lookup columns', () => {
+    const items = [gridItem(1, { systemId: 2, ownerId: 5, fields: { functions: ['조회', '등록'] } }), gridItem(2), gridItem(3)]
+    const { store, actions, view } = setup(items, { sel: rows(0, 0, 3, 8) })
+    const text = actions.copy()
+    expect(text).toBe('WINGS+\t현행\t김민준\t\t\t조회, 등록')
+    view.sel = single(1, 3)
+    actions.paste(`${text}\r\n`) // Windows may hand it back with a line break
+    // Cells that would not change (blank onto blank) are left out.
+    expect(store.applied[0].edits).toEqual([
+      { itemId: 2, field: 'system', value: 2 }, { itemId: 2, field: 'owner', value: 5 }, { itemId: 2, field: 'fields.functions', value: ['조회', '등록'] },
+    ])
+    view.sel = single(2, 3)
+    actions.paste('WINGS+\t현행\t김민준') // the same text from elsewhere is just text
+    expect(store.applied[1].edits).toEqual([{ itemId: 3, field: 'system', value: 'WINGS+' }, { itemId: 3, field: 'owner', value: '김민준' }])
+    view.rows = store.items
+    view.sel = single(1, 3)
+    actions.paste('WINGS+\t현행\t김민준') // what row 2 shows already: nothing to send
+    expect(store.applied).toHaveLength(2)
+  })
+
+  it('insertRow creates after the active row with the selected 업무 and makes the new row active', () => {
+    const { store, actions, anchors } = setup([gridItem(1), gridItem(2)], { sel: single(0, 1) })
+    actions.insertRow()
+    expect(store.applied).toEqual([{ creates: [{ type: 'SCREEN', afterId: 1, values: { biz: 3 } }] }])
+    expect(anchors.at(-1)).toEqual({ anchor: { id: -100, key: 'name', r: 1, c: 1 }, focus: { id: -100, key: 'name', r: 1, c: 1 } })
+    store.mapTemp(-100, 50)
+    actions.undo()
+    expect(store.applied[1]).toEqual({ deletes: [50] })
+    actions.redo()
+    expect(store.applied[2]).toEqual({ restores: [50] })
+  })
+
+  it('insertRow in an empty list goes after nothing; a child row takes the active row’s parent', () => {
+    const empty = setup([], { list: { bizId: null } })
+    empty.actions.insertRow()
+    expect(empty.store.applied).toEqual([{ creates: [{ type: 'SCREEN', afterId: null }] }])
+    const child = setup([gridItem(1, { type: 'SCREEN_IO', parentId: 7 })], { list: { type: 'SCREEN_IO', child: true } })
+    child.actions.insertRow()
+    expect(child.store.applied).toEqual([{ creates: [{ type: 'SCREEN_IO', parentId: 7, afterId: 1 }] }])
+  })
+
+  it('deleteRow deletes the selected rows and undo restores them', () => {
+    const { store, actions } = setup([gridItem(1), gridItem(2), gridItem(3)], { sel: rows(0, 1, 2, 2) })
+    actions.deleteRows()
+    actions.undo()
+    expect(store.applied).toEqual([{ deletes: [1, 2] }, { restores: [1, 2] }])
+  })
+
+  it('moving rows chains them after the new anchor and undo puts them back after their old ones', () => {
+    const items = [gridItem(1), gridItem(2), gridItem(3), gridItem(4)]
+    const { store, actions } = setup(items)
+    actions.moveRows(2, 2, 0) // the third row to the top
+    actions.undo()
+    actions.moveRows(0, 1, 4) // the first two to the bottom
+    actions.undo()
+    actions.moveRows(1, 2, 2) // onto itself: nothing
+    expect(store.applied).toEqual([
+      { moves: [{ itemId: 3, afterId: null }] }, { moves: [{ itemId: 3, afterId: 2 }] },
+      { moves: [{ itemId: 1, afterId: 4 }, { itemId: 2, afterId: 1 }] }, { moves: [{ itemId: 1, afterId: null }, { itemId: 2, afterId: 1 }] },
+    ])
+  })
+
+  it('rows move only among their own parent’s rows, and never while the view is sorted', () => {
+    const items = [gridItem(1, { parentId: 7 }), gridItem(2, { parentId: 8 }), gridItem(3, { parentId: 7 }), gridItem(4, { parentId: 7 })]
+    const { store, actions } = setup(items, { list: { child: true } })
+    actions.moveRows(3, 3, 2) // between rows of another parent: after its nearest sibling above
+    actions.moveRows(2, 2, 1) // already right after that sibling: nothing to send
+    expect(store.applied).toEqual([{ moves: [{ itemId: 4, afterId: 1 }] }])
+    const sorted = setup(items, { sorted: true })
+    sorted.actions.moveRows(2, 2, 0)
+    expect(sorted.store.applied).toEqual([])
+  })
+
+  it('undo leaves cells someone else changed and says how many', () => {
+    const { store, actions, notices } = setup([gridItem(1, { name: 'a' }), gridItem(2, { name: 'b' })], { sel: rows(0, 1, 1, 1) })
+    actions.paste('x')
+    store.set(1, { name: 'x' })
+    store.set(2, { name: 'someone' })
+    actions.undo()
+    expect(store.applied[1]).toEqual({ edits: [{ itemId: 1, field: 'name', value: 'a' }] })
+    expect(notices).toEqual(['다른 사람이 바꾼 1칸은 되돌리지 않았습니다'])
+    store.set(1, { name: 'again' })
+    actions.redo()
+    expect(store.applied).toHaveLength(2) // nothing left to redo: no empty batch
+    expect(notices.at(-1)).toBe('다른 사람이 바꾼 1칸은 되돌리지 않았습니다')
+  })
+
+  it('an ack settles the undo values to what the server stored', () => {
+    const { store, actions } = setup([gridItem(1)], { sel: single(0, 7) })
+    actions.paste('2026. 11. 24.')
+    store.set(1, { fields: { menu_path: '2026-11-24' } })
+    store.settle('op1')
+    actions.undo()
+    expect(store.applied[1]).toEqual({ edits: [{ itemId: 1, field: 'fields.menu_path', value: null }] })
+  })
+
+  it('fillDown copies the top row into the rest; a single row copies the row above', () => {
+    const items = [gridItem(1, { name: 'a', ownerId: 5 }), gridItem(2), gridItem(3)]
+    const { store, actions } = setup(items, { sel: rows(0, 2, 1, 5) })
+    actions.fillDown()
+    expect(store.applied[0].edits).toEqual([
+      { itemId: 2, field: 'name', value: 'a' }, { itemId: 3, field: 'name', value: 'a' },
+      { itemId: 2, field: 'owner', value: 5 }, { itemId: 3, field: 'owner', value: 5 },
+    ])
+    const one = setup([gridItem(1, { name: 'a' }), gridItem(2)], { sel: single(1, 1) })
+    one.actions.fillDown()
+    expect(one.store.applied).toEqual([{ edits: [{ itemId: 2, field: 'name', value: 'a' }] }])
+  })
+
+  it('the fill handle applies a series as one undo group and selects the filled range', () => {
+    const items = [gridItem(1, { code: 'AC0110' }), gridItem(2), gridItem(3), gridItem(4)]
+    const { store, actions, anchors } = setup(items)
+    actions.fill({ r1: 0, r2: 0, c1: 0, c2: 0 }, { r1: 1, r2: 3, c1: 0, c2: 0 }, false)
+    expect(store.applied[0].edits?.map((e) => e.value)).toEqual(['AC0111', 'AC0112', 'AC0113'])
+    expect(anchors.at(-1)).toEqual({ anchor: { id: 1, key: 'code', r: 0, c: 0 }, focus: { id: 4, key: 'code', r: 3, c: 0 } })
+    actions.undo()
+    expect(store.applied[1].edits?.map((e) => e.value)).toEqual(['C2', 'C3', 'C4'])
+  })
+
+  it('a double-click on the fill handle fills down as far as the column to the left goes', () => {
+    const items = [gridItem(1, { name: 'x' }), gridItem(2), gridItem(3), gridItem(4, { code: '' })]
+    const { store, actions } = setup(items, { sel: single(0, 1) })
+    actions.autoFill()
+    expect(store.applied[0].edits).toEqual([{ itemId: 2, field: 'name', value: 'x' }, { itemId: 3, field: 'name', value: 'x' }])
+  })
+})

@@ -293,6 +293,38 @@ describe('SyncSocket', () => {
     socket.close()
   })
 
+  it('a handed-over batch waiting for a created row holds back the ones after it', async () => {
+    const { socket, store } = await liveStore()
+    last().serverClose(1006)
+    const create = store.applyBatch({ creates: [{ values: { name: '새' } }] })
+    const [temp] = store.tempIdsOf(create)
+    const held = store.applyBatch({ edits: [{ itemId: temp, field: 'name', value: 'x' }, { itemId: 1, field: 'name', value: 'old' }] })
+    const later = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'new' }] })
+    store.dispose()
+    await vi.advanceTimersByTimeAsync(500)
+    last().open()
+    last().receive(HELLO)
+    expect(batchesOf(last()).map((m) => (m as { op: string }).op)).toEqual([create])
+    last().receive({ t: 'ack', op: create, batchId: 'b', rejected: [], createdIds: [77] })
+    expect(batchesOf(last()).map((m) => (m as { op: string }).op)).toEqual([create, held, later])
+    socket.close()
+  })
+
+  it('pendingFor lists the outbox entries of one list, as copies', async () => {
+    const { socket, store } = await liveStore()
+    const op = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x', local: 'x!' }] })
+    store.dispose()
+    const key = { project: 1, type: 'SCREEN', parent: null }
+    const [e] = socket.pendingFor(key)
+    expect(e).toMatchObject({ op, list: key, batch: { edits: [{ itemId: 1, field: 'name', value: 'x' }] }, locals: { '1|name': 'x!' } })
+    e.batch.edits![0].value = 'changed'
+    expect(socket.pendingFor(key)[0].batch.edits![0].value).toBe('x')
+    expect(socket.pendingFor({ ...key, type: 'PROGRAM' })).toEqual([])
+    last().receive({ t: 'ack', op, batchId: 'b', rejected: [], createdIds: [] })
+    expect(socket.pendingFor(key)).toEqual([])
+    socket.close()
+  })
+
   it('keeps the HTTP session alive every 5 minutes while the user is active', async () => {
     const { socket, checkSession } = make()
     socket.connect()

@@ -1,0 +1,38 @@
+import type { ItemDto } from '../api/types'
+
+const CORE_PROPS: Record<string, keyof ItemDto> = {
+  code: 'code', name: 'name', biz: 'bizId', system: 'systemId', origin: 'origin', owner: 'ownerId', status: 'status',
+}
+const FIELDS = 'fields.'
+
+/** The value at a field address. */
+export function fieldValue(item: ItemDto, field: string): unknown {
+  if (field.startsWith(FIELDS)) return item.fields?.[field.slice(FIELDS.length)]
+  const p = CORE_PROPS[field]
+  return p ? item[p] : undefined
+}
+
+/** A copy of the item with one field address set; null clears a template value. */
+export function withField(item: ItemDto, field: string, value: unknown): ItemDto {
+  if (field.startsWith(FIELDS)) {
+    const fields = { ...item.fields }
+    const k = field.slice(FIELDS.length)
+    if (value === null || value === undefined) delete fields[k]
+    else fields[k] = value
+    return { ...item, fields }
+  }
+  const p = CORE_PROPS[field]
+  return p ? { ...item, [p]: value } : item
+}
+
+/** Blank, the way the server stores it: null, absent, '' and an empty list are all no value. */
+export function isBlank(v: unknown): boolean {
+  return v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0)
+}
+
+/** Equal cell values: blanks are equal, lists by their items. */
+export function sameValue(a: unknown, b: unknown): boolean {
+  if (isBlank(a) || isBlank(b)) return isBlank(a) && isBlank(b)
+  if (Array.isArray(a) || Array.isArray(b)) return JSON.stringify(a) === JSON.stringify(b)
+  return a === b
+}

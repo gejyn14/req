@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useParams } from 'react-router'
 import { api } from '../api/http'
 import type { ResolvedTemplate } from '../api/types'
 import { useBiz } from '../biz/BizContext'
 import { makeCellContext } from '../grid/cells'
 import { buildColumns } from '../grid/columns'
-import { Grid } from '../grid/Grid'
+import type { GridList } from '../grid/actions'
+import { Grid, type GridHandle } from '../grid/Grid'
 import { loadSystems, loadUsers } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
-import { ListStore, type CellEdit, type ListSnapshot } from '../sync/ListStore'
-import { useSync, useSyncStatus } from '../sync/SyncContext'
+import { ListStore, type ListSnapshot } from '../sync/ListStore'
+import { useNotify, useSync, useSyncStatus } from '../sync/SyncContext'
 
 const EMPTY: ListSnapshot = {
   items: [], byId: new Map(), links: [], pending: new Map(), rejected: new Map(), templateVersion: 0, loaded: false,
@@ -99,9 +100,13 @@ export function ListPage() {
       : null,
     [meta, typeMeta, snap.links, bizList, users, systems, snap.attachmentCounts, snap.commentCounts],
   )
-  const onEdit = useCallback((edits: CellEdit[]) => {
-    store?.applyBatch({ edits })
-  }, [store])
+  // Rows created here: after the active row, under the selected 업무 (a child list's rows take their parent's).
+  const list = useMemo<GridList | null>(
+    () => typeMeta ? { type: typeMeta.code, parent: null, child: typeMeta.kind === 'CHILD', bizId } : null,
+    [typeMeta, bizId],
+  )
+  const notify = useNotify()
+  const grid = useRef<GridHandle>(null)
 
   const [noticeShown, setNoticeShown] = useState<number | null>(null)
   useEffect(() => {
@@ -121,17 +126,18 @@ export function ListPage() {
         <h2>{typeMeta.label}</h2>
         {snap.loaded && <span className="meta">{snap.items.length.toLocaleString('ko-KR')}건</span>}
         <div className="grow" />
+        {snap.loaded && store && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}>행 추가</button>}
         {status.state !== 'open' && (
           <span className="connstate" role="status">{status.state === 'connecting' ? '연결 중…' : '연결 끊김 · 다시 연결하는 중…'}</span>
         )}
       </header>
       {snap.error && <p className="error" role="alert">{snap.error}</p>}
       {snap.notice && noticeShown === snap.notice.at && <p className="error" role="status">{snap.notice.message}</p>}
-      {!snap.loaded || !columns || !ctx ? (
+      {!snap.loaded || !columns || !ctx || !store || !list ? (
         <p className="meta">목록을 불러오는 중…</p>
       ) : (
-        <Grid key={type} label={typeMeta.label} columns={columns} rows={snap.items} pending={snap.pending} rejected={snap.rejected}
-          ctx={ctx} onEdit={onEdit} />
+        <Grid key={type} ref={grid} label={typeMeta.label} columns={columns} rows={snap.items} pending={snap.pending}
+          rejected={snap.rejected} ctx={ctx} store={store} list={list} sorted={false} notify={notify} />
       )}
     </section>
   )

@@ -1,8 +1,26 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { platform } from '../platform'
-import { ReloadBar } from './SyncContext'
+import { NotifyProvider, ReloadBar, useNotify } from './SyncContext'
 import type { SocketStatus } from './SyncSocket'
+
+describe('notify', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('shows a short toast that goes away by itself', () => {
+    vi.useFakeTimers()
+    let notify: (text: string) => void = () => {}
+    function Probe() {
+      notify = useNotify()
+      return null
+    }
+    render(<NotifyProvider><Probe /></NotifyProvider>)
+    act(() => notify('다른 사람이 바꾼 2칸은 되돌리지 않았습니다'))
+    expect(screen.getByRole('status').textContent).toBe('다른 사람이 바꾼 2칸은 되돌리지 않았습니다')
+    act(() => vi.advanceTimersByTime(5000))
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+})
 
 /** The status side of a SyncSocket: a newer build is out and one edit is still unsaved. */
 class FakeStatus {

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ItemDto, LinkView, ListPayload } from '../api/types'
-import { ListStore } from './ListStore'
-import type { ClientMsg, MsgOf, OutboxEntry, ServerMsg, SocketLike, SocketState } from './SyncSocket'
+import { ListStore, type ListSnapshot } from './ListStore'
+import type { ClientMsg, ListKeyMsg, MsgOf, OutboxEntry, ServerMsg, SocketLike, SocketState } from './SyncSocket'
 
 const P = 1
+const LIST: ListKeyMsg = { project: P, type: 'SCREEN', parent: null }
 
 /** An in-memory socket: records what the store sends and delivers server messages on demand. */
 class FakeSocket implements SocketLike {
@@ -57,11 +58,17 @@ class FakeSocket implements SocketLike {
     this.adopted.push(...structuredClone(entries))
   }
 
+  pendingFor(list: ListKeyMsg): OutboxEntry[] {
+    return structuredClone(this.adopted.filter((e) => e.list.project === list.project && e.list.type === list.type && e.list.parent === list.parent))
+  }
+
   pong(): void {
     this.barriers.shift()?.resolve()
   }
 
+  /** Like SyncSocket: an answer to a handed-over op leaves the outbox before the handlers see it. */
   emit(m: ServerMsg): void {
+    if ((m.t === 'ack' || m.t === 'error') && m.op) this.adopted = this.adopted.filter((e) => e.op !== m.op)
     this.handlers.get(m.t)?.forEach((h) => h(m))
   }
 
@@ -480,7 +487,7 @@ describe('ListStore', () => {
     const sentHere = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'sent' }] })
     store.dispose()
     expect(socket.adopted).toEqual([
-      { op: sentHere, project: P, batch: { edits: [{ itemId: 1, field: 'name', value: 'sent' }] }, tempIds: [], sent: true },
+      { op: sentHere, project: P, list: LIST, batch: { edits: [{ itemId: 1, field: 'name', value: 'sent' }] }, tempIds: [], sent: true },
     ])
 
     const again = await setup([item({ id: 1 })])
@@ -492,12 +499,237 @@ describe('ListStore', () => {
     const held = again.store.applyBatch({ edits: [{ itemId: temp, field: 'code', value: 'S-9' }] })
     again.store.dispose()
     expect(again.socket.adopted).toEqual([
-      { op: sentBefore, project: P, batch: { edits: [{ itemId: 1, field: 'name', value: 'lost ack' }] }, tempIds: [], sent: false },
-      { op: whileDown, project: P, batch: { edits: [{ itemId: 1, field: 'name', value: 'down' }] }, tempIds: [], sent: false },
-      { op: create, project: P, batch: { creates: [{ type: 'SCREEN', parentId: null, afterId: null, values: { name: '새' } }] }, tempIds: [temp], sent: false },
-      { op: held, project: P, batch: { edits: [{ itemId: temp, field: 'code', value: 'S-9' }] }, tempIds: [], sent: false },
+      { op: sentBefore, project: P, list: LIST, batch: { edits: [{ itemId: 1, field: 'name', value: 'lost ack' }] }, tempIds: [], sent: false },
+      { op: whileDown, project: P, list: LIST, batch: { edits: [{ itemId: 1, field: 'name', value: 'down' }] }, tempIds: [], sent: false },
+      { op: create, project: P, list: LIST, batch: { creates: [{ type: 'SCREEN', parentId: null, afterId: null, values: { name: '새' } }] }, tempIds: [temp], sent: false },
+      { op: held, project: P, list: LIST, batch: { edits: [{ itemId: temp, field: 'code', value: 'S-9' }] }, tempIds: [], sent: false },
     ])
     expect(again.socket.tracked.size).toBe(0)
+  })
+
+  it('an edit showing another value than it sends keeps that value for the outbox', async () => {
+    const { socket, store } = await setup([item({ id: 1 })])
+    const op = store.applyBatch({ edits: [{ itemId: 1, field: 'biz', value: 'MG', local: 4 }, { itemId: 1, field: 'name', value: ' x ', local: 'x' }] })
+    store.dispose()
+    expect(socket.adopted[0]).toEqual({
+      op, project: P, list: LIST, batch: { edits: [{ itemId: 1, field: 'biz', value: 'MG' }, { itemId: 1, field: 'name', value: ' x ' }] },
+      tempIds: [], sent: true, locals: { '1|biz': 4, '1|name': 'x' },
+    })
+  })
+
+  // ---- carried from Task 8's review
+
+  it('a batch waiting for a temp id holds back every later batch, so an older value never reaches the server last', async () => {
+    const { socket, store } = await setup([item({ id: 1, name: 'a' })])
+    const create = store.applyBatch({ creates: [{ values: { name: '새' } }] })
+    const [temp] = store.tempIdsOf(create)
+    const held = store.applyBatch({ edits: [{ itemId: temp, field: 'name', value: 'x' }, { itemId: 1, field: 'name', value: 'old' }] })
+    const later = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'new' }] })
+    expect(socket.batches().map((b) => b.op)).toEqual([create])
+    socket.emit(itemsMsg([item({ id: 50, name: '새', sortKey: 'a2' })]))
+    socket.emit(ack(create, { createdIds: [50] }))
+    expect(socket.batches().map((b) => b.op)).toEqual([create, held, later])
+    expect(socket.batches()[1].batch.edits?.[0].itemId).toBe(50)
+  })
+
+  it('after a refused create, the batches that waited for it go out without it', async () => {
+    const { socket, store } = await setup([item({ id: 1 })])
+    const create = store.applyBatch({ creates: [{ values: { name: '새' } }] })
+    const [temp] = store.tempIdsOf(create)
+    const mixed = store.applyBatch({ edits: [{ itemId: temp, field: 'name', value: 'x' }, { itemId: 1, field: 'name', value: 'y' }] })
+    socket.emit({ t: 'error', op: create, code: 'FORBIDDEN', message: '권한이 없습니다.' })
+    expect(socket.batches().map((b) => [b.op, b.batch])).toEqual([
+      [create, { creates: [{ type: 'SCREEN', parentId: null, afterId: null, values: { name: '새' } }] }],
+      [mixed, { edits: [{ itemId: 1, field: 'name', value: 'y' }] }],
+    ])
+  })
+
+  it('a batch naming a temp id the store never made or already mapped does not block the queue', async () => {
+    const { socket, store } = await setup([item({ id: 1 })])
+    const create = store.applyBatch({ creates: [{ values: { name: '새' } }] })
+    const [temp] = store.tempIdsOf(create)
+    socket.emit(ack(create, { createdIds: [50] }))
+    const late = store.applyBatch({ edits: [{ itemId: temp, field: 'name', value: 'x' }], deletes: [-999_999] })
+    const next = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'y' }] })
+    expect(socket.batches().map((b) => [b.op, b.batch])).toEqual([
+      [create, expect.anything()],
+      [late, { edits: [{ itemId: 50, field: 'name', value: 'x' }] }],
+      [next, { edits: [{ itemId: 1, field: 'name', value: 'y' }] }],
+    ])
+  })
+
+  it('dispose applies an ack parked behind a refetch before handing batches over', async () => {
+    const { socket, api, store } = await setup([item({ id: 1 })])
+    const edit = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'y' }] })
+    const create = store.applyBatch({ creates: [{ values: { name: '새' } }] })
+    const [temp] = store.tempIdsOf(create)
+    const onTemp = store.applyBatch({ edits: [{ itemId: temp, field: 'code', value: 'S-9' }] })
+    api.holdNext()
+    socket.emit({ t: 'reload', project: P, type: 'SCREEN', parent: null })
+    socket.emit(ack(edit))
+    socket.emit(ack(create, { createdIds: [50] }))
+    store.dispose()
+    expect(socket.adopted).toEqual([
+      { op: onTemp, project: P, list: LIST, batch: { edits: [{ itemId: 50, field: 'code', value: 'S-9' }] }, tempIds: [], sent: true },
+    ])
+    expect([...socket.tracked]).toEqual([])
+    api.release()
+  })
+
+  it('an edit made on a disposed store goes to the outbox instead of being tracked forever', async () => {
+    const { socket, store } = await setup([item({ id: 1 })])
+    const create = store.applyBatch({ creates: [{ values: { name: '새' } }] })
+    const [temp] = store.tempIdsOf(create)
+    socket.emit(ack(create, { createdIds: [50] }))
+    store.dispose()
+    const late = store.applyBatch({ edits: [{ itemId: temp, field: 'name', value: 'late' }, { itemId: 1, field: 'name', value: 'too' }] })
+    expect(socket.tracked.size).toBe(0)
+    expect(socket.adopted).toEqual([
+      { op: late, project: P, list: LIST, batch: { edits: [{ itemId: 50, field: 'name', value: 'late' }, { itemId: 1, field: 'name', value: 'too' }] }, tempIds: [], sent: false },
+    ])
+    expect(store.getSnapshot().pending.size).toBe(0)
+  })
+
+  it('a new store shows the edits and deletes still in the outbox for its list until they are answered', async () => {
+    const first = await setup([item({ id: 1, name: 'a', bizId: 3 }), item({ id: 2 })])
+    const op = first.store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }, { itemId: 1, field: 'biz', value: 'MG', local: 4 }], deletes: [2] })
+    first.store.dispose() // the user went to another list before the ack
+    first.socket.adopted.push({ op: 'other-list', project: P, list: { project: P, type: 'PROGRAM', parent: null }, batch: { edits: [{ itemId: 1, field: 'name', value: 'no' }] }, tempIds: [], sent: true })
+
+    const second = new ListStore({ project: P, type: 'SCREEN', socket: first.socket, api: first.api })
+    await second.load()
+    let s = second.getSnapshot()
+    expect(s.items.map((i) => [i.id, i.name, i.bizId])).toEqual([[1, 'x', 4]])
+    expect([...s.pending.keys()]).toEqual(['1|name', '1|biz'])
+
+    first.socket.emit(itemsMsg([item({ id: 1, name: 'x', bizId: 4, version: 2 })], [2]))
+    first.socket.emit(ack(op))
+    s = second.getSnapshot()
+    expect(s.items.map((i) => [i.id, i.name, i.bizId])).toEqual([[1, 'x', 4]])
+    expect(s.pending.size).toBe(0)
+  })
+
+  it('outbox edits answered while the new store loads are not shown over the payload', async () => {
+    const first = await setup([item({ id: 1, name: 'a' })])
+    const op = first.store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }] })
+    first.store.dispose()
+    const second = new ListStore({ project: P, type: 'SCREEN', socket: first.socket, api: first.api })
+    first.socket.autoPong = false
+    const loading = second.load()
+    first.socket.emit(ack(op)) // answered before the sub's barrier: the payload already has it
+    first.api.payload.items = [item({ id: 1, name: 'x', version: 2 })]
+    first.socket.pong()
+    await loading
+    expect(second.getSnapshot().items[0].name).toBe('x')
+    expect(second.getSnapshot().pending.size).toBe(0)
+  })
+
+  // ---- decision 6: a paste of more than 500 rows makes the server send the sender `reload` instead of `items`
+
+  describe('a paste big enough for a reload', () => {
+    const N = 600
+    const old = [item({ id: 1, name: 'old' }), item({ id: 2, name: 'old' }), item({ id: 3, name: 'old' })]
+    const saved = () => [
+      ...old.map((it) => ({ ...it, name: 'new', version: 2 })),
+      ...Array.from({ length: N }, (_, i) => item({ id: 100 + i, name: `p${i}`, sortKey: `b${String(i).padStart(4, '0')}` })),
+    ]
+
+    async function pasteBig() {
+      const t = await setup(old)
+      const op = t.store.applyBatch({
+        edits: old.map((it) => ({ itemId: it.id, field: 'name', value: 'new' })),
+        creates: Array.from({ length: N }, (_, i) => ({ afterId: 3, values: { name: `p${i}` } })),
+      })
+      const createdIds = t.store.tempIdsOf(op).map((_, i) => 100 + i)
+      const seen: ListSnapshot[] = []
+      t.store.subscribe(() => seen.push(t.store.getSnapshot()))
+      t.api.payload.items = saved()
+      return { ...t, op, createdIds, seen }
+    }
+
+    /** Every snapshot shows the pasted values, one row per pasted row, and never an old value or a duplicate. */
+    function expectNoFlash(seen: ListSnapshot[]) {
+      for (const s of seen) {
+        expect(s.items).toHaveLength(3 + N)
+        expect(s.items.slice(0, 3).map((i) => i.name)).toEqual(['new', 'new', 'new'])
+        expect(new Set(s.items.map((i) => i.name)).size).toBe(1 + N)
+      }
+    }
+
+    it('keeps the pending cells shown until the ack, which arrives while the list is refetched', async () => {
+      const { socket, api, store, op, createdIds, seen } = await pasteBig()
+      api.holdNext()
+      socket.emit({ t: 'reload', project: P, type: 'SCREEN', parent: null })
+      socket.emit(ack(op, { createdIds }))
+      seen.push(store.getSnapshot())
+      expect(store.getSnapshot().pending.size).toBe(3)
+      api.release()
+      await flush()
+      await new Promise((r) => setTimeout(r, 60))
+      const s = store.getSnapshot()
+      expect(s.items.map((i) => i.id)).toEqual([1, 2, 3, ...createdIds])
+      expect(s.pending.size).toBe(0)
+      expectNoFlash([...seen, s])
+    })
+
+    it('waits for the ack in flight when the refetched list comes back first', async () => {
+      const { socket, api, store, op, createdIds, seen } = await pasteBig()
+      socket.autoPong = false
+      socket.emit({ t: 'reload', project: P, type: 'SCREEN', parent: null })
+      await flush() // the payload is in; the ack is not
+      await new Promise((r) => setTimeout(r, 60))
+      expect(api.calls).toHaveLength(2)
+      seen.push(store.getSnapshot())
+      socket.emit(ack(op, { createdIds }))
+      socket.pong()
+      await flush()
+      await new Promise((r) => setTimeout(r, 60))
+      const s = store.getSnapshot()
+      expect(s.items.map((i) => i.id)).toEqual([1, 2, 3, ...createdIds])
+      expect(s.pending.size).toBe(0)
+      expectNoFlash([...seen, s])
+    })
+  })
+
+  // ---- what the grid's undo needs
+
+  it('reports temp ids as they map or drop, and each op once it is answered', async () => {
+    const { socket, store } = await setup([item({ id: 1 })])
+    const mapped: [number, number | null][] = []
+    const settled: string[] = []
+    store.onTempMapped((t, r) => mapped.push([t, r]))
+    const off = store.onSettled((op) => settled.push(op))
+    const a = store.applyBatch({ creates: [{ values: { name: 'a' } }, { values: { name: 'b' } }] })
+    const [ta, tb] = store.tempIdsOf(a)
+    socket.emit(itemsMsg([item({ id: 50, sortKey: 'a2' })]))
+    socket.emit(ack(a, { createdIds: [50, null], rejected: [{ createIndex: 1, itemId: null, field: null, code: 'FORBIDDEN', message: '권한이 없습니다.' }] }))
+    expect(mapped).toEqual([[ta, 50], [tb, null]])
+    const b = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }] })
+    socket.emit({ t: 'error', op: b, code: 'BAD', message: '안 됩니다.' })
+    expect(settled).toEqual([a, b])
+    off()
+    socket.emit(ack(store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'z' }] })))
+    expect(settled).toHaveLength(2)
+  })
+
+  it('serverValue is the stored value under a pending edit', async () => {
+    const { store } = await setup([item({ id: 1, name: 'a', fields: { due: '2026-11-24' } })])
+    store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }] })
+    expect(store.getSnapshot().byId.get(1)?.name).toBe('x')
+    expect(store.serverValue(1, 'name')).toBe('a')
+    expect(store.serverValue(1, 'fields.due')).toBe('2026-11-24')
+    expect(store.serverValue(9, 'name')).toBeUndefined()
+  })
+
+  it('a pending move shows at once, after its anchor or first among its siblings', async () => {
+    const { socket, store } = await setup([item({ id: 1 }), item({ id: 2 }), item({ id: 3 }), item({ id: 4 })])
+    const op = store.applyBatch({ moves: [{ itemId: 3, afterId: null }, { itemId: 4, afterId: 3 }] })
+    expect(store.getSnapshot().items.map((i) => i.id)).toEqual([3, 4, 1, 2])
+    socket.emit(itemsMsg([item({ id: 3, sortKey: 'a0', version: 2 }), item({ id: 4, sortKey: 'a0V', version: 2 })]))
+    socket.emit(ack(op))
+    expect(store.getSnapshot().items.map((i) => i.id)).toEqual([3, 4, 1, 2])
+    store.applyBatch({ moves: [{ itemId: 3, afterId: 2 }] })
+    expect(store.getSnapshot().items.map((i) => i.id)).toEqual([4, 1, 2, 3])
   })
 
   it('temp ids are unique across stores, so handed-over batches cannot collide', async () => {

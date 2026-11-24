@@ -3,7 +3,7 @@ export type KeyAction =
   | 'copy' | 'paste' | 'selectAll'
   | 'openDetail' | 'openDetailWindow'
   | 'insertRow' | 'deleteRow'
-  | 'search' | 'comment' | 'editCell'
+  | 'search' | 'comment' | 'editCell' | 'clearCells'
 
 /** Every keyboard shortcut of the app. `Mod` is Ctrl on Windows/Linux and Meta on macOS. */
 export const keymap: Record<KeyAction, string | string[]> = {
@@ -20,6 +20,7 @@ export const keymap: Record<KeyAction, string | string[]> = {
   search: 'Mod+K',
   comment: 'Shift+F2',
   editCell: ['Enter', 'F2'],
+  clearCells: ['Delete', 'Backspace'],
 }
 
 function isMac(): boolean {

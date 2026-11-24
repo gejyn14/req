@@ -30,6 +30,8 @@ export interface RowProps {
   lead: number
   selC1: number
   selC2: number
+  /** The row is within the selection's rows. */
+  rowSel: boolean
   curC: number
   pending: ReadonlyMap<CellKey, unknown>
   rejected: ReadonlyMap<CellKey, CellError>
@@ -44,7 +46,7 @@ export const Row = memo(function Row(p: RowProps) {
     const frozen = i < p.frozenCount
     const style = { width: col.width, left: frozen ? p.offsets[i] : undefined }
     if (col.key === ROW_NUM) {
-      return <div key={col.key} role="rowheader" className="gcell grn frozen" style={style}>{p.r + 1}</div>
+      return <div key={col.key} role="rowheader" data-rh={p.r} className={`gcell grn frozen${p.rowSel ? ' rsel' : ''}`} style={style}>{p.r + 1}</div>
     }
     const c = i - p.lead
     const k = cellKey(p.item.id, col.key)

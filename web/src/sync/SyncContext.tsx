@@ -1,8 +1,10 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { platform } from '../platform'
 import { SyncSocket, type SocketStatus } from './SyncSocket'
 
 const SyncContext = createContext<SyncSocket | null>(null)
+const NotifyContext = createContext<(text: string) => void>(() => {})
+const TOAST_MS = 5000
 
 const CLOSED: SocketStatus = { state: 'closed', reloadAvailable: false, unsaved: 0 }
 const noSubscribe = () => () => {}
@@ -26,9 +28,44 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   }, [])
   return (
     <SyncContext.Provider value={socket}>
-      {children}
+      <NotifyProvider>{children}</NotifyProvider>
       <ReloadBar socket={socket} />
     </SyncContext.Provider>
+  )
+}
+
+/** A short message at the bottom of the page that goes away by itself (never alert). */
+export function useNotify(): (text: string) => void {
+  return useContext(NotifyContext)
+}
+
+/** Holds the toasts {@link useNotify} shows: the last three, each for 5 seconds. */
+export function NotifyProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([])
+  const seq = useRef(0)
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>())
+  useEffect(() => {
+    const all = timers.current
+    return () => all.forEach(clearTimeout)
+  }, [])
+  const notify = useCallback((text: string) => {
+    const id = ++seq.current
+    setToasts((t) => [...t, { id, text }].slice(-3))
+    const timer = setTimeout(() => {
+      timers.current.delete(timer)
+      setToasts((t) => t.filter((x) => x.id !== id))
+    }, TOAST_MS)
+    timers.current.add(timer)
+  }, [])
+  return (
+    <NotifyContext.Provider value={notify}>
+      {children}
+      {toasts.length > 0 && (
+        <div className="toasts">
+          {toasts.map((t) => <div key={t.id} className="toast" role="status">{t.text}</div>)}
+        </div>
+      )}
+    </NotifyContext.Provider>
   )
 }
 

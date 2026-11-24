@@ -1,5 +1,6 @@
 import { ApiError } from '../api/http'
 import type { Batch, FieldEdit, ItemDto, LinkView, ListPayload, Move, NewItem } from '../api/types'
+import { fieldValue, withField } from './fields'
 import type { ListKeyMsg, MsgOf, OutboxEntry, ServerMsg, SocketLike, SocketState } from './SyncSocket'
 
 /** `${itemId}|${field}`, where field is an address such as `name` or `fields.content`. */
@@ -68,29 +69,12 @@ export interface ListStoreOptions {
   api: ListApi
 }
 
-const CORE_PROPS: Record<string, keyof ItemDto> = {
-  code: 'code', name: 'name', biz: 'bizId', system: 'systemId', origin: 'origin', owner: 'ownerId', status: 'status',
-}
-const FIELDS = 'fields.'
+export { fieldValue, withField } from './fields'
 
-/** The value at a field address. */
-export function fieldValue(item: ItemDto, field: string): unknown {
-  if (field.startsWith(FIELDS)) return item.fields?.[field.slice(FIELDS.length)]
-  const p = CORE_PROPS[field]
-  return p ? item[p] : undefined
-}
-
-/** A copy of the item with one field address set; null clears a template value. */
-export function withField(item: ItemDto, field: string, value: unknown): ItemDto {
-  if (field.startsWith(FIELDS)) {
-    const fields = { ...item.fields }
-    const k = field.slice(FIELDS.length)
-    if (value === null || value === undefined) delete fields[k]
-    else fields[k] = value
-    return { ...item, fields }
-  }
-  const p = CORE_PROPS[field]
-  return p ? { ...item, [p]: value } : item
+/** A batch another store of this list handed to the socket's outbox: shown as pending until it is answered. */
+interface ForeignBatch {
+  edits: { itemId: number; field: string; value: unknown }[]
+  deletes: number[]
 }
 
 interface PendingBatch {
@@ -157,6 +141,11 @@ export class ListStore {
   private readonly rejected = new Map<CellKey, CellError>()
   private readonly rejectTimers = new Map<CellKey, ReturnType<typeof setTimeout>>()
   private readonly tempToReal = new Map<number, number>()
+  /** Temp ids whose create the server refused. */
+  private readonly droppedTemps = new Set<number>()
+  private foreign = new Map<string, ForeignBatch>()
+  private readonly tempListeners = new Set<(temp: number, real: number | null) => void>()
+  private readonly settleListeners = new Set<(op: string) => void>()
   private templateVersion = 0
   private loaded = false
   private error: string | null = null
@@ -199,6 +188,7 @@ export class ListStore {
       s.on('error', (m) => this.onOp(m)),
       s.onState((st) => this.onSocketState(st)),
     ]
+    this.readForeign()
   }
 
   // ---- public API
@@ -227,15 +217,21 @@ export class ListStore {
     const pending = new Map<CellKey, unknown>()
     const byItem = new Map<number, [string, unknown][]>()
     const hidden = new Set<number>()
+    const overlay = (itemId: number, field: string, local: unknown) => {
+      pending.set(cellKey(itemId, field), local)
+      let list = byItem.get(itemId)
+      if (!list) byItem.set(itemId, (list = []))
+      list.push([field, local])
+    }
+    for (const f of this.foreign.values()) { // older than any batch of this store
+      for (const e of f.edits) overlay(e.itemId, e.field, e.value)
+      for (const id of f.deletes) hidden.add(id)
+    }
+    const moves: Move[] = []
     for (const b of this.batches.values()) {
-      for (const e of b.edits) {
-        const local = 'local' in e ? e.local : e.value
-        pending.set(cellKey(e.itemId, e.field), local)
-        let list = byItem.get(e.itemId)
-        if (!list) byItem.set(e.itemId, (list = []))
-        list.push([e.field, local])
-      }
+      for (const e of b.edits) overlay(e.itemId, e.field, 'local' in e ? e.local : e.value)
       for (const id of b.deletes) hidden.add(id)
+      moves.push(...b.moves)
     }
     const items: ItemDto[] = []
     const byId = new Map<number, ItemDto>()
@@ -247,6 +243,7 @@ export class ListStore {
       items.push(it)
       byId.set(id, it)
     }
+    if (moves.length) showMoves(items, moves)
     if (this.linksDirty) {
       this.linksArr = [...this.links.values()].sort((a, b) => a.id - b.id)
       this.linksDirty = false
@@ -264,7 +261,11 @@ export class ListStore {
     return () => void this.listeners.delete(cb)
   }
 
-  /** Applies the batch optimistically and sends it (now, or once the list is live); returns its op id. */
+  /**
+   * Applies the batch optimistically and sends it (now, or once the list is live; in order, so a batch waiting for a
+   * created row's real id holds back the ones after it); returns its op id. A temp id already acked is replaced by its
+   * real id, and one the store does not know (refused, or never made here) is left out, so nothing waits forever.
+   */
   applyBatch(b: LocalBatch): string {
     const op = newOpId()
     const pb: PendingBatch = {
@@ -276,22 +277,47 @@ export class ListStore {
       moves: (b.moves ?? []).map((m) => ({ ...m })),
       sentOn: 0,
     }
+    // A store that is gone (an edit committed while its grid unmounts): the outbox takes the batch, as on dispose.
+    const known = this.disposed ? (id: number) => !this.droppedTemps.has(id) : (id: number) => this.pendingTemp(id)
+    this.resolveTemps(pb, known)
     for (const c of b.creates ?? []) {
       const tempId = nextTempId--
       const wire: NewItem = {
         type: c.type ?? this.type,
         parentId: c.parentId !== undefined ? c.parentId : this.parent,
-        afterId: c.afterId ?? null,
+        afterId: this.resolveAnchor(c.afterId ?? null, known),
         values: { ...(c.values ?? {}) },
       }
       pb.creates.push({ tempId, wire })
-      this.addTempRow(tempId, wire)
+      if (!this.disposed) this.addTempRow(tempId, wire)
+    }
+    if (this.disposed) {
+      if (!isEmpty(pb)) this.socket.adopt([this.outboxEntry(pb, false)])
+      return op
     }
     this.batches.set(op, pb)
     this.socket.track(op)
-    this.send(pb)
+    this.flush()
     this.changed(true)
     return op
+  }
+
+  /** The value the server last sent for a cell, under this client's pending edits; undefined for an unknown row. */
+  serverValue(itemId: number, field: string): unknown {
+    const it = this.base.get(itemId)
+    return it ? fieldValue(it, field) : undefined
+  }
+
+  /** Called when an ack gives a temp id its real id, or (null) when the server refused the create. */
+  onTempMapped(cb: (temp: number, real: number | null) => void): () => void {
+    this.tempListeners.add(cb)
+    return () => void this.tempListeners.delete(cb)
+  }
+
+  /** Called once each of this store's batches is answered (ack or error), after its values are in. */
+  onSettled(cb: (op: string) => void): () => void {
+    this.settleListeners.add(cb)
+    return () => void this.settleListeners.delete(cb)
   }
 
   /** The temp ids given to a pending batch's creates, in order. */
@@ -304,24 +330,31 @@ export class ListStore {
     return id >= 0 ? id : this.tempToReal.get(id) ?? null
   }
 
-  /** Loads the list again (as on a `reload` message). */
+  /**
+   * Loads the list again (as on a `reload` message). A barrier runs with the GET: the server sends a big batch's sender
+   * `reload` and then its ack, and that ack must be replayed with the payload, or the pasted rows would show twice (temp
+   * and real) and pending cells would drop for a moment.
+   */
   refetch(): Promise<void> {
     const gen = ++this.syncGen
     this.buffering = true
-    return this.fetchAndReplay(gen).then(() => {})
+    const answered = this.socket.state === 'open' ? this.socket.barrier().catch(() => {}) : Promise.resolve()
+    return this.fetchAndReplay(gen, answered).then(() => {})
   }
 
   /** Stops listening; batches the server has not answered go on through the socket's outbox. */
   dispose(): void {
     if (this.disposed) return
+    // Answers parked behind a refetch would go with the buffer, and the outbox would then wait for them forever.
+    const parked = this.buffer.filter((m) => m.t === 'ack' || m.t === 'error')
+    this.buffer = []
+    this.buffering = false
+    for (const m of parked) this.apply(m)
     this.disposed = true
     this.offs.forEach((off) => off())
     this.clearOpenWait()
     const open = this.socket.state === 'open'
-    const entries: OutboxEntry[] = [...this.batches.values()].map((pb) => ({
-      op: pb.op, project: this.project, batch: this.wire(pb), tempIds: pb.creates.map((c) => c.tempId),
-      sent: open && pb.sentOn === this.conn,
-    }))
+    const entries = [...this.batches.values()].map((pb) => this.outboxEntry(pb, open && pb.sentOn === this.conn))
     this.batches.clear()
     if (entries.length) this.socket.adopt(entries)
     if (open) this.socket.send({ t: 'unsub', ...this.key() })
@@ -330,6 +363,8 @@ export class ListStore {
     if (this.notifyTimer) clearTimeout(this.notifyTimer)
     if (this.notifyFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.notifyFrame)
     this.listeners.clear()
+    this.tempListeners.clear()
+    this.settleListeners.clear()
     this.firstLoad?.()
   }
 
@@ -386,13 +421,13 @@ export class ListStore {
     if (gen !== this.syncGen || this.disposed) return
     if (!(await this.fetchAndReplay(gen))) return
     this.live = true
-    for (const pb of this.batches.values()) this.send(pb)
+    this.flush()
     this.changed()
     this.firstLoad?.()
   }
 
-  /** False when a newer load took over. */
-  private async fetchAndReplay(gen: number): Promise<boolean> {
+  /** False when a newer load took over. `answered` resolves once answers already on their way are in the buffer. */
+  private async fetchAndReplay(gen: number, answered: Promise<void> = Promise.resolve()): Promise<boolean> {
     let payload: ListPayload | null = null
     try {
       payload = await this.api.get<ListPayload>(this.listUrl())
@@ -400,6 +435,7 @@ export class ListStore {
       if (gen !== this.syncGen || this.disposed) return false
       this.error = e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다.'
     }
+    await answered
     if (gen !== this.syncGen || this.disposed) return false
     if (payload) {
       this.applyPayload(payload)
@@ -461,6 +497,18 @@ export class ListStore {
     this.templateVersion = p.templateVersion
     this.commentCounts = p.commentCounts ?? {}
     this.attachmentCounts = p.attachmentCounts ?? {}
+    this.readForeign()
+  }
+
+  /** The batches of this list still in the socket's outbox, as the store that made them showed them. */
+  private readForeign(): void {
+    this.foreign = new Map(this.socket.pendingFor(this.key()).map((e) => [e.op, {
+      edits: (e.batch.edits ?? []).map(({ itemId, field, value }) => {
+        const k = cellKey(itemId, field)
+        return { itemId, field, value: e.locals && k in e.locals ? e.locals[k] : value }
+      }),
+      deletes: [...(e.batch.deletes ?? [])],
+    }]))
   }
 
   // ---- server messages
@@ -493,7 +541,7 @@ export class ListStore {
 
   /** Answers to our own ops; while a load is replaying they wait their turn behind the buffered list messages. */
   private onOp(m: MsgOf<'ack'> | MsgOf<'error'>): void {
-    if (this.disposed || !m.op || !this.batches.has(m.op)) return
+    if (this.disposed || !m.op || !(this.batches.has(m.op) || this.foreign.has(m.op))) return
     if (this.buffering) {
       this.buffer.push(m)
       return
@@ -517,10 +565,10 @@ export class ListStore {
         this.templateVersion = m.version
         break
       case 'ack':
-        this.ackBatch(m)
+        if (!this.foreign.delete(m.op)) this.ackBatch(m)
         break
       case 'error':
-        this.failBatch(m)
+        if (!(m.op && this.foreign.delete(m.op))) this.failBatch(m)
         break
     }
   }
@@ -575,9 +623,67 @@ export class ListStore {
     return batch
   }
 
-  private send(pb: PendingBatch): void {
-    if (!this.live || pb.sentOn === this.conn || this.unresolved(pb)) return
-    if (this.socket.send({ t: 'batch', op: pb.op, project: this.project, batch: this.wire(pb) })) pb.sentOn = this.conn
+  /** Sends, in order, every batch not yet sent on this connection, up to the first that waits for a real id. */
+  private flush(): void {
+    if (!this.live) return
+    for (const pb of this.batches.values()) {
+      if (pb.sentOn === this.conn) continue
+      if (this.unresolved(pb)) return
+      if (!this.socket.send({ t: 'batch', op: pb.op, project: this.project, batch: this.wire(pb) })) return
+      pb.sentOn = this.conn
+    }
+  }
+
+  private outboxEntry(pb: PendingBatch, sent: boolean): OutboxEntry {
+    const entry: OutboxEntry = {
+      op: pb.op, project: this.project, list: this.key(), batch: this.wire(pb), tempIds: pb.creates.map((c) => c.tempId), sent,
+    }
+    const locals: Record<string, unknown> = {}
+    let any = false
+    for (const e of pb.edits) {
+      if (!('local' in e) || e.local === e.value) continue
+      locals[cellKey(e.itemId, e.field)] = e.local
+      any = true
+    }
+    if (any) entry.locals = locals
+    return entry
+  }
+
+  /** Whether a pending batch of this store creates the row. */
+  private pendingTemp(id: number): boolean {
+    for (const b of this.batches.values()) if (b.creates.some((c) => c.tempId === id)) return true
+    return false
+  }
+
+  /** A row id with an acked temp id replaced; null when it names a row that will never exist. */
+  private resolveId(id: number, known: (temp: number) => boolean): number | null {
+    if (id >= 0) return id
+    const real = this.tempToReal.get(id)
+    if (real !== undefined) return real
+    return known(id) ? id : null
+  }
+
+  private resolveAnchor(id: number | null, known: (temp: number) => boolean): number | null {
+    return id === null ? null : this.resolveId(id, known)
+  }
+
+  private resolveTemps(pb: PendingBatch, known: (temp: number) => boolean): void {
+    const ids = (list: number[]) => list.map((id) => this.resolveId(id, known)).filter((id): id is number => id !== null)
+    pb.edits = pb.edits.flatMap((e) => {
+      const id = this.resolveId(e.itemId, known)
+      return id === null ? [] : [{ ...e, itemId: id }]
+    })
+    pb.deletes = ids(pb.deletes)
+    pb.restores = ids(pb.restores)
+    pb.moves = pb.moves.flatMap((m) => {
+      const id = this.resolveId(m.itemId, known)
+      const after = m.afterId === null ? null : this.resolveId(m.afterId, known)
+      return id === null || (m.afterId !== null && after === null) ? [] : [{ itemId: id, afterId: after }]
+    })
+  }
+
+  private settled(op: string): void {
+    this.settleListeners.forEach((cb) => cb(op))
   }
 
   private forget(op: string): void {
@@ -606,7 +712,8 @@ export class ListStore {
       }
     }
     for (const id of pb.deletes) if (!refusedRows.has(id)) this.removeItem(id) // normally the echo already did
-    for (const b of this.batches.values()) this.send(b) // those that waited for these ids
+    this.flush() // those that waited for these ids
+    this.settled(m.op)
   }
 
   /** An `error` answering an op is final: the server's op dedup would give the same error again. */
@@ -617,6 +724,8 @@ export class ListStore {
     for (const c of pb.creates) this.dropTemp(c.tempId, c.wire.afterId ?? null)
     for (const e of pb.edits) if (e.itemId >= 0) this.markRejected(cellKey(e.itemId, e.field), m)
     this.setNotice(m)
+    this.flush()
+    this.settled(pb.op)
   }
 
   private mapTemp(temp: number, real: number): void {
@@ -648,6 +757,7 @@ export class ListStore {
       this.clearRejected(k)
       this.markRejected(cellKey(real, k.slice(prefix.length)), v)
     }
+    this.tempListeners.forEach((cb) => cb(temp, real))
   }
 
   /**
@@ -655,6 +765,7 @@ export class ListStore {
    * anchor instead, so their rows are not lost.
    */
   private dropTemp(temp: number, anchor: number | null): void {
+    this.droppedTemps.add(temp)
     this.removeItem(temp)
     for (const [op, b] of [...this.batches]) {
       b.edits = b.edits.filter((e) => e.itemId !== temp)
@@ -662,8 +773,9 @@ export class ListStore {
       b.restores = b.restores.filter((id) => id !== temp)
       b.moves = b.moves.filter((mv) => mv.itemId !== temp && mv.afterId !== temp)
       for (const c of b.creates) if (c.wire.afterId === temp) c.wire.afterId = anchor
-      if (!b.creates.length && !b.edits.length && !b.deletes.length && !b.restores.length && !b.moves.length) this.forget(op)
+      if (isEmpty(b)) this.forget(op)
     }
+    this.tempListeners.forEach((cb) => cb(temp, null))
   }
 
   private markRejected(key: CellKey, e: CellError): void {
@@ -748,5 +860,29 @@ export class ListStore {
     }
     this.notifyFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fire) : null
     this.notifyTimer = setTimeout(fire, NOTIFY_FALLBACK_MS)
+  }
+}
+
+function isEmpty(b: PendingBatch): boolean {
+  return !b.creates.length && !b.edits.length && !b.deletes.length && !b.restores.length && !b.moves.length
+}
+
+/**
+ * Shows pending moves in the order: each item goes right after its anchor, or (no anchor) before its first sibling;
+ * one whose anchor is not shown stays where it is. Display only: the server's sort keys arrive with the echo.
+ */
+function showMoves(items: ItemDto[], moves: Move[]): void {
+  for (const m of moves) {
+    const from = items.findIndex((i) => i.id === m.itemId)
+    if (from < 0) continue
+    const [it] = items.splice(from, 1)
+    let at: number
+    if (m.afterId === null) {
+      at = items.findIndex((i) => i.parentId === it.parentId)
+    } else {
+      at = items.findIndex((i) => i.id === m.afterId)
+      if (at >= 0) at++
+    }
+    items.splice(at < 0 ? from : at, 0, it)
   }
 }

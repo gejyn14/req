@@ -1,0 +1,319 @@
+import type { ItemDto } from '../api/types'
+import { keymap, matches } from '../keymap'
+import { fieldValue, isBlank, sameValue } from '../sync/fields'
+import type { CellEdit, ListSnapshot, LocalBatch, LocalNewItem } from '../sync/ListStore'
+import type { SelAnchor } from './anchor'
+import { cellText, type CellContext } from './cells'
+import type { ColumnDef } from './columns'
+import { autoFillEnd, planFill } from './fillPlan'
+import { domainOf, MAX_CELLS, PasteTooLarge, planPaste, type RawCell } from './pastePlan'
+import { range, type Range, type Sel } from './selection'
+import { parseTsv, toTsv } from './tsv'
+import { UndoStack, type UndoEdit, type UndoGroup, type UndoMove, type UndoResult } from './undo'
+
+/** What the grid needs of its list's store (ListStore): the one write path, and what undo follows. */
+export interface GridStore {
+  applyBatch(b: LocalBatch): string
+  getSnapshot(): Pick<ListSnapshot, 'byId'>
+  tempIdsOf(op: string): number[]
+  realIdOf(id: number): number | null
+  serverValue(itemId: number, field: string): unknown
+  onTempMapped(cb: (temp: number, real: number | null) => void): () => void
+  onSettled(cb: (op: string) => void): () => void
+}
+
+/** The list a grid shows, for the rows it creates. */
+export interface GridList {
+  type: string
+  /** The parent of a child list scoped to one parent; null otherwise. */
+  parent: number | null
+  /** A child type: created rows need a parent and take its 업무. */
+  child: boolean
+  /** The selected 업무 (null = 전체): created rows get it unless they name one. */
+  bizId: number | null
+}
+
+/** The grid as last rendered. */
+export interface GridView {
+  rows: ItemDto[]
+  /** Data columns: no row header. */
+  cols: ColumnDef[]
+  ctx: CellContext
+  sel: Sel
+  /** A sorted view: dragging rows cannot mean a position. */
+  sorted: boolean
+}
+
+export interface GridActionsDeps {
+  store: GridStore
+  list: () => GridList
+  view: () => GridView
+  notify: (text: string) => void
+  /** Puts the selection on cells by row id; a created row's temp id is fine. */
+  setAnchor: (s: SelAnchor) => void
+}
+
+const TOO_MANY = '한 번에 10,000칸까지 바꿀 수 있습니다'
+const skippedText = (n: number) => `다른 사람이 바꾼 ${n}칸은 되돌리지 않았습니다`
+
+/** The last copy made in this app (any grid): its text, and the stored values of id and list columns behind it. */
+let lastCopy: { text: string; raw: (RawCell | null)[][] } | null = null
+
+export function forgetCopy(): void {
+  lastCopy = null
+}
+
+/** Clipboard text as compared with our own copy: the OS may change line ends or add a last one. */
+const clipKey = (t: string) => t.replace(/\r\n?/g, '\n').replace(/\n$/, '')
+
+function isEmptyBatch(b: LocalBatch): boolean {
+  return !b.creates?.length && !b.edits?.length && !b.deletes?.length && !b.restores?.length && !b.moves?.length
+}
+
+/** A pasted value that would not change the cell: the same text it shows, or blank onto blank. */
+function unchanged(item: ItemDto, col: ColumnDef, value: unknown, ctx: CellContext): boolean {
+  const now = fieldValue(item, col.key)
+  if (typeof value !== 'string') return sameValue(now, value)
+  const t = value.replace(/\r\n?/g, '\n').trim()
+  return t === '' ? isBlank(now) : t === cellText(col, item, ctx)
+}
+
+/**
+ * The grid's clipboard, fill, clear, row and undo actions, free of React. Each action is one batch through the store
+ * and one undo group; the group's ids follow the store's temp → real mapping, and its values settle to what the server
+ * stored when the batch is acked (see {@link attach}).
+ */
+export class GridActions {
+  readonly undoStack = new UndoStack()
+
+  constructor(private readonly d: GridActionsDeps) {}
+
+  /** Keeps the undo stack in step with the store; returns the unsubscriber. */
+  attach(): () => void {
+    const { store } = this.d
+    const offs = [
+      store.onTempMapped((temp, real) => (real === null ? this.undoStack.drop(temp) : this.undoStack.remap(temp, real))),
+      store.onSettled((op) => this.undoStack.settle(op, (id, f) => store.serverValue(id, f))),
+    ]
+    return () => offs.forEach((off) => off())
+  }
+
+  /** What a cell shows now, pending edits included: undo compares against it. */
+  private readonly current = (itemId: number, field: string): unknown => {
+    const it = this.d.store.getSnapshot().byId.get(itemId)
+    return it ? fieldValue(it, field) : undefined
+  }
+
+  private apply(batch: LocalBatch, group: Omit<UndoGroup, 'createdIds'>): string | null {
+    if (isEmptyBatch(batch)) return null
+    const op = this.d.store.applyBatch(batch)
+    this.undoStack.push({ ...group, createdIds: this.d.store.tempIdsOf(op), op })
+    return op
+  }
+
+  private applyEdits(edits: CellEdit[], extra: LocalBatch = {}): string | null {
+    const undo: UndoEdit[] = edits.map((e) => ({
+      itemId: e.itemId, field: e.field, before: this.current(e.itemId, e.field), after: 'local' in e ? e.local : e.value,
+    }))
+    return this.apply({ ...extra, ...(edits.length ? { edits } : {}) }, { edits: undo, deletedIds: [] })
+  }
+
+  private selectRange(g: Range): void {
+    const { rows, cols } = this.d.view()
+    const at = (r: number, c: number) => ({ id: rows[r]?.id ?? null, key: cols[c]?.key ?? null, r, c })
+    const r2 = Math.min(g.r2, rows.length - 1)
+    this.d.setAnchor({ anchor: at(g.r1, g.c1), focus: at(r2, g.c2) })
+  }
+
+  /** An editor commit. */
+  commit(edits: CellEdit[]): void {
+    this.applyEdits(edits)
+  }
+
+  /** The selection as Excel text (what the cells show); remembered so pasting it back keeps ids exact. */
+  copy(): string {
+    const { rows, cols, ctx, sel } = this.d.view()
+    const g = range(sel)
+    const text: string[][] = []
+    const raw: (RawCell | null)[][] = []
+    for (let r = g.r1; r <= Math.min(g.r2, rows.length - 1); r++) {
+      const t: string[] = []
+      const w: (RawCell | null)[] = []
+      for (let c = g.c1; c <= Math.min(g.c2, cols.length - 1); c++) {
+        const col = cols[c]
+        const domain = domainOf(col)
+        t.push(cellText(col, rows[r], ctx))
+        w.push(domain ? { domain, value: fieldValue(rows[r], col.key) ?? null } : null)
+      }
+      text.push(t)
+      raw.push(w)
+    }
+    const out = toTsv(text)
+    lastCopy = { text: clipKey(out), raw }
+    return out
+  }
+
+  /** Excel text into the selection (see planPaste); cells that would not change are left out. */
+  paste(text: string): void {
+    const { rows, cols, ctx, sel } = this.d.view()
+    const list = this.d.list()
+    const clip = parseTsv(text)
+    const g = range(sel)
+    let plan
+    try {
+      plan = planPaste(g, clip, cols, rows.map((r) => r.id), {
+        type: list.type,
+        child: list.child,
+        bizId: list.bizId,
+        parentId: list.child ? list.parent ?? rows.at(-1)?.parentId ?? null : undefined,
+        raw: lastCopy?.text === clipKey(text) ? lastCopy.raw : undefined,
+      })
+    } catch (e) {
+      if (!(e instanceof PasteTooLarge)) throw e
+      this.d.notify(e.message)
+      return
+    }
+    const byId = new Map(rows.map((r) => [r.id, r]))
+    const colOf = new Map(cols.map((c) => [c.key, c]))
+    const edits = plan.edits.filter((e) => !unchanged(byId.get(e.itemId)!, colOf.get(e.field)!, e.value, ctx))
+    const op = this.applyEdits(edits, plan.creates.length ? { creates: plan.creates } : {})
+    if (op === null) return
+    const fill = clip.length === 1 && clip[0].length === 1
+    const width = clip.reduce((m, r) => Math.max(m, r.length), 0)
+    const r2 = fill ? g.r2 : g.r1 + clip.length - 1
+    const c2 = Math.min(cols.length - 1, fill ? g.c2 : g.c1 + width - 1)
+    const temps = this.d.store.tempIdsOf(op)
+    const idAt = (r: number) => (r < rows.length ? rows[r].id : temps[r - rows.length] ?? null)
+    this.d.setAnchor({
+      anchor: { id: idAt(g.r1), key: cols[g.c1].key, r: g.r1, c: g.c1 },
+      focus: { id: idAt(r2), key: cols[c2].key, r: r2, c: c2 },
+    })
+  }
+
+  /** Ctrl+D: the top row of the selection into the rest of it; a one-row selection takes the row above. */
+  fillDown(): void {
+    const g = range(this.d.view().sel)
+    if (g.r1 < g.r2) this.fill({ ...g, r2: g.r1 }, { ...g, r1: g.r1 + 1 }, true, false)
+    else if (g.r1 > 0) this.fill({ ...g, r1: g.r1 - 1, r2: g.r1 - 1 }, g, true, false)
+  }
+
+  /** The fill handle: `target` from `source` (see planFill), then the two selected together. */
+  fill(source: Range, target: Range, copyOnly: boolean, select = true): void {
+    const { rows, cols } = this.d.view()
+    const edits = planFill(source, target, cols, rows, { copyOnly })
+    if (edits.length > MAX_CELLS) {
+      this.d.notify(TOO_MANY)
+      return
+    }
+    this.applyEdits(edits)
+    if (select) {
+      this.selectRange({
+        r1: Math.min(source.r1, target.r1), r2: Math.max(source.r2, target.r2),
+        c1: Math.min(source.c1, target.c1), c2: Math.max(source.c2, target.c2),
+      })
+    }
+  }
+
+  /** A double-click on the fill handle: down to the end of the filled block beside the selection. */
+  autoFill(): void {
+    const { rows, cols, ctx, sel } = this.d.view()
+    const g = range(sel)
+    const end = autoFillEnd(g, rows.length, (r, c) => c >= 0 && c < cols.length && cellText(cols[c], rows[r], ctx) !== '')
+    if (end > g.r2) this.fill(g, { ...g, r1: g.r2 + 1, r2: end }, false)
+  }
+
+  /** Delete / Backspace: every editable cell of the selection but the code goes blank. */
+  clear(): void {
+    const { rows, cols, sel } = this.d.view()
+    const g = range(sel)
+    const edits: CellEdit[] = []
+    for (let r = g.r1; r <= Math.min(g.r2, rows.length - 1); r++) {
+      for (let c = g.c1; c <= Math.min(g.c2, cols.length - 1); c++) {
+        const col = cols[c]
+        if (col.readOnly || col.key === 'code' || isBlank(fieldValue(rows[r], col.key))) continue
+        edits.push({ itemId: rows[r].id, field: col.key, value: null })
+      }
+    }
+    if (edits.length > MAX_CELLS) {
+      this.d.notify(TOO_MANY)
+      return
+    }
+    this.applyEdits(edits)
+  }
+
+  /** 행 추가: a row right after the active one (or the first of an empty list), which then becomes active. */
+  insertRow(): void {
+    const { rows, cols, sel } = this.d.view()
+    const list = this.d.list()
+    const active = rows[sel.focus.r]
+    const create: LocalNewItem & { type: string } = { type: list.type, afterId: active?.id ?? null }
+    if (list.child) create.parentId = list.parent ?? active?.parentId ?? null
+    else if (list.bizId !== null) create.values = { biz: list.bizId }
+    const op = this.apply({ creates: [create] }, { edits: [], deletedIds: [] })
+    if (op === null) return
+    const c = Math.max(0, Math.min(sel.focus.c, cols.length - 1))
+    const at = { id: this.d.store.tempIdsOf(op)[0] ?? null, key: cols[c]?.key ?? null, r: active ? sel.focus.r + 1 : 0, c }
+    this.d.setAnchor({ anchor: at, focus: { ...at } })
+  }
+
+  /** Mod+-: the selected rows go to the 휴지통 (children with their parents). */
+  deleteRows(): void {
+    const { rows, sel } = this.d.view()
+    const g = range(sel)
+    const ids = rows.slice(g.r1, g.r2 + 1).map((r) => r.id)
+    this.apply({ deletes: ids }, { edits: [], deletedIds: ids })
+  }
+
+  /**
+   * Rows r1..r2 dragged to before row `insertAt` (rows.length = the end). Only rows of the first row's parent move
+   * (a row never leaves its parent), and only while the view is not sorted: the first goes after the nearest sibling
+   * above the drop point (none: first), the others after it in order.
+   */
+  moveRows(r1: number, r2: number, insertAt: number): void {
+    const { rows, sorted } = this.d.view()
+    if (sorted || !rows[r1] || (insertAt >= r1 && insertAt <= r2 + 1)) return
+    const parent = rows[r1].parentId
+    const at: number[] = []
+    for (let i = r1; i <= Math.min(r2, rows.length - 1); i++) if (rows[i].parentId === parent) at.push(i)
+    const moving = new Set(at.map((i) => rows[i].id))
+    const siblingAbove = (i: number, skipMoving: boolean): number | null => {
+      for (let j = i - 1; j >= 0; j--) {
+        if (rows[j].parentId === parent && !(skipMoving && moving.has(rows[j].id))) return rows[j].id
+      }
+      return null
+    }
+    const anchor = siblingAbove(insertAt, true)
+    const moves: UndoMove[] = at.map((i, k) => ({ itemId: rows[i].id, before: siblingAbove(i, false), after: k === 0 ? anchor : rows[at[k - 1]].id }))
+    if (moves.every((m) => m.before === m.after)) return
+    this.apply({ moves: moves.map((m) => ({ itemId: m.itemId, afterId: m.after })) }, { edits: [], deletedIds: [], moves })
+  }
+
+  /** The grid's action shortcuts (copy and paste come as clipboard events); true when `e` was one. */
+  runKey(e: KeyboardEvent): boolean {
+    const bindings: [string | string[], () => void][] = [
+      [keymap.undo, () => this.undo()],
+      [keymap.redo, () => this.redo()],
+      [keymap.fillDown, () => this.fillDown()],
+      [keymap.insertRow, () => this.insertRow()],
+      [keymap.deleteRow, () => this.deleteRows()],
+      [keymap.clearCells, () => this.clear()],
+    ]
+    const hit = bindings.find(([keys]) => matches(e, keys))
+    hit?.[1]()
+    return hit !== undefined
+  }
+
+  undo(): void {
+    this.step(this.undoStack.undo(this.current))
+  }
+
+  redo(): void {
+    this.step(this.undoStack.redo(this.current))
+  }
+
+  private step(r: UndoResult | null): void {
+    if (!r) return
+    if (!isEmptyBatch(r.batch)) this.undoStack.tag(this.d.store.applyBatch(r.batch))
+    if (r.skipped) this.d.notify(skippedText(r.skipped))
+  }
+}

@@ -45,12 +45,16 @@ export type SocketState = 'connecting' | 'open' | 'closed'
 export interface OutboxEntry {
   op: string
   project: number
+  /** The list whose store made it: a new store of that list shows it as pending until it is answered. */
+  list: ListKeyMsg
   /** May name temp ids (negative) of creates in other entries: it waits until their acks give the real ids. */
   batch: Batch
   /** The temp id of each create in `batch`, in order. */
   tempIds: number[]
   /** Already sent on the current connection. */
   sent: boolean
+  /** What edits showed where that differs from what they send, by `${itemId}|${field}` (a 업무 sent by code shows its id). */
+  locals?: Record<string, unknown>
 }
 
 /** What a ListStore needs from the socket; SyncSocket implements it and tests fake it. */
@@ -67,6 +71,8 @@ export interface SocketLike {
   untrack(op: string): void
   /** Takes over a going store's unanswered batches: sent after every hello, with the same op ids, until answered. */
   adopt(entries: OutboxEntry[]): void
+  /** Copies of the outbox entries a store of this list handed over and the server has not answered yet. */
+  pendingFor(list: ListKeyMsg): OutboxEntry[]
 }
 
 export interface SocketStatus {
@@ -246,6 +252,14 @@ export class SyncSocket implements SocketLike {
     this.unsavedChanged()
   }
 
+  pendingFor(list: ListKeyMsg): OutboxEntry[] {
+    const out: OutboxEntry[] = []
+    for (const { sentOn: _, ...e } of this.outbox.values()) {
+      if (e.list.project === list.project && e.list.type === list.type && e.list.parent === list.parent) out.push(structuredClone(e))
+    }
+    return out
+  }
+
   /** Resolves once no batch is waiting for an answer. */
   whenSaved(): Promise<void> {
     if (this.status.unsaved === 0) return Promise.resolve()
@@ -334,11 +348,13 @@ export class SyncSocket implements SocketLike {
     })
   }
 
+  /** In order, up to the first entry that waits for a real id: a later batch must not overtake an older value. */
   private flushOutbox(): void {
     if (this.state !== 'open' || !this.greeted) return
     for (const e of this.outbox.values()) {
-      if (e.sentOn === this.conn || namesTemp(e.batch)) continue
-      if (this.send({ t: 'batch', op: e.op, project: e.project, batch: e.batch })) e.sentOn = this.conn
+      if (e.sentOn === this.conn) continue
+      if (namesTemp(e.batch) || !this.send({ t: 'batch', op: e.op, project: e.project, batch: e.batch })) return
+      e.sentOn = this.conn
     }
   }
 

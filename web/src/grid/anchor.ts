@@ -62,3 +62,26 @@ const same = (a: CellAnchor, b: CellAnchor) => a.id === b.id && a.key === b.key 
 export function sameAnchor(a: SelAnchor, b: SelAnchor): boolean {
   return same(a.anchor, b.anchor) && same(a.focus, b.focus)
 }
+
+/**
+ * Follows rows whose id changed: a created row's temp id becomes its real id once acked, and the temp row is dropped
+ * when the sender's echo already put the real row in. `resolve` is ListStore.realIdOf.
+ */
+export function followIds(s: SelAnchor, ix: GridIndex, resolve: (id: number) => number | null): SelAnchor {
+  const follow = (a: CellAnchor): CellAnchor => {
+    if (a.id === null || ix.rowOf.has(a.id)) return a
+    const real = resolve(a.id)
+    return real !== null && ix.rowOf.has(real) ? { ...a, id: real } : a
+  }
+  const anchor = follow(s.anchor)
+  const focus = follow(s.focus)
+  return anchor === s.anchor && focus === s.focus ? s : { anchor, focus }
+}
+
+/** The row index of an item, following its temp id to the real one. */
+export function rowIndexOf(id: number, ix: GridIndex, resolve: (id: number) => number | null): number | undefined {
+  const r = ix.rowOf.get(id)
+  if (r !== undefined) return r
+  const real = resolve(id)
+  return real === null ? undefined : ix.rowOf.get(real)
+}

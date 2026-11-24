@@ -167,3 +167,39 @@
 .gchoices .box {
   margin-right: 6px;
 }
+
+.gcell.grn.rsel {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+.grid[data-movable] .gcell.grn.rsel {
+  cursor: grab;
+}
+
+/* The fill handle at the selection's bottom-right corner, and the dashed outline of what a drag will fill. */
+.gfill {
+  position: absolute;
+  z-index: 2;
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  border: 1px solid var(--surface);
+  box-sizing: content-box;
+  cursor: crosshair;
+}
+.gfill-target {
+  position: absolute;
+  z-index: 2;
+  border: 1px dashed var(--accent);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+/* Where dragged rows will land. */
+.growdrop {
+  position: absolute;
+  left: 0;
+  z-index: 2;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { anchorAt, anchorSel, gridIndex, locate, sameAnchor, toSel } from './anchor'
+import { anchorAt, anchorSel, followIds, gridIndex, locate, rowIndexOf, sameAnchor, toSel } from './anchor'
 import { move, single } from './selection'
 
 const cols = ['name', 'biz']
@@ -58,5 +58,16 @@ describe('anchor', () => {
     expect(sameAnchor(a, anchorSel(single(1, 1), gridIndex([10, 99], cols)))).toBe(false)
     const moved = gridIndex([5, 10, 20], cols)
     expect(sameAnchor(a, anchorSel(toSel(a, moved), moved))).toBe(false) // same item, new index
+  })
+
+  it('follows a created row from its temp id to its real id', () => {
+    const ix = gridIndex([7, 10, 50], cols)
+    const real = (id: number) => (id === -3 ? 50 : null)
+    const s = { anchor: { id: 10, key: 'name', r: 1, c: 0 }, focus: { id: -3, key: 'biz', r: 2, c: 1 } }
+    expect(followIds(s, ix, real)).toEqual({ anchor: s.anchor, focus: { id: 50, key: 'biz', r: 2, c: 1 } })
+    const same = { anchor: s.anchor, focus: s.anchor }
+    expect(followIds(same, ix, real)).toBe(same)
+    expect(rowIndexOf(-3, ix, real)).toBe(2)
+    expect(rowIndexOf(-4, ix, real)).toBeUndefined()
   })
 })

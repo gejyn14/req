@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import type { ItemDto } from '../api/types'
 import { keymap, matches } from '../keymap'
+import { platform } from '../platform'
 import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
-import { anchorSel, gridIndex, sameAnchor, toSel, type SelAnchor } from './anchor'
+import { GridActions, type GridList, type GridStore } from './actions'
+import { anchorSel, followIds, gridIndex, rowIndexOf, sameAnchor, toSel, type SelAnchor } from './anchor'
 import type { CellContext } from './cells'
 import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, initialText, isChoiceKind, toEdit, type EditorKind } from './CellEditor'
 import type { ColumnDef } from './columns'
+import { FillHandle, type Box } from './FillHandle'
 import { HeaderCell, Row } from './GridRow'
 import { useGridLayout } from './layout'
-import { move, moveTo, range, selectAll, single, type Bounds, type Cell, type Sel } from './selection'
+import { move, moveTo, range, selectAll, single, type Bounds, type Cell, type Range, type Sel } from './selection'
+import { useRowDrag } from './useRowDrag'
 import './grid.css'
 
 /** One-line rows. Task 10's 줄 높이 passes 72 through the `rowHeight` prop. */
@@ -24,12 +28,25 @@ export interface GridProps {
   pending: ReadonlyMap<CellKey, unknown>
   rejected: ReadonlyMap<CellKey, CellError>
   ctx: CellContext
-  /** The only way out: the page sends these through ListStore.applyBatch. */
-  onEdit: (edits: CellEdit[]) => void
+  /** The list's store, the only way out: every action is one applyBatch and one undo group. */
+  store: GridStore
+  /** The list, for the rows the grid creates. */
+  list: GridList
+  /** The view is sorted (Task 10): rows have no position to drag to, so row-number drag is off. */
+  sorted?: boolean
+  /** Short messages: cells undo left alone, a paste too large. */
+  notify?: (text: string) => void
   rowHeight?: number
   /** Data columns frozen after the row header. */
   frozen?: number
   label?: string
+  ref?: Ref<GridHandle>
+}
+
+/** For the page's toolbar. */
+export interface GridHandle {
+  /** 행 추가: a row after the active one, which then becomes active. */
+  insertRow(): void
 }
 
 interface Editing {
@@ -52,7 +69,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  * turns it into the visible editor over the active cell without clearing it, so the composition goes on inside it
  * and the first syllable is kept.
  */
-export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight = ROW_HEIGHT, frozen = 2, label }: GridProps) {
+export function Grid({ columns, rows, pending, rejected, ctx, store, list, sorted = false, notify, rowHeight = ROW_HEIGHT, frozen = 2, label, ref }: GridProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const sinkRef = useRef<HTMLTextAreaElement>(null)
   const { lead, dataCols, offsets, totalWidth, frozenCount, frozenWidth, rowV, colV } = useGridLayout(scrollRef, columns, rows.length, rowHeight, frozen)
@@ -73,16 +90,24 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
     editRef.current = e
     setEditingState(e)
   }, [])
-  const latest = useRef({ rows, dataCols, ix, ctx, onEdit, bounds, rowHeight })
-  latest.current = { rows, dataCols, ix, ctx, onEdit, bounds, rowHeight }
+  const latest = useRef({ rows, dataCols, ix, ctx, store, list, sorted, notify, bounds, rowHeight })
+  latest.current = { rows, dataCols, ix, ctx, store, list, sorted, notify, bounds, rowHeight }
+  const realIdOf = (id: number) => latest.current.store.realIdOf(id)
   /** The selection in the rows last rendered. */
   const getSel = (): Sel => toSel(posRef.current, latest.current.ix)
   const setSel = useCallback((s: Sel) => setPos(anchorSel(s, latest.current.ix)), [setPos])
-  // Re-anchor once rows or columns change: a deleted item gives way to the row now in its place.
+  // Re-anchor once rows or columns change: a created row is followed from its temp id to its real one; a deleted item
+  // gives way to the row now in its place. An open editor follows its row the same way, so the typed text is kept.
   useLayoutEffect(() => {
-    const next = anchorSel(toSel(posRef.current, ix), ix)
+    const resolve = (id: number) => latest.current.store.realIdOf(id)
+    const next = anchorSel(toSel(followIds(posRef.current, ix, resolve), ix), ix)
     if (!sameAnchor(next, posRef.current)) setPos(next)
-  }, [ix, setPos])
+    const ed = editRef.current
+    if (ed && !ix.rowOf.has(ed.itemId)) {
+      const real = resolve(ed.itemId)
+      if (real !== null && ix.rowOf.has(real)) setEditing({ ...ed, itemId: real })
+    }
+  }, [ix, setPos, setEditing])
 
   // The first paint that shows rows (Task 18 measures navigation → this mark).
   const marked = useRef(false)
@@ -119,6 +144,22 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
   }
 
   const moveBy = (dr: number, dc: number, extend = false) => select(move(getSel(), dr, dc, extend, latest.current.bounds))
+
+  // ---- actions: clipboard, fill, clear, rows, undo (see actions.ts)
+
+  const ensureVisibleRef = useRef(ensureVisible)
+  ensureVisibleRef.current = ensureVisible
+  const actions = useMemo(() => new GridActions({
+    store,
+    list: () => latest.current.list,
+    view: () => ({ rows: latest.current.rows, cols: latest.current.dataCols, ctx: latest.current.ctx, sel: getSel(), sorted: latest.current.sorted }),
+    notify: (text) => latest.current.notify?.(text),
+    setAnchor: (s) => {
+      setPos(s)
+      ensureVisibleRef.current({ r: s.focus.r, c: s.focus.c })
+    },
+  }), [store]) // getSel, setPos and ensureVisible go through refs
+  useEffect(() => actions.attach(), [actions])
 
   // ---- editing
 
@@ -165,8 +206,8 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
   const commit = (picked?: string) => {
     const ed = editRef.current
     if (!ed) return
-    const { rows: rs, dataCols: cols, ctx: cx, onEdit: send } = latest.current
-    const idx = latest.current.ix.rowOf.get(ed.itemId)
+    const { rows: rs, dataCols: cols, ctx: cx } = latest.current
+    const idx = rowIndexOf(ed.itemId, latest.current.ix, realIdOf) // the row may have been acked meanwhile
     const item = idx === undefined ? undefined : rs[idx]
     const col = cols.find((c) => c.key === ed.key)
     let edit: CellEdit | null = null
@@ -181,7 +222,7 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
       }
     }
     endEdit()
-    if (edit) send([edit])
+    if (edit) actions.commit([edit])
   }
 
   const toggle = (choice: string | undefined) => {
@@ -272,6 +313,8 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
     } else if (matches(ne, keymap.selectAll)) {
       e.preventDefault()
       setSel(selectAll(latest.current.bounds))
+    } else if (actions.runKey(ne)) {
+      e.preventDefault()
     } else if (e.key === 'Escape') {
       const f = getSel().focus
       setSel(single(f.r, f.c))
@@ -308,14 +351,62 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
     if (editRef.current && document.hasFocus()) commit() // not when the whole window lost focus
   }
 
+  // keymap.copy / keymap.paste arrive as the browser's copy and paste events on the sink; while editing they are the
+  // editor's own.
+  const onCopy = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (editRef.current) return
+    e.preventDefault()
+    const text = actions.copy()
+    e.clipboardData.setData('text/plain', text)
+    platform.writeClipboardText(text).catch(() => {}) // the event's data is enough where this is not allowed
+  }
+
+  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (editRef.current) return
+    e.preventDefault()
+    actions.paste(e.clipboardData.getData('text/plain'))
+  }
+
+  useImperativeHandle(ref, () => ({
+    insertRow: () => {
+      if (editRef.current) commit()
+      actions.insertRow()
+      focusSink()
+    },
+  }), [actions]) // commit reads refs
+
   // ---- mouse
 
-  const dragging = useRef(false)
+  const dragging = useRef<'cells' | 'rows' | null>(null)
   useEffect(() => {
-    const up = () => (dragging.current = false)
+    const up = () => (dragging.current = null)
     window.addEventListener('mouseup', up)
     return () => window.removeEventListener('mouseup', up)
   }, [])
+  const rowDrag = useRowDrag({
+    scrollRef,
+    headerHeight: HEADER_HEIGHT,
+    rowHeight: () => latest.current.rowHeight,
+    rowCount: () => latest.current.rows.length,
+    onDrop: (r1, r2, at) => actions.moveRows(r1, r2, at),
+  })
+
+  /** A row number: selects the row (Shift extends); on a selected whole row it starts moving the selected rows. */
+  const onRowHeaderDown = (e: React.MouseEvent, r: number) => {
+    e.preventDefault()
+    if (editRef.current) commit()
+    focusSink()
+    const b = latest.current.bounds
+    const s0 = getSel()
+    const g = range(s0)
+    const wholeRows = g.c1 === 0 && g.c2 === b.cols - 1
+    if (!latest.current.sorted && wholeRows && !e.shiftKey && r >= g.r1 && r <= g.r2) {
+      rowDrag.start(g.r1, g.r2)
+      return
+    }
+    setSel({ anchor: { r: e.shiftKey ? s0.anchor.r : r, c: 0 }, focus: { r, c: Math.max(0, b.cols - 1) } })
+    dragging.current = 'rows'
+  }
 
   const cellAt = (target: EventTarget): Cell | null => {
     const el = (target as HTMLElement).closest?.<HTMLElement>('[data-c]')
@@ -324,6 +415,8 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
 
   const onMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return
+    const rowHeader = (e.target as HTMLElement).closest?.<HTMLElement>('[data-rh]')
+    if (rowHeader) return onRowHeaderDown(e, Number(rowHeader.dataset.rh))
     const cell = cellAt(e.target)
     if (!cell) {
       if ((e.target as HTMLElement).closest('.ghead')) {
@@ -335,12 +428,19 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
     e.preventDefault()
     if (editRef.current) commit()
     select(moveTo(getSel(), cell, e.shiftKey, latest.current.bounds))
-    dragging.current = true
+    dragging.current = 'cells'
     focusSink()
   }
 
   const onMouseOver = (e: React.MouseEvent) => {
     if (!dragging.current || editRef.current) return
+    if (dragging.current === 'rows') {
+      const el = (e.target as HTMLElement).closest?.<HTMLElement>('[data-rh],[data-r]')
+      const r = el ? Number(el.dataset.rh ?? el.dataset.r) : NaN
+      const s0 = getSel()
+      if (!Number.isNaN(r) && r !== s0.focus.r) setSel({ anchor: s0.anchor, focus: { r, c: s0.focus.c } })
+      return
+    }
     const cell = cellAt(e.target)
     const s0 = getSel()
     if (cell && (cell.r !== s0.focus.r || cell.c !== s0.focus.c)) setSel(moveTo(s0, cell, true, latest.current.bounds))
@@ -365,6 +465,22 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
   const spacer = scrolling.length ? scrolling[0].start - frozenWidth : 0
   const scrollLeft = colV.scrollOffset ?? 0
 
+  /** Where a range of data cells is drawn in the scroll content; null when its right edge is under the frozen columns. */
+  const boxOf = (g: Range): Box | null => {
+    const l = g.c1 + lead
+    const r = g.c2 + lead
+    const x = (ci: number, edge: number) => (ci < frozenCount ? scrollLeft + offsets[edge] : offsets[edge])
+    const left = x(l, l)
+    const right = x(r, r + 1)
+    if (r >= frozenCount && right < scrollLeft + frozenWidth) return null
+    return { left, top: HEADER_HEIGHT + g.r1 * rowHeight, width: right - left, height: (g.r2 - g.r1 + 1) * rowHeight }
+  }
+  const cellAtPoint = (x: number, y: number): Cell | null => {
+    const el = document.elementFromPoint(x, y)
+    return el ? cellAt(el) : null
+  }
+  const drop = rowDrag.drop
+
   const editRow = editing ? ix.rowOf.get(editing.itemId) ?? cur.focus.r : cur.focus.r
   const editCol = editing ? Math.max(0, dataCols.findIndex((c) => c.key === editing.key)) : cur.focus.c
   const ci = editCol + lead
@@ -382,7 +498,7 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
 
   return (
     <div ref={scrollRef} className="grid" role="grid" aria-label={label} aria-rowcount={rows.length + 1} aria-colcount={columns.length}
-      data-active={rows[cur.focus.r] ? `${cur.focus.r}:${dataCols[cur.focus.c]?.key ?? ''}` : ''}
+      data-active={rows[cur.focus.r] ? `${cur.focus.r}:${dataCols[cur.focus.c]?.key ?? ''}` : ''} data-movable={!sorted || undefined}
       style={{ '--row-h': `${rowHeight}px` } as React.CSSProperties}
       onMouseDown={onMouseDown} onMouseOver={onMouseOver} onDoubleClick={onDoubleClick}>
       <div className="ginner" style={{ width: totalWidth, height: HEADER_HEIGHT + rowV.getTotalSize() }}>
@@ -398,14 +514,21 @@ export function Grid({ columns, rows, pending, rejected, ctx, onEdit, rowHeight 
           return (
             <Row key={rows[r].id} item={rows[r]} r={r} top={HEADER_HEIGHT + vr.start} height={rowHeight} width={totalWidth}
               columns={columns} colIdx={colIdx} frozenCount={frozenCount} spacer={spacer} offsets={offsets} lead={lead}
-              selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1}
+              selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1} rowSel={inRows}
               curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} ctx={ctx} />
           )
         })}
         <textarea ref={sinkRef} className={editing ? 'sink on' : 'sink'} aria-label="셀 입력" rows={1} spellCheck={false}
           autoComplete="off" autoCorrect="off" autoCapitalize="off" style={sinkStyle}
           onKeyDown={onKeyDown} onInput={onInput} onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd}
-          onBlur={onBlur} />
+          onBlur={onBlur} onCopy={onCopy} onPaste={onPaste} />
+        {!editing && rows.length > 0 && (
+          <FillHandle source={rng} bounds={bounds} boxOf={boxOf} cellAt={cellAtPoint}
+            onFill={(target, copyOnly) => actions.fill(range(getSel()), target, copyOnly)} onAutoFill={() => actions.autoFill()} />
+        )}
+        {drop && (drop.at < drop.r1 || drop.at > drop.r2 + 1) && (
+          <div className="growdrop" aria-hidden="true" style={{ top: HEADER_HEIGHT + drop.at * rowHeight - 1, width: totalWidth }} />
+        )}
         {editing && choices && (
           <ChoiceList choices={choices} highlighted={editing.hi} checked={editing.checked} multi={editing.kind === 'multi'}
             style={{ left: sinkLeft, top: sinkTop + rowHeight, minWidth: sinkWidth }}
