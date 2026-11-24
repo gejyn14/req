@@ -1,0 +1,73 @@
+package req.template;
+
+import java.util.List;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import req.meta.ItemType;
+
+/** Builds the JDBC-backed lookups the coercer uses. Item lookups arrive with the item table in Task 5. */
+@Component
+public class TemplateContexts {
+
+    private final JdbcClient jdbc;
+
+    public TemplateContexts(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public CoreContext forProject(long projectId, List<String> statuses) {
+        return new Jdbc(projectId, statuses);
+    }
+
+    private final class Jdbc implements CoreContext {
+        private final long projectId;
+        private final List<String> statuses;
+
+        Jdbc(long projectId, List<String> statuses) {
+            this.projectId = projectId;
+            this.statuses = statuses;
+        }
+
+        /** An active user by login (case-insensitive) first, then by display name; a shared name is ambiguous. */
+        @Override
+        public Long userByLoginOrName(String text) {
+            List<Long> byLogin = jdbc.sql("select id from app_user where active and lower(login) = lower(?)").param(text)
+                    .query(Long.class).list();
+            if (byLogin.size() == 1) return byLogin.get(0);
+            List<Long> byName = jdbc.sql("select id from app_user where active and display_name = ?").param(text)
+                    .query(Long.class).list();
+            if (byName.size() > 1) {
+                throw new FieldValueException("AMBIGUOUS_USER", "같은 이름의 사용자가 여럿입니다: " + text);
+            }
+            return byName.isEmpty() ? null : byName.get(0);
+        }
+
+        @Override
+        public Long itemByCode(ItemType type, String code) {
+            throw new UnsupportedOperationException("Task 5");
+        }
+
+        @Override
+        public Long bizByCodeOrName(String text) {
+            return first("select id from biz where project_id = ? and code = ?", text, "select id from biz where project_id = ? and name = ?");
+        }
+
+        @Override
+        public Long systemByName(String name) {
+            return first("select id from current_system where project_id = ? and name = ?", name, null);
+        }
+
+        @Override
+        public List<String> statuses() {
+            return statuses;
+        }
+
+        private Long first(String sql, String text, String fallbackSql) {
+            Long id = jdbc.sql(sql).param(projectId).param(text).query(Long.class).optional().orElse(null);
+            if (id == null && fallbackSql != null) {
+                id = jdbc.sql(fallbackSql).param(projectId).param(text).query(Long.class).list().stream().findFirst().orElse(null);
+            }
+            return id;
+        }
+    }
+}

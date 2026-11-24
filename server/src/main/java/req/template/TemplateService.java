@@ -1,0 +1,250 @@
+package req.template;
+
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import req.auth.UserPrincipal;
+import req.common.ApiException;
+import req.meta.FieldType;
+import req.meta.ItemType;
+import req.project.Permissions;
+import req.project.ProjectCreatedEvent;
+import req.template.TemplateRepository.FieldRow;
+import req.template.TemplateRepository.TemplateRow;
+
+/**
+ * Templates: the fields and statuses of each item type in a project, with per-업무 additions and hidden fields.
+ * Field order is {@code sort_key} text, zero-padded numbers in steps of 1000, rewritten on reorder.
+ */
+@Service
+public class TemplateService {
+
+    private static final int STEP = 1000;
+
+    /** What one 업무 adds to and hides from the project-wide fields of an item type. */
+    public record Overrides(List<FieldDef> added, Set<String> hidden) {}
+
+    private final TemplateRepository repo;
+    private final Permissions permissions;
+    private final ApplicationEventPublisher events;
+    private final Clock clock;
+
+    public TemplateService(TemplateRepository repo, Permissions permissions, ApplicationEventPublisher events, Clock clock) {
+        this.repo = repo;
+        this.permissions = permissions;
+        this.events = events;
+        this.clock = clock;
+    }
+
+    // ---- reading
+
+    @Transactional(readOnly = true)
+    public ResolvedTemplate resolve(long projectId, ItemType type, Long bizId) {
+        TemplateRow t = require(projectId, type, false);
+        Set<String> hidden = bizId == null ? Set.of() : repo.hidden(t.id(), bizId);
+        List<FieldDef> fields = repo.liveFields(t.id()).stream()
+                .filter(f -> f.bizId() == null ? !hidden.contains(f.key()) : f.bizId().equals(bizId))
+                .map(FieldRow::def).toList();
+        return new ResolvedTemplate(type, t.version(), t.statuses(), fields);
+    }
+
+    @Transactional(readOnly = true)
+    public Overrides overrides(long projectId, ItemType type, long bizId) {
+        TemplateRow t = require(projectId, type, false);
+        List<FieldDef> added = repo.liveFields(t.id()).stream().filter(f -> f.bizId() != null && f.bizId() == bizId)
+                .map(FieldRow::def).toList();
+        return new Overrides(added, repo.hidden(t.id(), bizId));
+    }
+
+    // ---- seeding
+
+    @EventListener
+    public void onProjectCreated(ProjectCreatedEvent e) {
+        if (e.copyTemplatesFrom() != null) copy(e.copyTemplatesFrom(), e.projectId());
+        else seedDefaults(e.projectId());
+    }
+
+    /** Creates the default template of every item type the project lacks. Existing templates are left alone. */
+    @Transactional
+    public void seedDefaults(long projectId) {
+        for (ItemType type : ItemType.values()) {
+            repo.insertTemplate(projectId, type, type.defaultStatuses()).ifPresent(id -> {
+                int n = 0;
+                for (FieldDef d : DefaultTemplates.fields(type)) {
+                    n += STEP;
+                    repo.insertField(id, null, d.key(), d.label(), d.type(), d.options(), d.required(), sortKey(n));
+                }
+            });
+        }
+    }
+
+    /** Copies statuses and project-wide live fields (added 업무 fields stay behind); missing types get the defaults. */
+    @Transactional
+    public void copy(long fromProject, long toProject) {
+        for (ItemType type : ItemType.values()) {
+            var src = repo.template(fromProject, type, false);
+            if (src.isEmpty()) continue;
+            repo.insertTemplate(toProject, type, src.get().statuses()).ifPresent(id -> {
+                for (FieldRow f : repo.liveFields(src.get().id())) {
+                    if (f.bizId() == null) repo.insertField(id, null, f.key(), f.label(), f.type(), f.options(), f.required(), f.sortKey());
+                }
+            });
+        }
+        seedDefaults(toProject);
+    }
+
+    // ---- changing
+
+    @Transactional
+    public FieldDef addField(UserPrincipal u, long projectId, ItemType type, String label, FieldType ft, Map<String, Object> options,
+            boolean required, Long bizId) {
+        permissions.requireAdmin(u);
+        String l = requireLabel(label);
+        if (ft == null) throw invalid("필드 유형을 선택하세요.");
+        Map<String, Object> opts = normalizeOptions(ft, options);
+        if (bizId != null && !repo.bizInProject(projectId, bizId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_BIZ", "알 수 없는 업무입니다.");
+        }
+        TemplateRow t = require(projectId, type, true);
+        long id = repo.insertField(t.id(), bizId, UUID.randomUUID().toString(), l, ft, opts, required,
+                sortKey(repo.maxSortNumber(t.id()) + STEP));
+        String key = "f" + id;
+        repo.setKey(id, key);
+        changed(projectId, type, t);
+        return new FieldDef(key, l, ft, opts, required, bizId);
+    }
+
+    @Transactional
+    public FieldDef updateField(UserPrincipal u, long projectId, ItemType type, String key, String label, Map<String, Object> options,
+            boolean required) {
+        permissions.requireAdmin(u);
+        TemplateRow t = require(projectId, type, true);
+        FieldRow f = field(t, key);
+        String l = requireLabel(label);
+        Map<String, Object> opts = options == null ? f.options() : normalizeOptions(f.type(), options);
+        repo.updateField(f.id(), l, opts, required);
+        changed(projectId, type, t);
+        return new FieldDef(key, l, f.type(), opts, required, f.bizId());
+    }
+
+    /** A soft delete: stored item values stay in their JSON. */
+    @Transactional
+    public void deleteField(UserPrincipal u, long projectId, ItemType type, String key) {
+        permissions.requireAdmin(u);
+        TemplateRow t = require(projectId, type, true);
+        repo.softDelete(field(t, key).id(), clock.instant());
+        changed(projectId, type, t);
+    }
+
+    /** Replaces the project-wide fields the 업무 hides. */
+    @Transactional
+    public void setHidden(UserPrincipal u, long projectId, ItemType type, long bizId, Set<String> keys) {
+        permissions.requireAdmin(u);
+        if (!repo.bizInProject(projectId, bizId)) throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_BIZ", "알 수 없는 업무입니다.");
+        TemplateRow t = require(projectId, type, true);
+        Set<String> projectWide = new LinkedHashSet<>();
+        repo.liveFields(t.id()).stream().filter(f -> f.bizId() == null).forEach(f -> projectWide.add(f.key()));
+        for (String k : keys) if (!projectWide.contains(k)) throw invalid("숨길 수 없는 필드입니다: " + k);
+        repo.replaceHidden(t.id(), bizId, keys);
+        changed(projectId, type, t);
+    }
+
+    @Transactional
+    public void setStatuses(UserPrincipal u, long projectId, ItemType type, List<String> statuses) {
+        permissions.requireAdmin(u);
+        List<String> clean = new ArrayList<>(new LinkedHashSet<>(
+                (statuses == null ? List.<String>of() : statuses).stream().map(String::trim).filter(s -> !s.isEmpty()).toList()));
+        if (type.kind() == ItemType.Kind.CHILD && !clean.isEmpty()) throw invalid("하위 항목은 상태를 갖지 않습니다.");
+        TemplateRow t = require(projectId, type, true);
+        repo.setStatuses(t.id(), clean);
+        changed(projectId, type, t);
+    }
+
+    /** The listed keys come first in that order; live fields not listed follow in their old order. */
+    @Transactional
+    public void reorder(UserPrincipal u, long projectId, ItemType type, List<String> keys) {
+        permissions.requireAdmin(u);
+        TemplateRow t = require(projectId, type, true);
+        Map<String, FieldRow> live = new LinkedHashMap<>();
+        repo.liveFields(t.id()).forEach(f -> live.put(f.key(), f));
+        List<FieldRow> ordered = new ArrayList<>();
+        for (String k : new LinkedHashSet<>(keys)) {
+            FieldRow f = live.remove(k);
+            if (f == null) throw invalid("알 수 없는 필드입니다: " + k);
+            ordered.add(f);
+        }
+        ordered.addAll(live.values());
+        int n = 0;
+        for (FieldRow f : ordered) {
+            n += STEP;
+            repo.setSortKey(f.id(), sortKey(n));
+        }
+        changed(projectId, type, t);
+    }
+
+    // ---- helpers
+
+    private void changed(long projectId, ItemType type, TemplateRow t) {
+        events.publishEvent(new TemplateChangedEvent(projectId, type, repo.bumpVersion(t.id())));
+    }
+
+    private TemplateRow require(long projectId, ItemType type, boolean lock) {
+        return repo.template(projectId, type, lock)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "템플릿을 찾을 수 없습니다."));
+    }
+
+    private FieldRow field(TemplateRow t, String key) {
+        return repo.liveField(t.id(), key).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "필드를 찾을 수 없습니다."));
+    }
+
+    private static String sortKey(int n) {
+        return "%08d".formatted(n);
+    }
+
+    private static String requireLabel(String label) {
+        if (label == null || label.isBlank()) throw invalid("필드 이름을 입력하세요.");
+        return label.trim();
+    }
+
+    /** SELECT and MULTI_SELECT keep a cleaned, non-empty choice list; ITEM_REF keeps a valid refType; others have none. */
+    private static Map<String, Object> normalizeOptions(FieldType ft, Map<String, Object> options) {
+        Map<String, Object> in = options == null ? Map.of() : options;
+        switch (ft) {
+            case SELECT, MULTI_SELECT -> {
+                List<String> choices = new ArrayList<>();
+                if (in.get("choices") instanceof java.util.Collection<?> c) {
+                    for (Object o : c) {
+                        String s = o == null ? "" : o.toString().trim();
+                        if (!s.isEmpty() && !choices.contains(s)) choices.add(s);
+                    }
+                }
+                if (choices.isEmpty()) throw invalid("선택지를 하나 이상 입력하세요.");
+                return Map.of("choices", choices);
+            }
+            case ITEM_REF -> {
+                try {
+                    return Map.of("refType", ItemType.valueOf(String.valueOf(in.get("refType"))).name());
+                } catch (IllegalArgumentException e) {
+                    throw invalid("참조할 항목 유형을 선택하세요.");
+                }
+            }
+            default -> {
+                return Map.of();
+            }
+        }
+    }
+
+    private static ApiException invalid(String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", message);
+    }
+}

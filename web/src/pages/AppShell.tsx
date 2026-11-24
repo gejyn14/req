@@ -37,6 +37,7 @@ function Shell() {
         </div>
         <nav className="topnav" aria-label="주 메뉴">
           {user.role === 'ADMIN' && <Link to="/admin/project">프로젝트 관리</Link>}
+          {user.role === 'ADMIN' && <Link to="/admin/templates">템플릿 관리</Link>}
           {user.role === 'ADMIN' && <Link to="/admin/users">사용자 관리</Link>}
         </nav>
         <div className="grow" />

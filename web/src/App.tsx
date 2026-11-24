@@ -4,6 +4,7 @@ import { AppShell } from './pages/AppShell'
 import { LoginPage } from './pages/LoginPage'
 import { PasswordPage } from './pages/PasswordPage'
 import { ProjectPage } from './pages/admin/ProjectPage'
+import { TemplatesPage } from './pages/admin/TemplatesPage'
 import { UsersPage } from './pages/admin/UsersPage'
 
 function Home() {
@@ -19,6 +20,7 @@ export function App() {
           <Route index element={<Home />} />
           <Route path="/password" element={<PasswordPage />} />
           <Route path="/admin/project" element={<ProjectPage />} />
+          <Route path="/admin/templates" element={<TemplatesPage />} />
           <Route path="/admin/users" element={<UsersPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
