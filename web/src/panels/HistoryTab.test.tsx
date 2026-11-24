@@ -37,4 +37,23 @@ describe('HistoryTab', () => {
     for (const r of rows.slice(1)) expect(within(r).queryByRole('button', { name: '되돌리기' })).toBeNull()
     expect(within(rows[0]).getByRole('button', { name: '되돌리기' })).toBeTruthy()
   })
+
+  it('a comment\'s file reads as 댓글 첨부 추가 / 삭제 / 복원 with its name, and has no 되돌리기', async () => {
+    const file = { id: 9, fileName: '캡처.png', commentId: 40 }
+    vi.spyOn(api, 'get').mockResolvedValue([
+      entry(1, { field: 'attachments', newValue: file }),
+      entry(2, { field: 'attachments', oldValue: file }),
+      entry(3, { field: 'attachments', newValue: file }),
+    ])
+    render(<HistoryTab item={gridItem(1)} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} />)
+    const table = await screen.findByRole('table', { name: '변경 이력' })
+    const rows = within(table).getAllByRole('row').slice(1)
+    const text = (r: HTMLElement) => within(r).getAllByRole('cell').slice(2, 6).map((c) => c.textContent)
+    expect(rows.map(text)).toEqual([
+      ['댓글 첨부 복원', '댓글 첨부', '', '캡처.png'],
+      ['댓글 첨부 삭제', '댓글 첨부', '캡처.png', ''],
+      ['댓글 첨부 추가', '댓글 첨부', '', '캡처.png'],
+    ])
+    expect(within(table).queryByRole('button', { name: '되돌리기' })).toBeNull()
+  })
 })

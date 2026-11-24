@@ -115,26 +115,57 @@ test('a screenshot pasted on a row attaches to its item: 첨부 shows 1 (live fo
   await expect(drawer).toBeVisible()
 })
 
-test('현업 attaches files to an own 요구사항: picked several at once; a PDF opens in a window, others download by name', async ({ browser }) => {
+test('현업 attaches to an own 요구사항: a paste right after opening 첨부, files picked at once, a drop beside the zone', async ({ browser }) => {
   const biz1 = await apiAs('biz1')
   const name = `현업 첨부 ${Date.now()}`
   const id = await topItem(biz1, 'BIZ_REQ', name)
-  const page = await (await browser.newContext({ acceptDownloads: true })).newPage()
+  const page = await (await clipboardContext(await browser.newContext({ acceptDownloads: true }))).newPage()
   await loginAs(page, 'biz1')
   await page.goto(`/items/${id}`)
   const detail = page.getByRole('region', { name: '항목 상세' })
+
+  // Screenshot, 첨부, Ctrl+V: the paste attaches although the focus is on the tab just clicked.
+  await screenshotOnClipboard(page)
   await detail.getByRole('tab', { name: '첨부' }).click()
   const tab = detail.getByRole('region', { name: '첨부 파일' })
   await expect(tab.getByText(/파일을 끌어다 놓거나 붙여넣기/)).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+V')
+  const list = tab.getByRole('list', { name: '첨부 파일 목록' })
+  await expect(list.getByRole('button', { name: /^스크린샷 \d{4}-\d{2}-\d{2} \d{6}\.png 열기$|^image\.png 열기$/ })).toBeVisible()
+  await expect(list.getByRole('listitem')).toHaveCount(1)
 
   await tab.getByLabel('파일 선택', { exact: true }).setInputFiles([
     { name: '화면 설명서.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') },
     { name: '요구 정의.hwp', mimeType: 'application/x-hwp', buffer: Buffer.from('HWP Document File') },
   ])
-  const list = tab.getByRole('list', { name: '첨부 파일 목록' })
-  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(list.getByRole('listitem')).toHaveCount(3)
   await expect(list).toContainText('최현업')
-  await expect(detail.getByRole('tab', { name: /첨부/ })).toHaveText('첨부 2')
+  await expect(detail.getByRole('tab', { name: /첨부/ })).toHaveText('첨부 3')
+
+  // A drop beside the zone (on the tab's margin) still attaches; a file dropped where nothing takes it (the panel's
+  // header) is refused, so the browser never opens it and the page stays.
+  const near = await page.evaluateHandle(() => {
+    const dt = new DataTransfer()
+    dt.items.add(new File(['여백에 놓은 파일'], '여백.txt', { type: 'text/plain' }))
+    return dt
+  })
+  const margin = tab.getByText('삭제된 파일', { exact: true })
+  await margin.dispatchEvent('dragover', { dataTransfer: near })
+  await margin.dispatchEvent('drop', { dataTransfer: near })
+  await expect(list.getByRole('button', { name: '여백.txt 열기' })).toBeVisible()
+  await expect(list.getByRole('listitem')).toHaveCount(4)
+  const refused = await page.evaluate(() => {
+    const dt = new DataTransfer()
+    dt.items.add(new File(['%PDF-1.4'], '빗나감.pdf', { type: 'application/pdf' }))
+    const header = document.querySelector('.dhead')!
+    const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })
+    const drop = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })
+    header.dispatchEvent(over)
+    header.dispatchEvent(drop)
+    return { over: over.defaultPrevented, effect: dt.dropEffect, drop: drop.defaultPrevented }
+  })
+  expect(refused).toEqual({ over: true, effect: 'none', drop: true })
+  await expect(page).toHaveURL(new RegExp(`/items/${id}$`))
 
   const downloading = page.waitForEvent('download')
   await list.getByRole('button', { name: '요구 정의.hwp 열기' }).click()
@@ -154,18 +185,18 @@ test('현업 attaches files to an own 요구사항: picked several at once; a PD
 
   // 삭제, then 삭제된 파일 and 복원.
   await list.getByRole('listitem').filter({ hasText: '요구 정의.hwp' }).getByRole('button', { name: '삭제' }).click()
-  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await expect(list.getByRole('listitem')).toHaveCount(3)
   await tab.getByRole('checkbox', { name: '삭제된 파일' }).check()
   const removed = tab.getByRole('list', { name: '삭제된 파일 목록' })
   await removed.getByRole('listitem').filter({ hasText: '요구 정의.hwp' }).getByRole('button', { name: '복원' }).click()
-  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(list.getByRole('listitem')).toHaveCount(4)
 
   // 이력 reads what happened to the files, with no 되돌리기 on those rows.
   await detail.getByRole('tab', { name: '이력' }).click()
   const history = detail.getByRole('table', { name: '변경 이력' })
   await expect(history.getByRole('row').filter({ hasText: '첨부 복원' })).toContainText('요구 정의.hwp')
   await expect(history.getByRole('row').filter({ hasText: '첨부 삭제' })).toContainText('요구 정의.hwp')
-  await expect(history.getByRole('row').filter({ hasText: '첨부 추가' })).toHaveCount(2)
+  await expect(history.getByRole('row').filter({ hasText: '첨부 추가' })).toHaveCount(4)
   await expect(history.getByRole('row').filter({ hasText: '첨부' }).getByRole('button', { name: '되돌리기' })).toHaveCount(0)
 })
 
@@ -190,6 +221,11 @@ test('a screenshot pasted into a new comment goes up with it and shows as a thum
   await expect(thread).toContainText('화면 캡처 첨부합니다')
   const thumb = thread.getByRole('list', { name: '댓글 첨부 파일' }).locator('img')
   await expect.poll(() => naturalWidth(thumb)).toBe(40)
-  // A comment's file is not the item's: 첨부 stays empty.
+  // A comment's file is not the item's (첨부 stays empty), but the item's 이력 records it.
   expect((await ba1.get(`/api/items/${id}/attachments`)) as Attachment[]).toEqual([])
+  const fileName = (await thread.getByRole('list', { name: '댓글 첨부 파일' }).getByRole('button', { name: / 열기$/ }).textContent())!
+  await detail.getByRole('tab', { name: '이력' }).click()
+  const row = detail.getByRole('table', { name: '변경 이력' }).getByRole('row').filter({ hasText: '댓글 첨부 추가' })
+  await expect(row).toContainText(fileName)
+  await expect(row.getByRole('button', { name: '되돌리기' })).toHaveCount(0)
 })

@@ -207,13 +207,15 @@ public class AttachmentRepository {
     // ---- history
 
     /**
-     * One UPDATE row on the item, field {@code attachments}, with {@code {id, fileName}} as the new value of an add (or a
-     * restore) and as the old value of a remove. Its own batch id; the item's version does not change.
+     * One UPDATE row on the item, field {@code attachments}, with {@code {id, fileName}} (a comment's file:
+     * {@code {id, fileName, commentId}}) as the new value of an add (or a restore) and as the old value of a remove. Its
+     * own batch id; the item's version does not change.
      */
-    void insertHistory(long itemId, long userId, Instant at, long attachmentId, String fileName, boolean added) {
+    void insertHistory(long itemId, long userId, Instant at, long attachmentId, String fileName, Long commentId, boolean added) {
         var ref = new LinkedHashMap<String, Object>();
         ref.put("id", attachmentId);
         ref.put("fileName", fileName);
+        if (commentId != null) ref.put("commentId", commentId);
         String value = writer.writeValueAsString(ref);
         jdbc.sql("insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value) "
                         + "values (?, ?, ?, ?, 'UPDATE', 'attachments', ?::jsonb, ?::jsonb)")

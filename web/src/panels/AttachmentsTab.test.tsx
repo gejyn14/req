@@ -126,6 +126,28 @@ describe('AttachmentsTab', () => {
     expect(forItem.mock.calls.length).toBeGreaterThan(loads)
   })
 
+  it('the whole tab is the drop target: a drop on its margin attaches; the zone lights up while a file is dragged over it', async () => {
+    const { tab } = setup()
+    await screen.findByRole('list', { name: '첨부 파일 목록' })
+    const upload = vi.spyOn(attachmentApi, 'toItem').mockResolvedValue(file(13, '여백.pdf', 'application/pdf'))
+    const zone = tab.querySelector('.dropzone') as HTMLElement
+    const margin = within(tab).getByText('삭제된 파일') // the 삭제된 파일 label, well outside the zone
+    const pdf = new File(['%PDF'], '여백.pdf', { type: 'application/pdf' })
+    const drag = () => ({ dataTransfer: { types: ['Files'], files: [pdf], items: [{ kind: 'file', type: pdf.type, getAsFile: () => pdf }], dropEffect: 'none' } })
+    const over = drag()
+    expect(fireEvent.dragOver(margin, over)).toBe(false) // taken: no browser default
+    expect(over.dataTransfer.dropEffect).toBe('copy')
+    expect(zone.classList.contains('over')).toBe(true)
+    fireEvent.dragLeave(tab, { relatedTarget: document.body })
+    expect(zone.classList.contains('over')).toBe(false)
+    fireEvent.dragOver(margin, drag())
+    await act(async () => {
+      expect(fireEvent.drop(margin, drag())).toBe(false)
+    })
+    expect(upload).toHaveBeenCalledWith(5, pdf)
+    expect(zone.classList.contains('over')).toBe(false)
+  })
+
   it('a paste anywhere in the tab attaches the clipboard\'s files; a failed one says why and offers 다시 시도', async () => {
     const { tab } = setup()
     await screen.findByRole('list', { name: '첨부 파일 목록' })

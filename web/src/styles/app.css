@@ -396,6 +396,10 @@ main > .meta {
   border: 1px solid var(--line);
   border-radius: var(--r);
 }
+/* Focusable (tabindex -1) so a click in it keeps the focus there, where 첨부 takes a paste; never in the tab order. */
+.detail:focus {
+  outline: none;
+}
 .detail.drawer {
   flex: none;
   width: min(520px, 46%);

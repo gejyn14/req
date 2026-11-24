@@ -46,9 +46,10 @@ import req.project.Permissions;
  *
  * <p>An upload streams into a temp file beside the blobs (never into memory), then one transaction upserts the blob's
  * row (holding it, see {@link BlobGc}), inserts the attachment and, last, moves the file into place unless the same bytes
- * are there already. An item's add, remove and restore also write a history row (field {@code attachments}) and, after
- * commit, publish the item's count ({@link AttachmentsChangedEvent}); a comment's tell its item's lists that its comments
- * changed. Removing is soft: the file stays on disk while any attachment row refers to it.
+ * are there already. Every add, remove and restore writes a history row on the item (field {@code attachments}; a
+ * comment's file names its comment). An item's own also publish the item's count after commit
+ * ({@link AttachmentsChangedEvent}); a comment's tell its item's lists that its comments changed. Removing is soft: the
+ * file stays on disk while any attachment row refers to it.
  */
 @Service
 public class AttachmentService {
@@ -100,7 +101,7 @@ public class AttachmentService {
                 ItemInfo item = liveItem(itemId); // deleted meanwhile?
                 if (!items.canEdit(u, itemId)) throw Permissions.forbidden(); // moved to another 업무 meanwhile?
                 AttachmentView v = insert(r, item.projectId(), itemId, null, name, u);
-                repo.insertHistory(itemId, u.id(), clock.instant(), v.id(), v.fileName(), true);
+                repo.insertHistory(itemId, u.id(), clock.instant(), v.id(), v.fileName(), null, true);
                 changed(item);
                 keep(r);
                 return v;
@@ -120,6 +121,7 @@ public class AttachmentService {
             return tx.execute(status -> {
                 CommentPlace c = comments.lockOwn(u, commentId, false);
                 AttachmentView v = insert(r, c.projectId(), null, commentId, name, u);
+                repo.insertHistory(c.itemId(), u.id(), clock.instant(), v.id(), v.fileName(), commentId, true);
                 keep(r);
                 return v;
             });
@@ -150,13 +152,17 @@ public class AttachmentService {
                 if ((a.removedAt() != null) != removed) {
                     Instant now = clock.instant();
                     repo.setRemoved(id, removed ? now : null, removed ? u.id() : null);
-                    repo.insertHistory(itemId, u.id(), now, id, a.fileName(), !removed);
+                    repo.insertHistory(itemId, u.id(), now, id, a.fileName(), null, !removed);
                     changed(item);
                 }
             } else {
-                comments.lockOwn(u, first.commentId(), true);
+                CommentPlace c = comments.lockOwn(u, first.commentId(), true);
                 AttachmentRow a = repo.lock(id).orElseThrow(AttachmentService::notFound);
-                if ((a.removedAt() != null) != removed) repo.setRemoved(id, removed ? clock.instant() : null, removed ? u.id() : null);
+                if ((a.removedAt() != null) != removed) {
+                    Instant now = clock.instant();
+                    repo.setRemoved(id, removed ? now : null, removed ? u.id() : null);
+                    repo.insertHistory(c.itemId(), u.id(), now, id, a.fileName(), a.commentId(), !removed);
+                }
             }
             return repo.view(id).orElseThrow(AttachmentService::notFound);
         });

@@ -1,27 +1,13 @@
-import { useRef, useState } from 'react'
-import { dragsFiles, filesOf } from './files'
+import { useRef } from 'react'
 
 /**
- * The 첨부 tab's large target: files dropped on it, or picked with 파일 선택 (several at once). Pasting is the tab's
- * own (anywhere in it), so the zone only says so.
+ * The 첨부 tab's large, visible target: 파일 선택 (several at once), and the place a drag shows it is taken (`over`).
+ * Drops and pastes are the tab's own, anywhere in it, so a near miss still attaches.
  */
-export function DropZone({ onFiles }: { onFiles: (files: File[]) => void }) {
+export function DropZone({ over, onFiles }: { over: boolean; onFiles: (files: File[]) => void }) {
   const input = useRef<HTMLInputElement>(null)
-  const [over, setOver] = useState(false)
   return (
-    <div className={`dropzone${over ? ' over' : ''}`}
-      onDragOver={(e) => {
-        if (!dragsFiles(e.dataTransfer)) return
-        e.preventDefault()
-        setOver(true)
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault()
-        setOver(false)
-        const files = filesOf(e.dataTransfer, false)
-        if (files.length) onFiles(files)
-      }}>
+    <div className={`dropzone${over ? ' over' : ''}`}>
       <span>파일을 끌어다 놓거나 붙여넣기 · </span>
       <button type="button" className="linkbtn" onClick={() => input.current?.click()}>파일 선택</button>
       <FilePicker inputRef={input} label="파일 선택" onFiles={onFiles} />

@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from 'react'
+import { useRef, useSyncExternalStore } from 'react'
 import type { ItemRef } from '../api/types'
+import { filesOf } from '../attachments/files'
 import { useAuth } from '../auth/AuthContext'
 import { openOnRow } from '../grid/commentMarks'
 import { originLabel } from '../grid/columns'
@@ -7,7 +8,7 @@ import { keymap, matches } from '../keymap'
 import type { Meta } from '../meta'
 import { platform } from '../platform'
 import type { ListStore } from '../sync/ListStore'
-import { AttachmentsTab } from './AttachmentsTab'
+import { AttachmentsTab, type AttachmentsTabHandle } from './AttachmentsTab'
 import { ChildrenTab } from './ChildrenTab'
 import { CommentsTab, type CommentCompose } from './CommentsTab'
 import { HistoryTab } from './HistoryTab'
@@ -65,6 +66,17 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
   const current = tabs.includes(tab) ? tab : 'info'
   const reqLinks = snap.links.filter((l) => l.type === 'REQ_ITEM' && l.to.id === itemId).length
 
+  // 첨부: a paste anywhere in the panel attaches (a click leaves the focus on the tab button, or on the panel itself
+  // where buttons take none), except one into a text field. The tab handles pastes inside it itself.
+  const attach = useRef<AttachmentsTabHandle>(null)
+  const onPaste = (e: React.ClipboardEvent) => {
+    if (current !== 'attachments' || e.defaultPrevented || typesText(e.target)) return
+    const files = filesOf(e.clipboardData)
+    if (!files.length) return
+    e.preventDefault()
+    attach.current?.add(files)
+  }
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!onClose || e.defaultPrevented || !matches(e.nativeEvent, keymap.closePanel)) return
     if ((e.target as Element).closest?.('.grid')) return // the nested grid's own Esc
@@ -91,7 +103,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
         return <CommentsTab key={item.id} item={item} columns={columns} watch={store.watchComments} projectId={projectId}
           meId={user?.id ?? null} compose={comment} />
       case 'attachments':
-        return <AttachmentsTab key={item.id} item={item} projectId={projectId} watch={store.watchAttachments}
+        return <AttachmentsTab key={item.id} ref={attach} item={item} projectId={projectId} watch={store.watchAttachments}
           me={user ? { id: user.id, role: user.role } : null} />
       case 'history':
         return columns && ctx
@@ -102,7 +114,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
 
   const Root = mode === 'drawer' ? 'aside' : 'section'
   return (
-    <Root className={`detail ${mode}`} aria-label="항목 상세" onKeyDown={onKeyDown}>
+    <Root className={`detail ${mode}`} aria-label="항목 상세" tabIndex={-1} onKeyDown={onKeyDown} onPaste={onPaste}>
       <header className="dhead">
         <div className="dtitle">
           <h3>
@@ -134,4 +146,11 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
       </div>
     </Root>
   )
+}
+
+/** Whether a paste there goes into text (a text field or an editable element): then it is not an attachment. */
+function typesText(target: EventTarget): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true
+  return target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(target.type)
 }

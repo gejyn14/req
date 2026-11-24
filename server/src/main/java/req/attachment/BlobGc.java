@@ -13,8 +13,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Every day at 03:00: deletes the blobs no attachment row refers to (removed attachments still do), with their files,
- * and upload temp files left by a crash.
+ * Every day at 03:00 Seoul time: deletes the blobs no attachment row refers to (removed attachments still do), with
+ * their files, and upload temp files left by a crash.
  *
  * <p>Only blobs whose {@code blob_file.created_at} is more than {@link #GRACE} old go, in one {@code delete … returning},
  * and their files are deleted before that transaction commits. An upload upserts the blob's row (moving
@@ -40,7 +40,7 @@ public class BlobGc {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    @Scheduled(cron = "0 0 3 * * *")
+    @Scheduled(cron = "0 0 3 * * *", zone = "Asia/Seoul")
     void nightly() {
         try {
             int n = collect();

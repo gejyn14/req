@@ -11,14 +11,22 @@ const OPS: Record<HistoryEntry['op'], string> = { CREATE: '생성', UPDATE: '수
 const CORE = new Set(['code', 'name', 'biz', 'system', 'origin', 'owner', 'status'])
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
 
-/** The `{id, fileName}` an attachment row (field `attachments`) holds: as the new value of an add, the old of a remove. */
-function fileOf(v: unknown): { id: number; fileName: string } | null {
-  return v !== null && typeof v === 'object' && 'fileName' in v ? (v as { id: number; fileName: string }) : null
+/**
+ * The `{id, fileName}` an attachment row (field `attachments`) holds, with `commentId` for a comment's file: as the new
+ * value of an add, the old of a remove.
+ */
+function fileOf(v: unknown): { id: number; fileName: string; commentId?: number } | null {
+  return v !== null && typeof v === 'object' && 'fileName' in v ? (v as { id: number; fileName: string; commentId?: number }) : null
+}
+
+/** 첨부, or 댓글 첨부 for a comment's file. */
+function fileKind(h: HistoryEntry): string {
+  return fileOf(h.newValue ?? h.oldValue)?.commentId != null ? '댓글 첨부' : '첨부'
 }
 
 /**
  * What each attachment row (field `attachments`) did, by history id: 첨부 추가, 첨부 삭제, or 첨부 복원 (an add of a file an
- * older row removed). `rows`: newest first.
+ * older row removed); 댓글 첨부 … for a comment's file. `rows`: newest first.
  */
 export function attachmentOps(rows: HistoryEntry[]): Map<number, string> {
   const out = new Map<number, string>()
@@ -27,10 +35,11 @@ export function attachmentOps(rows: HistoryEntry[]): Map<number, string> {
     const h = rows[i]
     if (h.field !== 'attachments') continue
     const added = fileOf(h.newValue)
+    const kind = fileKind(h)
     if (added) {
-      out.set(h.id, removed.has(added.id) ? '첨부 복원' : '첨부 추가')
+      out.set(h.id, `${kind} ${removed.has(added.id) ? '복원' : '추가'}`)
     } else {
-      out.set(h.id, '첨부 삭제')
+      out.set(h.id, `${kind} 삭제`)
       const gone = fileOf(h.oldValue)
       if (gone) removed.add(gone.id)
     }
@@ -102,7 +111,7 @@ export function HistoryTab({ item, columns, ctx, meta, watch }: HistoryTabProps)
       return `연결 · ${lt?.forwardLabel ?? h.field.slice(5)}`
     }
     if (h.field === 'origin') return '구분'
-    if (h.field === 'attachments') return '첨부'
+    if (h.field === 'attachments') return fileKind(h)
     return colOf(h.field)?.label ?? h.field
   }
   const valueText = (h: HistoryEntry, v: unknown): string => {

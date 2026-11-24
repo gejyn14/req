@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.test.context.TestPropertySource;
 import req.auth.Role;
 import req.auth.UserDirectory;
@@ -391,15 +392,52 @@ class AttachmentServiceTest extends IntegrationTest {
         assertThat(c.path("attachments").size()).isEqualTo(1);
         assertThat(c.path("attachments").get(0).path("fileName").asString()).isEqualTo("화면.png");
         assertThat(c.path("attachments").get(0).path("contentType").asString()).isEqualTo("image/png");
-        // a comment attachment is not one of the item's
+        // a comment attachment is not one of the item's (its history row: commentAttachmentsWriteItemHistory)
         assertThat(list(viewer, id).size()).isZero();
-        assertThat(attachmentRows(history(viewer, id))).isEmpty();
 
         // remove: the author or ADMIN
         long att = ok.json().path("id").asLong();
         assertThat(ba.delete("/api/attachments/" + att, null).status()).isEqualTo(403);
         assertThat(viewer.delete("/api/attachments/" + att, null).status()).isEqualTo(200);
         assertThat(admin().post("/api/attachments/" + att + "/restore", Map.of()).status()).isEqualTo(200);
+    }
+
+    @Test
+    void commentAttachmentsWriteItemHistory() {
+        TestSession ba = user(Role.BA, bizCode);
+        long id = screen();
+        long comment = threadWithComment(ba, id, "캡처 첨부").path("comments").get(0).path("id").asLong();
+        long att = ba.upload("/api/comments/" + comment + "/attachments", "file", "캡처.png", PNG).json().path("id").asLong();
+
+        List<JsonNode> added = attachmentRows(history(ba, id));
+        assertThat(added).hasSize(1);
+        assertThat(added.get(0).path("op").asString()).isEqualTo("UPDATE");
+        assertThat(added.get(0).path("oldValue").isNull()).isTrue();
+        assertThat(added.get(0).path("newValue").path("id").asLong()).isEqualTo(att);
+        assertThat(added.get(0).path("newValue").path("fileName").asString()).isEqualTo("캡처.png");
+        assertThat(added.get(0).path("newValue").path("commentId").asLong()).isEqualTo(comment);
+
+        assertThat(ba.delete("/api/attachments/" + att, null).status()).isEqualTo(200);
+        assertThat(ba.delete("/api/attachments/" + att, null).status()).isEqualTo(200); // again: no second row
+        List<JsonNode> removed = attachmentRows(history(ba, id));
+        assertThat(removed).hasSize(2);
+        assertThat(removed.get(1).path("newValue").isNull()).isTrue();
+        assertThat(removed.get(1).path("oldValue").path("id").asLong()).isEqualTo(att);
+        assertThat(removed.get(1).path("oldValue").path("fileName").asString()).isEqualTo("캡처.png");
+        assertThat(removed.get(1).path("oldValue").path("commentId").asLong()).isEqualTo(comment);
+        // 되돌리기 is for item values only
+        assertThat(ba.post("/api/history/" + removed.get(1).path("id").asLong() + "/restore", Map.of()).status()).isEqualTo(400);
+
+        assertThat(ba.post("/api/attachments/" + att + "/restore", Map.of()).status()).isEqualTo(200);
+        List<JsonNode> back = attachmentRows(history(ba, id));
+        assertThat(back).hasSize(3);
+        assertThat(back.get(2).path("newValue").path("commentId").asLong()).isEqualTo(comment);
+        // an item's own attachment carries no comment id; the item itself did not change
+        long own = attach(ba, id, "정의서.pdf", unique("own")).path("id").asLong();
+        JsonNode ownRow = attachmentRows(history(ba, id)).get(3);
+        assertThat(ownRow.path("newValue").path("id").asLong()).isEqualTo(own);
+        assertThat(ownRow.path("newValue").has("commentId")).isFalse();
+        assertThat(ba.get("/api/items/" + id).json().path("version").asLong()).isEqualTo(1);
     }
 
     @Test
@@ -503,6 +541,13 @@ class AttachmentServiceTest extends IntegrationTest {
         BlobStore.StoredBlob b = blobs.put(new java.io.ByteArrayInputStream(bytes));
         jdbc.sql("insert into blob_file (sha256, size, created_at) values (?, ?, ?)").param(b.sha256()).param(b.size()).param(createdAt).update();
         return b.sha256();
+    }
+
+    @Test
+    void gcRunsAtThreeInTheMorningSeoulTime() throws Exception {
+        Scheduled s = BlobGc.class.getDeclaredMethod("nightly").getAnnotation(Scheduled.class);
+        assertThat(s.cron()).isEqualTo("0 0 3 * * *");
+        assertThat(s.zone()).isEqualTo("Asia/Seoul");
     }
 
     @Test
