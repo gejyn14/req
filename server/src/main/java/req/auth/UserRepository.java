@@ -1,0 +1,101 @@
+package req.auth;
+
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/** SQL for app_user. */
+@Repository
+public class UserRepository {
+
+    public record Row(long id, String login, String displayName, String department, String passwordHash, Role role,
+            boolean active, boolean mustChangePassword, int failedLogins, Instant lockedUntil, Instant createdAt) {}
+
+    private static final String COLUMNS = "id, login, display_name, department, password_hash, role, active, "
+            + "must_change_password, failed_logins, locked_until, created_at";
+
+    private final JdbcClient jdbc;
+
+    public UserRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    private static OffsetDateTime odt(Instant i) {
+        return i == null ? null : OffsetDateTime.ofInstant(i, ZoneOffset.UTC);
+    }
+
+    private static Row map(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
+        OffsetDateTime locked = rs.getObject("locked_until", OffsetDateTime.class);
+        return new Row(rs.getLong("id"), rs.getString("login"), rs.getString("display_name"),
+                rs.getString("department"), rs.getString("password_hash"), Role.valueOf(rs.getString("role")),
+                rs.getBoolean("active"), rs.getBoolean("must_change_password"), rs.getInt("failed_logins"),
+                locked == null ? null : locked.toInstant(), rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    }
+
+    public Optional<Row> findById(long id) {
+        return jdbc.sql("select " + COLUMNS + " from app_user where id = ?").param(id).query(UserRepository::map)
+                .optional();
+    }
+
+    public Optional<Row> findByLogin(String login) {
+        return jdbc.sql("select " + COLUMNS + " from app_user where login = ?").param(login)
+                .query(UserRepository::map).optional();
+    }
+
+    public List<Row> findAll() {
+        return jdbc.sql("select " + COLUMNS + " from app_user order by login").query(UserRepository::map).list();
+    }
+
+    public Set<String> existingLogins(Set<String> logins) {
+        if (logins.isEmpty()) return Set.of();
+        return jdbc.sql("select login from app_user where login = any (?)").param(logins.toArray(String[]::new))
+                .query(String.class).list().stream().collect(Collectors.toSet());
+    }
+
+    public boolean noUsers() {
+        return jdbc.sql("select count(*) from app_user").query(Long.class).single() == 0;
+    }
+
+    /** Returns the new id; a duplicate login raises DuplicateKeyException. */
+    public long insert(String login, String displayName, String department, String passwordHash, Role role,
+            boolean mustChange) {
+        return jdbc.sql("""
+                insert into app_user (login, display_name, department, password_hash, role, must_change_password)
+                values (?, ?, ?, ?, ?, ?) returning id""")
+                .param(login).param(displayName).param(department).param(passwordHash).param(role.name())
+                .param(mustChange).query(Long.class).single();
+    }
+
+    public void updateProfile(long id, String displayName, String department, Role role, boolean active) {
+        jdbc.sql("update app_user set display_name = ?, department = ?, role = ?, active = ? where id = ?")
+                .param(displayName).param(department).param(role.name()).param(active).param(id).update();
+    }
+
+    public void setPassword(long id, String hash, boolean mustChange) {
+        jdbc.sql("""
+                update app_user set password_hash = ?, must_change_password = ?, failed_logins = 0, locked_until = null
+                where id = ?""").param(hash).param(mustChange).param(id).update();
+    }
+
+    public void setMustChange(String login, boolean mustChange) {
+        jdbc.sql("update app_user set must_change_password = ? where login = ?").param(mustChange).param(login).update();
+    }
+
+    public void resetFailures(long id) {
+        jdbc.sql("update app_user set failed_logins = 0, locked_until = null where id = ?").param(id).update();
+    }
+
+    /** Counts one failure atomically and locks the account when the count reaches {@code max}. */
+    public void recordFailure(long id, int max, Instant lockUntil) {
+        jdbc.sql("""
+                update app_user set failed_logins = failed_logins + 1,
+                  locked_until = case when failed_logins + 1 >= ? then ? else locked_until end
+                where id = ?""").param(max).param(odt(lockUntil)).param(id).update();
+    }
+}

@@ -1,0 +1,87 @@
+export class ApiError extends Error {
+  status: number
+  code: string
+  extra: Record<string, unknown>
+
+  constructor(status: number, code: string, message: string, extra: Record<string, unknown> = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+    this.extra = extra
+  }
+}
+
+type Redirect = (path: string) => void
+
+let redirect: Redirect = (path) => {
+  window.location.assign(path)
+}
+
+/** The router installs its navigate function here, so a 401 or a forced password change moves the SPA. */
+export function setRedirect(fn: Redirect): void {
+  redirect = fn
+}
+
+function xsrfToken(): string | undefined {
+  const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/)
+  return m ? decodeURIComponent(m[1]) : undefined
+}
+
+async function toError(res: Response): Promise<ApiError> {
+  let body: Record<string, unknown> = {}
+  try {
+    body = await res.json()
+  } catch {
+    // not JSON
+  }
+  const { code, message, ...extra } = body
+  return new ApiError(
+    res.status,
+    typeof code === 'string' ? code : `HTTP_${res.status}`,
+    typeof message === 'string' ? message : '요청을 처리하지 못했습니다.',
+    extra,
+  )
+}
+
+async function request<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  const token = xsrfToken()
+  if (token) headers['X-XSRF-TOKEN'] = token
+  let payload: BodyInit | undefined
+  if (form) {
+    payload = form
+  } else if (body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    payload = JSON.stringify(body)
+  }
+  let res: Response
+  try {
+    res = await fetch(path, { method, headers, body: payload, credentials: 'same-origin' })
+  } catch {
+    throw new ApiError(0, 'NETWORK', '서버에 연결할 수 없습니다.')
+  }
+  if (!res.ok) {
+    const err = await toError(res)
+    if (err.status === 401 && err.code !== 'BAD_CREDENTIALS') redirect('/login')
+    if (err.code === 'PASSWORD_CHANGE_REQUIRED') redirect('/password')
+    throw err
+  }
+  const type = res.headers.get('content-type') ?? ''
+  if (res.status === 204) return undefined as T
+  if (type.includes('application/json')) return (await res.json()) as T
+  return (await res.blob()) as T
+}
+
+export const api = {
+  get: <T>(path: string) => request<T>('GET', path),
+  post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
+  patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
+  del: <T>(path: string) => request<T>('DELETE', path),
+  /** Multipart upload of one file; resolves to the parsed JSON, or a Blob when the response is a file. */
+  upload: <T>(path: string, file: File, field = 'file') => {
+    const form = new FormData()
+    form.append(field, file)
+    return request<T>('POST', path, undefined, form)
+  },
+}

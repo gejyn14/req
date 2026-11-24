@@ -1,0 +1,106 @@
+package req.auth;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import req.common.ApiException;
+
+/** Administrator operations on accounts. */
+@Service
+public class UserService {
+
+    public record Patch(String displayName, String department, String role, Boolean active) {}
+
+    private final UserRepository users;
+    private final UserDirectory directory;
+    private final PasswordEncoder encoder;
+    private final AuditLog audit;
+
+    public UserService(UserRepository users, UserDirectory directory, PasswordEncoder encoder, AuditLog audit) {
+        this.users = users;
+        this.directory = directory;
+        this.encoder = encoder;
+        this.audit = audit;
+    }
+
+    static Map<String, Object> view(UserRepository.Row r) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("id", r.id());
+        m.put("login", r.login());
+        m.put("displayName", r.displayName());
+        m.put("department", r.department());
+        m.put("role", r.role().name());
+        m.put("roleLabel", r.role().label());
+        m.put("active", r.active());
+        m.put("mustChangePassword", r.mustChangePassword());
+        m.put("locked", r.lockedUntil() != null && r.lockedUntil().isAfter(Instant.now()));
+        return m;
+    }
+
+    public List<Map<String, Object>> list() {
+        return users.findAll().stream().map(UserService::view).toList();
+    }
+
+    public Map<String, Object> create(UserPrincipal actor, String login, String displayName, String department,
+            Role role, String ip) {
+        String name = login.trim();
+        if (name.isEmpty() || name.length() > 50 || name.chars().anyMatch(Character::isWhitespace)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LOGIN", "아이디는 공백 없이 50자 이하여야 합니다.");
+        }
+        String temp = TempPasswords.generate();
+        long id;
+        try {
+            id = users.insert(name, displayName == null || displayName.isBlank() ? name : displayName.trim(),
+                    department == null ? "" : department.trim(), encoder.encode(temp), role, true);
+        } catch (DuplicateKeyException e) {
+            throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_LOGIN", "이미 있는 아이디입니다.");
+        }
+        audit.record(actor.id(), actor.login(), "USER_CREATE", Map.of("target", name, "role", role.name()), ip);
+        var out = new LinkedHashMap<>(view(users.findById(id).orElseThrow()));
+        out.put("tempPassword", temp);
+        return out;
+    }
+
+    public Map<String, Object> update(UserPrincipal actor, long id, Patch patch, String ip) {
+        UserRepository.Row u = find(id);
+        Role role = u.role();
+        if (patch.role() != null) {
+            role = Role.parse(patch.role());
+            if (role == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ROLE", "알 수 없는 역할입니다.");
+        }
+        boolean active = patch.active() == null ? u.active() : patch.active();
+        if (actor.id() == id && (!active || role != Role.ADMIN)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SELF_CHANGE", "자기 자신의 역할이나 사용 여부는 바꿀 수 없습니다.");
+        }
+        String name = patch.displayName() == null || patch.displayName().isBlank() ? u.displayName() : patch.displayName().trim();
+        String dept = patch.department() == null ? u.department() : patch.department().trim();
+        users.updateProfile(id, name, dept, role, active);
+        directory.invalidate(id);
+        var detail = new LinkedHashMap<String, Object>();
+        detail.put("target", u.login());
+        if (role != u.role()) detail.put("role", role.name());
+        if (active != u.active()) detail.put("active", active);
+        if (!name.equals(u.displayName())) detail.put("displayName", name);
+        if (!dept.equals(u.department())) detail.put("department", dept);
+        audit.record(actor.id(), actor.login(), "USER_UPDATE", detail, ip);
+        return view(find(id));
+    }
+
+    public String resetPassword(UserPrincipal actor, long id, String ip) {
+        UserRepository.Row u = find(id);
+        String temp = TempPasswords.generate();
+        users.setPassword(id, encoder.encode(temp), true);
+        directory.invalidate(id);
+        audit.record(actor.id(), actor.login(), "PASSWORD_RESET", Map.of("target", u.login()), ip);
+        return temp;
+    }
+
+    private UserRepository.Row find(long id) {
+        return users.findById(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "사용자를 찾을 수 없습니다."));
+    }
+}

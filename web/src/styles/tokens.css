@@ -1,31 +1,40 @@
 :root {
-  --bg: #f4f6f9;
-  --panel: #ffffff;
-  --line: #dfe3ea;
-  --text: #1f2937;
-  --muted: #6b7280;
-  --head: #eef2f7;
-  --accent: #1d4ed8;
-  --sel: #e8f0fe;
-  --hover: #f7f9fc;
-
-  --green: #15803d;
-  --green-bg: #dcfce7;
-  --blue: #1d4ed8;
-  --blue-bg: #dbeafe;
-  --orange: #c2410c;
-  --orange-bg: #ffedd5;
-  --red: #b91c1c;
-  --red-bg: #fee2e2;
-  --gray: #4b5563;
-  --gray-bg: #e5e7eb;
-  --purple: #6d28d9;
-  --purple-bg: #ede9fe;
-  --teal: #0f766e;
-  --teal-bg: #ccfbf1;
+  --bg: #f5f7fa;
+  --surface: #ffffff;
+  --surface-2: #eef2f6;
+  --line: #d8dee7;
+  --line-strong: #b9c3d0;
+  --fg: #16202b;
+  --muted: #5a6676;
+  --accent: #1d5c8a;
+  --accent-weak: #e2edf6;
+  --on-accent: #ffffff;
+  --ok: #1b7548;
+  --ok-weak: #e0f2e8;
+  --warn: #8f5b00;
+  --warn-weak: #fbefd6;
+  --bad: #b0352a;
+  --bad-weak: #fbe4e1;
+  --violet: #6b3fc4;
+  --violet-weak: #eee7fb;
+  --grey: #56606d;
+  --grey-weak: #eceff3;
+  --p1: #c2410c;
+  --p1-weak: #fde7da;
+  --p2: #7c3aed;
+  --p2-weak: #efe6fe;
+  --r: 6px;
 
   --font-ui: 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
   --font-code: Consolas, 'D2Coding', ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 html,
@@ -37,7 +46,13 @@ body,
 
 body {
   background: var(--bg);
-  color: var(--text);
+  color: var(--fg);
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

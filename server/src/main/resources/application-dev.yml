@@ -4,4 +4,8 @@ server:
 spring:
   web:
     resources:
-      static-locations: classpath:/static/, file:../web/dist/
+      static-locations: file:../web/dist/
+
+req:
+  bootstrap:
+    admin-password: Passw0rd!e2e

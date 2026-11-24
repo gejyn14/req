@@ -1,0 +1,62 @@
+import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router'
+import { ApiError } from '../api/http'
+import { useAuth } from '../auth/AuthContext'
+
+function untilText(until: unknown): string {
+  if (typeof until !== 'string') return ''
+  const d = new Date(until)
+  if (Number.isNaN(d.getTime())) return ''
+  const f = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  })
+  return ` (${f.format(d)}까지)`
+}
+
+export function LoginPage() {
+  const { login } = useAuth()
+  const navigate = useNavigate()
+  const [id, setId] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const user = await login(id, password)
+      navigate(user.mustChangePassword ? '/password' : '/', { replace: true })
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message + (err.code === 'LOCKED' ? untilText(err.extra.until) : ''))
+      } else {
+        setError('로그인하지 못했습니다.')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <main className="center-card">
+      <form className="card" onSubmit={submit}>
+        <div className="brand">
+          <span className="logo">req</span>
+          <span className="proj">요구사항·산출물 관리</span>
+        </div>
+        <label className="field">
+          <span>아이디</span>
+          <input className="inp" value={id} onChange={(e) => setId(e.target.value)} autoComplete="username" autoFocus />
+        </label>
+        <label className="field">
+          <span>비밀번호</span>
+          <input className="inp" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="btn primary" type="submit" disabled={busy || !id || !password}>로그인</button>
+      </form>
+    </main>
+  )
+}

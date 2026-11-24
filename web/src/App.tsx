@@ -1,11 +1,26 @@
-import { Route, Routes } from 'react-router'
+import { Navigate, Route, Routes } from 'react-router'
+import { AuthProvider } from './auth/AuthContext'
+import { AppShell } from './pages/AppShell'
+import { LoginPage } from './pages/LoginPage'
+import { PasswordPage } from './pages/PasswordPage'
+import { UsersPage } from './pages/admin/UsersPage'
+
+function Home() {
+  return <p className="meta">목록 화면은 이후 단계에서 추가됩니다.</p>
+}
 
 export function App() {
   return (
-    <Routes>
-      <Route path="*" element={<div>req</div>} />
-    </Routes>
+    <AuthProvider>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<AppShell />}>
+          <Route index element={<Home />} />
+          <Route path="/password" element={<PasswordPage />} />
+          <Route path="/admin/users" element={<UsersPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AuthProvider>
   )
 }
-
-export const buildId: string = import.meta.env.VITE_BUILD_ID ?? 'dev'

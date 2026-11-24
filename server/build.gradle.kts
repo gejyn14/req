@@ -19,11 +19,16 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    implementation("org.springframework.boot:spring-boot-starter-security")
+    implementation("org.springframework.boot:spring-boot-starter-validation")
+    implementation("org.dhatim:fastexcel:0.20.3")
+    implementation("org.dhatim:fastexcel-reader:0.20.3")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-security-test")
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -31,6 +36,8 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // Every Spring context in the test JVM shares one database, so the bootstrap admin must have a known password.
+    systemProperty("req.bootstrap.admin-password", "Passw0rd!boot1")
 }
 
 val buildId: String = (findProperty("buildId") as String?) ?: "${project.version}-${System.currentTimeMillis()}"

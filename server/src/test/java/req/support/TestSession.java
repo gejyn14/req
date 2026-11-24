@@ -1,0 +1,112 @@
+package req.support;
+
+import java.io.ByteArrayOutputStream;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.HttpCookie;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.UUID;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** A cookie-keeping HTTP client against the random-port server, sending the CSRF header like the SPA does. */
+public class TestSession {
+
+    private final String base;
+    private final JsonMapper json;
+    private final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+    private final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).build();
+
+    public TestSession(int port, JsonMapper json) {
+        this.base = "http://localhost:" + port;
+        this.json = json;
+    }
+
+    public TestResponse get(String path) {
+        return send("GET", path, null, "application/json", true);
+    }
+
+    public TestResponse post(String path, Object body) {
+        return send("POST", path, body, "application/json", true);
+    }
+
+    public TestResponse patch(String path, Object body) {
+        return send("PATCH", path, body, "application/json", true);
+    }
+
+    public TestResponse delete(String path, Object body) {
+        return send("DELETE", path, body, "application/json", true);
+    }
+
+    /** A POST that deliberately leaves out the X-XSRF-TOKEN header. */
+    public TestResponse postWithoutCsrf(String path, Object body) {
+        return send("POST", path, body, "application/json", false);
+    }
+
+    /** Multipart upload of one file part. */
+    public TestResponse upload(String path, String partName, String fileName, byte[] content) {
+        String boundary = "----req" + UUID.randomUUID();
+        var out = new ByteArrayOutputStream();
+        String head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + partName + "\"; filename=\""
+                + fileName + "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+        out.writeBytes(head.getBytes(StandardCharsets.UTF_8));
+        out.writeBytes(content);
+        out.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        return exchange("POST", path, HttpRequest.BodyPublishers.ofByteArray(out.toByteArray()),
+                "multipart/form-data; boundary=" + boundary, true);
+    }
+
+    private TestResponse send(String method, String path, Object body, String contentType, boolean csrf) {
+        HttpRequest.BodyPublisher publisher = body == null
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body));
+        return exchange(method, path, publisher, contentType, csrf);
+    }
+
+    private TestResponse exchange(String method, String path, HttpRequest.BodyPublisher publisher, String contentType,
+            boolean csrf) {
+        try {
+            if (csrf && xsrfToken() == null) {
+                // The server issues the XSRF-TOKEN cookie on any response.
+                client.send(HttpRequest.newBuilder(URI.create(base + "/actuator/health")).GET().build(),
+                        HttpResponse.BodyHandlers.discarding());
+            }
+            var req = HttpRequest.newBuilder(URI.create(base + path)).method(method, publisher)
+                    .header("Content-Type", contentType).header("Accept", "application/json, */*");
+            String token = csrf ? xsrfToken() : null;
+            if (token != null) req.header("X-XSRF-TOKEN", token);
+            HttpResponse<byte[]> res = client.send(req.build(), HttpResponse.BodyHandlers.ofByteArray());
+            return new TestResponse(res.statusCode(), parse(res.body()), res.body(), res.headers());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private JsonNode parse(byte[] body) {
+        if (body.length == 0 || (body[0] != '{' && body[0] != '[')) return json.missingNode();
+        try {
+            return json.readTree(body);
+        } catch (RuntimeException e) {
+            return json.missingNode();
+        }
+    }
+
+    private String xsrfToken() {
+        return cookies.getCookieStore().getCookies().stream()
+                .filter(c -> c.getName().equals("XSRF-TOKEN")).map(HttpCookie::getValue).findFirst().orElse(null);
+    }
+
+    public Map<String, String> cookieValues() {
+        var m = new java.util.LinkedHashMap<String, String>();
+        cookies.getCookieStore().getCookies().forEach(c -> m.put(c.getName(), c.getValue()));
+        return m;
+    }
+}
