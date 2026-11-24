@@ -6,8 +6,8 @@
   gap: 6px;
 }
 /*
- * Horizontal scrolling snaps to column starts just after the frozen columns (as Excel scrolls by whole columns), so no
- * column is left half under them with its label and text hidden.
+ * Horizontal scrolling that stops near a column start settles on it just after the frozen columns, so a column is
+ * rarely left half under them with its label hidden; proximity, not mandatory, so a trackpad pan ends where it ends.
  */
 .grid {
   position: relative;
@@ -19,7 +19,7 @@
   background: var(--surface);
   font-size: 13px;
   overscroll-behavior: contain;
-  scroll-snap-type: x mandatory;
+  scroll-snap-type: x proximity;
   scroll-padding-left: var(--frozen-w, 0px);
 }
 .ginner {

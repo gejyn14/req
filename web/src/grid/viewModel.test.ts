@@ -101,6 +101,46 @@ describe('computeRows', () => {
   })
 })
 
+describe('rows this client created (pinned)', () => {
+  const contains = (value: string): Filter => ({ key: 'name', op: 'contains', value })
+  const ids = (rows: Row[]) => rows.map((r) => (r.kind === 'item' ? r.item.id : `[${r.label} ${r.count}]`))
+  // List order: the store puts a created row right after the row it was created after.
+  const list = [gridItem(1, { name: '전표 c' }), gridItem(-100, { name: null }), gridItem(2, { name: '전표 a' }), gridItem(3, { name: '기타' })]
+
+  it('pass the filters they fail and, sorted, sit right after the row they were created after', () => {
+    const pinned = new Map([[-100, 1]])
+    const v = view({ filters: [contains('전표')], sort: [{ key: 'name', dir: 'asc' }] })
+    expect(ids(computeRows(list, v, COLS, { ...ctx, pinned }))).toEqual([2, 1, -100])
+    // Not pinned (or the pins gone with a changed view): the filter holds and the sort places it.
+    expect(ids(computeRows(list, v, COLS, ctx))).toEqual([2, 1])
+    expect(ids(computeRows(list, view({ filters: [contains('a')] }), COLS, { ...ctx, pinned: new Map() }))).toEqual([2])
+  })
+
+  it('unsorted keep their place in the list, so a row drag still moves them', () => {
+    const moved = [list[0], list[2], list[1], list[3]]
+    expect(ids(computeRows(moved, view({ filters: [contains('전표')] }), COLS, { ...ctx, pinned: new Map([[-100, 1]]) }))).toEqual([1, 2, -100])
+  })
+
+  it('grouped go into the group of the row they were created after, counted there', () => {
+    const g = [gridItem(1, { name: 'x', status: '검토중' }), gridItem(-100), gridItem(2, { name: 'y', status: '작성중' })]
+    expect(ids(computeRows(g, view({ groupBy: 'status' }), COLS, { ...ctx, pinned: new Map([[-100, 1]]) })))
+      .toEqual(['[작성중 1]', 2, '[검토중 2]', 1, -100])
+  })
+
+  it('chained creates keep their order; after nothing they come first, after a row no longer shown last', () => {
+    const l = [gridItem(-3), gridItem(1, { name: 'b' }), gridItem(-1), gridItem(-2), gridItem(2, { name: 'a' }), gridItem(-4)]
+    const pinned = new Map<number, number | null>([[-1, 1], [-2, -1], [-3, null], [-4, 99]])
+    expect(ids(computeRows(l, view({ sort: [{ key: 'name', dir: 'asc' }] }), COLS, { ...ctx, pinned }))).toEqual([-3, 2, 1, -1, -2, -4])
+  })
+
+  it('the memo sorts again when the pins change', () => {
+    const memo = createRowsMemo()
+    const v = view({ filters: [contains('전표')] })
+    expect(ids(memo(list, v, COLS, ctx))).toEqual([1, 2])
+    expect(ids(memo(list, v, COLS, { ...ctx, pinned: new Map([[-100, 1]]) }))).toEqual([1, -100, 2])
+  })
+})
+
 describe('createRowsMemo', () => {
   it('keeps the order when only a cell outside the sort and filter keys changed, and sorts again otherwise', () => {
     const memo = createRowsMemo()

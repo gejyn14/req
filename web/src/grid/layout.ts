@@ -58,7 +58,7 @@ export function useGridLayout(scrollRef: RefObject<HTMLDivElement | null>, colum
 
 /**
  * How wide the scrolled content is: the columns, and past them as little room as lets the grid scroll all the way
- * right with a column starting at the frozen edge (where it snaps), so no column ends up half under the frozen ones
+ * right with a column starting at the frozen edge, so the right end does not leave a column half under the frozen ones
  * with its label hidden.
  */
 export function contentWidthFor(offsets: number[], frozenCount: number, viewWidth: number): number {
@@ -71,8 +71,9 @@ export function contentWidthFor(offsets: number[], frozenCount: number, viewWidt
 }
 
 /**
- * The scrollLeft that shows column `ci` whole, with the first scrolling column starting at the frozen edge (where the
- * grid snaps, so no column is left half under the frozen ones); null when it is in view already or frozen.
+ * The scrollLeft that shows column `ci` whole, with the first scrolling column starting at the frozen edge (so no
+ * column is left half under the frozen ones); null when it is in view already or frozen. Keys (arrows, Home, End) scroll
+ * through this, whatever the snapping does.
  */
 export function scrollLeftFor(offsets: number[], frozenCount: number, ci: number, scrollLeft: number, viewWidth: number): number | null {
   if (ci < frozenCount || ci >= offsets.length - 1) return null

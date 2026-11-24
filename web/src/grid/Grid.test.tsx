@@ -1,12 +1,14 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { createRef } from 'react'
+import { createRef, useEffect, useReducer, type RefObject } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ItemDto } from '../api/types'
 import { platform } from '../platform'
 import { forgetCopy } from './actions'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { Grid, type GridHandle, type GridProps } from './Grid'
+import { usePins } from './pins'
 import { FakeGridStore, GRID_COLS, gridContext, gridItem } from './testing'
+import { computeRows, DEFAULT_VIEW, splitRows, type ViewState } from './viewModel'
 
 const COLUMNS: ColumnDef[] = [{ key: ROW_NUM, label: '#', kind: 'core', fieldType: 'TEXT', readOnly: true, required: false, width: 56 }, ...GRID_COLS]
 const LIST = { type: 'SCREEN', parent: null, child: false, bizId: 3 }
@@ -41,6 +43,20 @@ function renderWith(rows: ItemDto[], props: Partial<GridProps> = {}) {
   const sink = screen.getByLabelText('셀 입력') as HTMLTextAreaElement
   const key = (k: string, mods: Partial<KeyboardEventInit> = {}) => fireEvent.keyDown(sink, { key: k, ...mods })
   return { store, ref, sink, key, grid: screen.getByRole('grid') }
+}
+
+const LIST_CTX = gridContext()
+
+/** The list page's part in this: the store's rows under a view, with the rows this client created pinned. */
+function ViewedList({ store, view, gridRef }: { store: FakeGridStore; view: ViewState; gridRef: RefObject<GridHandle | null> }) {
+  const [, rendered] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => store.subscribe(rendered), [store])
+  const { pins, pin } = usePins(store, [view.sort, view.filters, view.groupBy])
+  const { items, groups } = splitRows(computeRows(store.items, view, GRID_COLS, { cells: LIST_CTX, bizId: null, pinned: pins }))
+  return (
+    <Grid ref={gridRef} label="화면" columns={COLUMNS} rows={items} groups={groups} pending={new Map()} rejected={new Map()} ctx={LIST_CTX}
+      store={store} list={{ ...LIST, bizId: null }} sorted={view.sort.length > 0} onCreated={pin} notify={vi.fn()} />
+  )
 }
 
 describe('Grid', () => {
@@ -165,6 +181,17 @@ describe('Grid', () => {
     expect([...row.children].every((c) => c.getAttribute('role') === 'gridcell' || c.getAttribute('role') === 'rowheader')).toBe(true)
   })
 
+  it('End scrolls the last column in whole, with a column starting right at the frozen edge', () => {
+    sizeGrids(600, 400)
+    const wide: ColumnDef[] = [...COLUMNS, ...Array.from({ length: 30 }, (_, i): ColumnDef =>
+      ({ key: `fields.x${i}`, label: `추가 ${i}`, kind: 'field', fieldType: 'TEXT', readOnly: false, required: false, width: 100 }))]
+    const { grid, key } = renderWith([gridItem(1, { name: 'a' })], { columns: wide })
+    key('End')
+    // Frozen: 56 + 100 + 100. The last column ends at 3956; from the column at 3656 the rest fits in 600 - 256.
+    expect(grid.scrollLeft).toBe(3656 - 256)
+    expect(grid.dataset.active).toBe('0:fields.x29')
+  })
+
   it('group headers sit between rows, but keys, selection and copy pass them by', () => {
     sizeGrids(1200, 400)
     const rows = [gridItem(1, { name: 'a' }), gridItem(2, { name: 'b' }), gridItem(3, { name: 'c' })]
@@ -245,5 +272,49 @@ describe('Grid', () => {
     fireEvent.keyDown(replacement, { key: 'Escape' })
     expect(screen.queryByRole('search')).toBeNull()
     expect(document.activeElement).toBe(sink)
+  })
+
+  it('행 추가 under a filter makes the new row active, and what is typed goes into it, not into the row after', () => {
+    sizeGrids(1200, 400)
+    const store = new FakeGridStore([gridItem(1, { name: '전표 a' }), gridItem(2, { name: '전표 b' }), gridItem(3, { name: '기타' })])
+    const ref = createRef<GridHandle>()
+    const view: ViewState = { ...DEFAULT_VIEW, filters: [{ key: 'name', op: 'contains', value: '전표' }], sort: [{ key: 'name', dir: 'desc' }] }
+    render(<ViewedList store={store} view={view} gridRef={ref} />)
+    const grid = screen.getByRole('grid')
+    const sink = screen.getByLabelText('셀 입력') as HTMLTextAreaElement
+    const cellOf = (r: number, col: string) => grid.querySelector(`[data-r="${r}"][data-col="${col}"]`)?.textContent
+    expect([cellOf(0, 'name'), cellOf(1, 'name')]).toEqual(['전표 b', '전표 a'])
+    fireEvent.keyDown(sink, { key: 'ArrowRight' })
+    act(() => ref.current!.insertRow())
+    // Empty, it fails the filter and would sort last: pinned, it stays right after the row it was added after.
+    expect(grid.dataset.active).toBe('1:name')
+    expect(cellOf(1, 'code')).toBe('C-100')
+    expect(cellOf(2, 'name')).toBe('전표 a')
+    fireEvent.input(sink, { target: { value: '새 화면' } })
+    fireEvent.keyDown(sink, { key: 'Enter' })
+    expect(store.applied.at(-1)).toEqual({ edits: [{ itemId: -100, field: 'name', value: '새 화면', local: '새 화면' }] })
+    // The ack gives it its real id: still pinned, still where it was.
+    act(() => store.mapTemp(-100, 50))
+    expect([cellOf(1, 'code'), cellOf(1, 'name'), cellOf(2, 'name')]).toEqual(['C-100', '새 화면', '전표 a'])
+  })
+
+  it('the find scope is the cells selected when the bar opened: rows that left the view are not replaced by others', async () => {
+    sizeGrids(1200, 400)
+    const rows = ['a', 'b', 'c', 'd'].map((x, i) => gridItem(i + 1, { name: `전표 ${x}` }))
+    const { key, store, notify, rerender } = renderGrid(rows)
+    key('ArrowRight')
+    key('ArrowDown', { shiftKey: true }) // 화면명 of items 1 and 2
+    key('h', { ctrlKey: true })
+    await act(async () => {
+      fireEvent.change(screen.getByRole('textbox', { name: '찾기' }), { target: { value: '전표' } })
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: '바꿀 내용' }), { target: { value: '장부' } })
+    fireEvent.click(screen.getByRole('button', { name: '모두 바꾸기' }))
+    expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: '장부 a' }, { itemId: 2, field: 'name', value: '장부 b' }] }])
+    // A filter on 전표 drops the replaced rows: 3 and 4 now sit where the scope's rows were.
+    await act(async () => rerender([rows[2], rows[3]]))
+    fireEvent.click(screen.getByRole('button', { name: '모두 바꾸기' }))
+    expect(store.applied).toHaveLength(1)
+    expect(notify).toHaveBeenCalledWith('바꿀 칸이 없습니다')
   })
 })

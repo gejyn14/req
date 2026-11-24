@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ColumnDef } from './columns'
-import { findMatches, matchIndex, nextMatch, planReplace, type FindOptions } from './findReplace'
+import { findMatches, findScope, matchIndex, nextMatch, planReplace, type FindOptions } from './findReplace'
 import { GRID_COLS, gridContext, gridItem } from './testing'
 
 const ctx = gridContext()
@@ -18,7 +18,8 @@ describe('findMatches', () => {
   it('finds Hangul substrings case-insensitively within the selection only', () => {
     // GRID_COLS: 1 = name, 7 = menu_path.
     expect(findMatches(rows, GRID_COLS, '전표', opts())).toEqual([{ r: 0, c: 1 }, { r: 0, c: 7 }, { r: 1, c: 1 }, { r: 2, c: 1 }])
-    expect(findMatches(rows, GRID_COLS, '전표', opts({ scope: { r1: 0, r2: 1, c1: 1, c2: 1 } }))).toEqual([{ r: 0, c: 1 }, { r: 1, c: 1 }])
+    const scope = findScope({ r1: 0, r2: 1, c1: 1, c2: 1 }, rows, GRID_COLS)
+    expect(findMatches(rows, GRID_COLS, '전표', opts({ scope }))).toEqual([{ r: 0, c: 1 }, { r: 1, c: 1 }])
     expect(findMatches(rows, GRID_COLS, 'journal', opts())).toEqual([{ r: 1, c: 1 }])
     expect(findMatches(rows, GRID_COLS, 'journal', opts({ matchCase: true }))).toEqual([])
     expect(findMatches(rows, GRID_COLS, '', opts())).toEqual([])
@@ -26,6 +27,14 @@ describe('findMatches', () => {
     const shown = [gridItem(1, { ownerId: 5, bizId: 3 })]
     expect(findMatches(shown, GRID_COLS, '김민', opts())).toEqual([{ r: 0, c: 5 }])
     expect(findMatches(shown, GRID_COLS, '증거금', opts())).toEqual([{ r: 0, c: 2 }])
+  })
+
+  it('a scope is the cells it was made of, by item and column, wherever those rows are now', () => {
+    const scope = findScope({ r1: 0, r2: 1, c1: 1, c2: 1 }, rows, GRID_COLS)
+    // Rows 1 and 2 left the view (a replace made them fail its filter): row 3 is not in the scope for taking their place.
+    expect(findMatches([rows[2]], GRID_COLS, '전표', opts({ scope }))).toEqual([])
+    // Sorted the other way, the same cells are found where they are now.
+    expect(findMatches([rows[2], rows[1], rows[0]], GRID_COLS, '전표', opts({ scope }))).toEqual([{ r: 1, c: 1 }, { r: 2, c: 1 }])
   })
 
   it('whole-cell match', () => {

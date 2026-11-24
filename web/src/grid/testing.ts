@@ -5,7 +5,10 @@ import type { GridStore } from './actions'
 import { makeCellContext, type CellContext } from './cells'
 import type { ColumnDef } from './columns'
 
-/** Test helpers for the grid: a store that records batches, items, columns and a cell context. */
+/**
+ * Test helpers for the grid: a store that records batches (its created rows join `items` right after their afterId, as
+ * in ListStore), items, columns and a cell context.
+ */
 
 export class FakeGridStore implements GridStore {
   /** What the grid shows: the server's items with this client's edits over them. */
@@ -19,6 +22,7 @@ export class FakeGridStore implements GridStore {
   private readonly real = new Map<number, number>()
   private readonly tempCbs = new Set<(temp: number, real: number | null) => void>()
   private readonly settleCbs = new Set<(op: string, rejectedCells: number) => void>()
+  private readonly listeners = new Set<() => void>()
 
   constructor(items: ItemDto[]) {
     this.items = items
@@ -31,8 +35,28 @@ export class FakeGridStore implements GridStore {
       this.items = this.items.map((i) => (i.id === e.itemId ? withField(i, e.field, 'local' in e ? e.local : e.value) : i))
     }
     const op = `op${++this.n}`
-    this.temps.set(op, (b.creates ?? []).map(() => this.nextTemp--))
+    const temps = (b.creates ?? []).map(() => this.nextTemp--)
+    this.temps.set(op, temps)
+    let at = -1
+    ;(b.creates ?? []).forEach((c, k) => {
+      let row = gridItem(temps[k], { type: c.type ?? 'SCREEN', parentId: c.parentId ?? null })
+      for (const [f, v] of Object.entries(c.values ?? {})) row = withField(row, f, v)
+      const after = k > 0 && c.afterId === b.creates![k - 1].afterId ? at : c.afterId == null ? -1 : this.items.findIndex((i) => i.id === c.afterId)
+      at = after + 1
+      this.items = [...this.items.slice(0, at), row, ...this.items.slice(at)]
+    })
+    this.emit()
     return op
+  }
+
+  /** Called on every change of `items`. */
+  subscribe(cb: () => void): () => void {
+    this.listeners.add(cb)
+    return () => void this.listeners.delete(cb)
+  }
+
+  private emit(): void {
+    this.listeners.forEach((cb) => cb())
   }
 
   getSnapshot() {
@@ -62,9 +86,12 @@ export class FakeGridStore implements GridStore {
     return () => void this.settleCbs.delete(cb)
   }
 
+  /** The ack of a create: its row takes the real id (null: refused, the row goes). */
   mapTemp(temp: number, real: number | null): void {
     if (real !== null) this.real.set(temp, real)
+    this.items = real === null ? this.items.filter((i) => i.id !== temp) : this.items.map((i) => (i.id === temp ? { ...i, id: real } : i))
     this.tempCbs.forEach((cb) => cb(temp, real))
+    this.emit()
   }
 
   /** The server answered `op`, refusing `rejectedCells` of its cells. */
@@ -77,6 +104,7 @@ export class FakeGridStore implements GridStore {
     const put = (list: ItemDto[]) => list.map((i) => (i.id === itemId ? { ...i, ...patch } : i))
     this.items = put(this.items)
     this.server = put(this.server)
+    this.emit()
   }
 }
 

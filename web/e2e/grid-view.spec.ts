@@ -96,6 +96,35 @@ test('header sorts, the column menu filters and groups, and a saved view brings 
   await ba1.del(`/api/views/${viewId}`)
 })
 
+test('행 추가 under a filter and a sort: the new row stays under the cursor and takes what is typed', async ({ page }) => {
+  const tag = `추${Date.now()}`
+  const typed = `새행${Date.now()}` // fails the filter on the tag
+  const r = await batch({ creates: ['가', '나'].map((n) => ({ type: 'SCREEN', values: { name: `${tag} ${n}` } })) })
+  expect(r.rejected).toEqual([])
+  await loginAs(page, 'ba1')
+  const grid = await openScreens(page)
+  await (await openMenu(page, '화면명')).getByRole('menuitem', { name: '필터…' }).click()
+  await page.getByRole('textbox', { name: '값' }).fill(tag)
+  await page.getByRole('button', { name: '적용' }).click()
+  await header(page, '화면명').click()
+  await header(page, '화면명').click() // descending
+  await expect.poll(() => drawnNames(grid)).toEqual([`${tag} 나`, `${tag} 가`])
+
+  await grid.locator('[role=gridcell][data-r="0"][data-col="name"]').click()
+  await page.getByRole('button', { name: '행 추가' }).click()
+  await expect(grid).toHaveAttribute('data-active', '1:name')
+  await page.keyboard.type(typed)
+  await page.keyboard.press('Enter')
+  await expect.poll(() => drawnNames(grid)).toEqual([`${tag} 나`, typed, `${tag} 가`])
+  const items = async () => ((await ba1.get(`/api/projects/${projectId}/items?type=SCREEN`)) as { items: { id: number; name: string | null }[] }).items
+  await expect.poll(async () => (await items()).filter((i) => i.name === typed).length).toBe(1)
+  expect((await items()).filter((i) => i.name?.startsWith(tag)).map((i) => i.name).sort()).toEqual([`${tag} 가`, `${tag} 나`])
+
+  // Another sort lets the pin go: the new row fails the filter and leaves the view.
+  await header(page, '화면명').click()
+  await expect.poll(() => drawnNames(grid)).toEqual([`${tag} 가`, `${tag} 나`])
+})
+
 test('dragging a header edge resizes the column; dragging the header moves it', async ({ page }) => {
   await loginAs(page, 'ba1')
   await openScreens(page)

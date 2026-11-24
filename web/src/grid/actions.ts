@@ -7,6 +7,7 @@ import { cellText, type CellContext } from './cells'
 import type { ColumnDef } from './columns'
 import { autoFillEnd, planFill } from './fillPlan'
 import { domainOf, MAX_CELLS, PasteTooLarge, planPaste, type RawCell } from './pastePlan'
+import type { CreatedRow } from './pins'
 import { range, type Range, type Sel } from './selection'
 import { parseTsv, toTsv } from './tsv'
 import { UndoStack, type UndoEdit, type UndoGroup, type UndoMove, type UndoResult } from './undo'
@@ -52,6 +53,8 @@ export interface GridActionsDeps {
   notify: (text: string) => void
   /** Puts the selection on cells by row id; a created row's temp id is fine. */
   setAnchor: (s: SelAnchor) => void
+  /** Rows this grid just created (행 추가, a paste past the end), by temp id: the list pins them (see pins.ts). */
+  created?: (rows: CreatedRow[]) => void
 }
 
 const TOO_MANY = '한 번에 10,000칸까지 바꿀 수 있습니다'
@@ -195,11 +198,12 @@ export class GridActions {
     const edits = plan.edits.filter((e) => !unchanged(byId.get(e.itemId)!, colOf.get(e.field)!, e.value, ctx))
     const op = this.applyEdits(edits, plan.creates.length ? { creates: plan.creates } : {})
     if (op === null) return
+    const temps = this.d.store.tempIdsOf(op)
+    if (temps.length) this.d.created?.(plan.creates.map((c, k) => ({ id: temps[k], afterId: c.afterId ?? null })))
     const fill = clip.length === 1 && clip[0].length === 1
     const width = clip.reduce((m, r) => Math.max(m, r.length), 0)
     const r2 = fill ? g.r2 : g.r1 + clip.length - 1
     const c2 = Math.min(cols.length - 1, fill ? g.c2 : g.c1 + width - 1)
-    const temps = this.d.store.tempIdsOf(op)
     const idAt = (r: number) => (r < rows.length ? rows[r].id : temps[r - rows.length] ?? null)
     this.d.setAnchor({
       anchor: { id: idAt(g.r1), key: cols[g.c1].key, r: g.r1, c: g.c1 },
@@ -285,8 +289,10 @@ export class GridActions {
     else if (list.bizId !== null) create.values = { biz: list.bizId }
     const op = this.apply({ creates: [create] }, { edits: [], deletedIds: [] })
     if (op === null) return
+    const id = this.d.store.tempIdsOf(op)[0] ?? null
+    if (id !== null) this.d.created?.([{ id, afterId: create.afterId ?? null }])
     const c = Math.max(0, Math.min(sel.focus.c, cols.length - 1))
-    const at = { id: this.d.store.tempIdsOf(op)[0] ?? null, key: cols[c]?.key ?? null, r: active ? sel.focus.r + 1 : 0, c }
+    const at = { id, key: cols[c]?.key ?? null, r: active ? sel.focus.r + 1 : 0, c }
     this.d.setAnchor({ anchor: at, focus: { ...at } })
   }
 

@@ -56,6 +56,12 @@ export interface RowsContext {
   cells: CellContext
   /** The top-bar 업무 (null = 전체): an implicit `biz in [id]` filter. */
   bizId: number | null
+  /**
+   * Rows this client created while the view stayed as it is, each with the row it was created after (null: first).
+   * They pass every filter, and a sorted or grouped view shows them right after that row instead of where the sort
+   * would put them, so a new row stays under the user's cursor (see pins.ts).
+   */
+  pinned?: ReadonlyMap<number, number | null>
 }
 
 /** A cell's value for `in` filters. */
@@ -458,9 +464,16 @@ function plan(items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsCon
     const p = col && predicate(f, col, ctx.cells)
     if (p) tests.push(p)
   }
-  let idx: number[] = []
+  const pinned = ctx.pinned?.size ? ctx.pinned : null
+  const reorders = view.sort.length > 0 || !!view.groupBy
+  const idx: number[] = []
+  const pins: number[] = [] // pinned rows of a sorted or grouped view, placed after the rest
   for (let i = 0; i < items.length; i++) {
     const it = items[i]
+    if (pinned?.has(it.id)) {
+      ;(reorders ? pins : idx).push(i)
+      continue
+    }
     let ok = true
     for (const t of tests) {
       if (!t(it)) {
@@ -470,6 +483,12 @@ function plan(items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsCon
     }
     if (ok) idx.push(i)
   }
+  const p = arrange(items, view, byKey, ctx, idx)
+  return pins.length ? placePins(p, items, pins, pinned!) : p
+}
+
+/** The filtered rows `idx` sorted and grouped. */
+function arrange(items: ItemDto[], view: ViewState, byKey: Map<string, ColumnDef>, ctx: RowsContext, idx: number[]): Plan {
   const shown = idx.map((i) => items[i])
   const keys = view.sort.flatMap((s) => {
     const col = byKey.get(s.key)
@@ -508,6 +527,49 @@ function plan(items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsCon
   return { order: Int32Array.from(order), groups }
 }
 
+/**
+ * Pinned rows into a sorted or grouped plan: each right after the row it was created after (in that row's group), rows
+ * created after the same one in list order, rows created after nothing first, and rows created after one not shown last.
+ */
+function placePins(p: Plan, items: ItemDto[], pins: number[], pinned: ReadonlyMap<number, number | null>): Plan {
+  const shown = new Set<number>()
+  for (const k of p.order) if (k >= 0) shown.add(items[k].id)
+  for (const i of pins) shown.add(items[i].id)
+  const after = new Map<number | null, number[]>()
+  const orphans: number[] = []
+  for (const i of pins) {
+    const a = pinned.get(items[i].id) ?? null
+    const list = a !== null && !shown.has(a) ? orphans : after.get(a) ?? after.set(a, []).get(a)!
+    list.push(i)
+  }
+  const groups = p.groups.map((g) => ({ ...g }))
+  const out: number[] = []
+  let g = -1
+  const put = (i: number, pin: boolean) => {
+    out.push(i)
+    if (pin && g >= 0) groups[g].count++
+    for (const j of after.get(items[i].id) ?? []) put(j, true)
+  }
+  let started = false
+  const start = () => {
+    started = true
+    for (const j of after.get(null) ?? []) put(j, true)
+  }
+  for (const k of p.order) {
+    if (k < 0) {
+      out.push(k)
+      g = -1 - k
+      if (!started) start()
+      continue
+    }
+    if (!started) start()
+    put(k, false)
+  }
+  if (!started) start()
+  for (const i of orphans) put(i, true)
+  return { order: Int32Array.from(out), groups }
+}
+
 function toRows(p: Plan, items: ItemDto[]): Row[] {
   const rows: Row[] = new Array(p.order.length)
   for (let k = 0; k < p.order.length; k++) {
@@ -532,7 +594,8 @@ function measure(start: number): void {
 /**
  * The rows of the view: the top-bar 업무 and the view's filters (all must hold), then its sort keys (Korean collation
  * with numbers in text compared as numbers, numbers and dates by value, empty last either way, ties in list order),
- * then its group headers. Keys naming no column in `cols` are ignored.
+ * then its group headers. Keys naming no column in `cols` are ignored. Pinned rows (see RowsContext) pass the filters
+ * and, sorted or grouped, follow the row they were created after.
  */
 export function computeRows(items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsContext): Row[] {
   const t0 = performance.now()
@@ -570,13 +633,13 @@ function decidingChange(a: ItemDto, b: ItemDto, cols: ColumnDef[]): boolean {
 export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsContext) => Row[] {
   let last: {
     items: ItemDto[]; sort: SortKey[]; filters: Filter[]; groupBy: string | null; cols: ColumnDef[]; cells: CellContext
-    bizId: number | null; plan: Plan; rows: Row[]
+    bizId: number | null; pinned: RowsContext['pinned']; plan: Plan; rows: Row[]
   } | null = null
   return (items, view, cols, ctx) => {
     const t0 = performance.now()
     const l = last
     const same = l !== null && l.sort === view.sort && l.filters === view.filters && l.groupBy === view.groupBy && l.cols === cols
-      && l.cells === ctx.cells && l.bizId === ctx.bizId
+      && l.cells === ctx.cells && l.bizId === ctx.bizId && l.pinned === ctx.pinned
     if (same && l.items === items) return l.rows
     if (same && l.items.length === items.length && (view.sort.length || view.filters.length || view.groupBy || ctx.bizId !== null)) {
       const byKey = new Map(cols.map((c) => [c.key, c]))
@@ -596,7 +659,10 @@ export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: Colu
     }
     const p = plan(items, view, cols, ctx)
     const rows = toRows(p, items)
-    last = { items, sort: view.sort, filters: view.filters, groupBy: view.groupBy, cols, cells: ctx.cells, bizId: ctx.bizId, plan: p, rows }
+    last = {
+      items, sort: view.sort, filters: view.filters, groupBy: view.groupBy, cols, cells: ctx.cells, bizId: ctx.bizId, pinned: ctx.pinned,
+      plan: p, rows,
+    }
     measure(t0)
     return rows
   }

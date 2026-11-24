@@ -13,6 +13,7 @@ import { useFind } from './FindBar'
 import { GroupRow, Row } from './GridRow'
 import { headerRect, HeaderRow, type HeaderControls } from './HeaderRow'
 import { displayRows, scrollLeftFor, useGridLayout } from './layout'
+import type { CreatedRow } from './pins'
 import { move, moveTo, range, selectAll, single, type Bounds, type Cell, type Range, type Sel } from './selection'
 import { useRowDrag } from './useRowDrag'
 import type { GroupHeader } from './viewModel'
@@ -46,6 +47,8 @@ export interface GridProps {
   rowLines?: 1 | 3
   /** Sort, filter, resize, reorder and the column menu; without it the header is plain. */
   header?: HeaderControls
+  /** Rows this grid created (행 추가, a paste past the end), for the list to pin under its view (see pins.ts). */
+  onCreated?: (rows: CreatedRow[]) => void
   /** Data columns frozen after the row header. */
   frozen?: number
   label?: string
@@ -81,7 +84,8 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  * and the first syllable is kept.
  */
 export function Grid({
-  columns, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, sorted = false, notify, rowLines = 1, header, frozen = 2, label, ref,
+  columns, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
+  label, ref,
 }: GridProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const sinkRef = useRef<HTMLTextAreaElement>(null)
@@ -105,8 +109,8 @@ export function Grid({
     editRef.current = e
     setEditingState(e)
   }, [])
-  const latest = useRef({ rows, dataCols, ix, ctx, store, list, sorted, notify, bounds, rowHeight })
-  latest.current = { rows, dataCols, ix, ctx, store, list, sorted, notify, bounds, rowHeight }
+  const latest = useRef({ rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight })
+  latest.current = { rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight }
   const realIdOf = (id: number) => latest.current.store.realIdOf(id)
   /** The selection in the rows last rendered. */
   const getSel = (): Sel => toSel(posRef.current, latest.current.ix)
@@ -160,6 +164,8 @@ export function Grid({
 
   const ensureVisibleRef = useRef(ensureVisible)
   ensureVisibleRef.current = ensureVisible
+  /** The row an action put the cursor on (a created row, by temp id): scrolled to by id once the rows show it. */
+  const reveal = useRef<number | null>(null)
   const actions = useMemo(() => new GridActions({
     store,
     list: () => latest.current.list,
@@ -168,9 +174,19 @@ export function Grid({
     setAnchor: (s) => {
       setPos(s)
       ensureVisibleRef.current({ r: s.focus.r, c: s.focus.c })
+      const id = s.focus.id
+      reveal.current = id !== null && !latest.current.ix.rowOf.has(id) ? id : null // not drawn yet: once it is
     },
+    created: (rows) => latest.current.onCreated?.(rows),
   }), [store]) // getSel, setPos and ensureVisible go through refs
   useEffect(() => actions.attach(), [actions])
+  useLayoutEffect(() => {
+    if (reveal.current === null) return
+    const r = rowIndexOf(reveal.current, ix, (id) => latest.current.store.realIdOf(id))
+    if (r === undefined) return
+    reveal.current = null
+    ensureVisibleRef.current({ r, c: getSel().focus.c })
+  }, [ix])
 
   // 찾기·바꾸기 (see FindBar.tsx): the bar above the grid, its found cells highlighted.
   const find = useFind({

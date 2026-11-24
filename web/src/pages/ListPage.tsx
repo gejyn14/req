@@ -11,6 +11,7 @@ import { buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
 import { Grid, type GridHandle } from '../grid/Grid'
 import type { HeaderControls } from '../grid/HeaderRow'
+import { usePins } from '../grid/pins'
 import { useListView } from '../grid/useListView'
 import { ViewPicker } from '../grid/ViewPicker'
 import {
@@ -130,12 +131,14 @@ export function ListPage() {
   const grid = useRef<GridHandle>(null)
 
   // The view: columns as the user arranged them, and the rows it filters, sorts and groups (kept while only other
-  // cells change, so a live edit elsewhere does not reorder the list).
+  // cells change, so a live edit elsewhere does not reorder the list). Rows created here stay where they were added,
+  // whatever the filters and sort say, until the view or the 업무 changes (pins.ts).
   const lv = useListView(type)
   const { view, setView } = lv
   const shown = useMemo(() => (columns ? applyView(columns, view) : null), [columns, view])
+  const { pins, pin } = usePins(store, [view.sort, view.filters, view.groupBy, lv.viewId, bizId, type])
   const rowsMemo = useState(createRowsMemo)[0]
-  const rctx = useMemo(() => (ctx ? { cells: ctx, bizId } : null), [ctx, bizId])
+  const rctx = useMemo(() => (ctx ? { cells: ctx, bizId, pinned: pins } : null), [ctx, bizId, pins])
   const viewRows = columns && rctx ? rowsMemo(snap.items, view, columns, rctx) : null
   const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
   const [menu, setMenu] = useState<{ key: string; anchor: DOMRect } | null>(null)
@@ -196,7 +199,7 @@ export function ListPage() {
       ) : (
         <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
           groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={ctx} store={store} list={list}
-          sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} notify={notify} />
+          sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify} />
       )}
       {menu && columns && shown && ctx && (
         <OpenColumnMenu menu={menu} columns={columns} shown={shown.columns} frozen={shown.frozen} view={view} items={snap.items}

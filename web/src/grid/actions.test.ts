@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { ItemDto } from '../api/types'
 import { forgetCopy, GridActions, type GridList } from './actions'
 import type { SelAnchor } from './anchor'
+import type { CreatedRow } from './pins'
 import { single, type Sel } from './selection'
 import { FakeGridStore, GRID_COLS, gridContext, gridItem } from './testing'
 
@@ -9,6 +10,7 @@ function setup(items: ItemDto[], o: { sel?: Sel; sorted?: boolean; list?: Partia
   const store = new FakeGridStore(items)
   const notices: string[] = []
   const anchors: SelAnchor[] = []
+  const created: CreatedRow[][] = []
   const view = { rows: items, cols: GRID_COLS, ctx: gridContext(), sel: o.sel ?? single(0, 0), sorted: o.sorted ?? false }
   const actions = new GridActions({
     store,
@@ -16,9 +18,10 @@ function setup(items: ItemDto[], o: { sel?: Sel; sorted?: boolean; list?: Partia
     view: () => view,
     notify: (t) => notices.push(t),
     setAnchor: (s) => anchors.push(s),
+    created: (rows) => created.push(rows),
   })
   actions.attach()
-  return { store, actions, notices, anchors, view }
+  return { store, actions, notices, anchors, view, created }
 }
 
 const rows = (r1: number, r2: number, c1: number, c2: number): Sel => ({ anchor: { r: r1, c: c1 }, focus: { r: r2, c: c2 } })
@@ -104,6 +107,14 @@ describe('GridActions', () => {
     expect(store.applied[1]).toEqual({ deletes: [50] })
     actions.redo()
     expect(store.applied[2]).toEqual({ restores: [50] })
+  })
+
+  it('the rows 행 추가 and a paste past the end create are reported by temp id, with the row each went after', () => {
+    const { actions, created, view } = setup([gridItem(1), gridItem(2)], { sel: single(0, 1) })
+    actions.insertRow()
+    view.sel = single(1, 1)
+    actions.paste('a\nb\nc') // row 2, then two new rows after the last one
+    expect(created).toEqual([[{ id: -100, afterId: 1 }], [{ id: -101, afterId: 2 }, { id: -102, afterId: 2 }]])
   })
 
   it('insertRow in an empty list goes after nothing; a child row takes the active row’s parent', () => {

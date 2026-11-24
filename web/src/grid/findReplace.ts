@@ -4,13 +4,31 @@ import { cellText, type CellContext } from './cells'
 import type { ColumnDef } from './columns'
 import type { Cell, Range } from './selection'
 
-/** 찾기·바꾸기 options. `scope` limits the search to a range of the grid (null = every row and column shown). */
+/**
+ * The cells a search is limited to, by item id and column key: those selected as the bar opened. Wherever a sort moves
+ * them they are still the scope, and rows that left the view (a replace made them fail its filter) are simply not
+ * searched; no other row takes their place.
+ */
+export interface FindScope {
+  ids: ReadonlySet<number>
+  cols: ReadonlySet<string>
+}
+
+/** The scope of the cells in `range` of the grid's item rows and data columns. */
+export function findScope(range: Range, rows: ItemDto[], cols: ColumnDef[]): FindScope {
+  return {
+    ids: new Set(rows.slice(range.r1, range.r2 + 1).map((r) => r.id)),
+    cols: new Set(cols.slice(range.c1, range.c2 + 1).map((c) => c.key)),
+  }
+}
+
+/** 찾기·바꾸기 options. `scope` limits the search to some cells (null = every row and column shown). */
 export interface FindOptions {
   /** 대소문자 구분. */
   matchCase: boolean
   /** 칸 전체 일치: the whole cell is the query. */
   wholeCell: boolean
-  scope?: Range | null
+  scope?: FindScope | null
   ctx: CellContext
 }
 
@@ -27,13 +45,11 @@ export function findMatches(rows: ItemDto[], cols: ColumnDef[], query: string, o
   if (query === '') return []
   const re = pattern(query, opts, false)
   const s = opts.scope
-  const r1 = Math.max(0, s ? s.r1 : 0)
-  const r2 = Math.min(rows.length - 1, s ? s.r2 : rows.length - 1)
-  const c1 = Math.max(0, s ? s.c1 : 0)
-  const c2 = Math.min(cols.length - 1, s ? s.c2 : cols.length - 1)
+  const cs = s ? cols.flatMap((col, c) => (s.cols.has(col.key) ? [c] : [])) : cols.map((_, c) => c)
   const out: Cell[] = []
-  for (let r = r1; r <= r2; r++) {
-    for (let c = c1; c <= c2; c++) {
+  for (let r = 0; r < rows.length; r++) {
+    if (s && !s.ids.has(rows[r].id)) continue
+    for (const c of cs) {
       const t = cellText(cols[c], rows[r], opts.ctx)
       if (t !== '' && re.test(t)) out.push({ r, c })
     }

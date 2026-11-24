@@ -2,11 +2,11 @@ import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'r
 import type { ItemDto } from '../api/types'
 import { keymap, matches as keyMatches } from '../keymap'
 import { cellKey, type CellEdit, type CellKey } from '../sync/ListStore'
-import { anchorSel, toSel, type GridIndex, type SelAnchor } from './anchor'
+import type { GridIndex } from './anchor'
 import type { CellContext } from './cells'
 import type { ColumnDef } from './columns'
-import { findMatches, nextMatch, planReplace, type FindOptions } from './findReplace'
-import { isSingle, range, type Cell, type Range, type Sel } from './selection'
+import { findMatches, findScope, nextMatch, planReplace, type FindOptions, type FindScope } from './findReplace'
+import { isSingle, range, type Cell, type Sel } from './selection'
 
 export type FindMode = 'find' | 'replace'
 
@@ -37,12 +37,12 @@ const RESEARCH_MS = 250
 
 /**
  * 찾기·바꾸기 for one grid: `open` from keymap.find / keymap.replace, `bar` to draw above the grid, `found` to highlight.
- * The scope is the selection when it covers more than one cell as the bar opens (kept by item and column while the bar
- * is open), otherwise every row and column shown. Found cells are kept by item id and column key, so a live list
- * moving rows does not send Enter to the wrong row.
+ * The scope is the selection when it covers more than one cell as the bar opens: those items × columns, fixed while the
+ * bar is open (see FindScope), otherwise every row and column shown. Found cells are kept by item id and column key,
+ * so a live list moving rows does not send Enter to the wrong row.
  */
 export function useFind(d: FindDeps): { open: (mode: FindMode) => void; bar: ReactNode; found: ReadonlySet<CellKey> | null } {
-  const [state, setState] = useState<{ mode: FindMode; scope: SelAnchor | null; seq: number } | null>(null)
+  const [state, setState] = useState<{ mode: FindMode; scope: FindScope | null; seq: number } | null>(null)
   const [query, setQuery] = useState('')
   const [replacement, setReplacement] = useState('')
   const [matchCase, setMatchCase] = useState(false)
@@ -52,9 +52,9 @@ export function useFind(d: FindDeps): { open: (mode: FindMode) => void; bar: Rea
   const latest = useRef(d)
   latest.current = d
 
-  const scope: Range | null = state?.scope ? range(toSel(state.scope, d.ix)) : null
-  const scopeKey = scope ? `${scope.r1}:${scope.r2}:${scope.c1}:${scope.c2}` : ''
-  const optionsKey = `${matchCase ? 1 : 0}${wholeCell ? 1 : 0}|${scopeKey}`
+  const scope = state?.scope ?? null
+  // The scope is fixed while the bar is open; `seq` tells a new one from the last.
+  const optionsKey = `${matchCase ? 1 : 0}${wholeCell ? 1 : 0}|${scope ? state!.seq : ''}`
   const opts = (): FindOptions => ({ matchCase, wholeCell, scope, ctx: latest.current.ctx })
 
   const search = (q: string): Found => {
@@ -109,11 +109,12 @@ export function useFind(d: FindDeps): { open: (mode: FindMode) => void; bar: Rea
   }
 
   const open = (mode: FindMode) => {
-    const { sel, ix } = latest.current
+    const { sel, rows, cols } = latest.current
     const s = sel()
+    const scope = isSingle(s) ? null : findScope(range(s), rows, cols)
     setState((prev) => ({
       mode: mode === 'replace' ? 'replace' : prev?.mode ?? 'find',
-      scope: !isSingle(s) ? anchorSel(s, ix) : prev?.scope ?? null,
+      scope: scope ?? prev?.scope ?? null,
       seq: (prev?.seq ?? 0) + 1,
     }))
   }
