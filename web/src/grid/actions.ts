@@ -19,7 +19,8 @@ export interface GridStore {
   realIdOf(id: number): number | null
   serverValue(itemId: number, field: string): unknown
   onTempMapped(cb: (temp: number, real: number | null) => void): () => void
-  onSettled(cb: (op: string) => void): () => void
+  /** `rejectedCells`: how many of the op's cells the server refused. */
+  onSettled(cb: (op: string, rejectedCells: number) => void): () => void
 }
 
 /** The list a grid shows, for the rows it creates. */
@@ -54,7 +55,11 @@ export interface GridActionsDeps {
 }
 
 const TOO_MANY = '한 번에 10,000칸까지 바꿀 수 있습니다'
+const NOTHING_TO_REPLACE = '바꿀 칸이 없습니다'
 const skippedText = (n: number) => `다른 사람이 바꾼 ${n}칸은 되돌리지 않았습니다`
+const count = (n: number) => n.toLocaleString('ko-KR')
+const replacedText = (done: number, refused: number) =>
+  `${count(done)}칸 바꿈${refused ? ` · ${count(refused)}칸은 바꾸지 못했습니다` : ''}`
 
 /** The last copy made in this app (any grid): its text, and the stored values of id and list columns behind it. */
 let lastCopy: { text: string; raw: (RawCell | null)[][] } | null = null
@@ -85,6 +90,8 @@ function unchanged(item: ItemDto, col: ColumnDef, value: unknown, ctx: CellConte
  */
 export class GridActions {
   readonly undoStack = new UndoStack()
+  /** The cells each 모두 바꾸기 still waiting for its answer sent. */
+  private readonly replacing = new Map<string, number>()
 
   constructor(private readonly d: GridActionsDeps) {}
 
@@ -93,7 +100,13 @@ export class GridActions {
     const { store } = this.d
     const offs = [
       store.onTempMapped((temp, real) => (real === null ? this.undoStack.drop(temp) : this.undoStack.remap(temp, real))),
-      store.onSettled((op) => this.undoStack.settle(op, (id, f) => store.serverValue(id, f))),
+      store.onSettled((op, refused) => {
+        this.undoStack.settle(op, (id, f) => store.serverValue(id, f))
+        const sent = this.replacing.get(op)
+        if (sent === undefined) return
+        this.replacing.delete(op)
+        this.d.notify(replacedText(sent - refused, refused))
+      }),
     ]
     return () => offs.forEach((off) => off())
   }
@@ -216,6 +229,23 @@ export class GridActions {
         c1: Math.min(source.c1, target.c1), c2: Math.max(source.c2, target.c2),
       })
     }
+  }
+
+  /**
+   * 모두 바꾸기 (see planReplace): one batch and one undo group, at most 10,000 cells. Once the server has answered, a
+   * toast says how many cells changed and how many it refused.
+   */
+  replace(edits: CellEdit[]): void {
+    if (edits.length > MAX_CELLS) {
+      this.d.notify(TOO_MANY)
+      return
+    }
+    if (!edits.length) {
+      this.d.notify(NOTHING_TO_REPLACE)
+      return
+    }
+    const op = this.applyEdits(edits)
+    if (op !== null) this.replacing.set(op, edits.length)
   }
 
   /** A double-click on the fill handle: down to the end of the filled block beside the selection. */

@@ -4,28 +4,19 @@ import { cellKey, type CellError, type CellKey } from '../sync/ListStore'
 import { CellContent, isEmpty, rawValue, type CellContext } from './cells'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { contains } from './selection'
-
-export function HeaderCell({ col, index, left, frozen }: { col: ColumnDef; index: number; left?: number; frozen?: boolean }) {
-  return (
-    <div role="columnheader" aria-colindex={index + 1} data-col={col.key} title={col.label}
-      className={`ghcell${frozen ? ' frozen' : ''}${col.readOnly ? ' ro' : ''}`}
-      style={{ width: col.width, left: frozen ? left : undefined }}>
-      {col.label}
-      {col.required && <span className="req" aria-hidden="true">*</span>}
-    </div>
-  )
-}
+import type { GroupHeader } from './viewModel'
 
 export interface RowProps {
   item: ItemDto
   r: number
+  /** aria-rowindex: the drawn row (group headers count) + 2. */
+  ariaRow: number
   top: number
   height: number
   width: number
   columns: ColumnDef[]
   colIdx: number[]
   frozenCount: number
-  spacer: number
   offsets: number[]
   lead: number
   selC1: number
@@ -35,16 +26,23 @@ export interface RowProps {
   curC: number
   pending: ReadonlyMap<CellKey, unknown>
   rejected: ReadonlyMap<CellKey, CellError>
+  /** Cells 찾기 found, by item id and column key. */
+  found: ReadonlySet<CellKey> | null
+  /** 줄 높이 3: up to three lines per cell. */
+  lines: 1 | 3
   ctx: CellContext
 }
 
-/** Memoized: scrolling re-renders only the rows that come into view. */
+/**
+ * Memoized: scrolling re-renders only the rows that come into view. The row header and frozen cells are sticky in the
+ * row's flow; every other cell sits at its own offset, so nothing stands in for the columns not drawn.
+ */
 export const Row = memo(function Row(p: RowProps) {
   const rng = { r1: p.r, r2: p.r, c1: p.selC1, c2: p.selC2 }
   const cell = (i: number) => {
     const col = p.columns[i]
     const frozen = i < p.frozenCount
-    const style = { width: col.width, left: frozen ? p.offsets[i] : undefined }
+    const style = { width: col.width, left: p.offsets[i] }
     if (col.key === ROW_NUM) {
       return <div key={col.key} role="rowheader" data-rh={p.r} className={`gcell grn frozen${p.rowSel ? ' rsel' : ''}`} style={style}>{p.r + 1}</div>
     }
@@ -56,21 +54,35 @@ export const Row = memo(function Row(p: RowProps) {
     if (col.readOnly) cls.push('ro')
     else if (col.required && isEmpty(rawValue(col, p.item))) cls.push('missing')
     if (p.selC1 >= 0 && contains(rng, p.r, c)) cls.push('insel')
+    if (p.found?.has(k)) cls.push('found')
     if (c === p.curC) cls.push('cur')
     if (rej) cls.push('rejected')
     if (p.pending.has(k)) cls.push('pending')
+    const content = <CellContent col={col} item={p.item} ctx={p.ctx} />
     return (
       <div key={col.key} role="gridcell" aria-colindex={i + 1} aria-selected={c === p.curC || undefined} aria-readonly={col.readOnly || undefined}
         data-r={p.r} data-c={c} data-col={col.key} title={rej?.message} className={cls.join(' ')} style={style}>
-        <CellContent col={col} item={p.item} ctx={p.ctx} />
+        {p.lines === 3 ? <div className="gtx">{content}</div> : content}
       </div>
     )
   }
   return (
-    <div role="row" aria-rowindex={p.r + 2} className="grw" style={{ top: p.top, height: p.height, width: p.width }}>
-      {p.colIdx.slice(0, p.frozenCount).map(cell)}
-      {p.spacer > 0 && <div className="gspacer" style={{ width: p.spacer }} />}
-      {p.colIdx.slice(p.frozenCount).map(cell)}
+    <div role="row" aria-rowindex={p.ariaRow} className="grw" style={{ top: p.top, height: p.height, width: p.width }}>
+      {p.colIdx.map(cell)}
     </div>
   )
 })
+
+/** A group header of a grouped view: not a cell, so selection, keys and find pass it by. */
+export function GroupRow({ group, ariaRow, top, height, width, colCount }: {
+  group: GroupHeader; ariaRow: number; top: number; height: number; width: number; colCount: number
+}) {
+  return (
+    <div role="row" aria-rowindex={ariaRow} className="grw ggroup" data-group={group.key} style={{ top, height, width }}>
+      <div role="gridcell" aria-colspan={colCount} className="ggcell">
+        <span className="glabel">{group.label}</span>
+        <span className="gcount">{group.count.toLocaleString('ko-KR')}건</span>
+      </div>
+    </div>
+  )
+}

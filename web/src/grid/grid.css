@@ -1,3 +1,14 @@
+.gridbox {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/*
+ * Horizontal scrolling snaps to column starts just after the frozen columns (as Excel scrolls by whole columns), so no
+ * column is left half under them with its label and text hidden.
+ */
 .grid {
   position: relative;
   flex: 1;
@@ -8,6 +19,8 @@
   background: var(--surface);
   font-size: 13px;
   overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-left: var(--frozen-w, 0px);
 }
 .ginner {
   position: relative;
@@ -19,7 +32,10 @@
   display: flex;
   background: var(--surface-2);
 }
+/* Frozen cells are sticky in the row's flow; the others sit at their own offsets (no spacer for the columns not drawn). */
 .ghcell {
+  position: absolute;
+  top: 0;
   flex: none;
   height: 100%;
   padding: 0 8px;
@@ -35,16 +51,90 @@
   text-overflow: ellipsis;
   user-select: none;
 }
+.ghcell:not(.frozen) {
+  scroll-snap-align: start;
+}
 .ghcell.frozen {
   position: sticky;
+  top: auto;
   z-index: 1;
+}
+.ghcell.live {
+  cursor: pointer;
+  padding-right: 22px;
+}
+.ghcell.dragging {
+  opacity: 0.55;
 }
 .ghcell .req {
   color: var(--bad);
   margin-left: 2px;
 }
-.gspacer {
-  flex: none;
+.ghcell .ghsort {
+  margin-left: 4px;
+  font-size: 10px;
+  color: var(--accent);
+}
+.ghcell .ghfilter {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+}
+/* A column one 업무 added (열 추가). */
+.ghcell .gbizmark {
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--violet-weak);
+  color: var(--violet);
+  font-size: 10.5px;
+  line-height: 16px;
+  font-weight: 600;
+}
+.ghmenu {
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  width: 16px;
+  height: 19px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 19px;
+  cursor: pointer;
+  opacity: 0;
+}
+.ghcell:hover .ghmenu,
+.ghmenu:focus-visible {
+  opacity: 1;
+}
+.ghmenu:hover {
+  background: var(--line);
+}
+/* Inside the cell, which clips what overflows it. */
+.ghresize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+}
+.ghdrop {
+  position: absolute;
+  top: 0;
+  z-index: 4;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
 }
 .grw {
   position: absolute;
@@ -53,7 +143,8 @@
 }
 .gcell {
   flex: none;
-  position: relative;
+  position: absolute;
+  top: 0;
   height: 100%;
   padding: 0 8px;
   line-height: calc(var(--row-h, 32px) - 1px);
@@ -68,6 +159,7 @@
 }
 .gcell.frozen {
   position: sticky;
+  top: auto;
   z-index: 1;
 }
 .gcell.ro {
@@ -78,6 +170,11 @@
 }
 .gcell.insel {
   background: var(--accent-weak);
+}
+/* 찾기: unlike an empty required cell (a plain fill), a found cell is ringed. */
+.gcell.found {
+  background: var(--warn-weak);
+  box-shadow: inset 0 0 0 1px var(--warn);
 }
 .gcell.cur {
   box-shadow: inset 0 0 0 2px var(--accent);
@@ -103,6 +200,46 @@
   color: var(--accent);
   font-family: var(--font-code);
   font-size: 11.5px;
+}
+/* 줄 높이 3: up to three lines, the rest cut with an ellipsis. */
+.grid[data-lines='3'] .gcell {
+  padding-top: 5px;
+  line-height: 20px;
+  white-space: normal;
+}
+.grid[data-lines='3'] .gcell.grn {
+  line-height: 31px;
+  padding-top: 0;
+}
+.gcell .gtx {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+/* A group header of a grouped view. */
+.grw.ggroup {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line-strong);
+}
+.ggcell {
+  position: sticky;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ggcell .gcount {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--muted);
 }
 .gempty {
   position: absolute;
@@ -202,4 +339,187 @@
   height: 2px;
   background: var(--accent);
   pointer-events: none;
+}
+
+/* 찾기·바꾸기 above the grid. */
+.findbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.findrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.findrow .inp {
+  width: 260px;
+}
+.findcount {
+  min-width: 48px;
+  font-size: 12px;
+  color: var(--muted);
+  font-family: var(--font-code);
+}
+.findopt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* The column menu (a portal on the page, under the header cell). */
+.colmenu {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  max-height: min(520px, calc(100vh - 8px));
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  box-shadow: 0 6px 20px rgb(22 32 43 / 0.16);
+  font-size: 13px;
+}
+.mitem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mitem:hover,
+.mitem:focus-visible {
+  background: var(--accent-weak);
+  outline: none;
+}
+.mitem.on {
+  color: var(--accent);
+  font-weight: 600;
+}
+.mitem[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+}
+.mitem[aria-disabled='true']:hover {
+  background: transparent;
+}
+.mhint {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.msep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--line);
+}
+.mgroup {
+  padding: 4px 10px 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.mfilter {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 6px 6px;
+}
+.mfilter .mgroup {
+  padding: 0;
+}
+.mrange {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.mrange .inp {
+  min-width: 0;
+  flex: 1;
+}
+.mchecks {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px;
+}
+.mcheck {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+}
+.mcheck .mlabel {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mactions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 보기 */
+.viewpicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+}
+.viewpicker .sel {
+  max-width: 220px;
+}
+.viewname {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.viewname .inp {
+  width: 160px;
+}
+.btn.danger {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: var(--on-accent);
+}
+
+/* 열 추가 */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(22 32 43 / 0.28);
+}
+.dialog.card {
+  width: min(420px, 100%);
+}
+.dialog h3 {
+  margin: 0;
+}
+.dialog .meta {
+  margin: -6px 0 0;
 }

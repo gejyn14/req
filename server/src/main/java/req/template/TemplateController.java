@@ -16,12 +16,19 @@ import req.auth.UserPrincipal;
 import req.meta.FieldType;
 import req.meta.ItemType;
 
-/** Reading is open to every signed-in user; changes live under /api/admin (ADMIN only). */
+/**
+ * Reading is open to every signed-in user; changes live under /api/admin (ADMIN only), except a 업무's own added columns
+ * (열 추가 in the grid), which ADMIN and the BA of that 업무 change under /biz-fields.
+ */
 @RestController
 public class TemplateController {
 
     public record NewField(String label, FieldType type, Map<String, Object> options, boolean required, Long bizId) {}
     public record PatchField(String label, Map<String, Object> options, boolean required) {}
+    /** {@code required} absent = false. */
+    public record NewBizField(String label, FieldType type, Map<String, Object> options, Boolean required) {}
+    /** Only these three: a 업무's column never changes type. {@code options} or {@code required} absent = kept. */
+    public record PatchBizField(String label, Map<String, Object> options, Boolean required) {}
     /** {@code options} may be left out to keep the current ones. */
     public record ChangeType(FieldType fieldType, Map<String, Object> options) {}
     public record Hidden(long bizId, Set<String> keys) {}
@@ -29,6 +36,7 @@ public class TemplateController {
     public record Order(List<String> keys) {}
 
     private static final String ADMIN = "/api/admin/projects/{p}/templates/{type}";
+    private static final String BIZ = "/api/projects/{p}/templates/{type}/biz-fields";
 
     private final TemplateService service;
 
@@ -66,6 +74,25 @@ public class TemplateController {
     @DeleteMapping(ADMIN + "/fields/{key}")
     Map<String, Object> delete(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @PathVariable String key) {
         service.deleteField(u, p, type, key);
+        return Map.of("deleted", key);
+    }
+
+    @PostMapping(BIZ)
+    FieldDef addBiz(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @RequestParam long biz, @RequestBody NewBizField b) {
+        return service.addBizField(u, p, type, biz, b.label(), b.type(), b.options(), Boolean.TRUE.equals(b.required()));
+    }
+
+    /** {@code biz}, when given, must be the field's 업무. The type cannot change here. */
+    @PatchMapping(BIZ + "/{key}")
+    FieldDef patchBiz(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @PathVariable String key,
+            @RequestParam(required = false) Long biz, @RequestBody PatchBizField b) {
+        return service.updateBizField(u, p, type, biz, key, b.label(), b.options(), b.required());
+    }
+
+    @DeleteMapping(BIZ + "/{key}")
+    Map<String, Object> deleteBiz(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @PathVariable String key,
+            @RequestParam(required = false) Long biz) {
+        service.deleteBizField(u, p, type, biz, key);
         return Map.of("deleted", key);
     }
 

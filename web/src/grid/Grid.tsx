@@ -9,22 +9,28 @@ import type { CellContext } from './cells'
 import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, initialText, isChoiceKind, toEdit, type EditorKind } from './CellEditor'
 import type { ColumnDef } from './columns'
 import { FillHandle, type Box } from './FillHandle'
-import { HeaderCell, Row } from './GridRow'
-import { useGridLayout } from './layout'
+import { useFind } from './FindBar'
+import { GroupRow, Row } from './GridRow'
+import { headerRect, HeaderRow, type HeaderControls } from './HeaderRow'
+import { displayRows, scrollLeftFor, useGridLayout } from './layout'
 import { move, moveTo, range, selectAll, single, type Bounds, type Cell, type Range, type Sel } from './selection'
 import { useRowDrag } from './useRowDrag'
+import type { GroupHeader } from './viewModel'
 import './grid.css'
 
-/** One-line rows. Task 10's 줄 높이 passes 72 through the `rowHeight` prop. */
-export const ROW_HEIGHT = 32
+/** 줄 높이: every row of a list has the same height, one line or up to three. */
+export const ROW_HEIGHTS = { 1: 32, 3: 72 } as const
 const HEADER_HEIGHT = 32
+const NO_GROUPS: readonly GroupHeader[] = []
 const LONG_TEXT_HEIGHT = 120
 
 export interface GridProps {
   /** From buildColumns; a leading `rowNum` column becomes the frozen row header and is not selectable. */
   columns: ColumnDef[]
-  /** Rows in display order. */
+  /** Item rows in display order: what selection, keys, copy, paste, fill and find work on. */
   rows: ItemDto[]
+  /** A grouped view's headers, each above item row `at`; they are drawn, never selected. */
+  groups?: readonly GroupHeader[]
   pending: ReadonlyMap<CellKey, unknown>
   rejected: ReadonlyMap<CellKey, CellError>
   ctx: CellContext
@@ -32,11 +38,14 @@ export interface GridProps {
   store: GridStore
   /** The list, for the rows the grid creates. */
   list: GridList
-  /** The view is sorted (Task 10): rows have no position to drag to, so row-number drag is off. */
+  /** The view is sorted or grouped: rows have no position to drag to, so row-number drag is off. */
   sorted?: boolean
-  /** Short messages: cells undo left alone, a paste too large. */
+  /** Short messages: cells undo left alone, a paste too large, what 모두 바꾸기 changed. */
   notify?: (text: string) => void
-  rowHeight?: number
+  /** 줄 높이: 1 line (32px) or up to 3 (72px). */
+  rowLines?: 1 | 3
+  /** Sort, filter, resize, reorder and the column menu; without it the header is plain. */
+  header?: HeaderControls
   /** Data columns frozen after the row header. */
   frozen?: number
   label?: string
@@ -47,6 +56,8 @@ export interface GridProps {
 export interface GridHandle {
   /** 행 추가: a row after the active one, which then becomes active. */
   insertRow(): void
+  /** Gives the grid the keyboard again (after a menu or dialog). */
+  focus(): void
 }
 
 interface Editing {
@@ -69,10 +80,14 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  * turns it into the visible editor over the active cell without clearing it, so the composition goes on inside it
  * and the first syllable is kept.
  */
-export function Grid({ columns, rows, pending, rejected, ctx, store, list, sorted = false, notify, rowHeight = ROW_HEIGHT, frozen = 2, label, ref }: GridProps) {
+export function Grid({
+  columns, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, sorted = false, notify, rowLines = 1, header, frozen = 2, label, ref,
+}: GridProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const sinkRef = useRef<HTMLTextAreaElement>(null)
-  const { lead, dataCols, offsets, totalWidth, frozenCount, frozenWidth, rowV, colV } = useGridLayout(scrollRef, columns, rows.length, rowHeight, frozen)
+  const rowHeight = ROW_HEIGHTS[rowLines]
+  const disp = useMemo(() => displayRows(rows.length, groups), [rows.length, groups])
+  const { lead, dataCols, offsets, totalWidth, contentWidth, frozenCount, frozenWidth, rowV, colV } = useGridLayout(scrollRef, columns, disp.count, rowHeight, frozen)
   const bounds: Bounds = { rows: rows.length, cols: dataCols.length }
 
   // The selection is held by item id and column key: in a live list rows move under the user (others insert and
@@ -126,16 +141,12 @@ export function Grid({ columns, rows, pending, rejected, ctx, store, list, sorte
     const el = scrollRef.current
     if (!el) return
     const rh = latest.current.rowHeight
-    const top = cell.r * rh
+    const top = disp.displayOf(cell.r) * rh
     const viewH = el.clientHeight - HEADER_HEIGHT
     if (top < el.scrollTop) el.scrollTop = top
     else if (top + rh > el.scrollTop + viewH) el.scrollTop = top + rh - viewH
-    const ci = cell.c + lead
-    if (ci < frozenCount) return
-    const left = offsets[ci]
-    const right = offsets[ci + 1]
-    if (left < el.scrollLeft + frozenWidth) el.scrollLeft = left - frozenWidth
-    else if (right > el.scrollLeft + el.clientWidth) el.scrollLeft = right - el.clientWidth
+    const left = scrollLeftFor(offsets, frozenCount, cell.c + lead, el.scrollLeft, el.clientWidth)
+    if (left !== null) el.scrollLeft = left
   }
 
   const select = (s: Sel) => {
@@ -160,6 +171,22 @@ export function Grid({ columns, rows, pending, rejected, ctx, store, list, sorte
     },
   }), [store]) // getSel, setPos and ensureVisible go through refs
   useEffect(() => actions.attach(), [actions])
+
+  // 찾기·바꾸기 (see FindBar.tsx): the bar above the grid, its found cells highlighted.
+  const find = useFind({
+    rows, cols: dataCols, ctx, ix,
+    sel: getSel,
+    go: (c) => select(single(c.r, c.c)),
+    replace: (edits) => actions.replace(edits),
+    focusGrid: () => focusSink(),
+  })
+
+  /** keymap.columnMenu: the active column's menu, under its header. */
+  const openColumnMenu = () => {
+    const ci = getSel().focus.c + lead
+    const el = scrollRef.current
+    if (el && header && columns[ci]) header.onMenu(columns[ci].key, headerRect(el, offsets, frozenCount, ci, HEADER_HEIGHT))
+  }
 
   // ---- editing
 
@@ -313,6 +340,12 @@ export function Grid({ columns, rows, pending, rejected, ctx, store, list, sorte
     } else if (matches(ne, keymap.selectAll)) {
       e.preventDefault()
       setSel(selectAll(latest.current.bounds))
+    } else if (matches(ne, keymap.find) || matches(ne, keymap.replace)) {
+      e.preventDefault()
+      find.open(matches(ne, keymap.replace) ? 'replace' : 'find')
+    } else if (matches(ne, keymap.columnMenu)) {
+      e.preventDefault()
+      openColumnMenu()
     } else if (actions.runKey(ne)) {
       e.preventDefault()
     } else if (e.key === 'Escape') {
@@ -373,6 +406,7 @@ export function Grid({ columns, rows, pending, rejected, ctx, store, list, sorte
       actions.insertRow()
       focusSink()
     },
+    focus: () => focusSink(),
   }), [actions]) // commit reads refs
 
   // ---- mouse
@@ -462,8 +496,8 @@ export function Grid({ columns, rows, pending, rejected, ctx, store, list, sorte
     () => [...Array.from({ length: frozenCount }, (_, i) => i), ...(colIdxKey ? colIdxKey.split(',').map(Number) : [])],
     [frozenCount, colIdxKey],
   )
-  const spacer = scrolling.length ? scrolling[0].start - frozenWidth : 0
   const scrollLeft = colV.scrollOffset ?? 0
+  const rowTop = (r: number) => HEADER_HEIGHT + disp.displayOf(r) * rowHeight
 
   /** Where a range of data cells is drawn in the scroll content; null when its right edge is under the frozen columns. */
   const boxOf = (g: Range): Box | null => {
@@ -473,7 +507,7 @@ export function Grid({ columns, rows, pending, rejected, ctx, store, list, sorte
     const left = x(l, l)
     const right = x(r, r + 1)
     if (r >= frozenCount && right < scrollLeft + frozenWidth) return null
-    return { left, top: HEADER_HEIGHT + g.r1 * rowHeight, width: right - left, height: (g.r2 - g.r1 + 1) * rowHeight }
+    return { left, top: rowTop(g.r1), width: right - left, height: rowTop(g.r2) + rowHeight - rowTop(g.r1) }
   }
   const cellAtPoint = (x: number, y: number): Cell | null => {
     const el = document.elementFromPoint(x, y)
@@ -485,7 +519,7 @@ export function Grid({ columns, rows, pending, rejected, ctx, store, list, sorte
   const editCol = editing ? Math.max(0, dataCols.findIndex((c) => c.key === editing.key)) : cur.focus.c
   const ci = editCol + lead
   const sinkLeft = ci < frozenCount ? scrollLeft + offsets[ci] : offsets[ci] ?? 0
-  const sinkTop = HEADER_HEIGHT + editRow * rowHeight
+  const sinkTop = rowTop(editRow)
   const sinkWidth = Math.max(columns[ci]?.width ?? 120, editing?.kind === 'longtext' ? 280 : editing ? 160 : 0)
   const sinkStyle: React.CSSProperties = {
     left: sinkLeft,
@@ -497,44 +531,51 @@ export function Grid({ columns, rows, pending, rejected, ctx, store, list, sorte
   const choices = editing && editCol0 && isChoiceKind(editing.kind) ? filterChoices(choicesFor(editCol0, ctx), editing.filter) : null
 
   return (
-    <div ref={scrollRef} className="grid" role="grid" aria-label={label} aria-rowcount={rows.length + 1} aria-colcount={columns.length}
-      data-active={rows[cur.focus.r] ? `${cur.focus.r}:${dataCols[cur.focus.c]?.key ?? ''}` : ''} data-movable={!sorted || undefined}
-      style={{ '--row-h': `${rowHeight}px` } as React.CSSProperties}
-      onMouseDown={onMouseDown} onMouseOver={onMouseOver} onDoubleClick={onDoubleClick}>
-      <div className="ginner" style={{ width: totalWidth, height: HEADER_HEIGHT + rowV.getTotalSize() }}>
-        <div className="ghead" role="row" aria-rowindex={1} style={{ width: totalWidth, height: HEADER_HEIGHT }}>
-          {colIdx.slice(0, frozenCount).map((i) => <HeaderCell key={columns[i].key} col={columns[i]} index={i} left={offsets[i]} frozen />)}
-          {spacer > 0 && <div className="gspacer" style={{ width: spacer }} />}
-          {colIdx.slice(frozenCount).map((i) => <HeaderCell key={columns[i].key} col={columns[i]} index={i} />)}
+    <div className="gridbox">
+      {find.bar}
+      <div ref={scrollRef} className="grid" role="grid" aria-label={label} aria-rowcount={disp.count + 1} aria-colcount={columns.length}
+        data-active={rows[cur.focus.r] ? `${cur.focus.r}:${dataCols[cur.focus.c]?.key ?? ''}` : ''} data-movable={!sorted || undefined}
+        data-lines={rowLines}
+        style={{ '--row-h': `${rowHeight}px`, '--frozen-w': `${frozenWidth}px` } as React.CSSProperties}
+        onMouseDown={onMouseDown} onMouseOver={onMouseOver} onDoubleClick={onDoubleClick}>
+        <div className="ginner" style={{ width: contentWidth, height: HEADER_HEIGHT + rowV.getTotalSize() }}>
+          <HeaderRow columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead} width={totalWidth}
+            height={HEADER_HEIGHT} scrollRef={scrollRef} controls={header} bizName={(id) => ctx.bizById.get(id)?.name} />
+          {rows.length === 0 && <p className="gempty meta">항목이 없습니다.</p>}
+          {rowV.getVirtualItems().map((vr) => {
+            const at = disp.at(vr.index)
+            if (at < 0) {
+              const g = groups[-1 - at]
+              return <GroupRow key={`g:${g.key}`} group={g} ariaRow={vr.index + 2} top={HEADER_HEIGHT + vr.start} height={rowHeight}
+                width={totalWidth} colCount={columns.length} />
+            }
+            const r = at
+            const inRows = r >= rng.r1 && r <= rng.r2
+            return (
+              <Row key={rows[r].id} item={rows[r]} r={r} ariaRow={vr.index + 2} top={HEADER_HEIGHT + vr.start} height={rowHeight} width={totalWidth}
+                columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead}
+                selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1} rowSel={inRows}
+                curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} found={find.found} lines={rowLines} ctx={ctx} />
+            )
+          })}
+          <textarea ref={sinkRef} className={editing ? 'sink on' : 'sink'} aria-label="셀 입력" rows={1} spellCheck={false}
+            autoComplete="off" autoCorrect="off" autoCapitalize="off" style={sinkStyle}
+            onKeyDown={onKeyDown} onInput={onInput} onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd}
+            onBlur={onBlur} onCopy={onCopy} onPaste={onPaste} />
+          {!editing && rows.length > 0 && (
+            <FillHandle source={rng} bounds={bounds} boxOf={boxOf} cellAt={cellAtPoint}
+              onFill={(target, copyOnly) => actions.fill(range(getSel()), target, copyOnly)} onAutoFill={() => actions.autoFill()} />
+          )}
+          {drop && (drop.at < drop.r1 || drop.at > drop.r2 + 1) && (
+            <div className="growdrop" aria-hidden="true" style={{ top: rowTop(drop.at) - 1, width: totalWidth }} />
+          )}
+          {editing && choices && (
+            <ChoiceList choices={choices} highlighted={editing.hi} checked={editing.checked} multi={editing.kind === 'multi'}
+              style={{ left: sinkLeft, top: sinkTop + rowHeight, minWidth: sinkWidth }}
+              onHover={(hi) => setEditing({ ...editing, hi })}
+              onPick={(c) => (editing.kind === 'multi' ? toggle(c) : commit(c))} />
+          )}
         </div>
-        {rows.length === 0 && <p className="gempty meta">항목이 없습니다.</p>}
-        {rowV.getVirtualItems().map((vr) => {
-          const r = vr.index
-          const inRows = r >= rng.r1 && r <= rng.r2
-          return (
-            <Row key={rows[r].id} item={rows[r]} r={r} top={HEADER_HEIGHT + vr.start} height={rowHeight} width={totalWidth}
-              columns={columns} colIdx={colIdx} frozenCount={frozenCount} spacer={spacer} offsets={offsets} lead={lead}
-              selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1} rowSel={inRows}
-              curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} ctx={ctx} />
-          )
-        })}
-        <textarea ref={sinkRef} className={editing ? 'sink on' : 'sink'} aria-label="셀 입력" rows={1} spellCheck={false}
-          autoComplete="off" autoCorrect="off" autoCapitalize="off" style={sinkStyle}
-          onKeyDown={onKeyDown} onInput={onInput} onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd}
-          onBlur={onBlur} onCopy={onCopy} onPaste={onPaste} />
-        {!editing && rows.length > 0 && (
-          <FillHandle source={rng} bounds={bounds} boxOf={boxOf} cellAt={cellAtPoint}
-            onFill={(target, copyOnly) => actions.fill(range(getSel()), target, copyOnly)} onAutoFill={() => actions.autoFill()} />
-        )}
-        {drop && (drop.at < drop.r1 || drop.at > drop.r2 + 1) && (
-          <div className="growdrop" aria-hidden="true" style={{ top: HEADER_HEIGHT + drop.at * rowHeight - 1, width: totalWidth }} />
-        )}
-        {editing && choices && (
-          <ChoiceList choices={choices} highlighted={editing.hi} checked={editing.checked} multi={editing.kind === 'multi'}
-            style={{ left: sinkLeft, top: sinkTop + rowHeight, minWidth: sinkWidth }}
-            onHover={(hi) => setEditing({ ...editing, hi })}
-            onPick={(c) => (editing.kind === 'multi' ? toggle(c) : commit(c))} />
-        )}
       </div>
     </div>
   )

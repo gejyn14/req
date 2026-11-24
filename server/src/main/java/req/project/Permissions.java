@@ -30,7 +30,20 @@ public class Permissions {
     }
 
     public void requireAdmin(UserPrincipal u) {
-        if (u.role() != Role.ADMIN) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다.");
+        if (u.role() != Role.ADMIN) throw forbidden();
+    }
+
+    /** What belongs to one 업무 (its added columns, its shared views): ADMIN, or a BA assigned to that 업무. */
+    public boolean canManageBiz(UserPrincipal u, long bizId) {
+        return u.role() == Role.ADMIN || (u.role() == Role.BA && u.bizIds().contains(bizId));
+    }
+
+    public void requireBizManager(UserPrincipal u, long bizId) {
+        if (!canManageBiz(u, bizId)) throw forbidden();
+    }
+
+    public static ApiException forbidden() {
+        return new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다.");
     }
 
     private static boolean byBiz(UserPrincipal u, ItemType type, Long bizId) {

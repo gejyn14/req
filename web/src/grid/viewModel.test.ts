@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest'
+import type { ItemDto } from '../api/types'
+import { ROW_NUM, type ColumnDef } from './columns'
+import { GRID_COLS, gridContext, gridItem } from './testing'
+import {
+  applyView, computeRows, createRowsMemo, DEFAULT_VIEW, moveColumn, normalizeView, resizeColumn, setFilter, setHidden, splitRows,
+  toggleSort, type Filter, type Row, type ViewState,
+} from './viewModel'
+
+const extra = (key: string, fieldType: ColumnDef['fieldType']): ColumnDef =>
+  ({ key, label: key, kind: 'field', fieldType, readOnly: false, required: false, width: 100 })
+const COLS: ColumnDef[] = [...GRID_COLS, extra('fields.amount', 'NUMBER'), extra('fields.due', 'DATE')]
+const ctx = { cells: gridContext(), bizId: null }
+
+const view = (over: Partial<ViewState> = {}): ViewState => ({ ...DEFAULT_VIEW, ...over })
+const items = (rows: Row[]) => rows.filter((r) => r.kind === 'item').map((r) => (r as { item: ItemDto }).item)
+const names = (rows: Row[]) => items(rows).map((i) => i.name)
+const sorted = (list: ItemDto[], key: string, dir: 'asc' | 'desc' = 'asc') => computeRows(list, view({ sort: [{ key, dir }] }), COLS, ctx)
+const filtered = (list: ItemDto[], ...filters: Filter[]) => computeRows(list, view({ filters }), COLS, ctx)
+
+describe('computeRows', () => {
+  it('sorts Korean names in 가나다 order and codes numerically', () => {
+    expect(names(sorted(['다', '가', '나'].map((name, i) => gridItem(i + 1, { name })), 'name'))).toEqual(['가', '나', '다'])
+    expect(names(sorted(['화면10', '화면2'].map((name, i) => gridItem(i + 1, { name })), 'name'))).toEqual(['화면2', '화면10'])
+    const codes = items(sorted(['AC0210', 'AC0110'].map((code, i) => gridItem(i + 1, { code })), 'code')).map((i) => i.code)
+    expect(codes).toEqual(['AC0110', 'AC0210'])
+    // Korean collation puts Hangul before Latin; case is ignored.
+    expect(names(sorted(['나', 'b', 'A', '가'].map((name, i) => gridItem(i + 1, { name })), 'name', 'desc'))).toEqual(['b', 'A', '나', '가'])
+  })
+
+  it('contains filter is case-insensitive and matches Hangul substrings', () => {
+    const list = ['회계전표 조회', 'Journal Entry', '증거금 산출'].map((name, i) => gridItem(i + 1, { name }))
+    expect(names(filtered(list, { key: 'name', op: 'contains', value: '전표' }))).toEqual(['회계전표 조회'])
+    expect(names(filtered(list, { key: 'name', op: 'contains', value: 'jOURNAL' }))).toEqual(['Journal Entry'])
+    expect(names(filtered(list, { key: 'name', op: 'contains', value: '' }))).toEqual(['회계전표 조회', 'Journal Entry', '증거금 산출'])
+    // Display text: the 담당자 column filters on the name it shows, not the id.
+    const owned = [gridItem(1, { ownerId: 5 }), gridItem(2, { ownerId: 6 })]
+    expect(items(filtered(owned, { key: 'owner', op: 'contains', value: '민준' })).map((i) => i.id)).toEqual([1])
+  })
+
+  it('groups by status with counts', () => {
+    const list = [
+      gridItem(1, { status: '검토중' }), gridItem(2, { status: '작성중' }), gridItem(3, { status: null }), gridItem(4, { status: '작성중' }),
+    ]
+    const rows = computeRows(list, view({ groupBy: 'status' }), COLS, ctx)
+    expect(rows.map((r) => (r.kind === 'group' ? `${r.label}:${r.count}` : r.item.id))).toEqual(['작성중:2', 2, 4, '검토중:1', 1, '(비어 있음):1', 3])
+    const { items: shown, groups } = splitRows(rows)
+    expect(shown.map((i) => i.id)).toEqual([2, 4, 1, 3])
+    expect(groups.map((g) => [g.label, g.at, g.count])).toEqual([['작성중', 0, 2], ['검토중', 2, 1], ['(비어 있음)', 3, 1]])
+    // Grouped by 업무, the group without one reads 업무 없음.
+    const byBiz = computeRows([gridItem(1, { bizId: 3 }), gridItem(2)], view({ groupBy: 'biz' }), COLS, ctx)
+    expect(byBiz.filter((r) => r.kind === 'group').map((r) => (r as { label: string }).label)).toEqual(['증거금', '(업무 없음)'])
+  })
+
+  it('empty values sort last in both directions', () => {
+    const list = [gridItem(1, { name: 'b' }), gridItem(2, { name: null }), gridItem(3, { name: 'a' }), gridItem(4, { name: '' })]
+    expect(items(sorted(list, 'name')).map((i) => i.id)).toEqual([3, 1, 2, 4])
+    expect(items(sorted(list, 'name', 'desc')).map((i) => i.id)).toEqual([1, 3, 2, 4])
+  })
+
+  it('numbers and dates compare by value; a second key breaks ties', () => {
+    const list = [9, 10, 100, 2].map((amount, i) => gridItem(i + 1, { fields: { amount } }))
+    expect(items(sorted(list, 'fields.amount')).map((i) => i.fields.amount)).toEqual([2, 9, 10, 100])
+    const dates = ['2026-11-24', '2025-12-01', '2026-01-05'].map((due, i) => gridItem(i + 1, { fields: { due } }))
+    expect(items(sorted(dates, 'fields.due', 'desc')).map((i) => i.fields.due)).toEqual(['2026-11-24', '2026-01-05', '2025-12-01'])
+    const two = [gridItem(1, { status: '검토중', name: 'b' }), gridItem(2, { status: '작성중', name: 'z' }), gridItem(3, { status: '검토중', name: 'a' })]
+    const rows = computeRows(two, view({ sort: [{ key: 'status', dir: 'asc' }, { key: 'name', dir: 'desc' }] }), COLS, ctx)
+    expect(items(rows).map((i) => i.id)).toEqual([2, 1, 3]) // status in its choice order, then name descending
+    expect(items(filtered(list, { key: 'fields.amount', op: 'between', value: [5, 50] })).map((i) => i.id)).toEqual([1, 2])
+    expect(items(filtered(list, { key: 'fields.amount', op: 'gt', value: '9' })).map((i) => i.id)).toEqual([2, 3])
+    expect(items(filtered(dates, { key: 'fields.due', op: 'lt', value: '2026-01-05' })).map((i) => i.id)).toEqual([2])
+  })
+
+  it('the selected 업무 adds an implicit filter; 업무 없음 finds the items without one', () => {
+    const list = [gridItem(1, { bizId: 3 }), gridItem(2, { bizId: null }), gridItem(3, { bizId: 4 })]
+    expect(items(computeRows(list, DEFAULT_VIEW, COLS, { ...ctx, bizId: 3 })).map((i) => i.id)).toEqual([1])
+    expect(items(filtered(list, { key: 'biz', op: 'empty' })).map((i) => i.id)).toEqual([2])
+    expect(items(filtered(list, { key: 'biz', op: 'in', value: [null, 4] })).map((i) => i.id)).toEqual([2, 3])
+    expect(items(filtered(list, { key: 'biz', op: 'notEmpty' })).map((i) => i.id)).toEqual([1, 3])
+    const tagged = [gridItem(1, { fields: { functions: ['조회', '등록'] } }), gridItem(2, { fields: { functions: ['등록'] } }), gridItem(3)]
+    expect(items(filtered(tagged, { key: 'fields.functions', op: 'in', value: ['조회'] })).map((i) => i.id)).toEqual([1])
+    expect(items(filtered(tagged, { key: 'name', op: 'neq', value: 'x' })).map((i) => i.id)).toEqual([1, 2, 3])
+    // A filter on a column the list does not have (another 업무's field) is ignored.
+    expect(items(filtered(tagged, { key: 'fields.gone', op: 'notEmpty' }))).toHaveLength(3)
+  })
+
+  it('filters and sorts 20,000 rows in under 200ms', () => {
+    const syllables = '가나다라마바사아자차카타파하전표회계증거금화면'
+    const list: ItemDto[] = Array.from({ length: 20_000 }, (_, i) => gridItem(i + 1, {
+      code: `AC${String((i * 7919) % 10_000).padStart(4, '0')}`,
+      name: Array.from({ length: 6 }, (_, k) => syllables[(i * 31 + k * 17) % syllables.length]).join('') + (i % 97),
+      status: ['작성중', '검토중', '작성완료'][i % 3],
+      ownerId: i % 2 ? 5 : 6,
+    }))
+    const v = view({ filters: [{ key: 'name', op: 'contains', value: '가' }], sort: [{ key: 'status', dir: 'asc' }, { key: 'name', dir: 'desc' }] })
+    const t0 = performance.now()
+    const rows = computeRows(list, v, COLS, ctx)
+    const ms = performance.now() - t0
+    expect(rows.length).toBeGreaterThan(1000)
+    expect(ms).toBeLessThan(200)
+  })
+})
+
+describe('createRowsMemo', () => {
+  it('keeps the order when only a cell outside the sort and filter keys changed, and sorts again otherwise', () => {
+    const memo = createRowsMemo()
+    const v = view({ sort: [{ key: 'name', dir: 'asc' }] })
+    const list = [gridItem(1, { name: 'b' }), gridItem(2, { name: 'a' })]
+    const first = memo(list, v, COLS, ctx)
+    expect(items(first).map((i) => i.id)).toEqual([2, 1])
+    const edited = [{ ...list[0], fields: { menu_path: 'm' } }, list[1]]
+    const second = memo(edited, v, COLS, ctx)
+    expect(items(second)[1]).toBe(edited[0]) // the new object, in the old place
+    const renamed = [list[0], { ...list[1], name: 'c' }]
+    expect(items(memo(renamed, v, COLS, ctx)).map((i) => i.id)).toEqual([1, 2])
+    expect(memo(renamed, v, COLS, ctx)).toBe(memo(renamed, v, COLS, ctx))
+  })
+})
+
+describe('view state', () => {
+  const BASE: ColumnDef[] = [{ ...GRID_COLS[0], key: ROW_NUM, label: '#', readOnly: true }, ...GRID_COLS]
+
+  it('applies order, widths and hidden columns, and puts a new column after its neighbour in the template', () => {
+    let v = resizeColumn(DEFAULT_VIEW, BASE, 'name', 300)
+    v = moveColumn(v, BASE, 'status', 'code')
+    v = setHidden(v, BASE, 'system', true)
+    const { columns } = applyView(BASE, v)
+    expect(columns.map((c) => c.key)).toEqual([ROW_NUM, 'status', 'code', 'name', 'biz', 'originLabel', 'owner', 'fields.menu_path', 'fields.functions'])
+    expect(columns.find((c) => c.key === 'name')?.width).toBe(300)
+    const pushed = [...BASE.slice(0, 9), extra('fields.new', 'TEXT'), ...BASE.slice(9)]
+    expect(applyView(pushed, v).columns.map((c) => c.key).slice(-3)).toEqual(['fields.menu_path', 'fields.new', 'fields.functions'])
+    expect(applyView(BASE, setHidden(v, BASE, 'system', false)).columns.map((c) => c.key)).toContain('system')
+  })
+
+  it('a header click sorts, a second reverses, a third clears; Shift adds a key', () => {
+    let v = toggleSort(DEFAULT_VIEW, 'name', false)
+    expect(v.sort).toEqual([{ key: 'name', dir: 'asc' }])
+    v = toggleSort(v, 'code', true)
+    expect(v.sort).toEqual([{ key: 'name', dir: 'asc' }, { key: 'code', dir: 'asc' }])
+    v = toggleSort(v, 'name', false)
+    expect(v.sort).toEqual([{ key: 'name', dir: 'desc' }])
+    expect(toggleSort(v, 'name', false).sort).toEqual([])
+    expect(setFilter(DEFAULT_VIEW, 'biz', { key: 'biz', op: 'empty' }).filters).toEqual([{ key: 'biz', op: 'empty' }])
+    expect(setFilter(setFilter(DEFAULT_VIEW, 'biz', { key: 'biz', op: 'empty' }), 'biz', null).filters).toEqual([])
+  })
+
+  it('normalizeView keeps what is valid of a stored or shared view', () => {
+    expect(normalizeView(null)).toEqual(DEFAULT_VIEW)
+    expect(normalizeView({ rowLines: 3, frozen: 1, groupBy: 'status', sort: [{ key: 'name', dir: 'up' }, { key: 'code', dir: 'desc' }],
+      filters: [{ key: 'biz', op: 'empty' }, { key: 'name', op: 'regex' }], columns: [{ key: 'name', width: 5000, hidden: 'yes' }, 7] }))
+      .toEqual({ rowLines: 3, frozen: 1, groupBy: 'status', sort: [{ key: 'code', dir: 'desc' }], filters: [{ key: 'biz', op: 'empty' }],
+        columns: [{ key: 'name', width: 1200, hidden: false }] })
+  })
+})

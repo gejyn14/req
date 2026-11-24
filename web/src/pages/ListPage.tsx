@@ -1,12 +1,21 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useParams } from 'react-router'
 import { api } from '../api/http'
-import type { ResolvedTemplate } from '../api/types'
+import type { ResolvedTemplate, SessionUser } from '../api/types'
+import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
+import { AddColumnDialog } from '../grid/AddColumnDialog'
 import { makeCellContext } from '../grid/cells'
-import { buildColumns } from '../grid/columns'
+import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
+import { buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
 import { Grid, type GridHandle } from '../grid/Grid'
+import type { HeaderControls } from '../grid/HeaderRow'
+import { useListView } from '../grid/useListView'
+import { ViewPicker } from '../grid/ViewPicker'
+import {
+  applyView, createRowsMemo, moveColumn, resizeColumn, splitRows, toggleRowLines, toggleSort, type ViewState,
+} from '../grid/viewModel'
 import { loadSystems, loadUsers } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
 import { ListStore, type ListSnapshot } from '../sync/ListStore'
@@ -42,9 +51,21 @@ function useLookups(projectId: number | undefined) {
   return { users, systems }
 }
 
-/** /lists/:type — one item type's live list in the grid. */
+/** Who may add columns to the selected 업무: ADMIN, and a BA of that 업무. */
+function addColumnFor(user: SessionUser | null | undefined, bizId: number | null): AddColumn {
+  if (!user || (user.role !== 'ADMIN' && user.role !== 'BA')) return null
+  if (bizId === null) return { allowed: false, reason: '업무를 선택하면 열을 추가할 수 있습니다' }
+  if (user.role === 'BA' && !user.bizIds.includes(bizId)) return { allowed: false, reason: '이 업무의 BA만 열을 추가할 수 있습니다' }
+  return { allowed: true }
+}
+
+const canManageBiz = (user: SessionUser | null | undefined, bizId: number) =>
+  !!user && (user.role === 'ADMIN' || (user.role === 'BA' && user.bizIds.includes(bizId)))
+
+/** /lists/:type — one item type's live list in the grid, under the view (columns, sort, filters, groups) chosen. */
 export function ListPage() {
   const { type = '' } = useParams()
+  const { user } = useAuth()
   const { project, bizId, bizList } = useBiz()
   const socket = useSync()
   const status = useSyncStatus(socket)
@@ -108,6 +129,32 @@ export function ListPage() {
   const notify = useNotify()
   const grid = useRef<GridHandle>(null)
 
+  // The view: columns as the user arranged them, and the rows it filters, sorts and groups (kept while only other
+  // cells change, so a live edit elsewhere does not reorder the list).
+  const lv = useListView(type)
+  const { view, setView } = lv
+  const shown = useMemo(() => (columns ? applyView(columns, view) : null), [columns, view])
+  const rowsMemo = useState(createRowsMemo)[0]
+  const rctx = useMemo(() => (ctx ? { cells: ctx, bizId } : null), [ctx, bizId])
+  const viewRows = columns && rctx ? rowsMemo(snap.items, view, columns, rctx) : null
+  const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
+  const [menu, setMenu] = useState<{ key: string; anchor: DOMRect } | null>(null)
+  const [dialog, setDialog] = useState<{ fieldKey: string | null } | null>(null)
+  const header = useMemo<HeaderControls | undefined>(() => columns ? {
+    sort: view.sort,
+    filters: view.filters,
+    groupBy: view.groupBy,
+    onResize: (key, width) => setView((v) => resizeColumn(v, columns, key, width)),
+    onReorder: (key, before) => setView((v) => moveColumn(v, columns, key, before)),
+    onSort: (key, additive) => setView((v) => toggleSort(v, key, additive)),
+    onMenu: (key, anchor) => setMenu({ key, anchor }),
+  } : undefined, [columns, view.sort, view.filters, view.groupBy, setView])
+  const closeMenu = () => {
+    setMenu(null)
+    grid.current?.focus()
+  }
+  const biz = bizList.find((b) => b.id === bizId) ?? null
+
   const [noticeShown, setNoticeShown] = useState<number | null>(null)
   useEffect(() => {
     if (!snap.notice) return
@@ -124,8 +171,19 @@ export function ListPage() {
     <section className="listpage" aria-label={typeMeta.label} data-live={snap.live}>
       <header className="listhead">
         <h2>{typeMeta.label}</h2>
-        {snap.loaded && <span className="meta">{snap.items.length.toLocaleString('ko-KR')}건</span>}
+        {snap.loaded && (
+          <span className="meta" aria-label="건수">
+            {split && split.items.length !== snap.items.length ? `${split.items.length.toLocaleString('ko-KR')} / ` : ''}
+            {snap.items.length.toLocaleString('ko-KR')}건
+          </span>
+        )}
+        {projectId !== undefined && user && (
+          <ViewPicker key={typeMeta.code} projectId={projectId} type={typeMeta.code} user={user} biz={biz} bizList={bizList} viewId={lv.viewId}
+            view={view} onPick={lv.pick} notify={notify} />
+        )}
         <div className="grow" />
+        <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="한 줄 / 세 줄"
+          onClick={() => setView(toggleRowLines)}>줄 높이</button>
         {snap.loaded && store && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}>행 추가</button>}
         {status.state !== 'open' && (
           <span className="connstate" role="status">{status.state === 'connecting' ? '연결 중…' : '연결 끊김 · 다시 연결하는 중…'}</span>
@@ -133,12 +191,67 @@ export function ListPage() {
       </header>
       {snap.error && <p className="error" role="alert">{snap.error}</p>}
       {snap.notice && noticeShown === snap.notice.at && <p className="error" role="status">{snap.notice.message}</p>}
-      {!snap.loaded || !columns || !ctx || !store || !list ? (
+      {!snap.loaded || !columns || !shown || !split || !ctx || !store || !list ? (
         <p className="meta">목록을 불러오는 중…</p>
       ) : (
-        <Grid key={type} ref={grid} label={typeMeta.label} columns={columns} rows={snap.items} pending={snap.pending}
-          rejected={snap.rejected} ctx={ctx} store={store} list={list} sorted={false} notify={notify} />
+        <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
+          groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={ctx} store={store} list={list}
+          sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} notify={notify} />
+      )}
+      {menu && columns && shown && ctx && (
+        <OpenColumnMenu menu={menu} columns={columns} shown={shown.columns} frozen={shown.frozen} view={view} items={snap.items}
+          ctx={ctx} user={user} bizId={bizId} onView={(v) => setView(() => v)} onClose={closeMenu}
+          onAdd={() => setDialog({ fieldKey: null })} onEdit={(key) => setDialog({ fieldKey: key })} />
+      )}
+      {dialog && biz && projectId !== undefined && (
+        <AddColumnDialog projectId={projectId} type={typeMeta.code} biz={biz}
+          field={dialog.fieldKey ? template?.fields.find((f) => f.key === dialog.fieldKey) : undefined}
+          onClose={() => {
+            setDialog(null)
+            grid.current?.focus()
+          }}
+          onDone={(text) => {
+            setDialog(null)
+            setTemplateTick((n) => n + 1)
+            notify(text)
+            grid.current?.focus()
+          }} />
       )}
     </section>
+  )
+}
+
+/** The column menu for the header it was opened from, with what this user may do to the column. */
+function OpenColumnMenu({ menu, columns, shown, frozen, view, items, ctx, user, bizId, onView, onClose, onAdd, onEdit }: {
+  menu: { key: string; anchor: DOMRect }
+  columns: ColumnDef[]
+  shown: ColumnDef[]
+  frozen: number
+  view: ViewState
+  items: Parameters<typeof ColumnMenu>[0]['items']
+  ctx: Parameters<typeof ColumnMenu>[0]['cells']
+  user: SessionUser | null | undefined
+  bizId: number | null
+  onView: (v: ViewState) => void
+  onClose: () => void
+  onAdd: () => void
+  onEdit: (fieldKey: string) => void
+}) {
+  const col = columns.find((c) => c.key === menu.key)
+  const data = shown.filter((c) => c.key !== ROW_NUM)
+  if (!col) return null
+  const editable = col.kind === 'field' && col.bizId != null && col.bizId === bizId && canManageBiz(user, col.bizId)
+  return (
+    <ColumnMenu col={col} anchor={menu.anchor} view={view} base={columns} shownIndex={data.findIndex((c) => c.key === col.key)}
+      frozen={frozen} items={items} cells={ctx} onView={onView} addColumn={addColumnFor(user, bizId)}
+      onAddColumn={() => {
+        onClose()
+        onAdd()
+      }}
+      onEditColumn={editable ? () => {
+        onClose()
+        onEdit(col.key.slice('fields.'.length))
+      } : undefined}
+      onClose={onClose} />
   )
 }

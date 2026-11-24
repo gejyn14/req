@@ -4,6 +4,7 @@ export type KeyAction =
   | 'openDetail' | 'openDetailWindow'
   | 'insertRow' | 'deleteRow'
   | 'search' | 'comment' | 'editCell' | 'clearCells'
+  | 'find' | 'replace' | 'findNext' | 'findPrevious' | 'columnMenu'
 
 /** Every keyboard shortcut of the app. `Mod` is Ctrl on Windows/Linux and Meta on macOS. */
 export const keymap: Record<KeyAction, string | string[]> = {
@@ -21,6 +22,14 @@ export const keymap: Record<KeyAction, string | string[]> = {
   comment: 'Shift+F2',
   editCell: ['Enter', 'F2'],
   clearCells: ['Delete', 'Backspace'],
+  /** 찾기·바꾸기 over the grid; Mod+Shift+H where the system takes Mod+H (Cmd+H hides the app on macOS). */
+  find: 'Mod+F',
+  replace: ['Mod+H', 'Mod+Shift+H'],
+  /** In the find bar. */
+  findNext: 'Enter',
+  findPrevious: 'Shift+Enter',
+  /** The active column's menu (sort, filter, group, hide, freeze, 열 추가). */
+  columnMenu: 'Alt+ArrowDown',
 }
 
 function isMac(): boolean {

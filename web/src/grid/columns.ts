@@ -15,6 +15,8 @@ export interface ColumnDef {
   required: boolean
   width: number
   choices?: string[]
+  /** A field column one 업무 added (열 추가): that 업무's id. */
+  bizId?: number | null
 }
 
 export const ROW_NUM = 'rowNum'
@@ -83,6 +85,7 @@ export function buildColumns(meta: Meta, template: ResolvedTemplate, type: strin
       required: f.required,
       width: FIELD_WIDTH[f.type] ?? 140,
       choices: choicesOf(f.options),
+      bizId: f.bizId,
     })
   }
 

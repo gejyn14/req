@@ -52,6 +52,16 @@ describe('keymap', () => {
     expect(matches(kd({ key: 'F2' }), keymap.editCell)).toBe(true)
   })
 
+  it('find is Mod+F and replace Mod+H or Mod+Shift+H', () => {
+    setPlatform('Win32')
+    expect(matches(kd({ key: 'f', ctrlKey: true }), keymap.find)).toBe(true)
+    expect(matches(kd({ key: 'h', ctrlKey: true }), keymap.replace)).toBe(true)
+    expect(matches(kd({ key: 'H', ctrlKey: true, shiftKey: true }), keymap.replace)).toBe(true)
+    expect(matches(kd({ key: 'h', ctrlKey: true }), keymap.find)).toBe(false)
+    expect(matches(kd({ key: 'Enter', shiftKey: true }), keymap.findNext)).toBe(false)
+    expect(matches(kd({ key: 'Enter', shiftKey: true }), keymap.findPrevious)).toBe(true)
+  })
+
   it('clearCells is Delete or Backspace with no modifier', () => {
     setPlatform('Win32')
     expect(matches(kd({ key: 'Delete' }), keymap.clearCells)).toBe(true)

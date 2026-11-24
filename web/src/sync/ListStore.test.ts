@@ -790,6 +790,23 @@ describe('ListStore', () => {
     expect(settled).toHaveLength(2)
   })
 
+  it('says how many cells of an answered op the server refused', async () => {
+    const { socket, store } = await setup([item({ id: 1 }), item({ id: 2 })])
+    const counts: [string, number][] = []
+    store.onSettled((op, refused) => counts.push([op, refused]))
+    const edits = [{ itemId: 1, field: 'name', value: 'a' }, { itemId: 2, field: 'name', value: 'b' }, { itemId: 2, field: 'code', value: 'X' }]
+    const a = store.applyBatch({ edits })
+    socket.emit(ack(a, { rejected: [
+      { createIndex: null, itemId: 2, field: 'name', code: 'FORBIDDEN', message: '권한이 없습니다.' },
+      { createIndex: null, itemId: 2, field: 'code', code: 'DUPLICATE_CODE', message: '이미 있는 코드입니다.' },
+    ] }))
+    const b = store.applyBatch({ edits })
+    socket.emit({ t: 'error', op: b, code: 'BATCH_TOO_LARGE', message: '너무 큽니다.' })
+    const c = store.applyBatch({ edits: [edits[0]] })
+    socket.emit(ack(c))
+    expect(counts).toEqual([[a, 2], [b, 3], [c, 0]])
+  })
+
   it('serverValue is the stored value under a pending edit', async () => {
     const { store } = await setup([item({ id: 1, name: 'a', fields: { due: '2026-11-24' } })])
     store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }] })

@@ -8,11 +8,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import req.auth.Role;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
 import req.meta.FieldType;
@@ -110,6 +112,19 @@ public class TemplateService {
     public FieldDef addField(UserPrincipal u, long projectId, ItemType type, String label, FieldType ft, Map<String, Object> options,
             boolean required, Long bizId) {
         permissions.requireAdmin(u);
+        return insertField(projectId, type, label, ft, options, required, bizId);
+    }
+
+    /** 열 추가 from the grid: a field of one 업무, by ADMIN or a BA of that 업무. Otherwise {@link #addField}. */
+    @Transactional
+    public FieldDef addBizField(UserPrincipal u, long projectId, ItemType type, long bizId, String label, FieldType ft,
+            Map<String, Object> options, boolean required) {
+        permissions.requireBizManager(u, bizId);
+        return insertField(projectId, type, label, ft, options, required, bizId);
+    }
+
+    private FieldDef insertField(long projectId, ItemType type, String label, FieldType ft, Map<String, Object> options,
+            boolean required, Long bizId) {
         String l = requireLabel(label);
         if (ft == null) throw invalid("필드 유형을 선택하세요.");
         Map<String, Object> opts = normalizeOptions(ft, options);
@@ -129,9 +144,28 @@ public class TemplateService {
     public FieldDef updateField(UserPrincipal u, long projectId, ItemType type, String key, String label, Map<String, Object> options,
             boolean required) {
         permissions.requireAdmin(u);
+        return changeField(projectId, type, key, f -> {}, label, options, required);
+    }
+
+    /**
+     * The grid's edit of an added column: only a field of a 업무 ({@code bizId}, when given, must be its 업무), by ADMIN or a
+     * BA of that 업무; a project-wide field is 403. The type never changes here. Otherwise {@link #updateField}.
+     */
+    @Transactional
+    public FieldDef updateBizField(UserPrincipal u, long projectId, ItemType type, Long bizId, String key, String label,
+            Map<String, Object> options, Boolean required) {
+        requireBizRole(u);
+        return changeField(projectId, type, key, f -> requireBizField(u, f, bizId), label, options, required);
+    }
+
+    /** {@code required} null keeps the current flag. */
+    private FieldDef changeField(long projectId, ItemType type, String key, Consumer<FieldRow> guard, String label,
+            Map<String, Object> options, Boolean requiredOrNull) {
         TemplateRow t = require(projectId, type, true);
         FieldRow f = field(t, key);
+        guard.accept(f);
         String l = requireLabel(label);
+        boolean required = requiredOrNull == null ? f.required() : requiredOrNull;
         Map<String, Object> opts = options == null ? f.options() : normalizeOptions(f.type(), options);
         repo.updateField(f.id(), l, opts, required);
         changed(projectId, type, t);
@@ -161,8 +195,21 @@ public class TemplateService {
     @Transactional
     public void deleteField(UserPrincipal u, long projectId, ItemType type, String key) {
         permissions.requireAdmin(u);
+        removeField(projectId, type, key, f -> {});
+    }
+
+    /** The grid's delete of an added column, under the rules of {@link #updateBizField}. Otherwise {@link #deleteField}. */
+    @Transactional
+    public void deleteBizField(UserPrincipal u, long projectId, ItemType type, Long bizId, String key) {
+        requireBizRole(u);
+        removeField(projectId, type, key, f -> requireBizField(u, f, bizId));
+    }
+
+    private void removeField(long projectId, ItemType type, String key, Consumer<FieldRow> guard) {
         TemplateRow t = require(projectId, type, true);
-        repo.softDelete(field(t, key).id(), clock.instant());
+        FieldRow f = field(t, key);
+        guard.accept(f);
+        repo.softDelete(f.id(), clock.instant());
         changed(projectId, type, t);
     }
 
@@ -213,6 +260,17 @@ public class TemplateService {
     }
 
     // ---- helpers
+
+    /** The biz endpoints are for ADMIN and BA only, whatever the field. */
+    private static void requireBizRole(UserPrincipal u) {
+        if (u.role() != Role.ADMIN && u.role() != Role.BA) throw Permissions.forbidden();
+    }
+
+    /** A field the biz endpoints may touch: added by a 업무 (the named one, if any) the user manages. */
+    private void requireBizField(UserPrincipal u, FieldRow f, Long bizId) {
+        if (f.bizId() == null || (bizId != null && !bizId.equals(f.bizId()))) throw Permissions.forbidden();
+        permissions.requireBizManager(u, f.bizId());
+    }
 
     private void changed(long projectId, ItemType type, TemplateRow t) {
         events.publishEvent(new TemplateChangedEvent(projectId, type, repo.bumpVersion(t.id())));

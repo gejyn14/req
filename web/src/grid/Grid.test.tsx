@@ -5,7 +5,7 @@ import type { ItemDto } from '../api/types'
 import { platform } from '../platform'
 import { forgetCopy } from './actions'
 import { ROW_NUM, type ColumnDef } from './columns'
-import { Grid, type GridHandle } from './Grid'
+import { Grid, type GridHandle, type GridProps } from './Grid'
 import { FakeGridStore, GRID_COLS, gridContext, gridItem } from './testing'
 
 const COLUMNS: ColumnDef[] = [{ key: ROW_NUM, label: '#', kind: 'core', fieldType: 'TEXT', readOnly: true, required: false, width: 56 }, ...GRID_COLS]
@@ -21,6 +21,26 @@ function renderGrid(rows: ItemDto[], store = new FakeGridStore(rows), notify = v
   const sink = screen.getByLabelText('셀 입력') as HTMLTextAreaElement
   const key = (k: string, mods: Partial<KeyboardEventInit> = {}) => fireEvent.keyDown(sink, { key: k, ...mods })
   return { store, ref, sink, key, notify, rerender: (rs: ItemDto[]) => r.rerender(el(rs)) }
+}
+
+/** jsdom has no layout: the grid's scroll box reports this size, so the virtualizers draw rows and columns. */
+function sizeGrids(width: number, height: number) {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+    return this.classList.contains('grid') ? width : 0
+  })
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+    return this.classList.contains('grid') ? height : 0
+  })
+}
+
+function renderWith(rows: ItemDto[], props: Partial<GridProps> = {}) {
+  const store = new FakeGridStore(rows)
+  const ref = createRef<GridHandle>()
+  render(<Grid ref={ref} label="화면" columns={COLUMNS} rows={rows} pending={new Map()} rejected={new Map()} ctx={gridContext()}
+    store={store} list={LIST} notify={vi.fn()} {...props} />)
+  const sink = screen.getByLabelText('셀 입력') as HTMLTextAreaElement
+  const key = (k: string, mods: Partial<KeyboardEventInit> = {}) => fireEvent.keyDown(sink, { key: k, ...mods })
+  return { store, ref, sink, key, grid: screen.getByRole('grid') }
 }
 
 describe('Grid', () => {
@@ -119,5 +139,111 @@ describe('Grid', () => {
       { deletes: [1, 2] },
       { creates: [{ type: 'SCREEN', afterId: 2, values: { biz: 3 } }] },
     ])
+  })
+
+  it('scrolled right, the header draws only labelled column headers: nothing stands in for the columns not drawn', () => {
+    sizeGrids(600, 400)
+    const wide: ColumnDef[] = [...COLUMNS, ...Array.from({ length: 30 }, (_, i): ColumnDef =>
+      ({ key: `fields.x${i}`, label: `추가 ${i}`, kind: 'field', fieldType: 'TEXT', readOnly: false, required: false, width: 100 }))]
+    const { grid } = renderWith([gridItem(1, { name: 'a' })], { columns: wide })
+    act(() => {
+      grid.scrollLeft = 1500
+      fireEvent.scroll(grid)
+    })
+    const head = [...grid.querySelector('.ghead')!.children] as HTMLElement[]
+    expect(head.map((h) => h.dataset.col).slice(0, 3)).toEqual([ROW_NUM, 'code', 'name'])
+    expect(head.length).toBeGreaterThan(5)
+    for (const h of head) {
+      expect(h.getAttribute('role')).toBe('columnheader')
+      expect(h.textContent?.trim()).toBeTruthy()
+    }
+    const offsets = [0]
+    for (const c of wide) offsets.push(offsets.at(-1)! + c.width)
+    for (const h of head.slice(3)) expect(h.style.left).toBe(`${offsets[wide.findIndex((c) => c.key === h.dataset.col)]}px`)
+    expect(head.slice(3).some((h) => h.dataset.col === 'fields.x10')).toBe(true) // what is in view at 1500px
+    const row = grid.querySelector('.grw')!
+    expect([...row.children].every((c) => c.getAttribute('role') === 'gridcell' || c.getAttribute('role') === 'rowheader')).toBe(true)
+  })
+
+  it('group headers sit between rows, but keys, selection and copy pass them by', () => {
+    sizeGrids(1200, 400)
+    const rows = [gridItem(1, { name: 'a' }), gridItem(2, { name: 'b' }), gridItem(3, { name: 'c' })]
+    const groups = [{ key: 'status:작성중', label: '작성중', count: 2, at: 0 }, { key: 'status:검토중', label: '검토중', count: 1, at: 2 }]
+    const { grid, key, sink, store } = renderWith(rows, { groups, sorted: true })
+    const drawn = [...grid.querySelectorAll('[role=row]')].slice(1) as HTMLElement[]
+    expect(drawn.map((r) => (r.classList.contains('ggroup') ? r.textContent : r.querySelector('[data-col=name]')?.textContent)))
+      .toEqual(['작성중2건', 'a', 'b', '검토중1건', 'c'])
+    expect(drawn.map((r) => r.getAttribute('aria-rowindex'))).toEqual(['2', '3', '4', '5', '6'])
+    expect(drawn[4].style.top).toBe(`${32 + 4 * 32}px`)
+    expect(grid.querySelector('.ggroup [data-r]')).toBeNull()
+    key('ArrowRight')
+    key('ArrowDown')
+    key('ArrowDown')
+    expect(grid.dataset.active).toBe('2:name')
+    key('ArrowUp', { shiftKey: true })
+    key('ArrowUp', { shiftKey: true })
+    const setData = vi.fn()
+    fireEvent.copy(sink, { clipboardData: { setData } })
+    expect(setData).toHaveBeenCalledWith('text/plain', 'a\r\nb\r\nc')
+    // Pasted at the group's last row, the second line goes to the next item row, past the header.
+    key('ArrowDown')
+    expect(grid.dataset.active).toBe('1:name')
+    fireEvent.paste(sink, { clipboardData: { getData: (t: string) => (t === 'text/plain' ? 'x\ny' : '') } })
+    expect(store.applied.at(-1)?.edits).toEqual([{ itemId: 2, field: 'name', value: 'x' }, { itemId: 3, field: 'name', value: 'y' }])
+  })
+
+  it('Alt+ArrowDown opens the active column\'s menu; a header click sorts, Shift+click adds a key', () => {
+    sizeGrids(1200, 400)
+    const header = { sort: [], filters: [], groupBy: null, onResize: vi.fn(), onReorder: vi.fn(), onSort: vi.fn(), onMenu: vi.fn() }
+    const { key, grid } = renderWith([gridItem(1, { name: 'a' })], { header })
+    key('ArrowRight')
+    key('ArrowDown', { altKey: true })
+    expect(header.onMenu).toHaveBeenCalledWith('name', expect.any(DOMRect))
+    const name = grid.querySelector('[role=columnheader][data-col=name]')!
+    fireEvent.mouseDown(name, { button: 0, clientX: 100 })
+    fireEvent.mouseUp(window, { clientX: 100 })
+    fireEvent.mouseDown(name, { button: 0, clientX: 100, shiftKey: true })
+    fireEvent.mouseUp(window, { clientX: 101 })
+    expect(header.onSort.mock.calls).toEqual([['name', false], ['name', true]])
+    expect(screen.getByRole('columnheader', { name: '화면명' })).toBe(name)
+  })
+
+  it('줄 높이 3 draws every row 72px high, its cells wrapping up to three lines', () => {
+    sizeGrids(1200, 400)
+    const { grid } = renderWith([gridItem(1, { name: '긴 이름' })], { rowLines: 3 })
+    expect(grid.dataset.lines).toBe('3')
+    const row = grid.querySelector('.grw') as HTMLElement
+    expect(row.style.height).toBe('72px')
+    expect(row.querySelector('[data-col=name] .gtx')?.textContent).toBe('긴 이름')
+  })
+
+  it('Mod+F searches the selection; Enter goes to the next match; Mod+H and 모두 바꾸기 send one batch', async () => {
+    sizeGrids(1200, 400)
+    const rows = [gridItem(1, { name: '전표 a' }), gridItem(2, { name: '전표 b' }), gridItem(3, { name: '기타' }), gridItem(4, { name: '전표 d' })]
+    const notify = vi.fn()
+    const { grid, key, store, sink } = renderWith(rows, { notify })
+    key('ArrowRight')
+    key('ArrowDown', { shiftKey: true }) // 화면명 of rows 1 and 2: the scope
+    key('f', { ctrlKey: true })
+    const query = screen.getByRole('textbox', { name: '찾기' })
+    expect(document.activeElement).toBe(query)
+    await act(async () => {
+      fireEvent.change(query, { target: { value: '전표' } })
+    })
+    expect([...grid.querySelectorAll('.gcell.found')].map((c) => (c as HTMLElement).dataset.r)).toEqual(['0', '1'])
+    expect(screen.getByRole('status', { name: '찾은 칸' }).textContent).toBe('2/2')
+    fireEvent.keyDown(query, { key: 'Enter' })
+    expect(grid.dataset.active).toBe('0:name')
+    expect(screen.getByRole('status', { name: '찾은 칸' }).textContent).toBe('1/2')
+    fireEvent.keyDown(query, { key: 'h', ctrlKey: true })
+    const replacement = screen.getByRole('textbox', { name: '바꿀 내용' })
+    fireEvent.change(replacement, { target: { value: '회계전표' } })
+    fireEvent.click(screen.getByRole('button', { name: '모두 바꾸기' }))
+    expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: '회계전표 a' }, { itemId: 2, field: 'name', value: '회계전표 b' }] }])
+    store.settle('op1', 0)
+    expect(notify).toHaveBeenCalledWith('2칸 바꿈')
+    fireEvent.keyDown(replacement, { key: 'Escape' })
+    expect(screen.queryByRole('search')).toBeNull()
+    expect(document.activeElement).toBe(sink)
   })
 })

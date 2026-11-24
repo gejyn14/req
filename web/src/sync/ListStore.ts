@@ -152,7 +152,7 @@ export class ListStore {
   /** The temp rows of outbox creates. */
   private foreignTemps = new Set<number>()
   private readonly tempListeners = new Set<(temp: number, real: number | null) => void>()
-  private readonly settleListeners = new Set<(op: string) => void>()
+  private readonly settleListeners = new Set<(op: string, rejectedCells: number) => void>()
   private templateVersion = 0
   private loaded = false
   private error: string | null = null
@@ -324,8 +324,11 @@ export class ListStore {
     return () => void this.tempListeners.delete(cb)
   }
 
-  /** Called once each of this store's batches is answered (ack or error), after its values are in. */
-  onSettled(cb: (op: string) => void): () => void {
+  /**
+   * Called once each of this store's batches is answered (ack or error), after its values are in, with how many of its
+   * cells the server refused (every edit of a batch refused as a whole).
+   */
+  onSettled(cb: (op: string, rejectedCells: number) => void): () => void {
     this.settleListeners.add(cb)
     return () => void this.settleListeners.delete(cb)
   }
@@ -730,8 +733,8 @@ export class ListStore {
     })
   }
 
-  private settled(op: string): void {
-    this.settleListeners.forEach((cb) => cb(op))
+  private settled(op: string, rejectedCells: number): void {
+    this.settleListeners.forEach((cb) => cb(op, rejectedCells))
   }
 
   private forget(op: string): void {
@@ -750,8 +753,10 @@ export class ListStore {
       else this.mapTemp(c.tempId, real)
     })
     const refusedRows = new Set<number>()
+    let refusedCells = 0
     for (const r of m.rejected ?? []) {
       const id = r.itemId ?? (r.createIndex === null ? null : createdIds[r.createIndex] ?? null)
+      if (r.field) refusedCells++
       if (id !== null && r.field) {
         this.markRejected(cellKey(id, r.field), r)
       } else {
@@ -761,7 +766,7 @@ export class ListStore {
     }
     for (const id of pb.deletes) if (!refusedRows.has(id)) this.removeItem(id) // normally the echo already did
     this.flush() // those that waited for these ids
-    this.settled(m.op)
+    this.settled(m.op, refusedCells)
   }
 
   /** An `error` answering an op is final: the server's op dedup would give the same error again. */
@@ -773,7 +778,7 @@ export class ListStore {
     for (const e of pb.edits) if (e.itemId >= 0) this.markRejected(cellKey(e.itemId, e.field), m)
     this.setNotice(m)
     this.flush()
-    this.settled(pb.op)
+    this.settled(pb.op, pb.edits.length)
   }
 
   private mapTemp(temp: number, real: number): void {

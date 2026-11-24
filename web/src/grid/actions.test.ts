@@ -199,4 +199,34 @@ describe('GridActions', () => {
     actions.autoFill()
     expect(store.applied[0].edits).toEqual([{ itemId: 2, field: 'name', value: 'x' }, { itemId: 3, field: 'name', value: 'x' }])
   })
+
+  it('모두 바꾸기 is one batch and one undo group, and says how many cells changed once the server answered', () => {
+    const items = [gridItem(1, { name: '전표 a' }), gridItem(2, { name: '전표 b' }), gridItem(3, { name: '전표 c' })]
+    const { store, actions, notices } = setup(items)
+    const edits = items.map((i) => ({ itemId: i.id, field: 'name', value: `회계${i.name}` }))
+    actions.replace(edits)
+    expect(store.applied).toEqual([{ edits }])
+    expect(notices).toEqual([])
+    store.set(1, { name: '회계전표 a' })
+    store.set(3, { name: '회계전표 c' })
+    store.settle('op1', 1) // the server refused item 2's cell
+    expect(notices).toEqual(['2칸 바꿈 · 1칸은 바꾸지 못했습니다'])
+    actions.undo()
+    expect(store.applied[1]).toEqual({ edits: [{ itemId: 1, field: 'name', value: '전표 a' }, { itemId: 3, field: 'name', value: '전표 c' }] })
+    store.settle('op2', 0)
+    expect(notices).toHaveLength(1)
+    actions.replace([{ itemId: 1, field: 'name', value: 'x' }])
+    store.settle('op3')
+    expect(notices.at(-1)).toBe('1칸 바꿈')
+  })
+
+  it('모두 바꾸기 of more than 10,000 cells only says so', () => {
+    const { store, actions, notices } = setup([gridItem(1)])
+    actions.replace(Array.from({ length: 10_001 }, (_, i) => ({ itemId: 1, field: `fields.f${i}`, value: 'x' })))
+    expect(store.applied).toEqual([])
+    expect(notices).toEqual(['한 번에 10,000칸까지 바꿀 수 있습니다'])
+    actions.replace([])
+    expect(store.applied).toEqual([])
+    expect(notices.at(-1)).toBe('바꿀 칸이 없습니다')
+  })
 })

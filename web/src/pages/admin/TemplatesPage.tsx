@@ -4,7 +4,7 @@ import { ApiError, api } from '../../api/http'
 import { useAuth } from '../../auth/AuthContext'
 import { useBiz } from '../../biz/BizContext'
 import { loadMeta, type Meta } from '../../meta'
-import { moveItem, parseChoices } from './templateEdit'
+import { FIELD_TYPE_LABELS, moveItem, parseChoices } from './templateEdit'
 
 interface FieldDef {
   key: string
@@ -25,11 +25,6 @@ interface Template {
 interface Overrides {
   added: FieldDef[]
   hidden: string[]
-}
-
-const FIELD_TYPE_LABELS: Record<string, string> = {
-  TEXT: '짧은 글', LONG_TEXT: '긴 글', NUMBER: '숫자', DATE: '날짜', SELECT: '선택', MULTI_SELECT: '다중 선택',
-  USER: '사용자', BOOLEAN: '예/아니오', ITEM_REF: '항목 참조',
 }
 
 const EMPTY_NEW = { label: '', type: 'TEXT', required: false, choices: '', refType: '' }

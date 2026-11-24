@@ -68,7 +68,10 @@ describe('buildColumns', () => {
     ])
   })
 
-  it('a selected 업무 adds its own fields', () => {
+  it('a selected 업무 adds its own fields, marked with that 업무', () => {
+    const cols = buildColumns(meta, screenTemplate, 'SCREEN', 7)
+    expect(cols.find((c) => c.key === 'fields.mg_only')?.bizId).toBe(7)
+    expect(cols.find((c) => c.key === 'fields.content')?.bizId).toBeNull()
     expect(keys(buildColumns(meta, screenTemplate, 'SCREEN', 7))).toContain('fields.mg_only')
     expect(keys(buildColumns(meta, screenTemplate, 'SCREEN', 8))).not.toContain('fields.mg_only')
   })
