@@ -3,7 +3,8 @@ import type { ResolvedTemplate, SessionUser } from '../../api/types'
 import type { Meta } from '../../meta'
 import type { PreviewRow } from './api'
 import {
-  bizChoices, canImport, changeLines, columnIndex, columnLetter, columnOf, importTargets, orderRows, rowPlace, withColumn,
+  bizChoices, canImport, changeLines, columnIndex, columnLetter, columnOf, importTargets, orderRows, rowPlace, startRequest,
+  usableDefaults, withColumn,
 } from './model'
 
 const meta: Meta = {
@@ -65,6 +66,33 @@ describe('canImport', () => {
     expect(bizChoices(user('BA', [3]), list, 'GOAL').map((b) => b.id)).toEqual([1, 3])
     expect(bizChoices(user('BUSINESS'), list, 'BIZ_REQ').map((b) => b.id)).toEqual([1, 3])
     expect(bizChoices(user('DEV', [3]), list, 'BA_REQ')).toEqual([])
+  })
+})
+
+describe('usableDefaults', () => {
+  const list = [{ id: 1, code: 'AC', name: '회계', active: true }, { id: 3, code: 'MG', name: '증거금', active: true }]
+  const systems = [{ id: 9, name: 'WINGS+', sortKey: 'a' }]
+  const saved = (defaults: Record<string, unknown>) => ({ ...startRequest('SCREEN'), defaults })
+
+  it("drops another user's 기본 업무 and a 시스템 that is gone, saying so", () => {
+    const fit = usableDefaults(saved({ biz: 3, system: 12, origin: 'CURRENT' }), [list[0]], list, systems)
+    expect(fit.request.defaults).toEqual({ origin: 'CURRENT' })
+    expect(fit.notices).toEqual([
+      '저장된 매핑의 기본 업무(증거금)는 사용할 수 없어 비웠습니다.',
+      '저장된 매핑의 기본 현행 시스템(#12)은 더 이상 없어 비웠습니다.',
+    ])
+    expect(usableDefaults(saved({ biz: 'MG', system: '옛 시스템' }), [list[0]], list, systems).notices).toEqual([
+      '저장된 매핑의 기본 업무(증거금)는 사용할 수 없어 비웠습니다.',
+      '저장된 매핑의 기본 현행 시스템(옛 시스템)은 더 이상 없어 비웠습니다.',
+    ])
+    expect(usableDefaults(saved({ biz: 99 }), list, list, systems).notices).toEqual(['저장된 매핑의 기본 업무(#99)는 사용할 수 없어 비웠습니다.'])
+  })
+
+  it('keeps what the user may use, by id', () => {
+    const fit = usableDefaults(saved({ biz: 'AC', system: 'WINGS+', origin: 'NEW' }), list, list, systems)
+    expect(fit.request.defaults).toEqual({ biz: 1, system: 9, origin: 'NEW' })
+    expect(fit.notices).toEqual([])
+    expect(usableDefaults(saved({}), [], list, []).notices).toEqual([])
   })
 })
 

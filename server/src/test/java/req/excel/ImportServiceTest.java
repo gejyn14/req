@@ -400,6 +400,28 @@ class ImportServiceTest extends ImportFixture {
     }
 
     @Test
+    void cellsThatAreNoCodesInAnUpdateOnlyImportAreSkippedNotErrors() {
+        create(ItemType.SCREEN, Map.of("code", "A1", "name", "가"));
+        String longText = "긴".repeat(150);
+        byte[] file = xlsx(row("화면ID", "화면명"), row("A1", "가 고침"), row("화면\nID", "줄바꿈 라벨"), row("화면\tID", "탭 라벨"),
+                row(longText, "긴 글"));
+        UUID up = upload(admin, ItemType.SCREEN, file);
+        ImportRequest updateOnly = new ImportRequest(0, 1, 2, ItemType.SCREEN, List.of(map(0, "code"), map(1, "name")), true, false, Map.of(),
+                null, null);
+        ImportPreview p = imports.preview(admin, up, updateOnly);
+        assertThat(actions(p)).containsExactly("UPDATE", "SKIP", "SKIP", "SKIP");
+        assertThat(p.rows().subList(1, 4)).allSatisfy(x -> assertThat(x.note()).isEqualTo("목록에 없는 항목"));
+        assertThat(p.summary().error()).isZero();
+
+        // a row that would add the item still has its code checked
+        ImportPreview adding = imports.preview(admin, up, new ImportRequest(0, 1, 2, ItemType.SCREEN, updateOnly.mapping(), true, true,
+                Map.of(), null, null));
+        assertThat(actions(adding)).containsExactly("UPDATE", "ERROR", "ERROR", "ERROR");
+        assertThat(adding.rows().subList(1, 4)).allSatisfy(x -> assertThat(x.errors()).extracting(ImportPreview.Error::code)
+                .containsExactly("INVALID_CODE"));
+    }
+
+    @Test
     void badRequestsAreRefusedUpFront() {
         UUID up = upload(admin, ItemType.SCREEN_IO, xlsx(row("화면ID", "항목ID"), row("P", "C")));
         assertThatThrownBy(() -> imports.preview(admin, up, req(ItemType.SCREEN_IO, map(1, "code"))))

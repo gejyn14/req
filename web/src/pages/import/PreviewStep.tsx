@@ -67,6 +67,9 @@ export function PreviewStep({ preview, sheets, multiSheet, labels, busy, onBack,
         ))}
       </fieldset>
       {s.error > 0 && <p className="meta">오류 행은 반영하지 않고, 나머지 행만 반영합니다.</p>}
+      {preview.notListed > 0 && (filter === 'ALL' || filter === 'SKIP') && (
+        <p className="meta">목록에 없는 행 {num(preview.notListed)}개 건너뜀 (화면ID가 목록의 화면이 아닌 행)</p>
+      )}
       <div ref={scrollRef} className="ipreview">
         <table className="tbl" aria-label="미리보기" aria-rowcount={rows.length + 1}>
           <thead>

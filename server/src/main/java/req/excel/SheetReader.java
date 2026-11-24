@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.dhatim.fastexcel.reader.Cell;
@@ -19,6 +20,8 @@ import org.dhatim.fastexcel.reader.ReadableWorkbook;
 import org.dhatim.fastexcel.reader.ReadingOptions;
 import org.dhatim.fastexcel.reader.Row;
 import org.dhatim.fastexcel.reader.Sheet;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import req.common.ApiException;
 
@@ -41,6 +44,7 @@ final class SheetReader {
     }
 
     static final int SAMPLE_ROWS = 20;
+    private static final Logger log = LoggerFactory.getLogger(SheetReader.class);
     private static final ReadingOptions OPTIONS = new ReadingOptions(true, false);
     /** Built-in number formats that are dates (with Korean Excel's locale ones): 14-17, 22, 27-31, 36, 50-58. */
     private static final Set<Integer> DATE_FORMAT_IDS = Set.of(14, 15, 16, 17, 22, 27, 28, 29, 30, 31, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58);
@@ -93,15 +97,19 @@ final class SheetReader {
         });
     }
 
+    /** The data rows read, and how many non-blank rows {@code keep} turned down (neither kept nor counted). */
+    record Rows(List<Grid> grids, int dropped) {}
+
     /**
-     * The rows of one sheet (or of every sheet, {@code sheet < 0}) from {@code fromRow} on. More than {@code maxRows}
-     * of them in all is 400 TOO_MANY_ROWS, found without reading further.
+     * The rows of one sheet (or of every sheet, {@code sheet < 0}) from {@code fromRow} on, blank ones left out, and of
+     * the rest only those {@code keep} takes (null: all). More than {@code maxRows} kept rows in all is 400
+     * TOO_MANY_ROWS, found without reading further.
      */
-    static List<Grid> read(Path file, int sheet, int fromRow, int maxRows) {
+    static Rows read(Path file, int sheet, int fromRow, int maxRows, Predicate<Object[]> keep) {
         return withWorkbook(file, wb -> {
             List<Sheet> sheets = wb.getSheets().toList();
             List<Grid> out = new ArrayList<>();
-            int[] count = {0};
+            int[] count = {0, 0}; // kept, dropped
             for (Sheet s : sheets) {
                 if (sheet >= 0 && s.getIndex() != sheet) continue;
                 List<GridRow> rows = new ArrayList<>();
@@ -109,6 +117,10 @@ final class SheetReader {
                     stream.filter(r -> r.getRowNum() >= fromRow).forEach(r -> {
                         Object[] cells = cells(wb, r);
                         if (cells.length == 0) return;
+                        if (keep != null && !keep.test(cells)) {
+                            count[1]++;
+                            return;
+                        }
                         if (++count[0] > maxRows) {
                             throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MANY_ROWS",
                                     "한 번에 " + String.format("%,d", maxRows) + "행까지 가져올 수 있습니다.");
@@ -118,7 +130,7 @@ final class SheetReader {
                 }
                 out.add(new Grid(s.getIndex(), s.getName(), rows));
             }
-            return out;
+            return new Rows(out, count[1]);
         });
     }
 
@@ -144,6 +156,8 @@ final class SheetReader {
         } catch (ApiException e) {
             throw e;
         } catch (IOException | RuntimeException e) {
+            // most often a damaged or odd file, but a bug of ours reads the same to the user: the log tells them apart
+            log.warn("Could not read the import file {}", file.getFileName(), e);
             throw invalid("엑셀 파일을 읽을 수 없습니다. 파일이 손상되지 않았는지 확인해 주세요.");
         }
     }

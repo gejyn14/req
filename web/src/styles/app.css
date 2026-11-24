@@ -1203,6 +1203,13 @@ main > .meta {
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+.inotice {
+  color: var(--warn);
+  background: var(--warn-weak);
+  border-radius: var(--r);
+  padding: 6px 10px;
+  font-size: 13px;
+}
 .ipresets {
   display: flex;
   flex-wrap: wrap;

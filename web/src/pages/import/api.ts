@@ -67,6 +67,8 @@ export interface Summary {
 export interface ImportPreview {
   rows: PreviewRow[]
   summary: Summary
+  /** Rows of a 화면설명 import whose code is no screen of the list: read past, counted in `summary.skip`, not listed. */
+  notListed: number
 }
 
 export interface ImportResult {

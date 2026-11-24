@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { apiAs, loginAs } from './support'
+import { apiAs, BASE_URL, loginAs } from './support'
 
 /** server/src/test/java/req/excel/ImportE2eFixtureTest.java writes this file and keeps it current. */
 const FIXTURE = 'e2e/fixtures/wings-screen-list.xlsx'
@@ -72,6 +72,44 @@ test('WINGS 전체화면목록: upload, preset, preview 3 CREATE rows, apply, an
     const row = grid.getByRole('row').filter({ hasText: code })
     await expect(row.locator('[data-col=name]')).toHaveText(name)
     await expect(row.locator('[data-col=originLabel]')).toHaveText('현행')
+  }
+})
+
+test("a saved mapping's 기본 업무 another user may not use is left out, with a notice", async ({ page, browser }) => {
+  const name = 'e2e 증거금 기본 매핑'
+  // ba1 (증거금) saves the 전체화면목록 mapping with 기본 업무 증거금
+  await loginAs(page, 'ba1')
+  await page.goto('/import?type=SCREEN')
+  await page.getByLabel('엑셀 파일').setInputFiles(FIXTURE)
+  await page.getByRole('button', { name: '올리기' }).click()
+  await page.getByRole('button', { name: '다음' }).click()
+  await page.getByRole('button', { name: 'WINGS 전체화면목록' }).click()
+  await expect(page.getByRole('combobox', { name: '화면ID 열' })).toHaveValue('1')
+  await page.getByRole('combobox', { name: '기본 업무' }).selectOption({ label: '증거금' })
+  await page.getByRole('textbox', { name: '매핑 이름' }).fill(name)
+  await page.getByRole('button', { name: '이 매핑 저장' }).click()
+  await expect(page.getByText(`매핑 '${name}'을(를) 저장했습니다.`)).toBeVisible()
+
+  // ba2 (회계) uploads a file with the same header row: the mapping is suggested without 증거금
+  const other = await browser.newContext({ baseURL: BASE_URL })
+  try {
+    const page2 = await other.newPage()
+    await loginAs(page2, 'ba2')
+    await page2.goto('/import?type=SCREEN')
+    await page2.getByLabel('엑셀 파일').setInputFiles(FIXTURE)
+    await page2.getByRole('button', { name: '올리기' }).click()
+    await page2.getByRole('button', { name: '다음' }).click()
+    await expect(page2.getByText(`머리글이 같은 저장된 매핑 '${name}'을(를) 적용했습니다.`)).toBeVisible()
+    await expect(page2.getByRole('status').filter({ hasText: '저장된 매핑의 기본 업무(증거금)는 사용할 수 없어 비웠습니다.' })).toBeVisible()
+    await expect(page2.getByRole('combobox', { name: '기본 업무' })).toHaveValue('')
+    await expect(page2.getByRole('combobox', { name: '화면ID 열' })).toHaveValue('1')
+    await page2.getByRole('button', { name: '미리보기' }).click()
+    await expect(page2.getByRole('table', { name: '미리보기' })).toBeVisible()
+    // the 예시 row and three screens: 변경 없음 once the first test added them, else new rows in 회계
+    await expect(page2.getByRole('radio', { name: '전체 4' })).toBeVisible()
+    await expect(page2.getByRole('alert')).toHaveCount(0)
+  } finally {
+    await other.close()
   }
 })
 

@@ -13,7 +13,7 @@ import {
 } from './import/api'
 import { FileStep } from './import/FileStep'
 import { MappingStep } from './import/MappingStep'
-import { bizChoices, canImport, importTargets, rowPlace, startRequest } from './import/model'
+import { bizChoices, canImport, importTargets, rowPlace, startRequest, usableDefaults } from './import/model'
 import { PreviewStep } from './import/PreviewStep'
 import { ResultStep } from './import/ResultStep'
 import { SheetStep } from './import/SheetStep'
@@ -58,6 +58,7 @@ export function ImportPage() {
   const [result, setResult] = useState<ImportResult | null>(null)
   const [saved, setSaved] = useState<SavedMapping[]>([])
   const [systems, setSystems] = useState<SystemRef[]>([])
+  const [notices, setNotices] = useState<string[]>([])
 
   // The fields a column can fill follow the 기본 업무 (a field one 업무 added is offered under that 업무).
   const defaultBiz = typeof request.defaults.biz === 'number' ? request.defaults.biz : null
@@ -104,18 +105,33 @@ export function ImportPage() {
     }
   }
 
+  const choices = bizChoices(user, bizList, typeMeta.code)
+
+  /** A saved mapping (picked, or suggested for the upload), less what this user cannot use. */
+  const apply = (r: ImportRequest, known: readonly SystemRef[]) => {
+    const fit = usableDefaults(r, choices, bizList, known)
+    setRequest(fit.request)
+    setNotices(fit.notices)
+  }
+
   const doUpload = (file: File) => run(async () => {
     if (projectId === undefined) return
     const u = await importApi.upload(projectId, typeMeta.code, file)
     setUpload(u)
-    setRequest(u.suggested ?? startRequest(typeMeta.code))
     setPreview(null)
+    if (u.suggested) {
+      apply(u.suggested, await loadSystems(projectId).catch(() => systems))
+    } else {
+      setRequest(startRequest(typeMeta.code))
+      setNotices([])
+    }
     setStep('sheet')
   }, '파일을 올리지 못했습니다.')
 
   const doPreset = (preset: PresetName) => run(async () => {
     if (!upload) return
     setRequest(await importApi.preset(upload.importId, preset, Math.max(request.sheet, 0)))
+    setNotices([])
   }, '형식을 적용하지 못했습니다.')
 
   const doSave = (name: string) => run(async () => {
@@ -142,6 +158,7 @@ export function ImportPage() {
     setPreview(null)
     setResult(null)
     setRequest(startRequest(typeMeta.code))
+    setNotices([])
     setStep('file')
   }
 
@@ -174,9 +191,9 @@ export function ImportPage() {
       )}
       {step === 'mapping' && upload && (
         <MappingStep type={typeMeta.code} kind={typeMeta.kind} sheets={upload.sheets} request={request} targets={targets}
-          bizChoices={bizChoices(user, bizList, typeMeta.code)} systems={systems} saved={saved} suggestedName={upload.suggestedName}
-          busy={busy} onChange={setRequest} onPreset={(x) => void doPreset(x)} onSave={(n) => void doSave(n)}
-          onBack={() => setStep('sheet')} onPreview={() => void doPreview()} />
+          bizChoices={choices} systems={systems} saved={saved} suggestedName={upload.suggestedName} notices={notices}
+          busy={busy} onChange={setRequest} onPickSaved={(m) => apply(m.request, systems)} onPreset={(x) => void doPreset(x)}
+          onSave={(n) => void doSave(n)} onBack={() => setStep('sheet')} onPreview={() => void doPreview()} />
       )}
       {step === 'preview' && upload && preview && (
         <PreviewStep preview={preview} sheets={upload.sheets} multiSheet={multiSheet} labels={labels} busy={busy}

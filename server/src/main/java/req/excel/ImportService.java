@@ -177,26 +177,38 @@ public class ImportService {
     /** What a commit of the request would do; writes nothing. */
     public ImportPreview preview(UserPrincipal u, UUID id, ImportRequest r) {
         Stored s = sessions.get(u, id);
-        return plan(u, s, r).preview();
+        ImportPlanner planner = planner(u, s, r);
+        return planner.plan(read(s, r, planner)).preview();
     }
 
-    /** Plans again and applies the CREATE and UPDATE rows as one batch, in one transaction; the upload is gone after. */
+    /**
+     * Applies the CREATE and UPDATE rows as one batch, in one transaction; the upload is gone after. The file is read,
+     * every cell cleaned and the request planned before the transaction opens; inside it the same rows are planned again
+     * against the list as it is then, and the batch runs. So the list's locks are held for the batch alone.
+     */
     public ImportResult commit(UserPrincipal u, UUID id, ImportRequest r) {
         Stored s = sessions.get(u, id);
-        return sessions.commitOnce(id, () -> tx.execute(status -> {
-            Plan plan = plan(u, s, r);
-            var b = plan.batch();
-            if (b.creates().isEmpty() && b.edits().isEmpty()) {
-                return result(plan.rows(), null);
-            }
-            BatchResult done = items.applySystem(u, s.projectId(), b);
-            return result(merge(plan, done), done.batchId());
-        }));
+        return sessions.commitOnce(id, () -> {
+            ImportPlanner first = planner(u, s, r);
+            SheetReader.Rows rows = read(s, r, first);
+            Plan draft = first.plan(rows);
+            if (nothingToWrite(draft)) return result(draft, draft.rows(), null);
+            return tx.execute(status -> {
+                Plan plan = planner(u, s, r).plan(rows);
+                if (nothingToWrite(plan)) return result(plan, plan.rows(), null);
+                BatchResult done = items.applySystem(u, s.projectId(), plan.batch());
+                return result(plan, merge(plan, done), done.batchId());
+            });
+        });
     }
 
-    private static ImportResult result(List<ImportPreview.Row> rows, UUID batchId) {
+    private static boolean nothingToWrite(Plan plan) {
+        return plan.batch().creates().isEmpty() && plan.batch().edits().isEmpty();
+    }
+
+    private static ImportResult result(Plan plan, List<ImportPreview.Row> rows, UUID batchId) {
         List<ImportPreview.Row> errors = rows.stream().filter(x -> x.action().equals(ImportPlanner.ERROR)).toList();
-        return new ImportResult(ImportPlanner.summary(rows), batchId, errors);
+        return new ImportResult(ImportPlanner.summary(rows, plan.notListed()), batchId, errors);
     }
 
     /**
@@ -225,11 +237,11 @@ public class ImportService {
         return rows;
     }
 
-    private Plan plan(UserPrincipal u, Stored s, ImportRequest r) {
-        ImportPlanner planner = planner(u, s, r);
-        List<SheetReader.Grid> grids = SheetReader.read(s.file(), r.sheet(), r.dataStartRow(), MAX_ROWS);
-        if (r.sheet() >= 0 && grids.isEmpty()) throw badRequest("INVALID_REQUEST", "그 시트가 없습니다: " + (r.sheet() + 1) + "번째");
-        return planner.plan(grids);
+    /** The upload's data rows for the request: at most {@value #MAX_ROWS} of them, the planner's {@code keep} applied. */
+    private static SheetReader.Rows read(Stored s, ImportRequest r, ImportPlanner planner) {
+        SheetReader.Rows rows = SheetReader.read(s.file(), r.sheet(), r.dataStartRow(), MAX_ROWS, planner.keep());
+        if (r.sheet() >= 0 && rows.grids().isEmpty()) throw badRequest("INVALID_REQUEST", "그 시트가 없습니다: " + (r.sheet() + 1) + "번째");
+        return rows;
     }
 
     /** Checks the request (400 on anything wrong with it as a whole) and readies a planner for it. */

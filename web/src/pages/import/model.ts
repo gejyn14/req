@@ -1,5 +1,6 @@
 import type { ResolvedTemplate, SessionUser } from '../../api/types'
 import type { BizItem } from '../../biz/BizContext'
+import type { SystemRef } from '../../lookups'
 import { buildColumns } from '../../grid/columns'
 import type { ItemTypeMeta, Meta } from '../../meta'
 import type { ColumnMap, ImportRequest, PreviewRow, RowAction, SheetInfo } from './api'
@@ -60,6 +61,42 @@ export function bizChoices(user: SessionUser | null | undefined, list: BizItem[]
     default:
       return []
   }
+}
+
+/**
+ * A saved or suggested mapping made fit for this user: a 기본 업무 they may not add to (another user's 업무) or a 기본 현행
+ * 시스템 the project no longer has is dropped, each with a notice. A 업무 or 시스템 named by text becomes its id, so the
+ * selects show it.
+ */
+export function usableDefaults(
+  r: ImportRequest, choices: readonly BizItem[], bizList: readonly BizItem[], systems: readonly SystemRef[],
+): { request: ImportRequest; notices: string[] } {
+  const defaults = { ...r.defaults }
+  const notices: string[] = []
+  const biz = defaults.biz
+  if (biz !== undefined && biz !== null && biz !== '') {
+    const text = String(biz).trim()
+    const is = (b: BizItem) => (typeof biz === 'number' ? b.id === biz : b.code === text || b.name === text)
+    const usable = choices.find(is)
+    if (usable) {
+      defaults.biz = usable.id
+    } else {
+      notices.push(`저장된 매핑의 기본 업무(${bizList.find(is)?.name ?? (typeof biz === 'number' ? `#${biz}` : text)})는 사용할 수 없어 비웠습니다.`)
+      delete defaults.biz
+    }
+  }
+  const system = defaults.system
+  if (system !== undefined && system !== null && system !== '') {
+    const text = String(system).trim()
+    const there = systems.find((s) => (typeof system === 'number' ? s.id === system : s.name === text))
+    if (there) {
+      defaults.system = there.id
+    } else {
+      notices.push(`저장된 매핑의 기본 현행 시스템(${typeof system === 'number' ? `#${system}` : text})은 더 이상 없어 비웠습니다.`)
+      delete defaults.system
+    }
+  }
+  return { request: { ...r, defaults }, notices }
 }
 
 /** What a column can fill. `mark`: one choice of a multi-select, set by a check mark in the cell. */

@@ -17,8 +17,11 @@ interface Props {
   saved: readonly SavedMapping[]
   /** The saved mapping the upload's header row matched, if one did. */
   suggestedName: string | null
+  /** What applying a saved mapping left out (a 기본 업무 the user may not use, a 시스템 gone). */
+  notices: readonly string[]
   busy: boolean
   onChange: (r: ImportRequest) => void
+  onPickSaved: (m: SavedMapping) => void
   onPreset: (preset: PresetName) => void
   onSave: (name: string) => void
   onBack: () => void
@@ -71,7 +74,7 @@ export function MappingStep(p: Props) {
             const m = p.saved.find((x) => x.name === e.target.value)
             if (!m) return
             setName(m.name)
-            onChange(m.request)
+            p.onPickSaved(m)
           }}>
             <option value="">고르세요</option>
             {p.saved.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
@@ -79,6 +82,7 @@ export function MappingStep(p: Props) {
         </label>
       )}
       {p.suggestedName && <p className="meta">머리글이 같은 저장된 매핑 '{p.suggestedName}'을(를) 적용했습니다.</p>}
+      {p.notices.map((n) => <p key={n} className="inotice" role="status">{n}</p>)}
 
       <table className="tbl imapping" aria-label="열 매핑">
         <thead><tr><th>항목</th><th>엑셀 열</th></tr></thead>
@@ -126,6 +130,9 @@ export function MappingStep(p: Props) {
               onChange={(e) => onChange(withDefault(r, 'biz', e.target.value === '' ? '' : Number(e.target.value)))}>
               <option value="">내 업무</option>
               {p.bizChoices.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {typeof r.defaults.biz === 'number' && !p.bizChoices.some((b) => b.id === r.defaults.biz) && (
+                <option value={r.defaults.biz}>사용할 수 없는 업무</option>
+              )}
             </select>
           </label>
         )}
@@ -136,6 +143,9 @@ export function MappingStep(p: Props) {
               onChange={(e) => onChange(withDefault(r, 'system', e.target.value === '' ? '' : Number(e.target.value)))}>
               <option value="">없음</option>
               {p.systems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {typeof r.defaults.system === 'number' && !p.systems.some((s) => s.id === r.defaults.system) && (
+                <option value={r.defaults.system}>없는 시스템</option>
+              )}
             </select>
           </label>
         )}

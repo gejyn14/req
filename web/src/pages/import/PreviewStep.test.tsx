@@ -28,7 +28,7 @@ describe('PreviewStep', () => {
       return this.classList.contains('ipreview') ? 400 : 0
     })
     const all = rows(5000)
-    const preview: ImportPreview = { rows: all, summary: { create: 4994, update: 0, skip: 5, error: 1 } }
+    const preview: ImportPreview = { rows: all, summary: { create: 4994, update: 0, skip: 5, error: 1 }, notListed: 0 }
     const onCommit = vi.fn()
     render(<PreviewStep preview={preview} sheets={sheets} multiSheet={false} labels={new Map([['name', '화면명'],
       ['fields.screen_type', '화면유형']])} busy={false} onBack={() => {}} onCommit={onCommit} />)
@@ -52,9 +52,28 @@ describe('PreviewStep', () => {
   })
 
   it('has nothing to apply when every row is skipped or an error', () => {
-    const preview: ImportPreview = { rows: rows(3).filter((r) => r.action !== 'CREATE'), summary: { create: 0, update: 0, skip: 0, error: 1 } }
+    const preview: ImportPreview = { rows: rows(3).filter((r) => r.action !== 'CREATE'), summary: { create: 0, update: 0, skip: 0, error: 1 },
+      notListed: 0 }
     render(<PreviewStep preview={preview} sheets={sheets} multiSheet={false} labels={new Map()} busy={false} onBack={() => {}}
       onCommit={() => {}} />)
     expect((screen.getByRole('button', { name: '반영' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows the rows a 화면설명 import read past as one line, under 전체 and 건너뜀', () => {
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+      return this.classList.contains('ipreview') ? 400 : 0
+    })
+    const real: PreviewRow = { sheet: 0, rowNum: 7, action: 'UPDATE', code: 'AC0110', changes: { name: ['가', '나'] }, errors: [], note: null }
+    const preview: ImportPreview = { rows: [real], summary: { create: 0, update: 1, skip: 51000, error: 0 }, notListed: 51000 }
+    render(<PreviewStep preview={preview} sheets={sheets} multiSheet={false} labels={new Map()} busy={false} onBack={() => {}}
+      onCommit={() => {}} />)
+    expect(screen.getByText(/목록에 없는 행 51,000개 건너뜀/)).toBeTruthy()
+    expect(screen.getByText('건너뜀 51,000')).toBeTruthy()
+    const table = screen.getByRole('table', { name: '미리보기' })
+    expect([...table.querySelectorAll('tbody tr')].filter((r) => r.textContent)).toHaveLength(1)
+    fireEvent.click(screen.getByRole('radio', { name: /갱신/ }))
+    expect(screen.queryByText(/목록에 없는 행/)).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: /건너뜀/ }))
+    expect(screen.getByText(/목록에 없는 행 51,000개 건너뜀/)).toBeTruthy()
   })
 })

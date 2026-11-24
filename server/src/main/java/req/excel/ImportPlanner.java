@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.springframework.http.HttpStatus;
 import req.common.ApiException;
 import req.excel.SheetReader.Grid;
@@ -91,10 +92,18 @@ final class ImportPlanner {
     record Defaults(Long biz, Long system, String origin) {}
 
     /** The rows as the preview shows them and the batch that does the CREATE and UPDATE rows. */
-    record Plan(List<ImportPreview.Row> rows, Batch batch, Map<Integer, Integer> rowOfCreate, Map<Long, Integer> rowOfItem) {
+    /**
+     * The rows as the preview shows them and the batch that does the CREATE and UPDATE rows; {@code notListed}: the rows
+     * left out while reading ({@link #keep()}), each a SKIP 목록에 없는 항목 counted in the summary but not listed.
+     */
+    record Plan(List<ImportPreview.Row> rows, int notListed, Batch batch, Map<Integer, Integer> rowOfCreate, Map<Long, Integer> rowOfItem) {
 
         ImportPreview preview() {
-            return new ImportPreview(rows, summary(rows));
+            return new ImportPreview(rows, summary(), notListed);
+        }
+
+        ImportPreview.Summary summary() {
+            return ImportPlanner.summary(rows, notListed);
         }
     }
 
@@ -169,7 +178,24 @@ final class ImportPlanner {
 
     // ---- planning
 
-    Plan plan(List<Grid> sheets) {
+    /**
+     * Which rows are data rows, asked while reading so the others are neither kept nor counted against the row limit:
+     * for 화면설명 that only updates, a row whose code column reads as a screen in the list (its sheets are forms, most
+     * rows labels and text). Null: every non-blank row.
+     */
+    Predicate<Object[]> keep() {
+        List<Column> code = columns.get("code");
+        if (!ImportPresets.WINGS_SCREEN_INFO.equals(r.preset()) || r.createMissing() || child || code == null) return null;
+        int col = code.get(0).col();
+        String scope = scope(null);
+        return cells -> {
+            String t = CellText.text(col < cells.length ? cells[col] : null);
+            return t != null && index.containsKey(scope + key(t));
+        };
+    }
+
+    Plan plan(SheetReader.Rows read) {
+        List<Grid> sheets = read.grids();
         List<ImportPreview.Row> rows = new ArrayList<>();
         List<NewItem> creates = new ArrayList<>();
         List<FieldEdit> edits = new ArrayList<>();
@@ -191,7 +217,7 @@ final class ImportPlanner {
                 }
             }
         }
-        return new Plan(rows, new Batch(creates, edits, List.of(), List.of(), List.of()), rowOfCreate, rowOfItem);
+        return new Plan(rows, read.dropped(), new Batch(creates, edits, List.of(), List.of(), List.of()), rowOfCreate, rowOfItem);
     }
 
     private static final class RowPlan {
@@ -221,8 +247,21 @@ final class ImportPlanner {
             if (parent == null) return error(p, g, row, codeText, errors);
         }
 
+        // Looked up before it is checked: a cell that is no code at all (a label with a line break, a long sentence) in a
+        // list that is only updated is just 목록에 없는 항목, not an error; a code is checked only when it would be written.
+        String k = codeText == null ? null : scope(parent == null ? null : parent.id()) + key(codeText);
+        if (k != null && ambiguous.contains(k)) {
+            errors.add(error("code", "AMBIGUOUS_CODE", "같은 코드로 읽히는 항목이 여럿입니다: " + codeText));
+            return error(p, g, row, codeText, errors);
+        }
+        ItemDto found = k == null ? null : index.get(k);
+        if (found == null && !r.createMissing()) return skip(p, g, row, codeText, NOT_LISTED);
+        if (found != null && !r.matchOnCode()) {
+            errors.add(error("code", "DUPLICATE_CODE", "이미 있는 코드입니다: " + found.code()));
+            return error(p, g, row, codeText, errors);
+        }
         String code = null;
-        if (codeText != null) {
+        if (found == null && codeText != null) {
             try {
                 code = (String) FieldCoercer.coerceCore("code", codeText, null);
             } catch (FieldValueException e) {
@@ -230,22 +269,11 @@ final class ImportPlanner {
                 return error(p, g, row, codeText, errors);
             }
         }
-        String k = code == null ? null : scope(parent == null ? null : parent.id()) + key(code);
-        if (k != null && ambiguous.contains(k)) {
-            errors.add(error("code", "AMBIGUOUS_CODE", "같은 코드로 읽히는 항목이 여럿입니다: " + code));
-            return error(p, g, row, code, errors);
-        }
-        ItemDto found = k == null ? null : index.get(k);
-        if (found == null && !r.createMissing()) return skip(p, g, row, code, NOT_LISTED);
-        if (found != null && !r.matchOnCode()) {
-            errors.add(error("code", "DUPLICATE_CODE", "이미 있는 코드입니다: " + found.code()));
-            return error(p, g, row, code, errors);
-        }
         // only rows that would write count: a header row repeated on each sheet is just 목록에 없는 항목
         String before = k == null ? null : seen.putIfAbsent(k, where(g, row));
         if (before != null) {
-            errors.add(error("code", "DUPLICATE_CODE", "같은 코드가 앞의 " + before + "에도 있습니다: " + code));
-            return error(p, g, row, code, errors);
+            errors.add(error("code", "DUPLICATE_CODE", "같은 코드가 앞의 " + before + "에도 있습니다: " + codeText));
+            return error(p, g, row, codeText, errors);
         }
         return found != null ? update(p, g, row, found, errors) : create(p, g, row, code, parent, errors);
     }
@@ -517,10 +545,10 @@ final class ImportPlanner {
         return c instanceof Collection<?> col ? col.stream().map(String::valueOf).toList() : List.of();
     }
 
-    static ImportPreview.Summary summary(List<ImportPreview.Row> rows) {
+    static ImportPreview.Summary summary(List<ImportPreview.Row> rows, int notListed) {
         int c = 0;
         int u = 0;
-        int s = 0;
+        int s = notListed;
         int e = 0;
         for (ImportPreview.Row row : rows) {
             switch (row.action()) {
