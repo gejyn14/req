@@ -23,8 +23,10 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const [type, setType] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Opened by keymap.comment in another item's 하위 항목: 댓글, with a composer for that cell.
-  const opened = (useLocation().state as { comment?: CommentCompose } | null)?.comment
-  const [tab, setTab] = useState<DetailTab>(opened ? 'comments' : 'info')
+  const state = useLocation().state as { comment?: CommentCompose; tab?: DetailTab } | null
+  const opened = state?.comment
+  // Or by a comment hit of the search: its 댓글 tab.
+  const [tab, setTab] = useState<DetailTab>(opened || state?.tab === 'comments' ? 'comments' : 'info')
   const [comment, setComment] = useState(opened)
   useEffect(() => {
     loadMeta().then(setMeta, () => setError('메타 정보를 불러오지 못했습니다.'))

@@ -1314,3 +1314,51 @@ main > .meta {
 .ipreview tr.ia-update .iaction {
   color: var(--ok);
 }
+
+/* The top bar's search box and its result list. */
+.searchbox {
+  position: relative;
+  flex: 0 1 380px;
+  min-width: 200px;
+}
+.searchbox .inp {
+  width: 100%;
+}
+.searchlist {
+  left: 0;
+  width: min(560px, 90vw);
+  top: 100%;
+  margin-top: 2px;
+  max-height: 70vh;
+}
+.searchlist li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.searchlist .shit {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.searchlist .ssnip {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.searchlist li.shead {
+  display: block;
+  cursor: default;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+.searchlist mark {
+  background: var(--warn-weak);
+  color: inherit;
+  font-weight: 700;
+}

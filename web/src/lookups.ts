@@ -1,5 +1,5 @@
 import { api } from './api/http'
-import type { ItemDto, ItemLabel, ListPayload } from './api/types'
+import type { ItemDto, ItemLabel } from './api/types'
 
 /** GET /api/users: every user, inactive ones too, so old 담당자 keep their names. */
 export interface UserRef {
@@ -131,30 +131,10 @@ export function noteItems(projectId: number, byId: ReadonlyMap<number, ItemDto>)
   }
 }
 
-const TARGETS_MS = 60_000
-const targets = new Map<string, { at: number; items: Promise<ItemDto[]> }>()
-
-/**
- * The live items of one type, for picking a link target by code or name (until search exists): loaded over REST once
- * per type and shared, again after a minute so new items show; a failed load is not cached.
- */
-export function loadTargets(projectId: number, type: string): Promise<ItemDto[]> {
-  const k = `${projectId}:${type}`
-  const hit = targets.get(k)
-  if (hit && Date.now() - hit.at < TARGETS_MS) return hit.items
-  const items = api.get<ListPayload>(`/api/projects/${projectId}/items?type=${encodeURIComponent(type)}`).then((p) => p.items)
-  items.catch(() => {
-    if (targets.get(k)?.items === items) targets.delete(k)
-  })
-  targets.set(k, { at: Date.now(), items })
-  return items
-}
-
 /** Forgets what was loaded, so the next call fetches again. */
 export function resetLookups(): void {
   users = null
   systems.clear()
   labels.clear()
   labelLoads.clear()
-  targets.clear()
 }

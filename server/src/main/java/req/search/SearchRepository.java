@@ -1,0 +1,93 @@
+package req.search;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import req.link.ItemRef;
+import req.meta.ItemType;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** The two searches. {@code like} parameters are already escaped patterns; {@code q} is the trimmed, lower-cased text. */
+@Repository
+class SearchRepository {
+
+    /** A live item: not deleted, and for a child neither is its parent. */
+    private static final String LIVE = "i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)";
+
+    record ItemRow(ItemRef item, String parentCode, String name, String fieldsJson, String searchText) {}
+
+    record CommentRow(long id, long threadId, ItemRef item, String parentCode, String body) {}
+
+    private final JdbcClient jdbc;
+    private final JsonMapper json;
+
+    SearchRepository(JdbcClient jdbc, JsonMapper json) {
+        this.jdbc = jdbc;
+        this.json = json;
+    }
+
+    private static String typeFilter(Set<ItemType> types) {
+        if (types.isEmpty()) return "";
+        // enum names only: nothing user-typed reaches the SQL text
+        return " and i.item_type in (" + types.stream().map(t -> "'" + t.name() + "'").sorted().collect(Collectors.joining(",")) + ")";
+    }
+
+    /** Parameters in order: project, like pattern, exact code, code prefix pattern, q (for similarity). */
+    static String itemSql(Set<ItemType> types, int limit) {
+        return """
+                select i.id, i.item_type, i.code, i.name, i.origin, i.status, i.biz_id, p.code as parent_code, i.fields::text as fields, i.search_text
+                from item i left join item p on p.id = i.parent_id
+                where i.project_id = ? and i.search_text ilike ? escape '\\' and\s""" + LIVE + typeFilter(types) + """
+                 order by (lower(i.code) = ?) desc, (lower(i.code) like ? escape '\\') desc, similarity(i.search_text, ?) desc, i.code
+                limit\s""" + limit;
+    }
+
+    List<ItemRow> items(long projectId, String like, String q, String prefixLike, Set<ItemType> types, int limit) {
+        return jdbc.sql(itemSql(types, limit)).param(projectId).param(like).param(q).param(prefixLike).param(q)
+                .query((rs, n) -> new ItemRow(ref(rs), rs.getString("parent_code"), rs.getString("name"), rs.getString("fields"),
+                        rs.getString("search_text")))
+                .list();
+    }
+
+    List<CommentRow> comments(long projectId, String like, Set<ItemType> types, int limit) {
+        return jdbc.sql("""
+                select c.id as comment_id, c.thread_id, c.body, i.id, i.item_type, i.code, i.name, i.origin, i.status, i.biz_id, p.code as parent_code
+                from comment c join comment_thread t on t.id = c.thread_id
+                join item i on i.id = t.item_id left join item p on p.id = i.parent_id
+                where t.project_id = ? and c.deleted_at is null and c.body ilike ? escape '\\' and\s""" + LIVE + typeFilter(types) + """
+                 order by c.id desc limit\s""" + limit)
+                .param(projectId).param(like)
+                .query((rs, n) -> new CommentRow(rs.getLong("comment_id"), rs.getLong("thread_id"), ref(rs), rs.getString("parent_code"),
+                        rs.getString("body")))
+                .list();
+    }
+
+    private static ItemRef ref(ResultSet rs) throws SQLException {
+        long biz = rs.getLong("biz_id");
+        return new ItemRef(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),
+                rs.getString("origin"), rs.getString("status"), rs.wasNull() ? null : biz);
+    }
+
+    /** The text values of an item's fields, in stored order (strings, and the strings of lists). */
+    List<String> fieldTexts(String fieldsJson) {
+        List<String> out = new ArrayList<>();
+        JsonNode root = json.readTree(fieldsJson);
+        for (Map.Entry<String, JsonNode> e : root.properties()) {
+            JsonNode v = e.getValue();
+            if (v.isString()) out.add(v.asString());
+            else if (v.isArray()) for (Iterator<JsonNode> it = v.iterator(); it.hasNext();) {
+                JsonNode x = it.next();
+                if (x.isString()) out.add(x.asString());
+            }
+        }
+        return out;
+    }
+}

@@ -1,0 +1,72 @@
+package req.search;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import org.springframework.stereotype.Service;
+import req.meta.ItemType;
+
+/**
+ * Substring search over live items (code, name and text fields, through {@code item.search_text}) and live comments.
+ * Everyone who is signed in may search (spec 6.13). Three or more characters use the pg_trgm GIN indexes; one or two
+ * characters cannot, and scan the live items.
+ */
+@Service
+public class SearchService {
+
+    public static final int DEFAULT_LIMIT = 50;
+    public static final int MAX_LIMIT = 200;
+
+    private final SearchRepository repo;
+
+    SearchService(SearchRepository repo) {
+        this.repo = repo;
+    }
+
+    public SearchResult search(long projectId, String q, Set<ItemType> types, int limit) {
+        return search(projectId, q, types, limit, true);
+    }
+
+    /** {@code withComments=false} skips the comment search (the link picker only wants items). */
+    public SearchResult search(long projectId, String q, Set<ItemType> types, int limit, boolean withComments) {
+        String text = q == null ? "" : q.strip().toLowerCase(Locale.ROOT);
+        if (text.isEmpty()) return SearchResult.EMPTY;
+        int n = limit <= 0 ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
+        Set<ItemType> only = types == null ? Set.of() : types;
+        String escaped = escape(text);
+        String like = "%" + escaped + "%";
+
+        List<ItemHit> items = new ArrayList<>();
+        for (SearchRepository.ItemRow r : repo.items(projectId, like, text, escaped + "%", only, n)) {
+            items.add(new ItemHit(r.item(), r.parentCode(), itemSnippet(r, text)));
+        }
+        List<CommentHit> comments = new ArrayList<>();
+        if (withComments) {
+            for (SearchRepository.CommentRow r : repo.comments(projectId, like, only, n)) {
+                int at = Snippets.indexOf(r.body(), text);
+                comments.add(new CommentHit(r.id(), r.threadId(), r.item(), r.parentCode(),
+                        Snippets.aroundKeepingMentions(r.body(), at, text.length())));
+            }
+        }
+        return new SearchResult(items, comments);
+    }
+
+    /** Backslash, percent and underscore stand for themselves. */
+    static String escape(String s) {
+        return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    /** The first of code, name and the text fields that holds the query; the whole search text when only the join of fields does. */
+    private String itemSnippet(SearchRepository.ItemRow r, String q) {
+        List<String> candidates = new ArrayList<>();
+        candidates.add(r.item().code());
+        candidates.add(r.name());
+        candidates.addAll(repo.fieldTexts(r.fieldsJson()));
+        for (String c : candidates) {
+            int at = Snippets.indexOf(c, q);
+            if (at >= 0) return Snippets.around(c, at, q.length());
+        }
+        return Snippets.around(r.searchText(), Snippets.indexOf(r.searchText(), q), q.length());
+    }
+}

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from './api/http'
 import type { ItemDto } from './api/types'
-import { loadLabels, loadSystems, loadTargets, loadUsers, noteItems, resetLookups } from './lookups'
+import { loadLabels, loadSystems, loadUsers, noteItems, resetLookups } from './lookups'
 
 describe('lookups', () => {
   afterEach(() => {
@@ -86,14 +86,5 @@ describe('lookups', () => {
     expect(get).toHaveBeenCalledTimes(1)
     await loadLabels(4, [9]) // only labels already asked for are kept, not every item of the list
     expect(get).toHaveBeenCalledTimes(2)
-  })
-
-  it('link targets: one type\'s list is loaded once and shared', async () => {
-    const get = vi.spyOn(api, 'get').mockResolvedValue({ items: [{ id: 1, code: 'P1' }], links: [], templateVersion: 1 })
-    const [a, b] = await Promise.all([loadTargets(1, 'PROGRAM'), loadTargets(1, 'PROGRAM')])
-    expect(a).toBe(b)
-    expect(a[0].code).toBe('P1')
-    await loadTargets(1, 'TABLE')
-    expect(get.mock.calls.map((c) => c[0])).toEqual(['/api/projects/1/items?type=PROGRAM', '/api/projects/1/items?type=TABLE'])
   })
 })

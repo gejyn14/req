@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 public class Mentions {
 
     /** The display text may hold anything but brackets and line breaks; ids are at most 18 digits (a long). */
-    static final Pattern TOKEN = Pattern.compile("@\\[([^\\[\\]\\r\\n]*)]\\(user:(\\d{1,18})\\)");
+    public static final Pattern TOKEN = Pattern.compile("@\\[([^\\[\\]\\r\\n]*)]\\(user:(\\d{1,18})\\)");
 
     private final JdbcClient jdbc;
 

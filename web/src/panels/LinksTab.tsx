@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { ItemDto, ItemRef, LinkView } from '../api/types'
-import { loadTargets } from '../lookups'
+import { HitLabel } from '../search/hits'
+import { useSearch } from '../search/useSearch'
 import type { Meta } from '../meta'
 import { attrEditors, CARDINALITIES, CRUD, itemLinks, linkOptions, withAttr, withCrud, type ItemLink, type LinkOption } from './linkOptions'
 import { TraceTree } from './TraceTree'
 import { useTrace, type TrailStep } from './useTrace'
 
-const MAX_OPTIONS = 30
+/** The picker asks the search for this many, then drops the item itself and what it already has. */
+const PICK_LIMIT = 50
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
 
 export interface LinksTabProps {
@@ -45,7 +47,7 @@ function LinkEditor({ item, meta, projectId, mine }: { item: ItemDto; meta: Meta
   const option = options.find((o) => o.key === key) ?? options[0]
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [target, setTarget] = useState<ItemDto | null>(null)
+  const [target, setTarget] = useState<ItemRef | null>(null)
   const [query, setQuery] = useState('')
 
   const add = async () => {
@@ -165,8 +167,8 @@ function takenBy(meta: Meta, mine: ItemLink[], option: LinkOption): Set<number> 
 }
 
 /**
- * The other end, found by code or name among the live items of its type (loaded once per type and shared, until the
- * search of Task 16); not the item itself, nor one it already has this link with.
+ * The other end, found by code or name among the live items of its type through the search (debounced, at most
+ * PICK_LIMIT hits); not the item itself, nor one it already has this link with.
  */
 function TargetPicker({ projectId, option, item, taken, query, onQuery, onPick }: {
   projectId: number
@@ -176,32 +178,23 @@ function TargetPicker({ projectId, option, item, taken, query, onQuery, onPick }
   taken: ReadonlySet<number>
   query: string
   onQuery: (q: string) => void
-  onPick: (it: ItemDto) => void
+  onPick: (it: ItemRef) => void
 }) {
-  const [items, setItems] = useState<ItemDto[] | null>(null)
-  const [failed, setFailed] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [hi, setHi] = useState(0)
-  useEffect(() => {
-    let live = true
-    loadTargets(projectId, option.otherType).then((list) => live && setItems(list), (e) => live && setFailed(errorText(e)))
-    return () => {
-      live = false
-    }
-  }, [projectId, option.otherType])
-  const q = query.trim().toLowerCase()
-  const matches = !q || !items ? [] : items.filter((it) => it.id !== item.id && !taken.has(it.id)
-    && (it.code.toLowerCase().includes(q) || (it.name ?? '').toLowerCase().includes(q))).slice(0, MAX_OPTIONS)
+  const { result, pending, error } = useSearch(projectId, query, { types: [option.otherType], limit: PICK_LIMIT, comments: false, enabled: open })
+  const q = query.trim()
+  const matches = !q || !result ? [] : result.items.filter((h) => h.item.id !== item.id && !taken.has(h.item.id))
   const listId = `targets-${option.key}`
-  const pick = (it: ItemDto | undefined) => {
-    if (!it) return
-    onPick(it)
+  const pick = (h: (typeof matches)[number] | undefined) => {
+    if (!h || pending) return
+    onPick(h.item)
     setOpen(false)
   }
   return (
     <div className="picker">
       <input className="inp" role="combobox" aria-label="연결할 항목" aria-expanded={open && matches.length > 0} aria-controls={listId}
-        aria-autocomplete="list" placeholder={items ? '코드나 이름' : '불러오는 중…'} value={query}
+        aria-autocomplete="list" placeholder="코드나 이름" value={query}
         onChange={(e) => {
           onQuery(e.target.value)
           setOpen(true)
@@ -223,14 +216,14 @@ function TargetPicker({ projectId, option, item, taken, query, onQuery, onPick }
             setOpen(false)
           }
         }} />
-      {failed && <span className="ierr" role="alert">{failed}</span>}
+      {error && <span className="ierr" role="alert">{error}</span>}
       {open && q && (
         <ul id={listId} className="gchoices pickerlist" role="listbox" aria-label="찾은 항목" onMouseDown={(e) => e.preventDefault()}>
-          {matches.length === 0 && <li className="empty">{items ? '일치하는 항목이 없습니다' : '불러오는 중…'}</li>}
-          {matches.map((it, i) => (
-            <li key={it.id} role="option" aria-selected={i === hi} className={i === hi ? 'hi' : undefined} onMouseEnter={() => setHi(i)}
-              onClick={() => pick(it)}>
-              <span className="tcode">{it.code}</span> {it.name}
+          {matches.length === 0 && <li className="empty">{pending || !result ? '검색 중…' : '일치하는 항목이 없습니다'}</li>}
+          {matches.map((h, i) => (
+            <li key={h.item.id} role="option" aria-selected={i === hi} className={i === hi ? 'hi' : undefined} onMouseEnter={() => setHi(i)}
+              onClick={() => pick(h)}>
+              <HitLabel hit={h} q="" />
             </li>
           ))}
         </ul>

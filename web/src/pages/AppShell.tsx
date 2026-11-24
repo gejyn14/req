@@ -3,6 +3,7 @@ import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../auth/AuthContext'
 import { BizProvider, useBiz } from '../biz/BizContext'
 import { loadMeta, type ItemKind, type Meta } from '../meta'
+import { SearchBox } from '../search/SearchBox'
 import { SyncProvider } from '../sync/SyncContext'
 
 /** Top bar (brand, project, 업무 filter, user menu) and the left list menu around every signed-in page. */
@@ -80,6 +81,7 @@ function Shell() {
             {bizList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         </div>
+        <SearchBox projectId={project?.id} />
         <div className="grow" />
         <div className="usermenu">
           <span className="who">{user.displayName}</span>

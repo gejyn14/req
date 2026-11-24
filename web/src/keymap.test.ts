@@ -69,6 +69,14 @@ describe('keymap', () => {
     expect(matches(kd({ key: 'Enter', shiftKey: true }), keymap.findPrevious)).toBe(true)
   })
 
+  it('search is Mod+K, and Shift+Enter in its box shows the hit\'s 연결', () => {
+    setPlatform('Win32')
+    expect(matches(kd({ key: 'k', ctrlKey: true }), keymap.search)).toBe(true)
+    expect(matches(kd({ key: 'k' }), keymap.search)).toBe(false)
+    expect(matches(kd({ key: 'Enter', shiftKey: true }), keymap.searchTrace)).toBe(true)
+    expect(matches(kd({ key: 'Enter' }), keymap.searchTrace)).toBe(false)
+  })
+
   it('clearCells is Delete or Backspace with no modifier', () => {
     setPlatform('Win32')
     expect(matches(kd({ key: 'Delete' }), keymap.clearCells)).toBe(true)

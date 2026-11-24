@@ -3,7 +3,7 @@ export type KeyAction =
   | 'copy' | 'paste' | 'selectAll'
   | 'openDetail' | 'openDetailWindow'
   | 'insertRow' | 'deleteRow'
-  | 'search' | 'comment' | 'commentSubmit' | 'commentCancel' | 'editCell' | 'clearCells'
+  | 'search' | 'searchTrace' | 'comment' | 'commentSubmit' | 'commentCancel' | 'editCell' | 'clearCells'
   | 'find' | 'replace' | 'findNext' | 'findPrevious' | 'columnMenu'
   | 'closePanel' | 'closeViewer'
 
@@ -19,7 +19,10 @@ export const keymap: Record<KeyAction, string | string[]> = {
   openDetailWindow: 'Mod+Shift+Enter',
   insertRow: 'Mod+Shift+=',
   deleteRow: 'Mod+-',
+  /** Focuses the search box of the top bar. */
   search: 'Mod+K',
+  /** In the search box: 연결 보기 of the highlighted hit (Enter alone opens it). */
+  searchTrace: 'Shift+Enter',
   /** A comment thread on the active cell (on the row from the row number), in the detail drawer's 댓글 tab. */
   comment: 'Shift+F2',
   /** In a comment composer: send, and close it (Enter alone is a line break; @-picker keys come first). */
