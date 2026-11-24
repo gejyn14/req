@@ -8,6 +8,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import req.auth.Role;
 import req.auth.UserRepository;
+import req.project.ProjectRepository;
+import req.project.ProjectService;
 
 /**
  * Sample data for the dev and e2e profiles; safe to run on every start. Users have the password
@@ -22,10 +24,15 @@ public class DevSeed implements ApplicationRunner {
 
     private final UserRepository users;
     private final PasswordEncoder encoder;
+    private final ProjectRepository projects;
+    private final ProjectService projectService;
 
-    public DevSeed(UserRepository users, PasswordEncoder encoder) {
+    public DevSeed(UserRepository users, PasswordEncoder encoder, ProjectRepository projects,
+            ProjectService projectService) {
         this.users = users;
         this.encoder = encoder;
+        this.projects = projects;
+        this.projectService = projectService;
     }
 
     @Override
@@ -36,6 +43,34 @@ public class DevSeed implements ApplicationRunner {
         seedUser("dev1", "박개발", "증거금개발팀", Role.DEV);
         seedUser("biz1", "최현업", "증거금운영팀", Role.BUSINESS);
         seedUser("viewer1", "정조회", "품질관리팀", Role.VIEWER);
+        seedProject();
+    }
+
+    private void seedProject() {
+        long project = projects.projects().getFirst().id();
+        seedBiz(project, "AC", "회계");
+        seedBiz(project, "FM", "자금");
+        seedBiz(project, "MG", "증거금");
+        if (projects.systems(project).stream().noneMatch(s -> s.name().equals("WINGS+"))) {
+            projectService.createSystem(project, "WINGS+");
+        }
+        assign("ba1", project, "MG");
+        assign("ba2", project, "AC");
+        assign("dev1", project, "MG");
+    }
+
+    private void seedBiz(long project, String code, String name) {
+        if (projects.biz(project).stream().noneMatch(b -> b.code().equals(code))) {
+            projectService.createBiz(project, code, name);
+        }
+    }
+
+    /** Adds the 업무 to the user's assignments, keeping the ones already there. */
+    private void assign(String login, long project, String bizCode) {
+        long userId = users.findByLogin(login).orElseThrow().id();
+        long bizId = projects.biz(project).stream().filter(b -> b.code().equals(bizCode)).findFirst().orElseThrow().id();
+        var ids = new java.util.HashSet<>(users.bizIds(userId));
+        if (ids.add(bizId)) projectService.assignBiz(userId, ids);
     }
 
     private void seedUser(String login, String name, String department, Role role) {

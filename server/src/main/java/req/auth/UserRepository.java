@@ -58,6 +58,11 @@ public class UserRepository {
                 .query(String.class).list().stream().collect(Collectors.toSet());
     }
 
+    /** The 업무 ids assigned to the user. */
+    public Set<Long> bizIds(long userId) {
+        return Set.copyOf(jdbc.sql("select biz_id from user_biz where user_id = ?").param(userId).query(Long.class).list());
+    }
+
     public boolean noUsers() {
         return jdbc.sql("select count(*) from app_user").query(Long.class).single() == 0;
     }

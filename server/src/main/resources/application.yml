@@ -28,6 +28,10 @@ management:
         include: health
 
 req:
+  bootstrap:
+    project:
+      code: SWJ
+      name: 신원장
   security:
     lockout:
       max-failures: 5

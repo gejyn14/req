@@ -1,0 +1,106 @@
+package req.project;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/** SQL for project, biz, current_system and user_biz. */
+@Repository
+public class ProjectRepository {
+
+    private final JdbcClient jdbc;
+
+    public ProjectRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public boolean noProjects() {
+        return jdbc.sql("select count(*) from project").query(Long.class).single() == 0;
+    }
+
+    public boolean exists(long projectId) {
+        return jdbc.sql("select count(*) from project where id = ?").param(projectId).query(Long.class).single() > 0;
+    }
+
+    public long insertProject(String code, String name) {
+        return jdbc.sql("insert into project (code, name) values (?, ?) returning id").param(code).param(name)
+                .query(Long.class).single();
+    }
+
+    public List<ProjectView> projects() {
+        return jdbc.sql("select id, code, name from project order by id")
+                .query((rs, n) -> new ProjectView(rs.getLong(1), rs.getString(2), rs.getString(3))).list();
+    }
+
+    private static BizView bizRow(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
+        return new BizView(rs.getLong("id"), rs.getLong("project_id"), rs.getString("code"), rs.getString("name"),
+                rs.getBoolean("active"), rs.getString("sort_key"));
+    }
+
+    public List<BizView> biz(long projectId) {
+        return jdbc.sql("select id, project_id, code, name, active, sort_key from biz where project_id = ? order by sort_key, id")
+                .param(projectId).query(ProjectRepository::bizRow).list();
+    }
+
+    public Optional<BizView> bizById(long projectId, long id) {
+        return jdbc.sql("select id, project_id, code, name, active, sort_key from biz where project_id = ? and id = ?")
+                .param(projectId).param(id).query(ProjectRepository::bizRow).optional();
+    }
+
+    /** sort_key is the zero-padded insertion count until fractional keys arrive. */
+    public long insertBiz(long projectId, String code, String name) {
+        return jdbc.sql("""
+                insert into biz (project_id, code, name, sort_key)
+                values (?, ?, ?, lpad(((select count(*) from biz where project_id = ?) + 1)::text, 8, '0'))
+                returning id""").param(projectId).param(code).param(name).param(projectId).query(Long.class).single();
+    }
+
+    public void updateBiz(long id, String name, boolean active) {
+        jdbc.sql("update biz set name = ?, active = ? where id = ?").param(name).param(active).param(id).update();
+    }
+
+    private static SystemView systemRow(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
+        return new SystemView(rs.getLong("id"), rs.getLong("project_id"), rs.getString("name"), rs.getString("sort_key"));
+    }
+
+    public List<SystemView> systems(long projectId) {
+        return jdbc.sql("select id, project_id, name, sort_key from current_system where project_id = ? order by sort_key, id")
+                .param(projectId).query(ProjectRepository::systemRow).list();
+    }
+
+    public Optional<SystemView> systemById(long projectId, long id) {
+        return jdbc.sql("select id, project_id, name, sort_key from current_system where project_id = ? and id = ?")
+                .param(projectId).param(id).query(ProjectRepository::systemRow).optional();
+    }
+
+    public long insertSystem(long projectId, String name) {
+        return jdbc.sql("""
+                insert into current_system (project_id, name, sort_key)
+                values (?, ?, lpad(((select count(*) from current_system where project_id = ?) + 1)::text, 8, '0'))
+                returning id""").param(projectId).param(name).param(projectId).query(Long.class).single();
+    }
+
+    public void renameSystem(long id, String name) {
+        jdbc.sql("update current_system set name = ? where id = ?").param(name).param(id).update();
+    }
+
+    /** How many of the ids exist as 업무. */
+    public int countBiz(Set<Long> ids) {
+        if (ids.isEmpty()) return 0;
+        return jdbc.sql("select count(*) from biz where id = any (?)").param(ids.toArray(Long[]::new))
+                .query(Integer.class).single();
+    }
+
+    public void replaceUserBiz(long userId, Set<Long> bizIds) {
+        jdbc.sql("delete from user_biz where user_id = ?").param(userId).update();
+        if (bizIds.isEmpty()) return;
+        jdbc.sql("insert into user_biz (user_id, biz_id) select ?, unnest(?::bigint[])").param(userId)
+                .param(bizIds.toArray(Long[]::new)).update();
+    }
+
+    public boolean userExists(long userId) {
+        return jdbc.sql("select count(*) from app_user where id = ?").param(userId).query(Long.class).single() > 0;
+    }
+}

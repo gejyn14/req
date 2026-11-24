@@ -1,0 +1,90 @@
+package req.meta;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/** Typed relations between items, with the item-type pairs each one may join. */
+public enum LinkType {
+    GOAL_REQ(pairs(ItemType.GOAL, ItemType.BIZ_REQ), "현업 요구사항", "원장 목표", false, 1),
+    REFINES(pairs(ItemType.BIZ_REQ, ItemType.BA_REQ), "BA 요구사항", "현업 요구사항", false, null),
+    REQ_ITEM(reqItemPairs(), "반영 항목", "관련 요구사항", false, null),
+    USES(usesPairs(), "사용", "사용처", false, null, "crud"),
+    MAPS(pairs(ItemType.ENTITY, ItemType.TABLE), "물리 테이블", "논리 엔터티", false, null),
+    TESTS(testsPairs(), "단위테스트", "테스트 대상", false, null),
+    ERD_REL(List.of(new Pair(ItemType.ENTITY, ItemType.ENTITY), new Pair(ItemType.TABLE, ItemType.TABLE)),
+            "관계", "관계", true, null, "cardinality", "label");
+
+    public record Pair(ItemType from, ItemType to) {}
+
+    private final List<Pair> allowedPairs;
+    private final String forwardLabel;
+    private final String reverseLabel;
+    private final boolean lateral;
+    private final Integer maxIncomingPerTarget;
+    private final Set<String> attrKeys;
+
+    LinkType(List<Pair> allowedPairs, String forwardLabel, String reverseLabel, boolean lateral,
+            Integer maxIncomingPerTarget, String... attrKeys) {
+        this.allowedPairs = allowedPairs;
+        this.forwardLabel = forwardLabel;
+        this.reverseLabel = reverseLabel;
+        this.lateral = lateral;
+        this.maxIncomingPerTarget = maxIncomingPerTarget;
+        this.attrKeys = Set.of(attrKeys);
+    }
+
+    private static List<Pair> pairs(ItemType from, ItemType to) {
+        return List.of(new Pair(from, to));
+    }
+
+    private static List<Pair> reqItemPairs() {
+        var out = new ArrayList<Pair>();
+        for (ItemType t : ItemType.values()) {
+            if (t.kind() == ItemType.Kind.DELIVERABLE || t.kind() == ItemType.Kind.CHILD) out.add(new Pair(ItemType.BA_REQ, t));
+        }
+        return List.copyOf(out);
+    }
+
+    private static List<Pair> usesPairs() {
+        return List.of(new Pair(ItemType.SCREEN, ItemType.PROGRAM), new Pair(ItemType.PROGRAM, ItemType.PROGRAM),
+                new Pair(ItemType.PROGRAM, ItemType.TABLE), new Pair(ItemType.PROGRAM, ItemType.INTERFACE));
+    }
+
+    private static List<Pair> testsPairs() {
+        var out = new ArrayList<Pair>();
+        for (ItemType t : ItemType.values()) {
+            if (t.kind() == ItemType.Kind.DELIVERABLE && t != ItemType.UNIT_TEST) out.add(new Pair(t, ItemType.UNIT_TEST));
+        }
+        return List.copyOf(out);
+    }
+
+    public List<Pair> allowedPairs() {
+        return allowedPairs;
+    }
+
+    public String forwardLabel() {
+        return forwardLabel;
+    }
+
+    public String reverseLabel() {
+        return reverseLabel;
+    }
+
+    public boolean lateral() {
+        return lateral;
+    }
+
+    /** Null means unlimited. */
+    public Integer maxIncomingPerTarget() {
+        return maxIncomingPerTarget;
+    }
+
+    public Set<String> attrKeys() {
+        return attrKeys;
+    }
+
+    public boolean allows(ItemType from, ItemType to) {
+        return allowedPairs.contains(new Pair(from, to));
+    }
+}

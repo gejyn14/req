@@ -3,6 +3,7 @@ import { AuthProvider } from './auth/AuthContext'
 import { AppShell } from './pages/AppShell'
 import { LoginPage } from './pages/LoginPage'
 import { PasswordPage } from './pages/PasswordPage'
+import { ProjectPage } from './pages/admin/ProjectPage'
 import { UsersPage } from './pages/admin/UsersPage'
 
 function Home() {
@@ -17,6 +18,7 @@ export function App() {
         <Route element={<AppShell />}>
           <Route index element={<Home />} />
           <Route path="/password" element={<PasswordPage />} />
+          <Route path="/admin/project" element={<ProjectPage />} />
           <Route path="/admin/users" element={<UsersPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

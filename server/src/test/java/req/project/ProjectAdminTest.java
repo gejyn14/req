@@ -1,0 +1,147 @@
+package req.project;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import req.auth.Role;
+import req.support.IntegrationTest;
+import req.support.TestResponse;
+import req.support.TestSession;
+import tools.jackson.databind.JsonNode;
+
+class ProjectAdminTest extends IntegrationTest {
+
+    private long bootstrapId(TestSession s) {
+        for (JsonNode p : s.get("/api/projects").json()) if (p.path("code").asString().equals("SWJ")) return p.path("id").asLong();
+        throw new AssertionError("no SWJ");
+    }
+
+    @Test
+    void bootstrapProjectExists() {
+        TestResponse r = user(Role.VIEWER).get("/api/projects");
+        assertThat(r.status()).isEqualTo(200);
+        boolean found = false;
+        for (JsonNode p : r.json()) if (p.path("code").asString().equals("SWJ") && p.path("name").asString().equals("신원장")) found = true;
+        assertThat(found).isTrue();
+    }
+
+    @Test
+    void adminCreatesBizAndAssignsUser() {
+        TestSession admin = admin();
+        long p = bootstrapId(admin);
+        String code = "B" + uniqueLogin().substring(1, 8);
+        TestResponse created = admin.post("/api/admin/projects/" + p + "/biz", Map.of("code", code, "name", "테스트업무"));
+        assertThat(created.status()).isEqualTo(200);
+        long bizId = created.json().path("id").asLong();
+
+        String login = uniqueLogin();
+        TestSession u = loginFresh(login, Role.BA);
+        assertThat(u.get("/api/auth/me").json().path("bizIds")).isEmpty();
+        long userId = jdbc.sql("select id from app_user where login = ?").param(login).query(Long.class).single();
+
+        assertThat(putBiz(admin, userId, List.of(bizId)).status()).isEqualTo(200);
+        JsonNode ids = u.get("/api/auth/me").json().path("bizIds");
+        assertThat(ids).hasSize(1);
+        assertThat(ids.get(0).asLong()).isEqualTo(bizId);
+        assertThat(admin.get("/api/admin/projects/" + p + "/biz").json().toString()).contains(code);
+    }
+
+    private TestResponse putBiz(TestSession admin, long userId, List<Long> ids) {
+        return admin.put("/api/admin/users/" + userId + "/biz", Map.of("bizIds", ids));
+    }
+
+    @Test
+    void duplicateBizCodeIsRejected() {
+        TestSession admin = admin();
+        long p = bootstrapId(admin);
+        String code = "D" + uniqueLogin().substring(1, 8);
+        assertThat(admin.post("/api/admin/projects/" + p + "/biz", Map.of("code", code, "name", "a")).status()).isEqualTo(200);
+        TestResponse dup = admin.post("/api/admin/projects/" + p + "/biz", Map.of("code", code, "name", "b"));
+        assertThat(dup.status()).isEqualTo(409);
+        assertThat(dup.json().path("code").asString()).isEqualTo("DUPLICATE_CODE");
+    }
+
+    @Test
+    void bizCanBeRenamedAndDeactivated() {
+        TestSession admin = admin();
+        long p = bootstrapId(admin);
+        String code = "R" + uniqueLogin().substring(1, 8);
+        long id = admin.post("/api/admin/projects/" + p + "/biz", Map.of("code", code, "name", "a")).json().path("id").asLong();
+        TestResponse r = admin.patch("/api/admin/projects/" + p + "/biz/" + id, Map.of("name", "새이름", "active", false));
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.json().path("name").asString()).isEqualTo("새이름");
+        assertThat(r.json().path("active").asBoolean()).isFalse();
+    }
+
+    @Test
+    void everyUserSeesOnlyActiveBiz() {
+        TestSession admin = admin();
+        long p = bootstrapId(admin);
+        String code = "A" + uniqueLogin().substring(1, 8);
+        long id = admin.post("/api/admin/projects/" + p + "/biz", Map.of("code", code, "name", "a")).json().path("id").asLong();
+        TestSession viewer = user(Role.VIEWER);
+        assertThat(viewer.get("/api/projects/" + p + "/biz").json().toString()).contains(code);
+        admin.patch("/api/admin/projects/" + p + "/biz/" + id, Map.of("active", false));
+        assertThat(viewer.get("/api/projects/" + p + "/biz").json().toString()).doesNotContain(code);
+    }
+
+    @Test
+    void systemsCanBeCreatedAndListed() {
+        TestSession admin = admin();
+        long p = bootstrapId(admin);
+        String name = "SYS" + uniqueLogin().substring(1, 8);
+        assertThat(admin.post("/api/admin/projects/" + p + "/systems", Map.of("name", name)).status()).isEqualTo(200);
+        assertThat(admin.get("/api/admin/projects/" + p + "/systems").json().toString()).contains(name);
+        assertThat(admin.post("/api/admin/projects/" + p + "/systems", Map.of("name", name)).status()).isEqualTo(409);
+    }
+
+    @Test
+    void nonAdminCannotCreateBiz() {
+        TestSession ba = user(Role.BA);
+        long p = bootstrapId(ba);
+        assertThat(ba.post("/api/admin/projects/" + p + "/biz", Map.of("code", "X1", "name", "x")).status()).isEqualTo(403);
+    }
+
+    @Test
+    void userHelperAssignsBizCodes() {
+        TestSession u = user(Role.BA, "ZZ" + uniqueLogin().substring(1, 5));
+        assertThat(u.get("/api/auth/me").json().path("bizIds")).hasSize(1);
+    }
+
+    @Test
+    void adminCreatesProjectAndDuplicateCodeConflicts() {
+        TestSession admin = admin();
+        String code = "P" + uniqueLogin().substring(1, 8);
+        TestResponse r = admin.post("/api/admin/projects", Map.of("code", code, "name", "새 프로젝트"));
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(admin.post("/api/admin/projects", Map.of("code", code, "name", "x")).status()).isEqualTo(409);
+    }
+
+    @Test
+    void metaListsThirteenItemTypesWithLabels() {
+        TestResponse r = user(Role.VIEWER).get("/api/meta");
+        assertThat(r.status()).isEqualTo(200);
+        JsonNode types = r.json().path("itemTypes");
+        assertThat(types).hasSize(13);
+        boolean screen = false, io = false;
+        for (JsonNode t : types) {
+            if (t.path("code").asString().equals("SCREEN") && t.path("label").asString().equals("화면") && t.path("parent").isNull()) screen = true;
+            if (t.path("code").asString().equals("SCREEN_IO") && t.path("parent").asString().equals("SCREEN")) io = true;
+        }
+        assertThat(screen).isTrue();
+        assertThat(io).isTrue();
+        assertThat(r.json().path("linkTypes")).hasSize(7);
+        assertThat(r.json().path("roles")).hasSize(5);
+        assertThat(r.json().path("fieldTypes")).hasSize(9);
+        assertThat(r.json().path("build").asString()).isNotEmpty();
+    }
+
+    @Test
+    void malformedPathVariableIsBadRequest() {
+        TestResponse r = admin().patch("/api/admin/users/abc", Map.of("active", true));
+        assertThat(r.status()).isEqualTo(400);
+        assertThat(r.json().path("code").asString()).isEqualTo("INVALID_REQUEST");
+    }
+}

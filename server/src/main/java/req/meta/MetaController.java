@@ -1,0 +1,56 @@
+package req.meta;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+import req.auth.Role;
+import req.config.WebConfig.BuildId;
+
+/** The vocabulary the SPA needs: item types, link types, roles, field types and the build id. */
+@RestController
+public class MetaController {
+
+    private final BuildId buildId;
+
+    public MetaController(BuildId buildId) {
+        this.buildId = buildId;
+    }
+
+    @GetMapping("/api/meta")
+    Map<String, Object> meta() {
+        var out = new LinkedHashMap<String, Object>();
+        out.put("itemTypes", java.util.Arrays.stream(ItemType.values()).map(MetaController::itemType).toList());
+        out.put("linkTypes", java.util.Arrays.stream(LinkType.values()).map(MetaController::linkType).toList());
+        out.put("roles", java.util.Arrays.stream(Role.values())
+                .map(r -> Map.of("code", r.name(), "label", r.label())).toList());
+        out.put("fieldTypes", java.util.Arrays.stream(FieldType.values()).map(Enum::name).toList());
+        out.put("build", buildId.value());
+        return out;
+    }
+
+    private static Map<String, Object> itemType(ItemType t) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("code", t.name());
+        m.put("label", t.label());
+        m.put("autoPrefix", t.autoPrefix());
+        m.put("parent", t.parent() == null ? null : t.parent().name());
+        m.put("kind", t.kind().name());
+        m.put("defaultStatuses", t.defaultStatuses());
+        return m;
+    }
+
+    private static Map<String, Object> linkType(LinkType t) {
+        var m = new LinkedHashMap<String, Object>();
+        m.put("code", t.name());
+        List<List<String>> pairs = t.allowedPairs().stream().map(p -> List.of(p.from().name(), p.to().name())).toList();
+        m.put("pairs", pairs);
+        m.put("forwardLabel", t.forwardLabel());
+        m.put("reverseLabel", t.reverseLabel());
+        m.put("lateral", t.lateral());
+        m.put("maxIncomingPerTarget", t.maxIncomingPerTarget());
+        m.put("attrKeys", t.attrKeys().stream().sorted().toList());
+        return m;
+    }
+}

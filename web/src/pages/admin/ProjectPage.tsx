@@ -1,0 +1,189 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { ApiError, api } from '../../api/http'
+import type { AdminUser } from '../../api/types'
+import { Navigate } from 'react-router'
+import { useAuth } from '../../auth/AuthContext'
+import { useBiz, type BizItem } from '../../biz/BizContext'
+
+interface SystemItem {
+  id: number
+  name: string
+}
+
+/** ADMIN only: 업무, 현행 시스템 and each user's 업무 for the current project. */
+export function ProjectPage() {
+  const { user } = useAuth()
+  const { project, reload: reloadFilter } = useBiz()
+  const [biz, setBiz] = useState<BizItem[]>([])
+  const [systems, setSystems] = useState<SystemItem[]>([])
+  const [users, setUsers] = useState<AdminUser[]>([])
+  const [assigned, setAssigned] = useState<Record<number, number[]>>({})
+  const [error, setError] = useState('')
+  const [bizForm, setBizForm] = useState({ code: '', name: '' })
+  const [systemName, setSystemName] = useState('')
+
+  const load = useCallback(async () => {
+    if (user?.role !== 'ADMIN') return <Navigate to="/" replace />
+  if (!project) return
+    try {
+      const [b, s, u] = await Promise.all([
+        api.get<BizItem[]>(`/api/admin/projects/${project.id}/biz`),
+        api.get<SystemItem[]>(`/api/admin/projects/${project.id}/systems`),
+        api.get<AdminUser[]>('/api/admin/users'),
+      ])
+      setBiz(b)
+      setSystems(s)
+      setUsers(u)
+      const entries = await Promise.all(
+        u.map(async (x) => [x.id, (await api.get<{ bizIds: number[] }>(`/api/admin/users/${x.id}/biz`)).bizIds] as const),
+      )
+      setAssigned(Object.fromEntries(entries))
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다.')
+    }
+  }, [project])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  async function guard(action: () => Promise<void>) {
+    setError('')
+    try {
+      await action()
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+    }
+  }
+
+  if (user?.role !== 'ADMIN') return <Navigate to="/" replace />
+  if (!project) return <p className="meta">프로젝트를 불러오는 중입니다.</p>
+  const base = `/api/admin/projects/${project.id}`
+
+  const addBiz = (e: FormEvent) => {
+    e.preventDefault()
+    void guard(async () => {
+      await api.post(`${base}/biz`, bizForm)
+      setBizForm({ code: '', name: '' })
+      await load()
+      await reloadFilter()
+    })
+  }
+
+  const patchBiz = (b: BizItem, change: Partial<Pick<BizItem, 'name' | 'active'>>) =>
+    guard(async () => {
+      await api.patch(`${base}/biz/${b.id}`, change)
+      await load()
+      await reloadFilter()
+    })
+
+  const addSystem = (e: FormEvent) => {
+    e.preventDefault()
+    void guard(async () => {
+      await api.post(`${base}/systems`, { name: systemName })
+      setSystemName('')
+      await load()
+    })
+  }
+
+  const renameSystem = (s: SystemItem, name: string) => {
+    if (!name.trim() || name === s.name) return
+    void guard(async () => {
+      await api.patch(`${base}/systems/${s.id}`, { name })
+      await load()
+    })
+  }
+
+  const toggleUserBiz = (u: AdminUser, bizId: number, on: boolean) => {
+    const current = assigned[u.id] ?? []
+    const next = on ? [...current, bizId] : current.filter((x) => x !== bizId)
+    void guard(async () => {
+      await api.put(`/api/admin/users/${u.id}/biz`, { bizIds: next })
+      setAssigned({ ...assigned, [u.id]: next })
+    })
+  }
+
+  return (
+    <section className="page">
+      <h2>{project.name} 프로젝트 관리</h2>
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <h3>업무</h3>
+      <form className="inline-form" onSubmit={addBiz}>
+        <label className="field">
+          <span>코드</span>
+          <input className="inp" value={bizForm.code} onChange={(e) => setBizForm({ ...bizForm, code: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>이름</span>
+          <input className="inp" value={bizForm.name} onChange={(e) => setBizForm({ ...bizForm, name: e.target.value })} />
+        </label>
+        <button className="btn primary" type="submit" disabled={!bizForm.code.trim() || !bizForm.name.trim()}>업무 추가</button>
+      </form>
+      <table className="tbl">
+        <thead><tr><th>순서</th><th>코드</th><th>이름</th><th>사용</th></tr></thead>
+        <tbody>
+          {biz.map((b, i) => (
+            <tr key={b.id}>
+              <td className="meta">{i + 1}</td>
+              <td className="mono">{b.code}</td>
+              <td>
+                <input className="inp" aria-label={`${b.code} 이름`} defaultValue={b.name}
+                  onBlur={(e) => { if (e.target.value.trim() && e.target.value !== b.name) void patchBiz(b, { name: e.target.value }) }} />
+              </td>
+              <td>
+                <input type="checkbox" aria-label={`${b.code} 사용`} checked={b.active}
+                  onChange={(e) => void patchBiz(b, { active: e.target.checked })} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <h3>현행 시스템</h3>
+      <form className="inline-form" onSubmit={addSystem}>
+        <label className="field">
+          <span>이름</span>
+          <input className="inp" value={systemName} onChange={(e) => setSystemName(e.target.value)} />
+        </label>
+        <button className="btn primary" type="submit" disabled={!systemName.trim()}>시스템 추가</button>
+      </form>
+      <table className="tbl">
+        <thead><tr><th>순서</th><th>이름</th></tr></thead>
+        <tbody>
+          {systems.map((s, i) => (
+            <tr key={s.id}>
+              <td className="meta">{i + 1}</td>
+              <td>
+                <input className="inp" aria-label={`현행 시스템 ${s.name}`} defaultValue={s.name}
+                  onBlur={(e) => renameSystem(s, e.target.value)} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <h3>사용자별 업무</h3>
+      <table className="tbl">
+        <thead>
+          <tr><th>사용자</th><th>역할</th>{biz.map((b) => <th key={b.id}>{b.name}</th>)}</tr>
+        </thead>
+        <tbody>
+          {users.map((u) => (
+            <tr key={u.id}>
+              <td><span className="mono">{u.login}</span> {u.displayName}</td>
+              <td>{u.roleLabel}</td>
+              {biz.map((b) => (
+                <td key={b.id}>
+                  <input type="checkbox" aria-label={`${u.login} ${b.name}`}
+                    checked={(assigned[u.id] ?? []).includes(b.id)}
+                    onChange={(e) => toggleUserBiz(u, b.id, e.target.checked)} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )
+}

@@ -1,0 +1,125 @@
+package req.project;
+
+import java.util.List;
+import java.util.Set;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import req.auth.UserDirectory;
+import req.auth.UserRepository;
+import req.common.ApiException;
+
+@Service
+public class ProjectService {
+
+    private final ProjectRepository repo;
+    private final UserDirectory directory;
+    private final UserRepository users;
+    private final ApplicationEventPublisher events;
+
+    public ProjectService(ProjectRepository repo, UserDirectory directory, UserRepository users,
+            ApplicationEventPublisher events) {
+        this.repo = repo;
+        this.users = users;
+        this.directory = directory;
+        this.events = events;
+    }
+
+    public List<ProjectView> projects() {
+        return repo.projects();
+    }
+
+    @Transactional
+    public long createProject(String code, String name, Long copyTemplatesFrom) {
+        String c = requireText(code, "코드");
+        String n = requireText(name, "이름");
+        if (copyTemplatesFrom != null && !repo.exists(copyTemplatesFrom)) throw notFound("프로젝트를 찾을 수 없습니다.");
+        long id;
+        try {
+            id = repo.insertProject(c, n);
+        } catch (DuplicateKeyException e) {
+            throw duplicate("이미 있는 프로젝트 코드입니다.");
+        }
+        events.publishEvent(new ProjectCreatedEvent(id, copyTemplatesFrom));
+        return id;
+    }
+
+    public List<BizView> biz(long projectId) {
+        requireProject(projectId);
+        return repo.biz(projectId);
+    }
+
+    public BizView createBiz(long projectId, String code, String name) {
+        requireProject(projectId);
+        try {
+            return repo.bizById(projectId, repo.insertBiz(projectId, requireText(code, "업무 코드"), requireText(name, "업무 이름")))
+                    .orElseThrow();
+        } catch (DuplicateKeyException e) {
+            throw duplicate("이미 있는 업무 코드입니다.");
+        }
+    }
+
+    public BizView updateBiz(long projectId, long id, String name, Boolean active) {
+        BizView b = repo.bizById(projectId, id).orElseThrow(() -> notFound("업무를 찾을 수 없습니다."));
+        repo.updateBiz(id, name == null ? b.name() : requireText(name, "업무 이름"), active == null ? b.active() : active);
+        return repo.bizById(projectId, id).orElseThrow();
+    }
+
+    public List<SystemView> systems(long projectId) {
+        requireProject(projectId);
+        return repo.systems(projectId);
+    }
+
+    public SystemView createSystem(long projectId, String name) {
+        requireProject(projectId);
+        try {
+            return repo.systemById(projectId, repo.insertSystem(projectId, requireText(name, "현행 시스템 이름"))).orElseThrow();
+        } catch (DuplicateKeyException e) {
+            throw duplicate("이미 있는 현행 시스템입니다.");
+        }
+    }
+
+    public SystemView renameSystem(long projectId, long id, String name) {
+        repo.systemById(projectId, id).orElseThrow(() -> notFound("현행 시스템을 찾을 수 없습니다."));
+        try {
+            repo.renameSystem(id, requireText(name, "현행 시스템 이름"));
+        } catch (DuplicateKeyException e) {
+            throw duplicate("이미 있는 현행 시스템입니다.");
+        }
+        return repo.systemById(projectId, id).orElseThrow();
+    }
+
+    @Transactional
+    public void assignBiz(long userId, Set<Long> bizIds) {
+        if (!repo.userExists(userId)) throw notFound("사용자를 찾을 수 없습니다.");
+        if (repo.countBiz(bizIds) != bizIds.size()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_BIZ", "알 수 없는 업무가 있습니다.");
+        }
+        repo.replaceUserBiz(userId, bizIds);
+        directory.invalidate(userId);
+    }
+
+    public Set<Long> userBizIds(long userId) {
+        if (!repo.userExists(userId)) throw notFound("사용자를 찾을 수 없습니다.");
+        return users.bizIds(userId);
+    }
+
+    private void requireProject(long projectId) {
+        if (!repo.exists(projectId)) throw notFound("프로젝트를 찾을 수 없습니다.");
+    }
+
+    private static String requireText(String v, String what) {
+        if (v == null || v.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", what + "을(를) 입력하세요.");
+        return v.trim();
+    }
+
+    private static ApiException notFound(String message) {
+        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", message);
+    }
+
+    private static ApiException duplicate(String message) {
+        return new ApiException(HttpStatus.CONFLICT, "DUPLICATE_CODE", message);
+    }
+}

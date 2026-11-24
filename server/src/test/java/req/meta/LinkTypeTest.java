@@ -1,0 +1,42 @@
+package req.meta;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.Test;
+
+class LinkTypeTest {
+
+    @Test
+    void usesAllowsScreenToProgramButNotScreenToTable() {
+        assertThat(LinkType.USES.allows(ItemType.SCREEN, ItemType.PROGRAM)).isTrue();
+        assertThat(LinkType.USES.allows(ItemType.SCREEN, ItemType.TABLE)).isFalse();
+        assertThat(LinkType.USES.allows(ItemType.PROGRAM, ItemType.TABLE)).isTrue();
+        assertThat(LinkType.USES.allows(ItemType.PROGRAM, ItemType.INTERFACE)).isTrue();
+    }
+
+    @Test
+    void reqItemTargetsDeliverablesAndChildrenOnly() {
+        assertThat(LinkType.REQ_ITEM.allows(ItemType.BA_REQ, ItemType.SCREEN_IO)).isTrue();
+        assertThat(LinkType.REQ_ITEM.allows(ItemType.BA_REQ, ItemType.SCREEN)).isTrue();
+        assertThat(LinkType.REQ_ITEM.allows(ItemType.BA_REQ, ItemType.BIZ_REQ)).isFalse();
+    }
+
+    @Test
+    void testsRejectsUnitTestOnUnitTest() {
+        assertThat(LinkType.TESTS.allows(ItemType.UNIT_TEST, ItemType.UNIT_TEST)).isFalse();
+        assertThat(LinkType.TESTS.allows(ItemType.SCREEN, ItemType.UNIT_TEST)).isTrue();
+    }
+
+    @Test
+    void goalReqAllowsOneIncoming() {
+        assertThat(LinkType.GOAL_REQ.maxIncomingPerTarget()).isEqualTo(1);
+        assertThat(LinkType.REFINES.maxIncomingPerTarget()).isNull();
+    }
+
+    @Test
+    void erdRelIsLateralAndSameKindOnly() {
+        assertThat(LinkType.ERD_REL.lateral()).isTrue();
+        assertThat(LinkType.ERD_REL.allows(ItemType.ENTITY, ItemType.ENTITY)).isTrue();
+        assertThat(LinkType.ERD_REL.allows(ItemType.ENTITY, ItemType.TABLE)).isFalse();
+    }
+}

@@ -108,9 +108,32 @@ public abstract class IntegrationTest {
         return s;
     }
 
-    /** A new user with the role, password change done, logged in. */
+    /**
+     * A new user with the role, password change done, logged in. Each of {@code bizCodes} is assigned in the
+     * bootstrap project, and the 업무 is created first when the code does not exist yet.
+     */
     protected TestSession user(Role role, String... bizCodes) {
-        // Task 3 assigns 업무 (bizCodes) to the user; the 업무 tables do not exist yet.
-        return loginFresh(uniqueLogin(), role);
+        String login = uniqueLogin();
+        createUser(login, role);
+        if (bizCodes.length > 0) {
+            long projectId = jdbc.sql("select min(id) from project").query(Long.class).single();
+            long userId = jdbc.sql("select id from app_user where login = ?").param(login).query(Long.class).single();
+            var ids = new java.util.ArrayList<Long>();
+            for (String code : bizCodes) {
+                jdbc.sql("""
+                        insert into biz (project_id, code, name, sort_key)
+                        values (?, ?, ?, lpad((select count(*) + 1 from biz where project_id = ?)::text, 8, '0'))
+                        on conflict (project_id, code) do nothing""")
+                        .param(projectId).param(code).param(code).param(projectId).update();
+                ids.add(jdbc.sql("select id from biz where project_id = ? and code = ?").param(projectId).param(code)
+                        .query(Long.class).single());
+            }
+            TestResponse r = admin().put("/api/admin/users/" + userId + "/biz", Map.of("bizIds", ids));
+            if (r.status() != 200) throw new IllegalStateException("assign biz failed: " + r.status() + " " + r.json());
+        }
+        TestSession s = anon();
+        TestResponse l = s.post("/api/auth/login", Map.of("login", login, "password", PW));
+        if (l.status() != 200) throw new IllegalStateException("login failed: " + l.json());
+        return s;
     }
 }

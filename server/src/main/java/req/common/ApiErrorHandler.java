@@ -13,6 +13,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /** Renders every failure as {@code {"code","message"}} (plus extras). */
@@ -47,6 +48,13 @@ public class ApiErrorHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<Map<String, Object>> unreadable(HttpMessageNotReadableException e) {
+        log.warn("Unreadable request body: {}", e.getMessage());
+        return json(HttpStatus.BAD_REQUEST, body("INVALID_REQUEST", "요청 형식이 올바르지 않습니다.", Map.of()));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<Map<String, Object>> mismatch(MethodArgumentTypeMismatchException e) {
+        log.warn("Bad value for parameter '{}': {}", e.getName(), e.getValue());
         return json(HttpStatus.BAD_REQUEST, body("INVALID_REQUEST", "요청 형식이 올바르지 않습니다.", Map.of()));
     }
 

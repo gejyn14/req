@@ -22,7 +22,7 @@ public class UserDirectory {
     public Optional<UserPrincipal> find(long userId) {
         UserPrincipal cached = cache.get(userId);
         if (cached != null) return Optional.of(cached);
-        Optional<UserPrincipal> loaded = users.findById(userId).filter(UserRepository.Row::active).map(UserDirectory::toPrincipal);
+        Optional<UserPrincipal> loaded = users.findById(userId).filter(UserRepository.Row::active).map(r -> toPrincipal(r, users.bizIds(r.id())));
         loaded.ifPresent(p -> cache.put(userId, p));
         return loaded;
     }
@@ -35,7 +35,7 @@ public class UserDirectory {
         cache.remove(userId);
     }
 
-    static UserPrincipal toPrincipal(UserRepository.Row r) {
-        return new UserPrincipal(r.id(), r.login(), r.displayName(), r.role(), Set.of(), r.mustChangePassword());
+    static UserPrincipal toPrincipal(UserRepository.Row r, Set<Long> bizIds) {
+        return new UserPrincipal(r.id(), r.login(), r.displayName(), r.role(), bizIds, r.mustChangePassword());
     }
 }

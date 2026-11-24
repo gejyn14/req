@@ -76,6 +76,7 @@ async function request<T>(method: string, path: string, body?: unknown, form?: F
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
+  put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
   del: <T>(path: string) => request<T>('DELETE', path),
   /** Multipart upload of one file; resolves to the parsed JSON, or a Blob when the response is a file. */

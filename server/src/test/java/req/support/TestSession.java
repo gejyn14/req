@@ -35,6 +35,10 @@ public class TestSession {
         return send("POST", path, body, "application/json", true);
     }
 
+    public TestResponse put(String path, Object body) {
+        return send("PUT", path, body, "application/json", true);
+    }
+
     public TestResponse patch(String path, Object body) {
         return send("PATCH", path, body, "application/json", true);
     }
