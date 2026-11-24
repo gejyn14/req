@@ -138,6 +138,25 @@ public class TemplateService {
         return new FieldDef(key, l, f.type(), opts, required, f.bizId());
     }
 
+    /**
+     * Changes a field's type while no live item of the type has a value for it (409 FIELD_IN_USE otherwise). Options
+     * default to the current ones, so SELECT and MULTI_SELECT keep their choices.
+     */
+    @Transactional
+    public FieldDef changeType(UserPrincipal u, long projectId, ItemType type, String key, FieldType ft, Map<String, Object> options) {
+        permissions.requireAdmin(u);
+        if (ft == null) throw invalid("필드 유형을 선택하세요.");
+        TemplateRow t = require(projectId, type, true);
+        FieldRow f = field(t, key);
+        if (repo.fieldInUse(projectId, type, key)) {
+            throw new ApiException(HttpStatus.CONFLICT, "FIELD_IN_USE", "값이 입력된 필드는 유형을 바꿀 수 없습니다.");
+        }
+        Map<String, Object> opts = normalizeOptions(ft, options == null ? f.options() : options);
+        repo.setFieldType(f.id(), ft, opts);
+        changed(projectId, type, t);
+        return new FieldDef(key, f.label(), ft, opts, f.required(), f.bizId());
+    }
+
     /** A soft delete: stored item values stay in their JSON. */
     @Transactional
     public void deleteField(UserPrincipal u, long projectId, ItemType type, String key) {

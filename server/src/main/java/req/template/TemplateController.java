@@ -22,6 +22,8 @@ public class TemplateController {
 
     public record NewField(String label, FieldType type, Map<String, Object> options, boolean required, Long bizId) {}
     public record PatchField(String label, Map<String, Object> options, boolean required) {}
+    /** {@code options} may be left out to keep the current ones. */
+    public record ChangeType(FieldType fieldType, Map<String, Object> options) {}
     public record Hidden(long bizId, Set<String> keys) {}
     public record Statuses(List<String> statuses) {}
     public record Order(List<String> keys) {}
@@ -53,6 +55,12 @@ public class TemplateController {
     @PatchMapping(ADMIN + "/fields/{key}")
     FieldDef patch(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @PathVariable String key, @RequestBody PatchField b) {
         return service.updateField(u, p, type, key, b.label(), b.options(), b.required());
+    }
+
+    @PostMapping(ADMIN + "/fields/{key}/type")
+    FieldDef changeType(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @PathVariable String key,
+            @RequestBody ChangeType b) {
+        return service.changeType(u, p, type, key, b.fieldType(), b.options());
     }
 
     @DeleteMapping(ADMIN + "/fields/{key}")

@@ -1,0 +1,118 @@
+package req.item;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import req.meta.ItemType;
+
+/** The mutable state of one item while a batch works on it (the row is locked, so it matches the database). */
+final class ItemRow {
+
+    long id;
+    long projectId;
+    ItemType type;
+    String code;
+    String name = "";
+    Long bizId;
+    Long systemId;
+    String origin = "CURRENT";
+    Long ownerId;
+    String status = "";
+    Long parentId;
+    String sortKey;
+    Map<String, Object> fields = new LinkedHashMap<>();
+    long version = 1;
+    long createdBy;
+    long updatedBy;
+    Instant updatedAt;
+    Instant deletedAt;
+
+    static ItemRow of(ItemDto d) {
+        ItemRow r = new ItemRow();
+        r.id = d.id();
+        r.type = d.type();
+        r.code = d.code();
+        r.name = d.name();
+        r.bizId = d.bizId();
+        r.systemId = d.systemId();
+        r.origin = d.origin();
+        r.ownerId = d.ownerId();
+        r.status = d.status();
+        r.parentId = d.parentId();
+        r.sortKey = d.sortKey();
+        r.fields = new LinkedHashMap<>(d.fields());
+        r.version = d.version();
+        r.updatedBy = d.updatedBy();
+        r.updatedAt = d.updatedAt();
+        return r;
+    }
+
+    boolean deleted() {
+        return deletedAt != null;
+    }
+
+    /** The canonical value at the address; empty name and status read as null. */
+    Object get(FieldAddress a) {
+        if (a.isField()) return fields.get(a.key());
+        return switch (a.core()) {
+            case CODE -> code;
+            case NAME -> name.isEmpty() ? null : name;
+            case BIZ -> bizId;
+            case SYSTEM -> systemId;
+            case ORIGIN -> origin;
+            case OWNER -> ownerId;
+            case STATUS -> status.isEmpty() ? null : status;
+        };
+    }
+
+    /** Sets a canonical value; null removes a template value and empties name and status. */
+    void set(FieldAddress a, Object v) {
+        if (a.isField()) {
+            if (v == null) fields.remove(a.key());
+            else fields.put(a.key(), v);
+            return;
+        }
+        switch (a.core()) {
+            case CODE -> code = (String) v;
+            case NAME -> name = v == null ? "" : v.toString();
+            case BIZ -> bizId = id(v);
+            case SYSTEM -> systemId = id(v);
+            case ORIGIN -> origin = v == null ? "CURRENT" : v.toString();
+            case OWNER -> ownerId = id(v);
+            case STATUS -> status = v == null ? "" : v.toString();
+        }
+    }
+
+    /** The column value for a core field. */
+    Object column(FieldAddress.Core c) {
+        return switch (c) {
+            case CODE -> code;
+            case NAME -> name;
+            case BIZ -> bizId;
+            case SYSTEM -> systemId;
+            case ORIGIN -> origin;
+            case OWNER -> ownerId;
+            case STATUS -> status;
+        };
+    }
+
+    /** Every non-empty value by address, for the CREATE history row. */
+    Map<String, Object> snapshot() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (FieldAddress.Core c : FieldAddress.Core.values()) {
+            Object v = get(FieldAddress.of(c));
+            if (v != null) m.put(c.address, v);
+        }
+        fields.forEach((k, v) -> m.put(FieldAddress.FIELDS_PREFIX + k, v));
+        return m;
+    }
+
+    ItemDto dto() {
+        return new ItemDto(id, type, code, name, bizId, systemId, origin, ownerId, status, parentId, sortKey, new LinkedHashMap<>(fields),
+                version, updatedBy, updatedAt);
+    }
+
+    private static Long id(Object v) {
+        return v == null ? null : ((Number) v).longValue();
+    }
+}

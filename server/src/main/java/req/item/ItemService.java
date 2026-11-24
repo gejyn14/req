@@ -1,0 +1,88 @@
+package req.item;
+
+import java.time.Clock;
+import java.util.List;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import req.auth.UserPrincipal;
+import req.common.ApiException;
+import req.meta.ItemType;
+import req.project.Permissions;
+import req.template.TemplateContexts;
+import req.template.TemplateService;
+
+/**
+ * Items and the batches that change them.
+ *
+ * <p>A batch runs in one transaction and applies whatever it can: each refused cell, create, delete, restore or move
+ * becomes a {@link Rejection} (FORBIDDEN, NOT_FOUND, UNKNOWN_FIELD, DUPLICATE_CODE, INVALID_PARENT, INVALID_POSITION or a
+ * coercion code) and the rest still applies. Permission is checked per cell against the locked row's current 업무 and
+ * creator. Each edit writes only its own column or JSON key, bumps {@code version} and {@code updated_*}, recomputes
+ * {@code search_text} and records one history row; unchanged values are skipped.
+ *
+ * <p>Creates: a blank code gets the type's automatic code; a child takes its parent's 업무; otherwise a missing 업무
+ * defaults to the creator's first assigned 업무 (GOAL may stay without one). Changing a parent's 업무 moves its children
+ * in the same batch; deleting a parent deletes its live children, and restoring it brings back the ones deleted with it.
+ *
+ * <p>Locks, always taken in this order so two batches cannot deadlock: (1) every touched item row and the children of
+ * items whose 업무 changes or that are deleted or restored, {@code for update} in ascending id order; (2) a transaction
+ * advisory lock per list (project, type, parent) whose codes or sort keys the batch writes, in key order; (3) the
+ * {@code code_seq} rows of the types that get automatic codes, in type-name order. The work itself is in {@link BatchRun}.
+ */
+@Service
+public class ItemService {
+
+    /** Creates plus edits one client batch (REST or WebSocket) may carry. */
+    public static final int MAX_CELLS = 10_000;
+
+    private final ItemRepository repo;
+    private final BatchRun.Deps deps;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+
+    public ItemService(ItemRepository repo, TemplateService templates, TemplateContexts lookups, Permissions permissions, CodeGenerator codes,
+            ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager) {
+        this.repo = repo;
+        this.deps = new BatchRun.Deps(repo, templates, lookups, permissions, codes, events);
+        this.clock = clock;
+        this.tx = new TransactionTemplate(txManager);
+    }
+
+    /** A client batch: more than {@link #MAX_CELLS} creates plus edits is refused with 413 BATCH_TOO_LARGE. */
+    public BatchResult apply(UserPrincipal u, long projectId, Batch b) {
+        if (b.creates().size() + b.edits().size() > MAX_CELLS) {
+            throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "BATCH_TOO_LARGE", "한 번에 10,000칸까지 바꿀 수 있습니다.");
+        }
+        return applySystem(u, projectId, b);
+    }
+
+    /**
+     * The same rules as {@link #apply} without the size limit, for server-side callers such as the Excel import. Joins
+     * the caller's transaction when there is one. After commit an {@link ItemsChangedEvent} is published.
+     */
+    public BatchResult applySystem(UserPrincipal u, long projectId, Batch b) {
+        return tx.execute(status -> new BatchRun(deps, u, projectId, clock.instant(), status).run(b));
+    }
+
+    /** Live items of one list in sort order; {@code parentId == null} for a child type gives every child, grouped by parent. */
+    public List<ItemDto> list(long projectId, ItemType type, Long parentId) {
+        return repo.list(projectId, type, parentId, false);
+    }
+
+    /** Only the soft-deleted items (휴지통). */
+    public List<ItemDto> listDeleted(long projectId, ItemType type, Long parentId) {
+        return repo.list(projectId, type, parentId, true);
+    }
+
+    /** Live or deleted; 404 when there is no such item. */
+    public ItemDto get(long id) {
+        return repo.get(id).orElseThrow(ItemService::notFound);
+    }
+
+    static ApiException notFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", BatchRun.NOT_FOUND);
+    }
+}

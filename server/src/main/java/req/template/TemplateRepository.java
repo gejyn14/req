@@ -96,6 +96,19 @@ public class TemplateRepository {
                 .param(label).param(toJson(options)).param(required).param(fieldId).update();
     }
 
+    public void setFieldType(long fieldId, FieldType type, Map<String, Object> options) {
+        jdbc.sql("update template_field set field_type = ?, options = ?::jsonb where id = ?")
+                .param(type.name()).param(toJson(options)).param(fieldId).update();
+    }
+
+    /** Whether a live item of the type holds a non-null value under the key. */
+    public boolean fieldInUse(long projectId, ItemType type, String key) {
+        return jdbc.sql("""
+                select exists (select 1 from item where project_id = ? and item_type = ? and deleted_at is null
+                  and fields -> ?::text is not null and fields -> ?::text <> 'null'::jsonb)""")
+                .param(projectId).param(type.name()).param(key).param(key).query(Boolean.class).single();
+    }
+
     public void softDelete(long fieldId, java.time.Instant now) {
         jdbc.sql("update template_field set deleted_at = ? where id = ?")
                 .param(java.sql.Timestamp.from(now)).param(fieldId).update();

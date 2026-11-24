@@ -1,0 +1,361 @@
+package req.item;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.SqlParameterValue;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import req.meta.ItemType;
+import tools.jackson.core.StreamWriteFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectReader;
+import tools.jackson.databind.ObjectWriter;
+import tools.jackson.databind.json.JsonMapper;
+
+/** SQL for item, code_seq and item_history. JSON values keep exact decimals both ways. */
+@Repository
+public class ItemRepository {
+
+    /** One history row to write; values are canonical Java values (written as JSON). */
+    record HistoryRow(long itemId, String op, String field, Object oldValue, Object newValue) {}
+
+    private static final String DTO_COLS = "i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, "
+            + "i.parent_id, i.sort_key, i.fields::text as fields, i.version, i.updated_by, i.updated_at";
+    private static final String ROW_COLS = DTO_COLS + ", i.project_id, i.created_by, i.deleted_at";
+    private static final String HISTORY_COLS = "h.id, h.item_id, h.batch_id, h.changed_by, u.display_name, h.changed_at, h.op, h.field, "
+            + "h.old_value::text as old_value, h.new_value::text as new_value";
+    private static final String HISTORY_FROM = " from item_history h join app_user u on u.id = h.changed_by ";
+
+    private final JdbcClient jdbc;
+    private final ObjectReader valueReader;
+    private final ObjectReader mapReader;
+    private final ObjectWriter writer;
+
+    public ItemRepository(JdbcClient jdbc, JsonMapper json) {
+        this.jdbc = jdbc;
+        this.valueReader = json.readerFor(Object.class).with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+        this.mapReader = json.readerFor(Map.class).with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+        this.writer = json.writer().with(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN);
+    }
+
+    String toJson(Object v) {
+        return v == null ? null : writer.writeValueAsString(v);
+    }
+
+    private Object fromJson(String s) {
+        return s == null ? null : valueReader.readValue(s);
+    }
+
+    private static OffsetDateTime utc(Instant t) {
+        return t.atOffset(ZoneOffset.UTC);
+    }
+
+    private static Instant instant(ResultSet rs, String col) throws SQLException {
+        OffsetDateTime t = rs.getObject(col, OffsetDateTime.class);
+        return t == null ? null : t.toInstant();
+    }
+
+    /** A typed bigint parameter, so a null needs no parameter-metadata round trip. */
+    private static SqlParameterValue bigint(Long v) {
+        return new SqlParameterValue(Types.BIGINT, v);
+    }
+
+    private static Long[] longs(Collection<Long> c) {
+        return c.toArray(Long[]::new);
+    }
+
+    private ItemDto dto(ResultSet rs, int n) throws SQLException {
+        Map<String, Object> fields = mapReader.readValue(rs.getString("fields"));
+        return new ItemDto(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),
+                rs.getObject("biz_id", Long.class), rs.getObject("system_id", Long.class), rs.getString("origin"),
+                rs.getObject("owner_id", Long.class), rs.getString("status"), rs.getObject("parent_id", Long.class), rs.getString("sort_key"),
+                fields, rs.getLong("version"), rs.getLong("updated_by"), instant(rs, "updated_at"));
+    }
+
+    private ItemRow row(ResultSet rs, int n) throws SQLException {
+        ItemRow r = ItemRow.of(dto(rs, n));
+        r.projectId = rs.getLong("project_id");
+        r.createdBy = rs.getLong("created_by");
+        r.deletedAt = instant(rs, "deleted_at");
+        return r;
+    }
+
+    // ---- locks
+
+    /** Locks the items and the children of {@code parentIds} (live or deleted) of the project, in ascending id order. */
+    List<ItemRow> lock(long projectId, Collection<Long> ids, Collection<Long> parentIds) {
+        if (ids.isEmpty() && parentIds.isEmpty()) return List.of();
+        return jdbc.sql("select " + ROW_COLS + " from item i where i.project_id = ? and (i.id = any(?) or i.parent_id = any(?)) "
+                + "order by i.id for update").param(projectId).param(longs(ids)).param(longs(parentIds)).query(this::row).list();
+    }
+
+    /** All children of the item, live or deleted, locked (the batch already holds them or created them). */
+    List<ItemRow> lockChildren(long parentId) {
+        return jdbc.sql("select " + ROW_COLS + " from item i where i.parent_id = ? order by i.id for update").param(parentId)
+                .query(this::row).list();
+    }
+
+    /** Children deleted by the batch that deleted their parent, locked. */
+    List<ItemRow> lockChildrenDeletedIn(long parentId, UUID batchId) {
+        return jdbc.sql("select " + ROW_COLS + " from item i where i.parent_id = ? and i.deleted_at is not null and exists "
+                + "(select 1 from item_history h where h.item_id = i.id and h.op = 'DELETE' and h.batch_id = ?) order by i.id for update")
+                .param(parentId).param(batchId).query(this::row).list();
+    }
+
+    /** Serializes writers of one list's codes and sort keys until the transaction ends. */
+    void lockList(String key) {
+        jdbc.sql("select pg_advisory_xact_lock(hashtextextended(?, 0))").param(key).query((rs, n) -> 1).list();
+    }
+
+    void lockCodeSeq(long projectId, ItemType type) {
+        jdbc.sql("""
+                insert into code_seq (project_id, item_type, next_value) values (?, ?, 1)
+                on conflict (project_id, item_type) do update set next_value = code_seq.next_value returning next_value""")
+                .param(projectId).param(type.name()).query(Long.class).single();
+    }
+
+    /** Hands out the type's next counter value (1 first). */
+    long nextCodeValue(long projectId, ItemType type) {
+        return jdbc.sql("""
+                insert into code_seq (project_id, item_type, next_value) values (?, ?, 2)
+                on conflict (project_id, item_type) do update set next_value = code_seq.next_value + 1 returning next_value - 1""")
+                .param(projectId).param(type.name()).query(Long.class).single();
+    }
+
+    // ---- checks
+
+    /** A live item other than {@code excludeId} already has the code: per type for top-level items, per parent for children. */
+    boolean codeTaken(long projectId, ItemType type, Long parentId, String code, Long excludeId) {
+        long other = excludeId == null ? 0 : excludeId;
+        if (parentId == null) {
+            return jdbc.sql("select exists (select 1 from item where project_id = ? and item_type = ? and parent_id is null and code = ? "
+                    + "and deleted_at is null and id <> ?)").param(projectId).param(type.name()).param(code).param(other)
+                    .query(Boolean.class).single();
+        }
+        return jdbc.sql("select exists (select 1 from item where parent_id = ? and code = ? and deleted_at is null and id <> ?)")
+                .param(parentId).param(code).param(other).query(Boolean.class).single();
+    }
+
+    boolean live(long id) {
+        return jdbc.sql("select exists (select 1 from item where id = ? and deleted_at is null)").param(id).query(Boolean.class).single();
+    }
+
+    boolean liveTopItem(long projectId, ItemType type, long id) {
+        return jdbc.sql("select exists (select 1 from item where id = ? and project_id = ? and item_type = ? and parent_id is null "
+                + "and deleted_at is null)").param(id).param(projectId).param(type.name()).query(Boolean.class).single();
+    }
+
+    /** Null when the 업무 is not in the project, otherwise whether it is active. */
+    Boolean bizActive(long projectId, long bizId) {
+        return jdbc.sql("select active from biz where id = ? and project_id = ?").param(bizId).param(projectId).query(Boolean.class)
+                .optional().orElse(null);
+    }
+
+    boolean systemInProject(long projectId, long systemId) {
+        return jdbc.sql("select exists (select 1 from current_system where id = ? and project_id = ?)").param(systemId).param(projectId)
+                .query(Boolean.class).single();
+    }
+
+    boolean activeUser(long userId) {
+        return jdbc.sql("select exists (select 1 from app_user where id = ? and active)").param(userId).query(Boolean.class).single();
+    }
+
+    /** The user's first active 업무 in the project by sort_key, or null. */
+    Long defaultBiz(long userId, long projectId) {
+        return jdbc.sql("""
+                select b.id from user_biz ub join biz b on b.id = ub.biz_id
+                where ub.user_id = ? and b.project_id = ? and b.active order by b.sort_key, b.id limit 1""")
+                .param(userId).param(projectId).query(Long.class).optional().orElse(null);
+    }
+
+    // ---- sort keys (live rows of one list: project, type, parent)
+
+    private record Scope(String sql, List<Object> params) {
+        Scope plus(String more, Object... values) {
+            var p = new ArrayList<>(params);
+            p.addAll(List.of(values));
+            return new Scope(sql + more, p);
+        }
+    }
+
+    private static Scope scope(long projectId, ItemType type, Long parentId) {
+        return parentId == null
+                ? new Scope("project_id = ? and item_type = ? and parent_id is null and deleted_at is null", List.of(projectId, type.name()))
+                : new Scope("project_id = ? and item_type = ? and parent_id = ? and deleted_at is null",
+                        List.of(projectId, type.name(), parentId));
+    }
+
+    private Optional<String> sortKey(Scope s) {
+        return jdbc.sql("select sort_key from item where " + s.sql()).params(s.params()).query(String.class).optional();
+    }
+
+    Optional<String> liveSortKey(long projectId, ItemType type, Long parentId, long id) {
+        return sortKey(scope(projectId, type, parentId).plus(" and id = ?", id));
+    }
+
+    String lastSortKey(long projectId, ItemType type, Long parentId) {
+        return sortKey(scope(projectId, type, parentId).plus(" order by sort_key desc limit 1")).orElse(null);
+    }
+
+    String firstSortKey(long projectId, ItemType type, Long parentId, long excludeId) {
+        return sortKey(scope(projectId, type, parentId).plus(" and id <> ? order by sort_key limit 1", excludeId)).orElse(null);
+    }
+
+    /** The smallest key strictly after {@code after}, ignoring {@code excludeId}. */
+    String nextSortKey(long projectId, ItemType type, Long parentId, String after, long excludeId) {
+        return sortKey(scope(projectId, type, parentId).plus(" and sort_key > ? and id <> ? order by sort_key limit 1", after, excludeId))
+                .orElse(null);
+    }
+
+    // ---- writes
+
+    /** The new id, or empty when a live item in the same scope already has the code. */
+    Optional<Long> insert(ItemRow r, String searchText, Instant now) {
+        String conflict = r.parentId == null
+                ? "on conflict (project_id, item_type, code) where parent_id is null and deleted_at is null do nothing"
+                : "on conflict (parent_id, code) where parent_id is not null and deleted_at is null do nothing";
+        OffsetDateTime at = utc(now);
+        return jdbc.sql("""
+                insert into item (project_id, item_type, code, name, biz_id, system_id, origin, owner_id, status, parent_id, sort_key, fields,
+                  search_text, created_by, created_at, updated_by, updated_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+                """ + conflict + " returning id")
+                .param(r.projectId).param(r.type.name()).param(r.code).param(r.name).param(bigint(r.bizId)).param(bigint(r.systemId))
+                .param(r.origin).param(bigint(r.ownerId)).param(r.status).param(bigint(r.parentId)).param(r.sortKey).param(toJson(r.fields))
+                .param(searchText).param(r.createdBy).param(at).param(r.createdBy).param(at).query(Long.class).optional();
+    }
+
+    /** One core column; the column name comes from the closed {@link FieldAddress.Core} set. */
+    void setCore(long id, FieldAddress.Core c, Object value, String searchText, long userId, Instant now) {
+        Object v = switch (c) {
+            case BIZ, SYSTEM, OWNER -> bigint((Long) value);
+            default -> value;
+        };
+        jdbc.sql("update item set " + c.column + " = ?, search_text = ?, version = version + 1, updated_by = ?, updated_at = ? where id = ?")
+                .param(v).param(searchText).param(userId).param(utc(now)).param(id).update();
+    }
+
+    /** One template value: {@code jsonb_set} of the key, or removal of the key for null. */
+    void setField(long id, String key, Object value, String searchText, long userId, Instant now) {
+        var spec = value == null
+                ? jdbc.sql("update item set fields = fields - ?::text, search_text = ?, version = version + 1, updated_by = ?, updated_at = ? "
+                        + "where id = ?").param(key)
+                : jdbc.sql("update item set fields = jsonb_set(fields, array[?::text], ?::jsonb), search_text = ?, version = version + 1, "
+                        + "updated_by = ?, updated_at = ? where id = ?").param(key).param(toJson(value));
+        spec.param(searchText).param(userId).param(utc(now)).param(id).update();
+    }
+
+    void setSortKey(long id, String sortKey, long userId, Instant now) {
+        jdbc.sql("update item set sort_key = ?, version = version + 1, updated_by = ?, updated_at = ? where id = ?")
+                .param(sortKey).param(userId).param(utc(now)).param(id).update();
+    }
+
+    /** Soft delete ({@code deletedAt} set) or restore (null). */
+    void setDeleted(long id, Instant deletedAt, long userId, Instant now) {
+        Object d = deletedAt == null ? new SqlParameterValue(Types.TIMESTAMP_WITH_TIMEZONE, null) : utc(deletedAt);
+        jdbc.sql("update item set deleted_at = ?, version = version + 1, updated_by = ?, updated_at = ? where id = ?")
+                .param(d).param(userId).param(utc(now)).param(id).update();
+    }
+
+    // ---- reads
+
+    /**
+     * Live (or only deleted) items of one list in sort order. The flat list of a child type, without a parent, is grouped
+     * by parent in the parents' order.
+     */
+    List<ItemDto> list(long projectId, ItemType type, Long parentId, boolean deleted) {
+        String state = deleted ? "i.deleted_at is not null" : "i.deleted_at is null";
+        if (parentId != null) {
+            return jdbc.sql("select " + DTO_COLS + " from item i where i.project_id = ? and i.item_type = ? and i.parent_id = ? and " + state
+                    + " order by i.sort_key, i.id").param(projectId).param(type.name()).param(parentId).query(this::dto).list();
+        }
+        if (type.kind() == ItemType.Kind.CHILD) {
+            return jdbc.sql("select " + DTO_COLS + " from item i join item p on p.id = i.parent_id where i.project_id = ? and i.item_type = ? and "
+                    + state + (deleted ? "" : " and p.deleted_at is null") + " order by p.sort_key, p.id, i.sort_key, i.id")
+                    .param(projectId).param(type.name()).query(this::dto).list();
+        }
+        return jdbc.sql("select " + DTO_COLS + " from item i where i.project_id = ? and i.item_type = ? and " + state
+                + " order by i.sort_key, i.id").param(projectId).param(type.name()).query(this::dto).list();
+    }
+
+    /** Live or deleted. */
+    Optional<ItemDto> get(long id) {
+        return jdbc.sql("select " + DTO_COLS + " from item i where i.id = ?").param(id).query(this::dto).optional();
+    }
+
+    List<ItemDto> byIds(Collection<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return jdbc.sql("select " + DTO_COLS + " from item i where i.id = any(?)").param(longs(ids)).query(this::dto).list();
+    }
+
+    Optional<Long> projectOf(long itemId) {
+        return jdbc.sql("select project_id from item where id = ?").param(itemId).query(Long.class).optional();
+    }
+
+    // ---- history
+
+    /** Writes the rows in list order (one statement), so ids follow the order the changes were applied. */
+    void insertHistory(UUID batchId, long userId, Instant at, List<HistoryRow> rows) {
+        if (rows.isEmpty()) return;
+        int n = rows.size();
+        Long[] items = new Long[n];
+        String[] ops = new String[n];
+        String[] fields = new String[n];
+        String[] olds = new String[n];
+        String[] news = new String[n];
+        for (int i = 0; i < n; i++) {
+            HistoryRow r = rows.get(i);
+            items[i] = r.itemId();
+            ops[i] = r.op();
+            fields[i] = r.field();
+            olds[i] = toJson(r.oldValue());
+            news[i] = toJson(r.newValue());
+        }
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value)
+                select t.item_id, ?, ?, ?, t.op, t.field, t.old_value::jsonb, t.new_value::jsonb
+                from unnest(?::bigint[], ?::text[], ?::text[], ?::text[], ?::text[]) with ordinality as t(item_id, op, field, old_value, new_value, ord)
+                order by t.ord""")
+                .param(batchId).param(userId).param(utc(at)).param(items).param(ops).param(fields).param(olds).param(news).update();
+    }
+
+    private HistoryEntry entry(ResultSet rs, int n) throws SQLException {
+        return new HistoryEntry(rs.getLong("id"), rs.getLong("item_id"), rs.getObject("batch_id", UUID.class), rs.getLong("changed_by"),
+                rs.getString("display_name"), instant(rs, "changed_at"), rs.getString("op"), rs.getString("field"),
+                fromJson(rs.getString("old_value")), fromJson(rs.getString("new_value")));
+    }
+
+    List<HistoryEntry> history(long itemId) {
+        return jdbc.sql("select " + HISTORY_COLS + HISTORY_FROM + "where h.item_id = ? order by h.id").param(itemId).query(this::entry).list();
+    }
+
+    /** Rows recorded after {@code at}, newest first. */
+    List<HistoryEntry> historyAfter(long itemId, Instant at) {
+        return jdbc.sql("select " + HISTORY_COLS + HISTORY_FROM + "where h.item_id = ? and h.changed_at > ? order by h.id desc")
+                .param(itemId).param(utc(at)).query(this::entry).list();
+    }
+
+    Optional<HistoryEntry> lastHistoryAtOrBefore(long itemId, Instant at) {
+        return jdbc.sql("select " + HISTORY_COLS + HISTORY_FROM + "where h.item_id = ? and h.changed_at <= ? order by h.id desc limit 1")
+                .param(itemId).param(utc(at)).query(this::entry).optional();
+    }
+
+    Optional<HistoryEntry> historyEntry(long id) {
+        return jdbc.sql("select " + HISTORY_COLS + HISTORY_FROM + "where h.id = ?").param(id).query(this::entry).optional();
+    }
+
+    Optional<UUID> lastDeleteBatch(long itemId) {
+        return jdbc.sql("select batch_id from item_history where item_id = ? and op = 'DELETE' order by id desc limit 1")
+                .param(itemId).query(UUID.class).optional();
+    }
+}

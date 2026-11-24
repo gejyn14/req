@@ -5,7 +5,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import req.meta.ItemType;
 
-/** Builds the JDBC-backed lookups the coercer uses. Item lookups arrive with the item table in Task 5. */
+/** Builds the JDBC-backed lookups the coercer uses. */
 @Component
 public class TemplateContexts {
 
@@ -43,9 +43,12 @@ public class TemplateContexts {
             return byName.isEmpty() ? null : byName.get(0);
         }
 
+        /** A live top-level item of the type in this project; child codes are only unique per parent, so never match. */
         @Override
         public Long itemByCode(ItemType type, String code) {
-            throw new UnsupportedOperationException("Task 5");
+            return jdbc.sql("""
+                    select id from item where project_id = ? and item_type = ? and code = ? and parent_id is null and deleted_at is null""")
+                    .param(projectId).param(type.name()).param(code.trim()).query(Long.class).optional().orElse(null);
         }
 
         @Override
