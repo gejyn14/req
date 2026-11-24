@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { ItemDto, ItemRef, LinkView } from '../api/types'
+import { isImeKey } from '../keymap'
 import { HitLabel } from '../search/hits'
 import { useSearch } from '../search/useSearch'
 import type { Meta } from '../meta'
@@ -150,7 +151,7 @@ function AttrEditor({ l, onSave }: { l: ItemLink; onSave: (attrs: Record<string,
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => draft !== label && onSave(withAttr(attrs, 'label', draft))}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            if (e.key === 'Enter' && !isImeKey(e)) {
               e.preventDefault()
               if (draft !== label) onSave(withAttr(attrs, 'label', draft))
             }
@@ -203,7 +204,7 @@ function TargetPicker({ projectId, option, item, taken, query, onQuery, onPick }
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return
+          if (isImeKey(e)) return
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault()
             setOpen(true)

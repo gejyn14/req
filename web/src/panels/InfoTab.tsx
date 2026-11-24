@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ItemDto } from '../api/types'
 import { cellText, type CellContext } from '../grid/cells'
+import { isImeKey } from '../keymap'
 import { choicesFor, currentChoices, editorKind, initialText, toEdit } from '../grid/CellEditor'
 import { ROW_NUM, type ColumnDef } from '../grid/columns'
 import { cellKey, type CellEdit, type CellError } from '../sync/ListStore'
@@ -77,7 +78,7 @@ function TextField({ col, item, ctx, error, onEdit, long }: FieldProps & { long:
     if (edit) onEdit(edit)
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return
+    if (isImeKey(e)) return
     if (e.key === 'Escape' && editing.current) { // a second Esc goes on to the panel
       e.preventDefault()
       e.stopPropagation()

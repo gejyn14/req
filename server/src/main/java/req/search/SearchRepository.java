@@ -57,14 +57,18 @@ class SearchRepository {
                 .list();
     }
 
-    List<CommentRow> comments(long projectId, String like, Set<ItemType> types, int limit) {
-        return jdbc.sql("""
+    /** Parameters in order: project, like pattern (over the mention-free, lower-cased {@code search_body}). */
+    static String commentSql(Set<ItemType> types, int limit) {
+        return """
                 select c.id as comment_id, c.thread_id, c.body, i.id, i.item_type, i.code, i.name, i.origin, i.status, i.biz_id, p.code as parent_code
                 from comment c join comment_thread t on t.id = c.thread_id
                 join item i on i.id = t.item_id left join item p on p.id = i.parent_id
-                where t.project_id = ? and c.deleted_at is null and c.body ilike ? escape '\\' and\s""" + LIVE + typeFilter(types) + """
-                 order by c.id desc limit\s""" + limit)
-                .param(projectId).param(like)
+                where t.project_id = ? and c.deleted_at is null and c.search_body ilike ? escape '\\' and\s""" + LIVE + typeFilter(types) + """
+                 order by c.id desc limit\s""" + limit;
+    }
+
+    List<CommentRow> comments(long projectId, String like, Set<ItemType> types, int limit) {
+        return jdbc.sql(commentSql(types, limit)).param(projectId).param(like)
                 .query((rs, n) -> new CommentRow(rs.getLong("comment_id"), rs.getLong("thread_id"), ref(rs), rs.getString("parent_code"),
                         rs.getString("body")))
                 .list();

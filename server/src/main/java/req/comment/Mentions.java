@@ -17,12 +17,21 @@ import org.springframework.stereotype.Component;
 public class Mentions {
 
     /** The display text may hold anything but brackets and line breaks; ids are at most 18 digits (a long). */
-    public static final Pattern TOKEN = Pattern.compile("@\\[([^\\[\\]\\r\\n]*)]\\(user:(\\d{1,18})\\)");
+    static final Pattern TOKEN = Pattern.compile("@\\[([^\\[\\]\\r\\n]*)]\\(user:(\\d{1,18})\\)");
 
     private final JdbcClient jdbc;
 
     public Mentions(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /** Where each token sits in {@code body}: {@code [start, end)} pairs in order (for cutting excerpts and skipping the tokens' text). */
+    public static List<int[]> spans(String body) {
+        List<int[]> out = new ArrayList<>();
+        if (body == null) return out;
+        Matcher m = TOKEN.matcher(body);
+        while (m.find()) out.add(new int[] {m.start(), m.end()});
+        return out;
     }
 
     /** Every id the body's tokens name, once each, in the order they first appear. */

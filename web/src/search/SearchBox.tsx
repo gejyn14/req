@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { MentionText } from '../comments/MentionText'
-import { keymap, matches } from '../keymap'
+import { isImeKey, keymap, matches } from '../keymap'
 import { loadMeta, type Meta } from '../meta'
 import { useNames } from '../useLookups'
 import type { CommentHit, ItemHit } from './api'
@@ -99,7 +99,7 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
         }}
         onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return
+          if (isImeKey(e)) return
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault()
             setOpen(true)
@@ -110,10 +110,10 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
             close()
           } else if (matches(e.nativeEvent, keymap.searchTrace)) {
             e.preventDefault()
-            if (open) openTrace(current)
+            if (open && !pending) openTrace(current) // not on the hits of an earlier query
           } else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault()
-            if (open) openItem(current)
+            if (open && !pending) openItem(current)
           }
         }} />
       {open && q !== '' && (

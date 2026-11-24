@@ -226,6 +226,52 @@ class SearchServiceTest extends IntegrationTest {
     }
 
     @Test
+    void mentionTokensAreNotSearchable() {
+        long item = screen(null, tag + "대상");
+        String token = "@[" + tag + "홍길동](user:" + admin.id() + ")";
+        long onlyMention = comment(item, token);
+        assertThat(search.search(p, "user", Set.of(), 50).comments().stream().map(CommentHit::commentId)).doesNotContain(onlyMention);
+        assertThat(search.search(p, "user:" + admin.id(), Set.of(), 50).comments().stream().map(CommentHit::commentId)).doesNotContain(onlyMention);
+        // the name written inside the token is not what a reader sees
+        assertThat(search.search(p, tag + "홍길동", Set.of(), 50).comments()).isEmpty();
+    }
+
+    @Test
+    void plainTextMatchInACommentWithMentionsKeepsASensibleSnippet() {
+        long item = screen(null, tag + "대상");
+        String token = "@[" + tag + "이름](user:" + admin.id() + ")";
+        long c = comment(item, token + " " + "가".repeat(150) + " " + tag + "본문 " + token + " 끝");
+        List<CommentHit> hits = search.search(p, tag + "본문", Set.of(), 50).comments();
+        assertThat(hits).extracting(CommentHit::commentId).containsExactly(c);
+        String snippet = hits.get(0).snippet();
+        assertThat(snippet).contains(tag + "본문");
+        assertThat(snippet.replace(token, "")).doesNotContain("user:").doesNotContain(tag + "이름");
+        // a query that is both in a token and in the text anchors on the text
+        long both = comment(item, "@[" + tag + "앵커](user:" + admin.id() + ") " + "나".repeat(200) + " " + tag + "앵커 뒤");
+        assertThat(search.search(p, tag + "앵커", Set.of(), 50).comments().stream().filter(h -> h.commentId() == both).findFirst().orElseThrow().snippet())
+                .contains("나 " + tag + "앵커").doesNotContain("user:");
+    }
+
+    @Test
+    void commentSearchCanUseTheTrigramIndex() {
+        long item = screen(null, tag + "대상");
+        long thread = jdbc.sql("select thread_id from comment where id = ?").param(comment(item, "시작")).query(Long.class).single();
+        jdbc.sql("""
+                insert into comment (thread_id, author_id, body)
+                select ?, ?, '메모 ' || n || ' ' || md5(n::text) || case when n % 3000 = 0 then ' 희귀어휘' else '' end from generate_series(1, 30000) n""").param(thread).param(admin.id()).update();
+        jdbc.sql("analyze comment").update();
+        try {
+            List<String> plan = tx.execute(st -> {
+                jdbc.sql("set local enable_seqscan = off").update();
+                return jdbc.sql("explain " + SearchRepository.commentSql(Set.of(), 50)).param(p).param("%희귀어휘%").query(String.class).list();
+            });
+            assertThat(String.join("\n", plan)).contains("comment_search");
+        } finally {
+            jdbc.sql("delete from comment where thread_id = ? and body like '메모 %'").param(thread).update();
+        }
+    }
+
+    @Test
     void restEndpoint() {
         long id = screen("R" + tag, tag + "화면");
         TestSession s = user(req.auth.Role.VIEWER);

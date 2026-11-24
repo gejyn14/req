@@ -94,6 +94,25 @@ describe('SearchBox', () => {
     expect(screen.queryAllByRole('option').length).toBeGreaterThan(0)
   })
 
+  it('Enter and Shift+Enter do nothing while the next query is still on its way (the old hits are stale)', async () => {
+    const box = setup()
+    await typeAndWait(box, '화면')
+    fireEvent.change(box, { target: { value: '화면조회' } }) // within the debounce
+    fireEvent.keyDown(box, { key: 'Enter' })
+    fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })
+    expect(screen.getByTestId('where').textContent).toBe('/lists/SCREEN|null')
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2))
+    await waitFor(() => fireEvent.keyDown(box, { key: 'Enter' }))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/items/1|null'))
+  })
+
+  it('Enter with keyCode 229 (WebKit commits a Hangul composition so) does nothing', async () => {
+    const box = setup()
+    await typeAndWait(box, '화면')
+    fireEvent.keyDown(box, { key: 'Enter', keyCode: 229 })
+    expect(screen.getByTestId('where').textContent).toBe('/lists/SCREEN|null')
+  })
+
   it('Esc closes the list and returns focus to where it was', async () => {
     const before = screen.queryByRole('button', { name: '앞선 곳' })
     expect(before).toBeNull()

@@ -71,3 +71,11 @@ function matchesOne(e: KeyboardEvent, binding: string): boolean {
 export function matches(e: KeyboardEvent, binding: string | string[]): boolean {
   return (Array.isArray(binding) ? binding : [binding]).some((b) => matchesOne(e, b))
 }
+
+/**
+ * A key the IME owns: during a composition (Safari and WKWebView report `isComposing` false on the Enter that commits
+ * Hangul, but keyCode 229). Handlers of Enter, Escape and the arrows return early on it.
+ */
+export function isImeKey(e: { nativeEvent: { isComposing: boolean }; keyCode: number }): boolean {
+  return e.nativeEvent.isComposing || e.keyCode === 229
+}

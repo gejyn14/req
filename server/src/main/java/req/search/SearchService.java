@@ -44,7 +44,7 @@ public class SearchService {
         List<CommentHit> comments = new ArrayList<>();
         if (withComments) {
             for (SearchRepository.CommentRow r : repo.comments(projectId, like, only, n)) {
-                int at = Snippets.indexOf(r.body(), text);
+                int at = Snippets.indexOutsideMentions(r.body(), text);
                 comments.add(new CommentHit(r.id(), r.threadId(), r.item(), r.parentCode(),
                         Snippets.aroundKeepingMentions(r.body(), at, text.length())));
             }

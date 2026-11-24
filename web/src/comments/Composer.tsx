@@ -5,7 +5,7 @@ import { FilePicker } from '../attachments/DropZone'
 import { dragsFiles, filesOf } from '../attachments/files'
 import { UploadList } from '../attachments/UploadList'
 import { useUploads } from '../attachments/useUploads'
-import { keymap, matches } from '../keymap'
+import { isImeKey, keymap, matches } from '../keymap'
 import type { UserRef } from '../lookups'
 import { insertMention, mentionQuery, type MentionQuery } from './mentions'
 
@@ -156,7 +156,7 @@ export function Composer({
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return // the IME owns this key
+    if (isImeKey(e)) return // the IME owns this key
     const plain = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
     if (picker) {
       if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && plain) {

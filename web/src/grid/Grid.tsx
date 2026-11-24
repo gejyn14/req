@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import type { ItemDto } from '../api/types'
-import { keymap, matches } from '../keymap'
+import { isImeKey, keymap, matches } from '../keymap'
 import { platform } from '../platform'
 import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
 import { GridActions, type GridList, type GridStore } from './actions'
@@ -436,7 +436,7 @@ export function Grid({
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return // the IME owns this key
+    if (isImeKey(e)) return // the IME owns this key
     const ed = editRef.current
     if (ed) onEditKey(e, ed)
     else onIdleKey(e)

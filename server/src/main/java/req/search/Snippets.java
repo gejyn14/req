@@ -1,7 +1,7 @@
 package req.search;
 
 import java.util.Locale;
-import java.util.regex.Matcher;
+import java.util.List;
 import req.comment.Mentions;
 
 /** Short plain-text excerpts around a match. */
@@ -15,6 +15,18 @@ final class Snippets {
     /** Where {@code needle} (already lower-cased) starts in {@code text} ignoring case, or -1. */
     static int indexOf(String text, String needle) {
         return text.toLowerCase(Locale.ROOT).indexOf(needle);
+    }
+
+    /** Where {@code needle} (lower-cased) first starts in {@code body} outside every mention token, or -1. */
+    static int indexOutsideMentions(String body, String needle) {
+        String lower = body.toLowerCase(Locale.ROOT);
+        List<int[]> tokens = Mentions.spans(body);
+        for (int i = lower.indexOf(needle); i >= 0; i = lower.indexOf(needle, i + 1)) {
+            int from = i;
+            int to = i + needle.length();
+            if (tokens.stream().noneMatch(t -> from < t[1] && t[0] < to)) return i;
+        }
+        return -1;
     }
 
     /** At most {@link #MAX} characters of {@code text} around the match at {@code at}, with an ellipsis where it is cut. */
@@ -33,10 +45,9 @@ final class Snippets {
         int end = Math.min(text.length(), start + MAX);
         start = Math.max(0, end - MAX);
         if (keepTokens) {
-            Matcher m = Mentions.TOKEN.matcher(text);
-            while (m.find()) {
-                if (m.start() < start && start < m.end()) start = m.start();
-                if (m.start() < end && end < m.end()) end = m.end();
+            for (int[] t : Mentions.spans(text)) {
+                if (t[0] < start && start < t[1]) start = t[0];
+                if (t[0] < end && end < t[1]) end = t[1];
             }
         }
         return (start > 0 ? ELLIPSIS : "") + text.substring(start, end) + (end < text.length() ? ELLIPSIS : "");
