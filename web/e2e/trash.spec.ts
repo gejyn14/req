@@ -1,0 +1,77 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { apiAs, loginAs, type ApiClient } from './support'
+
+test.describe.configure({ mode: 'serial' })
+
+let ba1: ApiClient
+let projectId: number
+
+test.beforeAll(async () => {
+  ba1 = await apiAs('ba1')
+  projectId = ((await ba1.get('/api/projects')) as { id: number }[])[0].id
+})
+
+const batch = (b: unknown) => ba1.post(`/api/projects/${projectId}/batch`, b) as Promise<{ createdIds: (number | null)[]; rejected: unknown[] }>
+
+/** New 화면 moved to the top in the given order: rows 0, 1, … */
+async function topScreens(values: Record<string, unknown>[]): Promise<number[]> {
+  const r = await batch({ creates: values.map((v) => ({ type: 'SCREEN', values: v })) })
+  expect(r.rejected).toEqual([])
+  const ids = r.createdIds as number[]
+  await batch({ moves: ids.map((id, i) => ({ itemId: id, afterId: i === 0 ? null : ids[i - 1] })) })
+  return ids
+}
+
+async function openScreens(page: Page): Promise<Locator> {
+  await page.goto('/lists/SCREEN')
+  await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
+  const grid = page.getByRole('grid', { name: '화면' })
+  await expect(grid).toBeVisible()
+  return grid
+}
+
+async function cell(page: Page, row: number, label: string): Promise<Locator> {
+  const key = await page.getByRole('columnheader', { name: label, exact: true }).getAttribute('data-col')
+  return page.locator(`[role=gridcell][data-r="${row}"][data-col="${key}"]`)
+}
+
+test('Ctrl+- sends a row to 휴지통; 복원 brings it back at its old position', async ({ page }) => {
+  const t = Date.now()
+  await topScreens([{ name: `휴지 가 ${t}` }, { name: `휴지 나 ${t}` }, { name: `휴지 다 ${t}` }])
+  await loginAs(page, 'ba1')
+  await openScreens(page)
+  await (await cell(page, 1, '화면명')).click()
+  await page.keyboard.press('ControlOrMeta+-')
+  await expect(await cell(page, 1, '화면명')).toHaveText(`휴지 다 ${t}`)
+
+  const toggle = page.getByRole('button', { name: '휴지통' })
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  const trash = page.getByRole('table', { name: '휴지통' })
+  const row = trash.locator('tbody tr', { hasText: `휴지 나 ${t}` })
+  await expect(row).toHaveCount(1)
+  await expect(trash.locator('input, textarea, select')).toHaveCount(0)
+  await row.getByRole('button', { name: '복원' }).click()
+  await expect(row).toHaveCount(0)
+
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(await cell(page, 0, '화면명')).toHaveText(`휴지 가 ${t}`)
+  await expect(await cell(page, 1, '화면명')).toHaveText(`휴지 나 ${t}`)
+  await expect(await cell(page, 2, '화면명')).toHaveText(`휴지 다 ${t}`)
+})
+
+test('복원 of a row whose code someone reused shows the DUPLICATE_CODE message', async ({ page }) => {
+  const code = `TR${Date.now()}`
+  const [old] = await topScreens([{ code, name: '먼저 지운 화면' }])
+  await batch({ deletes: [old] })
+  await topScreens([{ code, name: '같은 코드의 새 화면' }])
+
+  await loginAs(page, 'ba1')
+  await openScreens(page)
+  await page.getByRole('button', { name: '휴지통' }).click()
+  const row = page.getByRole('table', { name: '휴지통' }).locator('tbody tr', { hasText: code })
+  await row.getByRole('button', { name: '복원' }).click()
+  await expect(row.getByRole('alert')).toHaveText(`이미 있는 코드입니다: ${code}`)
+  await expect(row).toHaveCount(1)
+})

@@ -98,6 +98,13 @@ describe('buildColumns', () => {
     expect(cols.find((c) => c.key === 'biz')?.readOnly).toBe(true)
   })
 
+  it('a child list shows its parent\'s code right after the name, under the parent\'s code header', () => {
+    const cols = buildColumns(meta, { type: 'SCREEN_IO', version: 1, statuses: [], fields: [] }, 'SCREEN_IO', null)
+    expect(keys(cols).slice(0, 5)).toEqual(['rowNum', 'code', 'name', 'parent', 'biz'])
+    expect(cols.find((c) => c.key === 'parent')).toMatchObject({ label: '화면ID', kind: 'core', readOnly: true })
+    expect(keys(buildColumns(meta, screenTemplate, 'SCREEN', null))).not.toContain('parent')
+  })
+
   it('a lateral link type gets one column', () => {
     const cols = buildColumns(meta, { type: 'ENTITY', version: 1, statuses: [], fields: [] }, 'ENTITY', null)
     expect(cols.filter((c) => c.key.startsWith('link:ERD_REL')).map((c) => [c.key, c.label])).toEqual([['link:ERD_REL:out', '관계']])

@@ -16,7 +16,9 @@ import req.meta.LinkType;
 /**
  * 연결 보기: a breadth-first walk from one item, one query per level and direction. Upstream follows incoming and
  * downstream outgoing non-lateral links; lateral links (ERD_REL) show only as depth-1 downstream nodes without children.
- * Each item appears once per direction, and the walk stops at {@link #MAX_NODES} nodes in total.
+ * Every link reached is shown, but each item is expanded once per direction: reached again (by another path, or back to
+ * an ancestor through a cycle) it is a leaf with {@code seen} set. The walk stops at {@link #MAX_NODES} nodes in total,
+ * seen leaves included.
  */
 @Service
 public class TraceService {
@@ -41,7 +43,18 @@ public class TraceService {
         boolean[] truncated = {false};
         List<TraceNode> up = walk(root, maxDepth, false, budget, truncated);
         List<TraceNode> down = walk(root, maxDepth, true, budget, truncated);
-        return new Trace(root, up, down, truncated[0]);
+        Set<Long> ids = new HashSet<>();
+        ids.add(root.id());
+        collect(up, ids);
+        collect(down, ids);
+        return new Trace(root, up, down, truncated[0], repo.reqItemTargets(ids));
+    }
+
+    private static void collect(List<TraceNode> nodes, Set<Long> out) {
+        for (TraceNode n : nodes) {
+            out.add(n.item().id());
+            collect(n.children(), out);
+        }
     }
 
     private List<TraceNode> walk(ItemRef root, int maxDepth, boolean downstream, int[] budget, boolean[] truncated) {
@@ -56,16 +69,15 @@ public class TraceService {
             rows.sort(ORDER);
             Map<Long, List<TraceNode>> next = new java.util.LinkedHashMap<>();
             for (TraceRow r : rows) {
-                if (visited.contains(r.other().id())) continue;
                 if (budget[0] == 0) {
                     truncated[0] = true;
                     return top;
                 }
                 budget[0]--;
-                visited.add(r.other().id());
-                var children = new ArrayList<TraceNode>();
-                frontier.get(r.anchorId()).add(new TraceNode(r.other(), r.type(), r.attrs(), children));
-                if (!r.type().lateral()) next.put(r.other().id(), children);
+                boolean seen = !visited.add(r.other().id());
+                List<TraceNode> children = seen ? List.of() : new ArrayList<>();
+                frontier.get(r.anchorId()).add(new TraceNode(r.other(), r.type(), r.attrs(), children, seen));
+                if (!seen && !r.type().lateral()) next.put(r.other().id(), children);
             }
             frontier = next;
         }

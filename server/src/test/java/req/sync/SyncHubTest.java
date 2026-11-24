@@ -452,6 +452,31 @@ class SyncHubTest extends IntegrationTest {
         waitForPresence(b, users -> users.isEmpty());
     }
 
+    @Test
+    void focusWithANonNumericItemIsIgnoredAndTheFieldIsCappedAt100Chars() {
+        long x = create(ItemType.SCREEN, null, "화면");
+        TestWs a = open(user(Role.BA));
+        TestWs b = open(user(Role.VIEWER));
+        sub(a, ItemType.SCREEN, null);
+        sub(b, ItemType.SCREEN, null);
+
+        Map<String, Object> bad = key("focus", p, ItemType.SCREEN, null);
+        bad.put("item", "abc");
+        bad.put("field", "name");
+        a.send(bad);
+        barrier(a);
+        assertThat(a.pollOrNull("error", Duration.ofMillis(300))).isNull();
+        assertThat(b.pollOrNull("presence", Duration.ofMillis(300))).isNull();
+
+        Map<String, Object> wide = key("focus", p, ItemType.SCREEN, null);
+        wide.put("item", x);
+        wide.put("field", "fields." + "x".repeat(200));
+        a.send(wide);
+        JsonNode m = waitForPresence(b, users -> users.size() == 1 && users.get(0).path("item").asLong() == x);
+        assertThat(m.path("users").get(0).path("field").asString()).hasSize(100).startsWith("fields.x");
+        assertThat(a.pollOrNull("error", Duration.ofMillis(100))).isNull();
+    }
+
     /** Polls presence messages until one's users match (flushes are throttled, so earlier states may arrive first). */
     private static JsonNode waitForPresence(TestWs ws, java.util.function.Predicate<JsonNode> users) {
         long deadline = System.nanoTime() + WAIT.toNanos();

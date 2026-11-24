@@ -1,0 +1,109 @@
+import { useSyncExternalStore } from 'react'
+import type { ItemRef } from '../api/types'
+import { originLabel } from '../grid/columns'
+import { keymap, matches } from '../keymap'
+import type { Meta } from '../meta'
+import { platform } from '../platform'
+import type { ListStore } from '../sync/ListStore'
+import { ChildrenTab } from './ChildrenTab'
+import { HistoryTab } from './HistoryTab'
+import { InfoTab } from './InfoTab'
+import { LinksTab } from './LinksTab'
+import { OriginPill } from './TraceTree'
+import { usePanelCells } from './usePanelCells'
+
+export type DetailTab = 'info' | 'children' | 'links' | 'history'
+
+const TAB_LABELS: Record<DetailTab, string> = { info: '정보', children: '하위 항목', links: '연결', history: '이력' }
+
+export interface DetailPanelProps {
+  /** The store that holds the item: its list's own (never a second store on that list), or one for the item alone. */
+  store: ListStore
+  itemId: number
+  meta: Meta
+  projectId: number
+  /** A drawer beside the list, or the whole item page. */
+  mode: 'drawer' | 'page'
+  tab: DetailTab
+  onTab: (tab: DetailTab) => void
+  /** Where 연결 보기 starts (a chip's item); changing `traceKey` starts it again. */
+  traceRoot?: number
+  traceKey?: number
+  /** 열기 on a node of 연결 보기: that item's own detail. */
+  onOpen: (ref: ItemRef) => void
+  /** The drawer's 닫기 (and Esc inside it). */
+  onClose?: () => void
+}
+
+/**
+ * One item in detail: a header (code, name, type, 구분, status) and the tabs 정보, 하위 항목 (types with children),
+ * 연결 and 이력. Each tab loads what it shows; every item edit goes through `store.applyBatch`, as in the grid.
+ */
+export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, onOpen, onClose }: DetailPanelProps) {
+  const snap = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  const item = snap.byId.get(itemId)
+  const typeMeta = meta.itemTypes.find((t) => t.code === (item?.type ?? store.type))
+  const childType = meta.itemTypes.find((t) => t.parent === typeMeta?.code)
+  const { columns, ctx } = usePanelCells(meta, projectId, item, snap.links, snap.templateVersion)
+  const tabs: DetailTab[] = childType ? ['info', 'children', 'links', 'history'] : ['info', 'links', 'history']
+  const current = tabs.includes(tab) ? tab : 'info'
+  const reqLinks = snap.links.filter((l) => l.type === 'REQ_ITEM' && l.to.id === itemId).length
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!onClose || e.defaultPrevented || !matches(e.nativeEvent, keymap.closePanel)) return
+    if ((e.target as Element).closest?.('.grid')) return // the nested grid's own Esc
+    e.preventDefault()
+    onClose()
+  }
+
+  const body = () => {
+    if (!snap.loaded) return <p className="meta">불러오는 중…</p>
+    if (!item) return <p className="error" role="alert">{snap.error ?? '삭제되었거나 없는 항목입니다.'}</p>
+    switch (current) {
+      case 'info':
+        return columns && ctx
+          ? <InfoTab item={item} columns={columns} ctx={ctx} pending={snap.pending} rejected={snap.rejected}
+              onEdit={(edit) => store.applyBatch({ edits: [edit] })} />
+          : <p className="meta">불러오는 중…</p>
+      case 'children':
+        return childType ? <ChildrenTab key={item.id} parent={item} childType={childType} meta={meta} projectId={projectId} /> : null
+      case 'links':
+        return <LinksTab key={`${item.id}:${traceRoot ?? ''}:${traceKey ?? 0}`} item={item} links={snap.links} meta={meta} projectId={projectId}
+          traceRoot={traceRoot} onOpen={onOpen} />
+      case 'history':
+        return columns && ctx ? <HistoryTab key={item.id} item={item} columns={columns} ctx={ctx} meta={meta} /> : <p className="meta">불러오는 중…</p>
+    }
+  }
+
+  const Root = mode === 'drawer' ? 'aside' : 'section'
+  return (
+    <Root className={`detail ${mode}`} aria-label="항목 상세" onKeyDown={onKeyDown}>
+      <header className="dhead">
+        <div className="dtitle">
+          <h3>
+            <span className="tcode">{item?.code ?? ''}</span>
+            {item?.name && <span className="dname">{item.name}</span>}
+          </h3>
+          <div className="dmeta">
+            <span className="meta">{typeMeta?.label ?? ''}</span>
+            {item && typeMeta && <OriginPill label={originLabel(typeMeta.kind, item.origin, reqLinks)} />}
+            {item?.status && <span className="tstatus">{item.status}</span>}
+          </div>
+        </div>
+        {mode === 'drawer' && (
+          <button type="button" className="btn ghost sm" title="새 창에서 열기" onClick={() => platform.openWindow(`/items/${itemId}`)}>새 창</button>
+        )}
+        {onClose && <button type="button" className="btn sm" onClick={onClose}>닫기</button>}
+      </header>
+      <div className="dtabs" role="tablist" aria-label="상세 탭">
+        {tabs.map((t) => (
+          <button key={t} type="button" role="tab" id={`dtab-${t}`} aria-selected={t === current} aria-controls="dtab-panel"
+            className={t === current ? 'on' : undefined} onClick={() => onTab(t)}>{TAB_LABELS[t]}</button>
+        ))}
+      </div>
+      <div className="dbody" role="tabpanel" id="dtab-panel" aria-labelledby={`dtab-${current}`}>
+        {body()}
+      </div>
+    </Root>
+  )
+}

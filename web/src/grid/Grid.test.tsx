@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { createRef, useEffect, useReducer, type RefObject } from 'react'
+import { createRef, useEffect, useReducer, useRef, type RefObject } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ItemDto } from '../api/types'
 import { platform } from '../platform'
@@ -47,17 +47,38 @@ function renderWith(rows: ItemDto[], props: Partial<GridProps> = {}) {
 
 const LIST_CTX = gridContext()
 
-/** The list page's part in this: the store's rows under a view, with the rows this client created pinned. */
+/**
+ * The list page's part in this: the store's rows under a view, with the rows this client created pinned, and the
+ * active row held where it is.
+ */
 function ViewedList({ store, view, gridRef }: { store: FakeGridStore; view: ViewState; gridRef: RefObject<GridHandle | null> }) {
   const [, rendered] = useReducer((n: number) => n + 1, 0)
   useEffect(() => store.subscribe(rendered), [store])
-  const { pins, pin } = usePins(store, [view.sort, view.filters, view.groupBy])
+  const active = useRef<number | null>(null)
+  const { pins, pin, hold } = usePins(store, [view.sort, view.filters, view.groupBy])
   const { items, groups } = splitRows(computeRows(store.items, view, GRID_COLS, { cells: LIST_CTX, bizId: null, pinned: pins }))
+  const ids = new Set(store.items.map((i) => i.id))
+  hold(items, { active: active.current, editing: [], live: (id) => ids.has(id), reorders: view.sort.length > 0 || view.groupBy !== null })
   return (
     <Grid ref={gridRef} label="화면" columns={COLUMNS} rows={items} groups={groups} pending={new Map()} rejected={new Map()} ctx={LIST_CTX}
-      store={store} list={{ ...LIST, bizId: null }} sorted={view.sort.length > 0} onCreated={pin} notify={vi.fn()} />
+      store={store} list={{ ...LIST, bizId: null }} sorted={view.sort.length > 0} onCreated={pin} notify={vi.fn()}
+      onCursor={(c) => (active.current = c?.id ?? null)} />
   )
 }
+
+function renderViewed(rows: ItemDto[], view: ViewState) {
+  sizeGrids(1200, 400)
+  const store = new FakeGridStore(rows)
+  const ref = createRef<GridHandle>()
+  render(<ViewedList store={store} view={view} gridRef={ref} />)
+  const grid = screen.getByRole('grid')
+  const sink = screen.getByLabelText('셀 입력') as HTMLTextAreaElement
+  const key = (k: string, mods: Partial<KeyboardEventInit> = {}) => fireEvent.keyDown(sink, { key: k, ...mods })
+  const cellOf = (r: number, col: string) => grid.querySelector(`[data-r="${r}"][data-col="${col}"]`)?.textContent
+  return { store, grid, sink, key, cellOf }
+}
+
+const 전표만: ViewState = { ...DEFAULT_VIEW, filters: [{ key: 'name', op: 'contains', value: '전표' }] }
 
 describe('Grid', () => {
   afterEach(() => {
@@ -316,5 +337,103 @@ describe('Grid', () => {
     fireEvent.click(screen.getByRole('button', { name: '모두 바꾸기' }))
     expect(store.applied).toHaveLength(1)
     expect(notify).toHaveBeenCalledWith('바꿀 칸이 없습니다')
+  })
+
+  describe('the cursor never moves to another row on its own', () => {
+    it('a filter column edited, then Tab: the row stays, and the cursor with it', () => {
+      const { store, grid, sink, key, cellOf } = renderViewed(
+        [gridItem(1, { name: '전표 a' }), gridItem(2, { name: '전표 b' }), gridItem(3, { name: '전표 c' })], 전표만)
+      key('ArrowRight')
+      fireEvent.input(sink, { target: { value: '기타' } })
+      key('Tab')
+      expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: '기타', local: '기타' }] }])
+      expect([cellOf(0, 'code'), cellOf(0, 'name'), cellOf(1, 'name')]).toEqual(['C1', '기타', '전표 b'])
+      expect(grid.dataset.active).toBe('0:biz')
+      key('ArrowLeft')
+      fireEvent.input(sink, { target: { value: '다시' } })
+      key('Enter')
+      expect(store.applied[1]).toEqual({ edits: [{ itemId: 1, field: 'name', value: '다시', local: '다시' }] })
+    })
+
+    it('someone else\'s edit that makes the active row fail the filter, or sort elsewhere, leaves it where it is', () => {
+      const view: ViewState = { ...전표만, sort: [{ key: 'name', dir: 'asc' }] }
+      const { store, grid, key, cellOf } = renderViewed(
+        [gridItem(1, { name: '전표 a' }), gridItem(2, { name: '전표 b' }), gridItem(3, { name: '전표 c' })], view)
+      key('ArrowDown')
+      key('ArrowRight')
+      act(() => store.set(2, { name: '기타' }))
+      expect([cellOf(0, 'code'), cellOf(1, 'code'), cellOf(2, 'code')]).toEqual(['C1', 'C2', 'C3'])
+      expect(grid.dataset.active).toBe('1:name')
+      act(() => store.set(2, { name: '전표 z' })) // would sort last
+      expect([cellOf(1, 'code'), cellOf(1, 'name')]).toEqual(['C2', '전표 z'])
+      expect(grid.dataset.active).toBe('1:name')
+      // Rows the user is not on still follow the view.
+      act(() => store.set(1, { name: '기타' }))
+      expect([cellOf(0, 'code'), cellOf(1, 'code')]).toEqual(['C2', 'C3'])
+      expect(grid.dataset.active).toBe('0:name')
+    })
+
+    it('the row being edited deleted by someone else: nothing goes to another row, and the typed text is kept', () => {
+      const write = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue()
+      const { store, grid, sink, key } = renderViewed([gridItem(1), gridItem(2), gridItem(3, { name: '셋' })], DEFAULT_VIEW)
+      key('ArrowDown')
+      key('ArrowRight')
+      fireEvent.input(sink, { target: { value: '쓰던 글' } })
+      act(() => store.remove(2))
+      expect(sink.className).not.toContain('on')
+      const note = screen.getByRole('status', { name: '삭제된 행' })
+      expect(note.textContent).toContain('편집하던 행이 삭제되었습니다')
+      expect(note.textContent).toContain('쓰던 글')
+      expect(grid.dataset.active).toBe('1:name') // on the row now in its place, not editing it
+      key('Enter')
+      key('Backspace')
+      key('Tab')
+      fireEvent.input(sink, { target: { value: 'x' } })
+      expect(sink.className).not.toContain('on')
+      key('Enter')
+      expect(store.applied).toEqual([])
+      fireEvent.click(screen.getByRole('button', { name: '복사' }))
+      expect(write).toHaveBeenCalledWith('쓰던 글')
+      fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+      expect(screen.queryByRole('status', { name: '삭제된 행' })).toBeNull()
+      key('Tab', { shiftKey: true })
+      fireEvent.input(sink, { target: { value: 'y' } })
+      expect(sink.className).toContain('on')
+      key('Enter')
+      expect(store.applied).toEqual([{ edits: [{ itemId: 3, field: 'name', value: 'y', local: 'y' }] }])
+    })
+  })
+
+  it('Mod+Enter opens the active row\'s detail, Mod+Shift+Enter in its own window', () => {
+    const onOpenDetail = vi.fn()
+    const { key } = renderWith([gridItem(1), gridItem(2)], { onOpenDetail })
+    key('ArrowDown')
+    key('Enter', { ctrlKey: true })
+    key('Enter', { ctrlKey: true, shiftKey: true })
+    expect(onOpenDetail.mock.calls).toEqual([[2, false], [2, true]])
+  })
+
+  it('tells where the cursor is, and when the grid has the keyboard', () => {
+    const onCursor = vi.fn()
+    const { key, sink } = renderWith([gridItem(1), gridItem(2)], { onCursor })
+    expect(onCursor).toHaveBeenLastCalledWith({ id: 1, key: 'code' }, true)
+    key('ArrowRight')
+    expect(onCursor).toHaveBeenLastCalledWith({ id: 1, key: 'name' }, true)
+    const n = onCursor.mock.calls.length
+    key('ArrowRight', { shiftKey: true }) // extending the range moves the active end
+    expect(onCursor.mock.calls.length).toBe(n + 1)
+    expect(onCursor).toHaveBeenLastCalledWith({ id: 1, key: 'biz' }, true)
+    fireEvent.blur(sink)
+    expect(onCursor).toHaveBeenLastCalledWith({ id: 1, key: 'biz' }, false)
+  })
+
+  it('draws where others are: a 2px outline in their color with their name', () => {
+    sizeGrids(1200, 400)
+    const { grid } = renderWith([gridItem(1), gridItem(2)], { presence: [{ userId: 7, name: '김민준', color: '#e5484d', id: 2, key: 'name' }] })
+    const mark = grid.querySelector('.pmark') as HTMLElement
+    expect(mark.dataset.cell).toBe('2|name')
+    expect(mark.style.borderColor).toBe('rgb(229, 72, 77)')
+    expect(mark.className).toBe('pmark') // not the first row: the tag sits above the cell
+    expect(mark.querySelector('.ptag')?.textContent).toBe('김민준')
   })
 })

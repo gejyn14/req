@@ -77,6 +77,17 @@ public class ItemService {
         return repo.list(projectId, type, parentId, true);
     }
 
+    /** At most this many ids per {@link #labels} call. */
+    public static final int MAX_LABELS = 500;
+
+    /** Code and name of the live items of the project among {@code ids}; unknown, deleted and foreign ids are left out. */
+    public List<ItemLabel> labels(long projectId, List<Long> ids) {
+        if (ids.size() > MAX_LABELS) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "한 번에 " + MAX_LABELS + "개까지 조회할 수 있습니다.");
+        }
+        return repo.labels(projectId, new java.util.LinkedHashSet<>(ids));
+    }
+
     /** Live or deleted; 404 when there is no such item. */
     public ItemDto get(long id) {
         return repo.get(id).orElseThrow(ItemService::notFound);

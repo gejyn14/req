@@ -1,26 +1,31 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useParams } from 'react-router'
 import { api } from '../api/http'
-import type { ResolvedTemplate, SessionUser } from '../api/types'
+import type { ItemRef, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
-import { makeCellContext } from '../grid/cells'
+import { makeCellContext, refIds } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
 import { buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
-import { Grid, type GridHandle } from '../grid/Grid'
+import { Grid, type GridCursor, type GridHandle } from '../grid/Grid'
 import type { HeaderControls } from '../grid/HeaderRow'
 import { usePins } from '../grid/pins'
+import type { PresenceMark } from '../grid/PresenceLayer'
 import { useListView } from '../grid/useListView'
 import { ViewPicker } from '../grid/ViewPicker'
 import {
   applyView, createRowsMemo, moveColumn, resizeColumn, splitRows, toggleRowLines, toggleSort, type ViewState,
 } from '../grid/viewModel'
-import { loadSystems, loadUsers } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
-import { ListStore, type ListSnapshot } from '../sync/ListStore'
+import { DetailPanel, type DetailTab } from '../panels/DetailPanel'
+import { platform } from '../platform'
+import { ListStore, type CellKey, type ListSnapshot } from '../sync/ListStore'
+import { usePresence } from '../sync/presence'
 import { useNotify, useSync, useSyncStatus } from '../sync/SyncContext'
+import { useNames, useRefs } from '../useLookups'
+import { TrashView } from './TrashView'
 
 const EMPTY: ListSnapshot = {
   items: [], byId: new Map(), links: [], pending: new Map(), rejected: new Map(), templateVersion: 0, loaded: false,
@@ -29,27 +34,25 @@ const EMPTY: ListSnapshot = {
 const noSubscribe = () => () => {}
 const emptySnapshot = () => EMPTY
 const NOTICE_MS = 6000
+const NO_IDS: number[] = []
 
-/** Names for the ids in 담당자, USER and 현행 시스템 cells (shared, loaded once per page). */
-function useLookups(projectId: number | undefined) {
-  const [users, setUsers] = useState<Map<number, string>>(() => new Map())
-  const [systems, setSystems] = useState<Map<number, string>>(() => new Map())
-  useEffect(() => {
-    let live = true
-    loadUsers().then((list) => live && setUsers(new Map(list.map((u) => [u.id, u.displayName]))), () => {})
-    return () => {
-      live = false
-    }
-  }, [])
-  useEffect(() => {
-    if (projectId === undefined) return
-    let live = true
-    loadSystems(projectId).then((list) => live && setSystems(new Map(list.map((x) => [x.id, x.name]))), () => {})
-    return () => {
-      live = false
-    }
-  }, [projectId])
-  return { users, systems }
+/** The rows with this client's edits pending. */
+function pendingRows(pending: ReadonlyMap<CellKey, unknown>): number[] {
+  const ids = new Set<number>()
+  for (const k of pending.keys()) ids.add(Number(k.slice(0, k.indexOf('|'))))
+  return [...ids]
+}
+
+/** The detail drawer: which item (of this list's type, or another one opened from 연결 보기), on which tab. */
+interface Drawer {
+  /** The list it was opened on: another list shows none. */
+  listType: string
+  type: string
+  itemId: number
+  tab: DetailTab
+  traceRoot?: number
+  /** Changes on every chip click, so 연결 보기 starts again at the chip's item. */
+  traceKey: number
 }
 
 /** Who may add columns to the selected 업무: ADMIN, and a BA of that 업무. */
@@ -115,12 +118,29 @@ export function ListPage() {
     () => (meta && template && template.type === type ? buildColumns(meta, template, type, bizId) : null),
     [meta, template, type, bizId],
   )
-  const { users, systems } = useLookups(projectId)
+  const { users, systems } = useNames(projectId)
+  const refIdList = useMemo(() => (columns ? refIds(snap.items, columns) : NO_IDS), [snap.items, columns])
+  const refs = useRefs(projectId, refIdList)
+
+  // The detail drawer: Mod+Enter on a row, a chip (연결 보기 at the chip's item), 열기 on a trace node.
+  const [drawerState, setDrawer] = useState<Drawer | null>(null)
+  const drawer = drawerState?.listType === type ? drawerState : null
+  const onChip = useCallback((rowId: number, ref: ItemRef) => {
+    setDrawer({ listType: type, type, itemId: rowId, tab: 'links', traceRoot: ref.id, traceKey: Date.now() })
+  }, [type])
+  const onOpenDetail = useCallback((itemId: number, inWindow: boolean) => {
+    if (inWindow) platform.openWindow(`/items/${itemId}`)
+    else setDrawer({ listType: type, type, itemId, tab: 'info', traceKey: 0 })
+  }, [type])
+
   const ctx = useMemo(
     () => meta && typeMeta
-      ? makeCellContext({ kind: typeMeta.kind, meta, links: snap.links, bizList, users, systems, attachmentCounts: snap.attachmentCounts, commentCounts: snap.commentCounts })
+      ? makeCellContext({
+          kind: typeMeta.kind, meta, links: snap.links, bizList, users, systems, attachmentCounts: snap.attachmentCounts,
+          commentCounts: snap.commentCounts, refs, onChip,
+        })
       : null,
-    [meta, typeMeta, snap.links, bizList, users, systems, snap.attachmentCounts, snap.commentCounts],
+    [meta, typeMeta, snap.links, bizList, users, systems, snap.attachmentCounts, snap.commentCounts, refs, onChip],
   )
   // Rows created here: after the active row, under the selected 업무 (a child list's rows take their parent's).
   const list = useMemo<GridList | null>(
@@ -131,16 +151,58 @@ export function ListPage() {
   const grid = useRef<GridHandle>(null)
 
   // The view: columns as the user arranged them, and the rows it filters, sorts and groups (kept while only other
-  // cells change, so a live edit elsewhere does not reorder the list). Rows created here stay where they were added,
-  // whatever the filters and sort say, until the view or the 업무 changes (pins.ts).
+  // cells change, so a live edit elsewhere does not reorder the list). The active row, rows created here and rows
+  // edited here stay where they were, whatever the filters and sort now say, until the view or the 업무 changes
+  // (pins.ts): the cursor never ends up on another row by itself.
   const lv = useListView(type)
   const { view, setView } = lv
   const shown = useMemo(() => (columns ? applyView(columns, view) : null), [columns, view])
-  const { pins, pin } = usePins(store, [view.sort, view.filters, view.groupBy, lv.viewId, bizId, type])
+  const { pins, pin, hold } = usePins(store, [view.sort, view.filters, view.groupBy, bizId, type])
   const rowsMemo = useState(createRowsMemo)[0]
   const rctx = useMemo(() => (ctx ? { cells: ctx, bizId, pinned: pins } : null), [ctx, bizId, pins])
   const viewRows = columns && rctx ? rowsMemo(snap.items, view, columns, rctx) : null
   const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
+  const active = useRef<number | null>(null)
+  const editing = useMemo(() => pendingRows(snap.pending), [snap.pending])
+  if (split) {
+    hold(split.items, { active: active.current, editing, live: (id) => snap.byId.has(id), reorders: view.sort.length > 0 || view.groupBy != null })
+  }
+
+  // Presence: who else views this list (header avatars) and the cell each is on (outlines in the grid).
+  const listKey = useMemo(() => (projectId !== undefined && typeMeta ? { project: projectId, type: typeMeta.code, parent: null } : null), [projectId, typeMeta])
+  const presence = usePresence(socket, listKey, snap.live)
+  const others = useMemo(() => presence.users.filter((u) => u.id !== user?.id), [presence.users, user?.id])
+  const marks = useMemo<PresenceMark[]>(
+    () => others.flatMap((u) => (u.item !== null && u.field ? [{ userId: u.id, name: u.name, color: u.color, id: u.item, key: u.field }] : [])),
+    [others],
+  )
+  const presenceFocus = presence.focus
+  const onCursor = useCallback((cell: GridCursor | null, focused: boolean) => {
+    active.current = cell?.id ?? null
+    presenceFocus(focused ? cell : null)
+  }, [presenceFocus])
+
+  // 휴지통: the type's deleted items instead of the grid.
+  const [trashFor, setTrashFor] = useState<string | null>(null)
+  const trash = trashFor === type
+
+  // The drawer's store: this list's own for an item of its type, else one for the item alone (never a second store
+  // on this list).
+  const otherType = drawer && drawer.type !== type ? drawer.type : null
+  const otherId = otherType ? drawer!.itemId : null
+  const [single, setSingle] = useState<{ store: ListStore; type: string; id: number } | null>(null)
+  useEffect(() => {
+    if (!otherType || otherId === null || projectId === undefined || !socket) return
+    const s = new ListStore({ project: projectId, type: otherType, itemId: otherId, socket, api })
+    setSingle({ store: s, type: otherType, id: otherId })
+    void s.load()
+    return () => {
+      s.dispose()
+      setSingle(null)
+    }
+  }, [otherType, otherId, projectId, socket])
+  const drawerStore = !drawer ? null : drawer.type === type ? store
+    : single && single.type === drawer.type && single.id === drawer.itemId ? single.store : null
   const [menu, setMenu] = useState<{ key: string; anchor: DOMRect } | null>(null)
   const [dialog, setDialog] = useState<{ fieldKey: string | null } | null>(null)
   const header = useMemo<HeaderControls | undefined>(() => columns ? {
@@ -185,22 +247,45 @@ export function ListPage() {
             view={view} onPick={lv.pick} notify={notify} />
         )}
         <div className="grow" />
+        {others.length > 0 && (
+          <ul className="avatars" aria-label="보는 사람">
+            {others.map((u) => <li key={u.id} title={u.name} style={{ background: u.color }}>{u.name.slice(0, 1)}</li>)}
+          </ul>
+        )}
         <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="한 줄 / 세 줄"
           onClick={() => setView(toggleRowLines)}>줄 높이</button>
-        {snap.loaded && store && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}>행 추가</button>}
+        <button type="button" className="btn" aria-pressed={trash} title="삭제된 항목" onClick={() => {
+          if (!trash) presenceFocus(null) // the grid goes away without a blur
+          setTrashFor(trash ? null : type)
+        }}>휴지통</button>
+        {snap.loaded && store && !trash && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}>행 추가</button>}
         {status.state !== 'open' && (
           <span className="connstate" role="status">{status.state === 'connecting' ? '연결 중…' : '연결 끊김 · 다시 연결하는 중…'}</span>
         )}
       </header>
       {snap.error && <p className="error" role="alert">{snap.error}</p>}
       {snap.notice && noticeShown === snap.notice.at && <p className="error" role="status">{snap.notice.message}</p>}
-      {!snap.loaded || !columns || !shown || !split || !ctx || !store || !list ? (
-        <p className="meta">목록을 불러오는 중…</p>
-      ) : (
-        <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
-          groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={ctx} store={store} list={list}
-          sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify} />
-      )}
+      <div className="listbody">
+        {!snap.loaded || !columns || !shown || !split || !ctx || !store || !list ? (
+          <p className="meta">목록을 불러오는 중…</p>
+        ) : trash ? (
+          <TrashView store={store} label={typeMeta.label} />
+        ) : (
+          <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
+            groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={ctx} store={store} list={list}
+            sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
+            onCursor={onCursor} onOpenDetail={onOpenDetail} presence={marks} />
+        )}
+        {drawer && drawerStore && projectId !== undefined && (
+          <DetailPanel mode="drawer" store={drawerStore} itemId={drawer.itemId} meta={meta} projectId={projectId} tab={drawer.tab}
+            onTab={(tab) => setDrawer({ ...drawer, tab })} traceRoot={drawer.traceRoot} traceKey={drawer.traceKey}
+            onOpen={(ref) => setDrawer({ listType: type, type: ref.type, itemId: ref.id, tab: 'info', traceKey: 0 })}
+            onClose={() => {
+              setDrawer(null)
+              grid.current?.focus()
+            }} />
+        )}
+      </div>
       {menu && columns && shown && ctx && (
         <OpenColumnMenu menu={menu} columns={columns} shown={shown.columns} frozen={shown.frozen} view={view} items={snap.items}
           ctx={ctx} user={user} bizId={bizId} onView={(v) => setView(() => v)} onClose={closeMenu}

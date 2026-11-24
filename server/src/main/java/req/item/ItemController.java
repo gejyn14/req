@@ -42,6 +42,12 @@ public class ItemController {
         return new ListPayload(version, list, deleted ? List.of() : links.forList(p, type), Map.of(), Map.of());
     }
 
+    /** {@code ids=1,2,3}: code and name of those live items of the project, for ITEM_REF cells and link targets. */
+    @GetMapping("/api/projects/{p}/items/refs")
+    List<ItemLabel> refs(@PathVariable long p, @RequestParam(defaultValue = "") List<Long> ids) {
+        return items.labels(p, ids);
+    }
+
     @GetMapping("/api/items/{id}")
     ItemDto get(@PathVariable long id) {
         return items.get(id);

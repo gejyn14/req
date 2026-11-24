@@ -1,0 +1,51 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ItemRef, LinkView } from '../api/types'
+import type { Meta } from '../meta'
+import { CellContent, cellText, makeCellContext } from './cells'
+import type { ColumnDef } from './columns'
+import { gridItem } from './testing'
+
+const META: Meta = {
+  itemTypes: [], roles: [], fieldTypes: [], build: 'dev',
+  linkTypes: [{ code: 'USES', pairs: [['SCREEN', 'PROGRAM']], forwardLabel: '사용', reverseLabel: '사용처', lateral: false, maxIncomingPerTarget: null, attrKeys: ['crud'] }],
+}
+const ref = (id: number, type: string, code: string): ItemRef => ({ id, type, code, name: `${code} 이름`, origin: 'CURRENT', status: null, bizId: null })
+const S1 = ref(1, 'SCREEN', 'S1')
+const P1 = ref(2, 'PROGRAM', 'P1')
+const LINKS: LinkView[] = [{ id: 9, type: 'USES', from: S1, to: P1, attrs: {} }]
+const col = (key: string, over: Partial<ColumnDef> = {}): ColumnDef =>
+  ({ key, label: key, kind: 'core', fieldType: 'TEXT', readOnly: true, required: false, width: 100, ...over })
+
+describe('cells', () => {
+  afterEach(cleanup)
+
+  it('an ITEM_REF value and a child\'s parent show the item\'s code once it is known', () => {
+    const refs = new Map([[40, { id: 40, type: 'TABLE', code: 'TB_ACCT', name: '계좌' }], [7, { id: 7, type: 'SCREEN', code: 'SCR-7', name: null }]])
+    const ctx = makeCellContext({ kind: 'CHILD', meta: META, links: [], bizList: [], refs })
+    const ir = col('fields.table', { kind: 'field', fieldType: 'ITEM_REF' })
+    expect(cellText(ir, gridItem(1, { fields: { table: 40 } }), ctx)).toBe('TB_ACCT')
+    expect(cellText(ir, gridItem(1, { fields: { table: 41 } }), ctx)).toBe('#41')
+    expect(cellText(ir, gridItem(1, { fields: { table: 'TB_X' } }), ctx)).toBe('TB_X') // typed, until the echo
+    expect(cellText(col('parent'), gridItem(1, { parentId: 7 }), ctx)).toBe('SCR-7')
+    expect(cellText(col('parent'), gridItem(1, { parentId: null }), ctx)).toBe('')
+  })
+
+  it('a link chip is a button that tells the list which row and which item it shows', () => {
+    const onChip = vi.fn()
+    const ctx = makeCellContext({ kind: 'DELIVERABLE', meta: META, links: LINKS, bizList: [], onChip })
+    render(<div><CellContent col={col('link:USES:out', { kind: 'link' })} item={gridItem(1)} ctx={ctx} /></div>)
+    const chip = screen.getByRole('button', { name: 'P1' })
+    expect(chip.title).toBe('P1 이름 · 연결 보기')
+    expect(chip.tabIndex).toBe(-1)
+    fireEvent.click(chip)
+    expect(onChip).toHaveBeenCalledWith(1, P1)
+  })
+
+  it('without onChip, chips are plain text', () => {
+    const ctx = makeCellContext({ kind: 'DELIVERABLE', meta: META, links: LINKS, bizList: [] })
+    render(<div><CellContent col={col('link:USES:out', { kind: 'link' })} item={gridItem(1)} ctx={ctx} /></div>)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByText('P1').className).toBe('chip')
+  })
+})

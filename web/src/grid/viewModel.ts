@@ -84,6 +84,7 @@ export function filterKind(col: ColumnDef): Kind {
   switch (col.key) {
     case 'code':
     case 'name':
+    case 'parent':
       return 'text'
     case 'biz':
     case 'system':

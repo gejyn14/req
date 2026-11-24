@@ -1,9 +1,11 @@
 import { Navigate, Route, Routes } from 'react-router'
 import { AuthProvider } from './auth/AuthContext'
 import { AppShell } from './pages/AppShell'
+import { ItemPage } from './pages/ItemPage'
 import { ListPage } from './pages/ListPage'
 import { LoginPage } from './pages/LoginPage'
 import { PasswordPage } from './pages/PasswordPage'
+import { TracePage } from './pages/TracePage'
 import { ProjectPage } from './pages/admin/ProjectPage'
 import { TemplatesPage } from './pages/admin/TemplatesPage'
 import { UsersPage } from './pages/admin/UsersPage'
@@ -21,6 +23,8 @@ export function App() {
           <Route index element={<Home />} />
           <Route path="/password" element={<PasswordPage />} />
           <Route path="/lists/:type" element={<ListPage />} />
+          <Route path="/items/:id" element={<ItemPage />} />
+          <Route path="/items/:id/trace" element={<TracePage />} />
           <Route path="/admin/project" element={<ProjectPage />} />
           <Route path="/admin/templates" element={<TemplatesPage />} />
           <Route path="/admin/users" element={<UsersPage />} />

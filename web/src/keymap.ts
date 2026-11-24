@@ -5,6 +5,7 @@ export type KeyAction =
   | 'insertRow' | 'deleteRow'
   | 'search' | 'comment' | 'editCell' | 'clearCells'
   | 'find' | 'replace' | 'findNext' | 'findPrevious' | 'columnMenu'
+  | 'closePanel'
 
 /** Every keyboard shortcut of the app. `Mod` is Ctrl on Windows/Linux and Meta on macOS. */
 export const keymap: Record<KeyAction, string | string[]> = {
@@ -30,6 +31,8 @@ export const keymap: Record<KeyAction, string | string[]> = {
   findPrevious: 'Shift+Enter',
   /** The active column's menu (sort, filter, group, hide, freeze, 열 추가). */
   columnMenu: 'Alt+ArrowDown',
+  /** Closes the detail drawer, from anywhere inside it but its nested grid. */
+  closePanel: 'Escape',
 }
 
 function isMac(): boolean {

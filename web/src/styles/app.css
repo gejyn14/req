@@ -306,3 +306,469 @@ main > .meta {
   font-size: 12.5px;
   color: var(--muted);
 }
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.inp.sm,
+.sel.sm {
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+/* The list, with the detail drawer beside it. */
+.listbody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+}
+.listbody > .gridbox,
+.listbody > .trash,
+.listbody > .meta {
+  flex: 1;
+  min-width: 0;
+}
+.trash {
+  overflow: auto;
+}
+.trash .tbl {
+  margin-top: 0;
+}
+.trash td .ierr {
+  margin-left: 8px;
+}
+
+/* Who else views the list. */
+.avatars {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  align-self: center;
+}
+.avatars li {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 2px solid var(--surface);
+}
+
+/* 항목 상세: a drawer beside the list, or a whole page. */
+.detail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.detail.drawer {
+  flex: none;
+  width: min(520px, 46%);
+  overflow: hidden;
+}
+.detail.page {
+  flex: 1;
+  margin-top: 12px;
+}
+.dhead {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.dtitle {
+  flex: 1;
+  min-width: 0;
+}
+.dhead h3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.dmeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+.dtabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.dtabs [role='tab'] {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 10px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.dtabs [role='tab'].on {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.dbody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+}
+.tcode {
+  font-family: var(--font-code);
+  font-size: 12.5px;
+}
+.tstatus {
+  font-size: 11.5px;
+  color: var(--muted);
+  background: var(--grey-weak);
+  border-radius: 4px;
+  padding: 0 6px;
+}
+.pill {
+  font-size: 11px;
+  line-height: 17px;
+  border-radius: 9px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+.pill.new {
+  color: var(--ok);
+  background: var(--ok-weak);
+}
+.pill.chg {
+  color: var(--warn);
+  background: var(--warn-weak);
+}
+.pill.cur {
+  color: var(--grey);
+  background: var(--grey-weak);
+}
+.tabbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* 정보 */
+.infoform {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px 12px;
+}
+.ifield > label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ifield.wide {
+  grid-column: 1 / -1;
+}
+.ifield .inp,
+.ifield .sel {
+  width: 100%;
+}
+.ifield textarea.inp {
+  resize: vertical;
+}
+.ifield.pending .inp,
+.ifield.pending .sel {
+  background: var(--accent-weak);
+}
+.ifield.rejected .inp,
+.ifield.rejected .sel {
+  border-color: var(--bad);
+}
+.ilabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ilabel .req {
+  color: var(--bad);
+}
+.imulti {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.imulti legend {
+  padding: 0;
+  margin-bottom: 3px;
+}
+.icheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12.5px;
+  margin-right: 8px;
+}
+.ierr {
+  font-size: 12px;
+  color: var(--bad);
+}
+
+/* 하위 항목 */
+.childtab {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 320px;
+}
+.childtab .gridbox {
+  flex: 1;
+  min-height: 260px;
+}
+
+/* 연결 */
+.linkstab {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.linkadd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.picker {
+  position: relative;
+  flex: 1;
+  min-width: 160px;
+}
+.picker .inp {
+  width: 100%;
+}
+.pickerlist {
+  left: 0;
+  right: 0;
+  top: 100%;
+  margin-top: 2px;
+}
+.linklist {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.linklist li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.attrs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 연결 보기 */
+.trace {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tracebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--font-code);
+  font-size: 12px;
+}
+.crumb {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+  padding: 1px 3px;
+  border-radius: 3px;
+}
+.crumb:hover {
+  background: var(--accent-weak);
+}
+.crumb.cur {
+  color: var(--fg);
+  font-weight: 600;
+  cursor: default;
+}
+.crumbs .sep {
+  color: var(--muted);
+}
+.depth {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.traceroot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 2px solid var(--accent);
+  border-radius: var(--r);
+  background: var(--accent-weak);
+}
+.tside h4 {
+  margin: 4px 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.tgroups,
+.tnodes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tnodes .tgroups {
+  padding-left: 18px;
+  border-left: 1px dashed var(--line-strong);
+  margin-left: 8px;
+}
+.tglabel {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 4px 0 2px;
+}
+.tglabel .count {
+  margin-left: 4px;
+  font-weight: 400;
+}
+.trow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.trow:hover {
+  background: var(--surface-2);
+}
+.tvia {
+  font-size: 11.5px;
+  color: var(--violet);
+  background: var(--violet-weak);
+  border-radius: 4px;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+.tgo {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  padding: 1px 2px;
+}
+.tgo:hover .tcode {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.tname {
+  color: var(--fg);
+}
+.tnode.seen > .trow {
+  opacity: 0.55;
+}
+.tseen {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.tnode.flash > .trow,
+.traceroot.flash {
+  outline: 2px solid var(--warn);
+  outline-offset: 1px;
+}
+
+/* 이력 */
+.historytab .tbl {
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+.hval {
+  max-width: 220px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.asofvals {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border-radius: var(--r);
+}
+.asofvals dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 6px 12px;
+  margin: 6px 0 0;
+}
+.asofvals dt {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.asofvals dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tracepage,
+.itempage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  flex: 1;
+}

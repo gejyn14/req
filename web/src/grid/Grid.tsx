@@ -10,10 +10,12 @@ import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, init
 import type { ColumnDef } from './columns'
 import { FillHandle, type Box } from './FillHandle'
 import { useFind } from './FindBar'
+import { LostEdit } from './LostEdit'
 import { GroupRow, Row } from './GridRow'
 import { headerRect, HeaderRow, type HeaderControls } from './HeaderRow'
 import { displayRows, scrollLeftFor, useGridLayout } from './layout'
 import type { CreatedRow } from './pins'
+import { PresenceLayer, type PresenceMark } from './PresenceLayer'
 import { move, moveTo, range, selectAll, single, type Bounds, type Cell, type Range, type Sel } from './selection'
 import { useRowDrag } from './useRowDrag'
 import type { GroupHeader } from './viewModel'
@@ -51,9 +53,23 @@ export interface GridProps {
   onCreated?: (rows: CreatedRow[]) => void
   /** Data columns frozen after the row header. */
   frozen?: number
+  /** The active cell (null: no rows) and whether the grid has the keyboard, on every change of either. */
+  onCursor?: (cell: GridCursor | null, focused: boolean) => void
+  /** keymap.openDetail / openDetailWindow on the active row. */
+  onOpenDetail?: (itemId: number, inWindow: boolean) => void
+  /** Where the others viewing the list are. */
+  presence?: readonly PresenceMark[]
   label?: string
   ref?: Ref<GridHandle>
 }
+
+/** The active cell, by item id and column key. */
+export interface GridCursor {
+  id: number
+  key: string
+}
+
+const NO_MARKS: readonly PresenceMark[] = []
 
 /** For the page's toolbar. */
 export interface GridHandle {
@@ -85,7 +101,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  */
 export function Grid({
   columns, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
-  label, ref,
+  onCursor, onOpenDetail, presence = NO_MARKS, label, ref,
 }: GridProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const sinkRef = useRef<HTMLTextAreaElement>(null)
@@ -109,14 +125,25 @@ export function Grid({
     editRef.current = e
     setEditingState(e)
   }, [])
-  const latest = useRef({ rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight })
-  latest.current = { rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight }
+  /**
+   * The edit whose row someone else deleted, its text kept (LostEdit); while `blocked`, typing starts no edit, so the
+   * keystrokes meant for that row do not go into the row now in its place.
+   */
+  const [lost, setLostState] = useState<{ text: string; blocked: boolean } | null>(null)
+  const lostRef = useRef(lost)
+  const setLost = useCallback((l: { text: string; blocked: boolean } | null) => {
+    lostRef.current = l
+    setLostState(l)
+  }, [])
+  const latest = useRef({ rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail })
+  latest.current = { rows, dataCols, ix, ctx, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail }
   const realIdOf = (id: number) => latest.current.store.realIdOf(id)
   /** The selection in the rows last rendered. */
   const getSel = (): Sel => toSel(posRef.current, latest.current.ix)
   const setSel = useCallback((s: Sel) => setPos(anchorSel(s, latest.current.ix)), [setPos])
   // Re-anchor once rows or columns change: a created row is followed from its temp id to its real one; a deleted item
-  // gives way to the row now in its place. An open editor follows its row the same way, so the typed text is kept.
+  // gives way to the row now in its place. An open editor follows its row the same way, so the typed text is kept; when
+  // its row was deleted, the edit ends unsent and the text is shown to copy (LostEdit), never written to another row.
   useLayoutEffect(() => {
     const resolve = (id: number) => latest.current.store.realIdOf(id)
     const next = anchorSel(toSel(followIds(posRef.current, ix, resolve), ix), ix)
@@ -124,9 +151,26 @@ export function Grid({
     const ed = editRef.current
     if (ed && !ix.rowOf.has(ed.itemId)) {
       const real = resolve(ed.itemId)
-      if (real !== null && ix.rowOf.has(real)) setEditing({ ...ed, itemId: real })
+      if (real !== null && ix.rowOf.has(real)) {
+        setEditing({ ...ed, itemId: real })
+      } else {
+        const text = isChoiceKind(ed.kind) ? (ed.kind === 'multi' ? ed.checked.join(', ') : ed.filter) : sinkRef.current?.value ?? ''
+        setEditing(null)
+        clearSink()
+        setLost({ text, blocked: true })
+      }
     }
-  }, [ix, setPos, setEditing])
+  }, [ix, setPos, setEditing, setLost])
+
+  // Where the cursor is, for presence and for the list to keep the active row where it is (pins.ts).
+  const [focused, setFocused] = useState(false)
+  const cursorId = pos.focus.id
+  const cursorKey = pos.focus.key
+  const onCursorRef = useRef(onCursor)
+  onCursorRef.current = onCursor
+  useEffect(() => {
+    onCursorRef.current?.(cursorId !== null && cursorKey !== null ? { id: cursorId, key: cursorKey } : null, focused)
+  }, [cursorId, cursorKey, focused])
 
   // The first paint that shows rows (Task 18 measures navigation → this mark).
   const marked = useRef(false)
@@ -245,6 +289,12 @@ export function Grid({
     clearSink()
   }
 
+  /** A deliberate act (a click on a cell, Esc, 닫기): typing edits again. */
+  const unblock = () => {
+    const l = lostRef.current
+    if (l?.blocked) setLost({ ...l, blocked: false })
+  }
+
   /** Ends the edit and sends what changed; `picked` overrides the highlighted choice (a click). */
   const commit = (picked?: string) => {
     const ed = editRef.current
@@ -350,9 +400,13 @@ export function Grid({
       e.preventDefault()
       const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight ?? 0) - HEADER_HEIGHT) / latest.current.rowHeight) - 1)
       moveBy(e.key === 'PageDown' ? page : -page, 0, e.shiftKey)
+    } else if (matches(ne, keymap.openDetail) || matches(ne, keymap.openDetailWindow)) {
+      e.preventDefault()
+      const id = latest.current.rows[getSel().focus.r]?.id
+      if (id !== undefined) latest.current.onOpenDetail?.(id, matches(ne, keymap.openDetailWindow))
     } else if (matches(ne, keymap.editCell)) {
       e.preventDefault()
-      beginEdit('edit', false)
+      if (!lostRef.current?.blocked) beginEdit('edit', false)
     } else if (matches(ne, keymap.selectAll)) {
       e.preventDefault()
       setSel(selectAll(latest.current.bounds))
@@ -362,11 +416,14 @@ export function Grid({
     } else if (matches(ne, keymap.columnMenu)) {
       e.preventDefault()
       openColumnMenu()
+    } else if (lostRef.current?.blocked && matches(ne, keymap.clearCells)) {
+      e.preventDefault() // a Backspace meant for the deleted row's text must not clear the row now here
     } else if (actions.runKey(ne)) {
       e.preventDefault()
     } else if (e.key === 'Escape') {
       const f = getSel().focus
       setSel(single(f.r, f.c))
+      if (lostRef.current) setLost(null)
     }
   }
 
@@ -385,11 +442,11 @@ export function Grid({
       return
     }
     if ((e.nativeEvent as InputEvent).isComposing) return // compositionstart decided; a read-only cell clears at its end
-    if (!beginEdit('enter', true)) clearSink()
+    if (lostRef.current?.blocked || !beginEdit('enter', true)) clearSink()
   }
 
   const onCompositionStart = () => {
-    if (!editRef.current) beginEdit('enter', true)
+    if (!editRef.current && !lostRef.current?.blocked) beginEdit('enter', true)
   }
 
   const onCompositionEnd = () => {
@@ -397,6 +454,7 @@ export function Grid({
   }
 
   const onBlur = () => {
+    setFocused(false)
     if (editRef.current && document.hasFocus()) commit() // not when the whole window lost focus
   }
 
@@ -477,6 +535,7 @@ export function Grid({
     }
     e.preventDefault()
     if (editRef.current) commit()
+    unblock()
     select(moveTo(getSel(), cell, e.shiftKey, latest.current.bounds))
     dragging.current = 'cells'
     focusSink()
@@ -549,6 +608,12 @@ export function Grid({
   return (
     <div className="gridbox">
       {find.bar}
+      {lost && (
+        <LostEdit text={lost.text} onClose={() => {
+          setLost(null)
+          focusSink()
+        }} />
+      )}
       <div ref={scrollRef} className="grid" role="grid" aria-label={label} aria-rowcount={disp.count + 1} aria-colcount={columns.length}
         data-active={rows[cur.focus.r] ? `${cur.focus.r}:${dataCols[cur.focus.c]?.key ?? ''}` : ''} data-movable={!sorted || undefined}
         data-lines={rowLines}
@@ -577,7 +642,8 @@ export function Grid({
           <textarea ref={sinkRef} className={editing ? 'sink on' : 'sink'} aria-label="셀 입력" rows={1} spellCheck={false}
             autoComplete="off" autoCorrect="off" autoCapitalize="off" style={sinkStyle}
             onKeyDown={onKeyDown} onInput={onInput} onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd}
-            onBlur={onBlur} onCopy={onCopy} onPaste={onPaste} />
+            onFocus={() => setFocused(true)} onBlur={onBlur} onCopy={onCopy} onPaste={onPaste} />
+          <PresenceLayer marks={presence} ix={ix} boxOf={boxOf} />
           {!editing && rows.length > 0 && (
             <FillHandle source={rng} bounds={bounds} boxOf={boxOf} cellAt={cellAtPoint}
               onFill={(target, copyOnly) => actions.fill(range(getSel()), target, copyOnly)} onAutoFill={() => actions.autoFill()} />

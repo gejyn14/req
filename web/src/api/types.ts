@@ -138,3 +138,50 @@ export interface Rejection {
   code: string
   message: string
 }
+
+/** Code and name of a live item (GET /api/projects/{p}/items/refs, req.item.ItemLabel). */
+export interface ItemLabel {
+  id: number
+  type: string
+  code: string
+  name: string | null
+}
+
+/** One item reached by 연결 보기 (req.link.TraceNode); `seen`: shown elsewhere in this direction, a leaf here. */
+export interface TraceNode {
+  item: ItemRef
+  via: string
+  attrs: Record<string, unknown>
+  children: TraceNode[]
+  seen: boolean
+}
+
+/** GET /api/items/{id}/trace (req.link.Trace). `reqLinked`: items a live BA 요구사항 links to (a 현행 one shows 변경). */
+export interface Trace {
+  root: ItemRef
+  upstream: TraceNode[]
+  downstream: TraceNode[]
+  truncated: boolean
+  reqLinked: number[]
+}
+
+/** One history row (req.item.HistoryEntry); `field` is set on UPDATE rows. */
+export interface HistoryEntry {
+  id: number
+  itemId: number
+  batchId: string
+  changedBy: number
+  changedByName: string
+  changedAt: string
+  op: 'CREATE' | 'UPDATE' | 'DELETE' | 'RESTORE' | 'MOVE'
+  field: string | null
+  oldValue: unknown
+  newValue: unknown
+}
+
+/** What a batch did (req.item.BatchResult). */
+export interface BatchResult {
+  batchId: string
+  createdIds: (number | null)[]
+  rejected: Rejection[]
+}

@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -218,6 +219,13 @@ class LinkRepository {
     private TraceRow traceRow(ResultSet rs, int n) throws SQLException {
         return new TraceRow(rs.getLong("anchor_id"), rs.getLong("link_id"), LinkType.valueOf(rs.getString("link_type")),
                 attrs(rs.getString("attrs")), ref(rs, "o_"));
+    }
+
+    /** Those of {@code ids} that a live BA 요구사항 links to (REQ_ITEM): a 현행 one shows 변경. */
+    Set<Long> reqItemTargets(Collection<Long> ids) {
+        if (ids.isEmpty()) return Set.of();
+        return Set.copyOf(jdbc.sql("select distinct l.to_id from link l join item f on f.id = l.from_id "
+                + "where l.link_type = 'REQ_ITEM' and l.to_id = any(?) and f.deleted_at is null").param(longs(ids)).query(Long.class).list());
     }
 
     /** The live item as a reference; empty when missing or deleted. */

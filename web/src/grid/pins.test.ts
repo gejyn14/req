@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { addPins, NO_PINS, remapPins, usePins } from './pins'
+import { addPins, holdRows, NO_PINS, remapPins, usePins } from './pins'
 import { FakeGridStore } from './testing'
 
 describe('pins', () => {
@@ -58,5 +58,47 @@ describe('pins', () => {
     expect(result.current.pins.size).toBe(0)
     act(() => result.current.pin([{ id: -2, afterId: 50 }]))
     expect([...result.current.pins]).toEqual([[-2, 50]])
+  })
+
+  describe('holdRows: the active row and rows edited here stay where they were until the view changes', () => {
+    const live = (...ids: number[]) => (id: number) => ids.includes(id)
+    const all = () => true
+
+    it('a watched row a filter now drops stays, right after the row shown before it', () => {
+      expect([...holdRows([1, 2, 3], [1, 3], [2], all, NO_PINS, false)!]).toEqual([[2, 1]])
+      expect([...holdRows([2, 3], [3], [2], all, NO_PINS, false)!]).toEqual([[2, null]])
+    })
+
+    it('a watched row a sort now moves stays in place; one whose neighbour left or arrived has not moved', () => {
+      // 2 was renamed and sorts last: held after 1.
+      expect([...holdRows([1, 2, 3, 4], [1, 3, 4, 2], [2], all, NO_PINS, true)!]).toEqual([[2, 1]])
+      // 1, the row before 2, moved away; 2 is still before 3: in place.
+      expect(holdRows([1, 2, 3, 4], [2, 3, 4, 1], [2], all, NO_PINS, true)).toBeNull()
+      // A new row 9 arrived right before 2; 5 was deleted: 2 has not moved.
+      expect(holdRows([1, 5, 2, 3], [1, 9, 2, 3], [2], all, NO_PINS, true)).toBeNull()
+      // Without a sort a row cannot move, only leave.
+      expect(holdRows([1, 2, 3], [2, 1, 3], [2], all, NO_PINS, false)).toBeNull()
+    })
+
+    it('two watched rows that both moved stay together, the second after the first', () => {
+      expect([...holdRows([1, 2, 3, 4], [1, 4, 3, 2], [3, 2], all, NO_PINS, true)!]).toEqual([[2, 1], [3, 2]])
+    })
+
+    it('a deleted watched row is let go, and nothing changes when nothing moved', () => {
+      expect(holdRows([1, 2, 3], [1, 3], [2], live(1, 3), NO_PINS, true)).toBeNull()
+      expect(holdRows([1, 2, 3], [1, 2, 3], [2], all, NO_PINS, true)).toBeNull()
+      const pinned = addPins(NO_PINS, [{ id: 2, afterId: 1 }])
+      expect(holdRows([1, 2, 3], [1, 2, 3], [2], all, pinned, true)).toBeNull()
+    })
+
+    it('a pin whose anchor was deleted follows the anchor\'s own anchor, not the end of the list', () => {
+      // -1 was created after 7, -2 after -1; then 7 is deleted: -1 takes 7's place (after 6), -2 stays after -1.
+      const pins = addPins(NO_PINS, [{ id: -1, afterId: 7 }, { id: -2, afterId: -1 }])
+      const next = holdRows([6, 7, -1, -2, 8], [6, 8, -1, -2], [], live(6, 8, -1, -2), pins, true)!
+      expect([...next]).toEqual([[-1, 6], [-2, -1]])
+      // A pinned anchor deleted: its rows follow that pin's own anchor.
+      const chain = addPins(NO_PINS, [{ id: 20, afterId: 6 }, { id: 21, afterId: 20 }])
+      expect([...holdRows([6, 20, 21], [6, 21], [], live(6, 21), chain, true)!]).toEqual([[21, 6]])
+    })
   })
 })

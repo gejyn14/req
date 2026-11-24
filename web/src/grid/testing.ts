@@ -94,6 +94,13 @@ export class FakeGridStore implements GridStore {
     this.emit()
   }
 
+  /** Someone else deleted the row. */
+  remove(itemId: number): void {
+    this.items = this.items.filter((i) => i.id !== itemId)
+    this.server = this.server.filter((i) => i.id !== itemId)
+    this.emit()
+  }
+
   /** The server answered `op`, refusing `rejectedCells` of its cells. */
   settle(op: string, rejectedCells = 0): void {
     this.settleCbs.forEach((cb) => cb(op, rejectedCells))

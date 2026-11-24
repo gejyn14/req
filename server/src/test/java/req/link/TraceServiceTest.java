@@ -84,7 +84,75 @@ class TraceServiceTest extends LinkTestSupport {
         assertThat(child(pn.children(), t1).attrs()).containsEntry("crud", "R");
         assertThat(child(pn.children(), t1).via()).isEqualTo(LinkType.USES);
         assertThat(child(pn.children(), ut1).via()).isEqualTo(LinkType.TESTS);
-        assertThat(child(pn.children(), p2).children()).isEmpty(); // P1 cut by the visited set
+        // P2 leads back to P1, an ancestor: shown as a seen leaf, never expanded again
+        TraceNode back = child(pn.children(), p2);
+        assertThat(back.seen()).isFalse();
+        assertThat(back.children()).singleElement().satisfies(n -> {
+            assertThat(n.item().id()).isEqualTo(p1);
+            assertThat(n.seen()).isTrue();
+            assertThat(n.children()).isEmpty();
+        });
+    }
+
+    @Test
+    void cycleBackToRootIsASeenLeaf() {
+        Trace t = traces.trace(p1, 0);
+        TraceNode pn2 = child(t.downstream(), p2);
+        assertThat(pn2.children()).singleElement().satisfies(n -> {
+            assertThat(n.item().id()).isEqualTo(p1);
+            assertThat(n.seen()).isTrue();
+            assertThat(n.children()).isEmpty();
+        });
+    }
+
+    /** A diamond: both programs use the table. The second path still shows the link, as a leaf marked seen. */
+    @Test
+    void diamondShowsEveryLinkAndExpandsTheSharedNodeOnce() {
+        long s = item(ItemType.SCREEN), pa = item(ItemType.PROGRAM), pb = item(ItemType.PROGRAM), t = item(ItemType.TABLE);
+        long ut = item(ItemType.UNIT_TEST);
+        raw(LinkType.USES, s, pa);
+        raw(LinkType.USES, s, pb);
+        raw(LinkType.USES, pa, t);
+        raw(LinkType.USES, pb, t);
+        raw(LinkType.TESTS, t, ut);
+        Trace tr = traces.trace(s, 0);
+        assertThat(tr.downstream()).extracting(n -> n.item().id()).containsExactlyInAnyOrder(pa, pb);
+        List<TraceNode> tables = tr.downstream().stream().flatMap(n -> n.children().stream()).toList();
+        assertThat(tables).extracting(n -> n.item().id()).containsExactly(t, t);
+        TraceNode first = tables.stream().filter(n -> !n.seen()).findFirst().orElseThrow();
+        TraceNode again = tables.stream().filter(TraceNode::seen).findFirst().orElseThrow();
+        assertThat(first.children()).extracting(n -> n.item().id()).containsExactly(ut);
+        assertThat(again.children()).isEmpty();
+        assertThat(again.via()).isEqualTo(LinkType.USES);
+    }
+
+    /** MGS0110 -USES-> MGC0001 where MGC0001 was reached first one level up, straight from the requirement. */
+    @Test
+    void linkToANodeShownHigherUpStaysVisible() {
+        long req = item(ItemType.BA_REQ), scr = item(ItemType.SCREEN), pgm = item(ItemType.PROGRAM);
+        raw(LinkType.REQ_ITEM, req, scr);
+        raw(LinkType.REQ_ITEM, req, pgm);
+        raw(LinkType.USES, scr, pgm);
+        Trace tr = traces.trace(req, 0);
+        assertThat(child(tr.downstream(), pgm).seen()).isFalse();
+        TraceNode under = child(tr.downstream(), scr);
+        assertThat(under.children()).singleElement().satisfies(n -> {
+            assertThat(n.item().id()).isEqualTo(pgm);
+            assertThat(n.seen()).isTrue();
+            assertThat(n.via()).isEqualTo(LinkType.USES);
+        });
+    }
+
+    /** 구분 needs it: a 현행 item a live BA 요구사항 links to (REQ_ITEM) shows 변경. */
+    @Test
+    void listsTheItemsARequirementLinksTo() {
+        Trace t = traces.trace(p1, 0);
+        assertThat(t.reqLinked()).containsExactly(s1);
+        long other = item(ItemType.BA_REQ);
+        raw(LinkType.REQ_ITEM, other, p1);
+        assertThat(traces.trace(p1, 0).reqLinked()).containsExactlyInAnyOrder(s1, p1);
+        delete(other);
+        assertThat(traces.trace(p1, 0).reqLinked()).containsExactly(s1);
     }
 
     @Test

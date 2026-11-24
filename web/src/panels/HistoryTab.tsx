@@ -1,0 +1,161 @@
+import { useEffect, useState } from 'react'
+import { api, ApiError } from '../api/http'
+import type { BatchResult, HistoryEntry, ItemDto } from '../api/types'
+import { cellText, type CellContext } from '../grid/cells'
+import { ROW_NUM, type ColumnDef } from '../grid/columns'
+import type { Meta } from '../meta'
+import { withField } from '../sync/ListStore'
+import { fromSeoulLocal, seoulText, toSeoulLocal } from '../time'
+
+const OPS: Record<HistoryEntry['op'], string> = { CREATE: '생성', UPDATE: '수정', DELETE: '삭제', RESTORE: '복원', MOVE: '이동' }
+const CORE = new Set(['code', 'name', 'biz', 'system', 'origin', 'owner', 'status'])
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+
+/** A link row (field `link.<TYPE>`) says what happened to the link; the rest, the operation. */
+function opLabel(h: HistoryEntry): string {
+  if (!h.field?.startsWith('link.')) return OPS[h.op] ?? h.op
+  if (h.oldValue == null) return '연결'
+  if (h.newValue == null) return '연결 해제'
+  return '연결 속성'
+}
+
+/** Whether 되돌리기 applies: a value change of the item itself (not a link or an attachment). */
+export function restorable(h: HistoryEntry): boolean {
+  return h.op === 'UPDATE' && h.field !== null && (CORE.has(h.field) || h.field.startsWith('fields.'))
+}
+
+export interface HistoryTabProps {
+  item: ItemDto
+  columns: ColumnDef[]
+  ctx: CellContext
+  meta: Meta
+}
+
+/**
+ * 이력: every change of the item, newest first, each value change with 되돌리기 (POST /api/history/{id}/restore: the
+ * old value goes back as a new change, so it shows as a new row); 이 시점 보기 shows the item as it stood at a time.
+ */
+export function HistoryTab({ item, columns, ctx, meta }: HistoryTabProps) {
+  const [rows, setRows] = useState<HistoryEntry[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  // Again whenever the item changes (its version), so a 되돌리기 shows its own row.
+  useEffect(() => {
+    let live = true
+    api.get<HistoryEntry[]>(`/api/items/${item.id}/history`).then(
+      (list) => live && setRows([...list].reverse()),
+      (e) => live && setError(errorText(e)),
+    )
+    return () => {
+      live = false
+    }
+  }, [item.id, item.version])
+
+  const restore = async (h: HistoryEntry) => {
+    setError(null)
+    try {
+      const r = await api.post<BatchResult>(`/api/history/${h.id}/restore`)
+      if (r.rejected.length) setError(r.rejected[0].message)
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+
+  const colOf = (field: string) => columns.find((c) => c.key === field)
+  const fieldLabel = (h: HistoryEntry): string => {
+    if (!h.field) return ''
+    if (h.field.startsWith('link.')) {
+      const lt = meta.linkTypes.find((t) => t.code === h.field!.slice('link.'.length))
+      return `연결 · ${lt?.forwardLabel ?? h.field.slice(5)}`
+    }
+    if (h.field === 'origin') return '구분'
+    return colOf(h.field)?.label ?? h.field
+  }
+  const valueText = (h: HistoryEntry, v: unknown): string => {
+    if (v === null || v === undefined) return ''
+    if (h.field?.startsWith('link.') && typeof v === 'object') {
+      const o = v as { code?: string; attrs?: Record<string, unknown> }
+      const a = o.attrs ? Object.values(o.attrs).filter((x) => x !== '' && x !== null).join(' ') : ''
+      return a ? `${o.code ?? ''} (${a})` : o.code ?? ''
+    }
+    if (h.op === 'MOVE' || !h.field) return ''
+    if (h.field === 'origin') return v === 'NEW' ? '신규' : '현행'
+    const col = colOf(h.field)
+    if (!col) return typeof v === 'object' ? JSON.stringify(v) : String(v)
+    return cellText(col, withField(item, h.field, v), ctx)
+  }
+
+  return (
+    <div className="historytab">
+      <AsOf item={item} columns={columns} ctx={ctx} />
+      {error && <p className="error" role="alert">{error}</p>}
+      {!rows ? <p className="meta">이력을 불러오는 중…</p> : (
+        <table className="tbl htable" aria-label="변경 이력">
+          <thead>
+            <tr><th>일시</th><th>사용자</th><th>작업</th><th>항목</th><th>이전 값</th><th>새 값</th><th><span className="sr">되돌리기</span></th></tr>
+          </thead>
+          <tbody>
+            {rows.map((h) => (
+              <tr key={h.id}>
+                <td className="nowrap">{seoulText(h.changedAt)}</td>
+                <td>{h.changedByName}</td>
+                <td>{opLabel(h)}</td>
+                <td>{fieldLabel(h)}</td>
+                <td className="hval">{valueText(h, h.oldValue)}</td>
+                <td className="hval">{valueText(h, h.newValue)}</td>
+                <td>{restorable(h) && <button type="button" className="btn ghost sm" onClick={() => void restore(h)}>되돌리기</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
+/** 이 시점 보기: the item's values at a Seoul time, read-only (GET /as-of). */
+function AsOf({ item, columns, ctx }: { item: ItemDto; columns: ColumnDef[]; ctx: CellContext }) {
+  const [at, setAt] = useState(() => toSeoulLocal(new Date()))
+  const [shown, setShown] = useState<{ at: string; item: ItemDto } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const show = async () => {
+    const iso = fromSeoulLocal(at)
+    if (!iso) {
+      setError('시점을 입력하세요.')
+      return
+    }
+    setError(null)
+    try {
+      setShown({ at, item: await api.get<ItemDto>(`/api/items/${item.id}/as-of?at=${encodeURIComponent(iso)}`) })
+    } catch (e) {
+      setShown(null)
+      setError(errorText(e))
+    }
+  }
+  const cols = columns.filter((c) => c.key !== ROW_NUM && c.kind !== 'link' && c.kind !== 'count')
+  return (
+    <div className="asof">
+      <div className="tabbar">
+        <label className="depth">
+          시점
+          <input type="datetime-local" className="inp" aria-label="시점" value={at} onChange={(e) => setAt(e.target.value)} />
+        </label>
+        <button type="button" className="btn sm" onClick={() => void show()}>이 시점 보기</button>
+        {shown && <button type="button" className="btn ghost sm" onClick={() => setShown(null)}>닫기</button>}
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {shown && (
+        <section className="asofvals" aria-label="이 시점의 값">
+          <p className="meta">{shown.at.replace('T', ' ')} 기준 (읽기 전용)</p>
+          <dl>
+            {cols.map((c) => (
+              <div key={c.key}>
+                <dt>{c.label}</dt>
+                <dd>{cellText(c, shown.item, ctx) || '—'}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+    </div>
+  )
+}

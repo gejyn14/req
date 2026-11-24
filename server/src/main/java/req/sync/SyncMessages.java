@@ -29,9 +29,12 @@ public class SyncMessages {
     /** Sent when the HTTP session behind a socket ends (timeout, logout, new login) or its user can no longer sign in. */
     public static final CloseStatus SESSION_EXPIRED = new CloseStatus(4401, "session expired");
 
-    /** Any client message; fields a type does not use are null. {@code batch} stays a tree until a batch is handled. */
+    /**
+     * Any client message; fields a type does not use are null. {@code batch} stays a tree until a batch is handled, and so
+     * does a focus's {@code item}, so a malformed one can be ignored instead of failing the message.
+     */
     public record ClientMessage(String t, String build, Long project, ItemType type, Long parent, String op, JsonNode batch,
-            Long item, String field) {}
+            JsonNode item, String field) {}
 
     /** One user in a presence message. */
     public record PresenceUser(long id, String name, String color, Long item, String field) {}

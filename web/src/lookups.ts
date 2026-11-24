@@ -1,4 +1,5 @@
 import { api } from './api/http'
+import type { ItemDto, ItemLabel, ListPayload } from './api/types'
 
 /** GET /api/users: every user, inactive ones too, so old 담당자 keep their names. */
 export interface UserRef {
@@ -42,8 +43,72 @@ export function loadSystems(projectId: number): Promise<SystemRef[]> {
   return p
 }
 
+/** At most this many ids per labels request (the server's limit). */
+export const MAX_LABELS = 500
+
+/** By `${projectId}:${id}`: the item's label, or null when it has no live item. */
+const labels = new Map<string, ItemLabel | null>()
+const labelLoads = new Map<string, Promise<void>>()
+
+/**
+ * Code and name of these items (ITEM_REF cells, a child's parent, link targets), each fetched once per page, 500 ids to a
+ * request. Only the live items are in the result; a failed fetch is not cached.
+ */
+export async function loadLabels(projectId: number, ids: Iterable<number>): Promise<Map<number, ItemLabel>> {
+  const want = [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0)
+  const key = (id: number) => `${projectId}:${id}`
+  const waits: Promise<void>[] = []
+  const missing: number[] = []
+  for (const id of want) {
+    if (labels.has(key(id))) continue
+    const p = labelLoads.get(key(id))
+    if (p) waits.push(p)
+    else missing.push(id)
+  }
+  for (let i = 0; i < missing.length; i += MAX_LABELS) {
+    const chunk = missing.slice(i, i + MAX_LABELS)
+    const p = api.get<ItemLabel[]>(`/api/projects/${projectId}/items/refs?ids=${chunk.join(',')}`).then((found) => {
+      const byId = new Map(found.map((l) => [l.id, l]))
+      for (const id of chunk) labels.set(key(id), byId.get(id) ?? null)
+    }).finally(() => {
+      for (const id of chunk) labelLoads.delete(key(id))
+    })
+    for (const id of chunk) labelLoads.set(key(id), p)
+    waits.push(p)
+  }
+  await Promise.allSettled(waits)
+  const out = new Map<number, ItemLabel>()
+  for (const id of want) {
+    const l = labels.get(key(id))
+    if (l) out.set(id, l)
+  }
+  return out
+}
+
+const TARGETS_MS = 60_000
+const targets = new Map<string, { at: number; items: Promise<ItemDto[]> }>()
+
+/**
+ * The live items of one type, for picking a link target by code or name (until search exists): loaded over REST once
+ * per type and shared, again after a minute so new items show; a failed load is not cached.
+ */
+export function loadTargets(projectId: number, type: string): Promise<ItemDto[]> {
+  const k = `${projectId}:${type}`
+  const hit = targets.get(k)
+  if (hit && Date.now() - hit.at < TARGETS_MS) return hit.items
+  const items = api.get<ListPayload>(`/api/projects/${projectId}/items?type=${encodeURIComponent(type)}`).then((p) => p.items)
+  items.catch(() => {
+    if (targets.get(k)?.items === items) targets.delete(k)
+  })
+  targets.set(k, { at: Date.now(), items })
+  return items
+}
+
 /** Forgets what was loaded, so the next call fetches again. */
 export function resetLookups(): void {
   users = null
   systems.clear()
+  labels.clear()
+  labelLoads.clear()
+  targets.clear()
 }

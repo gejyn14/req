@@ -303,6 +303,17 @@ public class ItemRepository {
         return jdbc.sql("select " + DTO_COLS + " from item i where i.id = any(?)").param(longs(ids)).query(this::dto).list();
     }
 
+    /** The live items of the project among {@code ids} (a child's parent live too), in no particular order. */
+    List<ItemLabel> labels(long projectId, Collection<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return jdbc.sql("select i.id, i.item_type, i.code, i.name from item i left join item p on p.id = i.parent_id "
+                        + "where i.project_id = ? and i.id = any(?) and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)")
+                .param(projectId).param(longs(ids))
+                .query((rs, n) -> new ItemLabel(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"),
+                        rs.getString("name")))
+                .list();
+    }
+
     Optional<Long> projectOf(long itemId) {
         return jdbc.sql("select project_id from item where id = ?").param(itemId).query(Long.class).optional();
     }

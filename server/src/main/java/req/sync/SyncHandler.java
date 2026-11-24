@@ -21,6 +21,7 @@ import req.item.Batch;
 import req.item.ItemService;
 import req.project.ProjectRepository;
 import req.sync.SyncMessages.ClientMessage;
+import tools.jackson.databind.JsonNode;
 
 /**
  * The /ws protocol (see {@link SyncMessages}). A socket's messages are handled one at a time, in order, on its own
@@ -43,6 +44,8 @@ public class SyncHandler extends TextWebSocketHandler {
     private static final String CONN = SyncHandler.class.getName() + ".conn";
     private static final String DEV_BUILD = "dev";
     private static final int MAX_OP_LENGTH = 100;
+    /** A focus's field is shown to every viewer of the list: longer ones are cut, never fanned out whole. */
+    static final int MAX_FOCUS_FIELD_LENGTH = 100;
 
     /** Per-socket state, touched only by the socket's message thread except {@code out}. */
     private static final class Conn {
@@ -186,10 +189,19 @@ public class SyncHandler extends TextWebSocketHandler {
         presence.leave(c.out, key);
     }
 
+    /** Presence is display only: a focus whose item is not an id is dropped quietly, and its field is capped. */
     private void focus(Conn c, UserPrincipal u, ClientMessage m) {
         ListKey key = key(m);
         if (!hub.isSubscribed(c.out, key)) throw invalid("구독하지 않은 목록입니다.");
-        presence.focus(c.out, key, u.id(), u.displayName(), m.item(), m.item() == null ? null : m.field());
+        JsonNode item = m.item();
+        Long itemId = null;
+        if (item != null && !item.isNull()) {
+            if (!item.isIntegralNumber() || !item.canConvertToLong()) return;
+            itemId = item.asLong();
+        }
+        String field = itemId == null ? null : m.field();
+        if (field != null && field.length() > MAX_FOCUS_FIELD_LENGTH) field = field.substring(0, MAX_FOCUS_FIELD_LENGTH);
+        presence.focus(c.out, key, u.id(), u.displayName(), itemId, field);
     }
 
     private void batch(Conn c, UserPrincipal u, ClientMessage m) {

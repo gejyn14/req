@@ -462,6 +462,41 @@ class ItemServiceTest extends IntegrationTest {
         assertThat(items.list(p, ItemType.SCREEN, null)).extracting(ItemDto::id).containsExactly(reused);
     }
 
+    // ---- refs (ITEM_REF cells, link targets)
+
+    @Test
+    void refsGiveCodeAndNameOfLiveItemsOfTheProject() {
+        long p = newProject();
+        UserPrincipal admin = adminUser();
+        long screen = create(admin, p, ItemType.SCREEN, Map.of("code", "S1", "name", "화면 하나"));
+        long prog = create(admin, p, ItemType.PROGRAM, Map.of("code", "PGM1"));
+        long child = createChild(admin, p, ItemType.SCREEN_IO, screen, Map.of("code", "ACCT_NO", "name", "계좌번호"));
+        long gone = create(admin, p, ItemType.SCREEN, Map.of("code", "S2"));
+        items.apply(admin, p, new Batch(List.of(), List.of(), List.of(gone), List.of(), List.of()));
+        long elsewhere = create(admin, newProject(), ItemType.SCREEN, Map.of("code", "S3"));
+
+        TestSession viewer = user(Role.VIEWER);
+        TestResponse r = viewer.get("/api/projects/" + p + "/items/refs?ids=" + screen + "," + prog + "," + child + "," + gone + ","
+                + elsewhere + ",999999999");
+        assertThat(r.status()).isEqualTo(200);
+        var byId = new HashMap<Long, JsonNode>();
+        r.json().forEach(n -> byId.put(n.path("id").asLong(), n));
+        assertThat(byId.keySet()).containsExactlyInAnyOrder(screen, prog, child);
+        assertThat(byId.get(screen).path("type").asString()).isEqualTo("SCREEN");
+        assertThat(byId.get(screen).path("code").asString()).isEqualTo("S1");
+        assertThat(byId.get(screen).path("name").asString()).isEqualTo("화면 하나");
+        assertThat(byId.get(child).path("code").asString()).isEqualTo("ACCT_NO");
+        assertThat(byId.get(prog).path("name").asString("")).isEmpty();
+
+        assertThat(viewer.get("/api/projects/" + p + "/items/refs?ids=").json().size()).isZero();
+        String many = String.join(",", java.util.stream.LongStream.rangeClosed(1, 501).mapToObj(Long::toString).toList());
+        TestResponse tooMany = viewer.get("/api/projects/" + p + "/items/refs?ids=" + many);
+        assertThat(tooMany.status()).isEqualTo(400);
+        assertThat(tooMany.json().path("code").asString()).isEqualTo("INVALID_REQUEST");
+        assertThat(viewer.get("/api/projects/" + p + "/items/refs?ids=1,x").status()).isEqualTo(400);
+        assertThat(anon().get("/api/projects/" + p + "/items/refs?ids=" + screen).status()).isEqualTo(401);
+    }
+
     // ---- search, order
 
     @Test

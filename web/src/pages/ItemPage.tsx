@@ -1,0 +1,63 @@
+import { useEffect, useState } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { api, ApiError } from '../api/http'
+import type { ItemDto } from '../api/types'
+import { useBiz } from '../biz/BizContext'
+import { loadMeta, type Meta } from '../meta'
+import { DetailPanel, type DetailTab } from '../panels/DetailPanel'
+import { ListStore } from '../sync/ListStore'
+import { useSync } from '../sync/SyncContext'
+
+/** /items/:id — one item on its own page (or window), live: a store of that item alone, never its whole list. */
+export function ItemPage() {
+  const { id = '' } = useParams()
+  return <ItemPageBody key={id} itemId={Number(id)} />
+}
+
+function ItemPageBody({ itemId }: { itemId: number }) {
+  const { project } = useBiz()
+  const socket = useSync()
+  const navigate = useNavigate()
+  const [meta, setMeta] = useState<Meta | null>(null)
+  const [type, setType] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [tab, setTab] = useState<DetailTab>('info')
+  useEffect(() => {
+    loadMeta().then(setMeta, () => setError('메타 정보를 불러오지 못했습니다.'))
+  }, [])
+  useEffect(() => {
+    if (!Number.isInteger(itemId) || itemId <= 0) {
+      setError('없는 항목입니다.')
+      return
+    }
+    let live = true
+    api.get<ItemDto>(`/api/items/${itemId}`).then(
+      (it) => live && setType(it.type),
+      (e) => live && setError(e instanceof ApiError ? e.message : '항목을 불러오지 못했습니다.'),
+    )
+    return () => {
+      live = false
+    }
+  }, [itemId])
+  const projectId = project?.id
+  const [store, setStore] = useState<ListStore | null>(null)
+  useEffect(() => {
+    if (!socket || !type || projectId === undefined) return
+    const s = new ListStore({ project: projectId, type, itemId, socket, api })
+    setStore(s)
+    void s.load()
+    return () => {
+      s.dispose()
+      setStore(null)
+    }
+  }, [socket, type, projectId, itemId])
+
+  if (error) return <p className="error page" role="alert">{error}</p>
+  if (!store || !meta || projectId === undefined) return <p className="meta">불러오는 중…</p>
+  return (
+    <div className="page itempage">
+      <DetailPanel mode="page" store={store} itemId={itemId} meta={meta} projectId={projectId} tab={tab} onTab={setTab}
+        onOpen={(ref) => navigate(`/items/${ref.id}`)} />
+    </div>
+  )
+}

@@ -523,3 +523,63 @@
 .dialog .meta {
   margin: -6px 0 0;
 }
+
+/* A link chip the list handles: a button that opens 연결 보기 at its item. */
+.gcell button.chip {
+  border: 0;
+  font: inherit;
+  font-family: var(--font-code);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.gcell button.chip:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Someone else's cursor: a 2px outline in their color, their name on a tag above (below on the first row). */
+.pmark {
+  position: absolute;
+  z-index: 3;
+  border: 2px solid;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.pmark .ptag {
+  position: absolute;
+  left: -2px;
+  bottom: 100%;
+  padding: 0 5px;
+  font-size: 11px;
+  line-height: 16px;
+  color: #fff;
+  white-space: nowrap;
+  border-radius: 3px 3px 3px 0;
+}
+.pmark.below .ptag {
+  top: 100%;
+  bottom: auto;
+  border-radius: 0 3px 3px 3px;
+}
+
+/* The row being edited was deleted by someone else: what was typed, kept to copy. */
+.lostedit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--warn);
+  background: var(--warn-weak);
+  border-radius: var(--r);
+}
+.lostedit .losttext {
+  max-width: 40ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+  font-family: var(--font-code);
+}

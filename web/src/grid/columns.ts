@@ -3,7 +3,8 @@ import type { ItemKind, Meta } from '../meta'
 
 /**
  * One grid column. Keys (shared with saved views, export and import):
- * `rowNum`; core `code`, `name`, `biz`, `system`, `owner`, `status`; template `fields.<key>`; 구분 `originLabel`;
+ * `rowNum`; core `code`, `name`, `biz`, `system`, `owner`, `status`; a child's `parent` (its code); template
+ * `fields.<key>`; 구분 `originLabel`;
  * link columns `link:<TYPE>:out` / `link:<TYPE>:in`; counts `count:attachments`, `count:comments`.
  */
 export interface ColumnDef {
@@ -54,7 +55,7 @@ function choicesOf(options: Record<string, unknown>): string[] | undefined {
 }
 
 /**
- * The columns of a list, in order: row number; code and name; 업무, 현행 시스템, 구분, 담당자, 상태; the template fields
+ * The columns of a list, in order: row number; code and name; a child's parent code; 업무, 현행 시스템, 구분, 담당자, 상태; the template fields
  * visible under the selected 업무 (null = 전체: project-wide fields only); one read-only column per link direction the
  * type takes part in; the 첨부 and 댓글 counts.
  */
@@ -67,9 +68,15 @@ export function buildColumns(meta: Meta, template: ResolvedTemplate, type: strin
     core(ROW_NUM, '#', 56, { readOnly: true }),
     core('code', codeLabel, 130),
     core('name', nameLabel, 220),
+  ]
+  if (kind === 'CHILD' && t?.parent) {
+    const p = meta.itemTypes.find((x) => x.code === t.parent)
+    cols.push(core('parent', CODE_NAME_LABELS[t.parent]?.[0] ?? `${p?.label ?? t.parent}ID`, 130, { readOnly: true }))
+  }
+  cols.push(
     core('biz', '업무', 90, { fieldType: 'SELECT', readOnly: kind === 'CHILD' }),
     core('system', '현행 시스템', 110),
-  ]
+  )
   if (kind !== 'REQUIREMENT') cols.push(core('originLabel', '구분', 64, { readOnly: true }))
   cols.push(core('owner', '담당자', 90, { fieldType: 'USER' }))
   if (template.statuses.length > 0) cols.push(core('status', '상태', 90, { fieldType: 'SELECT', choices: [...template.statuses] }))

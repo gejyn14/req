@@ -1,4 +1,4 @@
-import type { ItemDto, ItemRef, LinkView } from '../api/types'
+import type { ItemDto, ItemLabel, ItemRef, LinkView } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import type { ItemKind, Meta } from '../meta'
 import { fieldValue } from '../sync/ListStore'
@@ -35,7 +35,13 @@ export interface CellContext {
   systems: Map<number, string>
   attachmentCounts: Record<string, number>
   commentCounts: Record<string, Record<string, number>>
+  /** Codes of the items ITEM_REF values and a child's parent point to, as far as they are loaded (lookups.loadLabels). */
+  refs: ReadonlyMap<number, ItemLabel>
+  /** A link chip was clicked: the row's item and the item the chip shows. Without it, chips are plain text. */
+  onChip?: (rowId: number, ref: ItemRef) => void
 }
+
+const NO_REFS: ReadonlyMap<number, ItemLabel> = new Map()
 
 export function makeCellContext(o: {
   kind: ItemKind
@@ -46,6 +52,8 @@ export function makeCellContext(o: {
   systems?: Map<number, string>
   attachmentCounts?: Record<string, number>
   commentCounts?: Record<string, Record<string, number>>
+  refs?: ReadonlyMap<number, ItemLabel>
+  onChip?: (rowId: number, ref: ItemRef) => void
 }): CellContext {
   return {
     kind: o.kind,
@@ -57,12 +65,14 @@ export function makeCellContext(o: {
     systems: o.systems ?? new Map(),
     attachmentCounts: o.attachmentCounts ?? {},
     commentCounts: o.commentCounts ?? {},
+    refs: o.refs ?? NO_REFS,
+    onChip: o.onChip,
   }
 }
 
 /** The stored value behind a column: a field address, or null for derived columns. */
 export function rawValue(col: ColumnDef, item: ItemDto): unknown {
-  if (col.kind === 'link' || col.kind === 'count' || col.key === ROW_NUM || col.key === 'originLabel') return null
+  if (col.kind === 'link' || col.kind === 'count' || col.key === ROW_NUM || col.key === 'originLabel' || col.key === 'parent') return null
   return fieldValue(item, col.key)
 }
 
@@ -106,6 +116,8 @@ export function cellText(col: ColumnDef, item: ItemDto, ctx: CellContext): strin
       return lookup(item.systemId, ctx.systems)
     case 'owner':
       return lookup(item.ownerId, ctx.users)
+    case 'parent':
+      return item.parentId == null ? '' : ctx.refs.get(item.parentId)?.code ?? `#${item.parentId}`
   }
   const v = rawValue(col, item)
   if (isEmpty(v)) return ''
@@ -117,18 +129,41 @@ export function cellText(col: ColumnDef, item: ItemDto, ctx: CellContext): strin
     case 'USER':
       return lookup(v, ctx.users)
     case 'ITEM_REF':
-      return typeof v === 'number' ? `#${v}` : String(v)
+      return typeof v === 'number' ? ctx.refs.get(v)?.code ?? `#${v}` : String(v)
     default:
       return String(v)
   }
 }
 
-/** The inside of one cell: link columns as code chips, everything else as text. */
+/** The ids of the items the cells of these rows point to by id (ITEM_REF values, a child's parent): what refs needs. */
+export function refIds(items: readonly ItemDto[], cols: readonly ColumnDef[]): number[] {
+  const keys = cols.filter((c) => c.fieldType === 'ITEM_REF' && c.kind === 'field').map((c) => c.key.slice('fields.'.length))
+  const parent = cols.some((c) => c.key === 'parent')
+  if (!keys.length && !parent) return []
+  const ids = new Set<number>()
+  for (const it of items) {
+    if (parent && it.parentId != null) ids.add(it.parentId)
+    for (const k of keys) {
+      const v = it.fields?.[k]
+      if (typeof v === 'number') ids.add(v)
+    }
+  }
+  return [...ids]
+}
+
+/**
+ * The inside of one cell: link columns as code chips (buttons that open 연결 보기 at that item when the list handles
+ * them; the grid keeps the keyboard, so they take no tab stop), everything else as text.
+ */
 export function CellContent({ col, item, ctx }: { col: ColumnDef; item: ItemDto; ctx: CellContext }) {
   if (col.kind === 'link') {
+    const onChip = ctx.onChip
     return (
       <>
-        {linkEnds(col, item, ctx).map((r) => (
+        {linkEnds(col, item, ctx).map((r) => onChip ? (
+          <button key={r.id} type="button" className="chip" tabIndex={-1} title={`${r.name ? `${r.name} · ` : ''}연결 보기`}
+            onClick={() => onChip(item.id, r)}>{r.code}</button>
+        ) : (
           <span key={r.id} className="chip" title={r.name ?? undefined}>{r.code}</span>
         ))}
       </>

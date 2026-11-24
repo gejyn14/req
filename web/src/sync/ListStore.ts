@@ -67,7 +67,15 @@ export interface ListStoreOptions {
   parent?: number | null
   socket: SocketLike
   api: ListApi
+  /**
+   * One item of the type, not its whole list (the item page; a detail panel for an item outside the list shown): it
+   * loads that item and its links alone, subscribes to the type's list (every item of a child type is sent there too)
+   * and takes only that item's messages. `parent` is ignored.
+   */
+  itemId?: number
 }
+
+const GONE = '삭제되었거나 없는 항목입니다.'
 
 export { fieldValue, withField } from './fields'
 
@@ -131,6 +139,8 @@ export class ListStore {
   readonly project: number
   readonly type: string
   readonly parent: number | null
+  /** Set for a store of one item (ListStoreOptions.itemId). */
+  readonly itemId: number | null
   private readonly socket: SocketLike
   private readonly api: ListApi
 
@@ -182,7 +192,8 @@ export class ListStore {
   constructor(o: ListStoreOptions) {
     this.project = o.project
     this.type = o.type
-    this.parent = o.parent ?? null
+    this.itemId = o.itemId ?? null
+    this.parent = this.itemId === null ? o.parent ?? null : null
     this.socket = o.socket
     this.api = o.api
     const s = o.socket
@@ -392,6 +403,21 @@ export class ListStore {
     return `/api/projects/${this.project}/items?type=${encodeURIComponent(this.type)}${parent}`
   }
 
+  /** The list, or for one item that item and its links (a deleted item's links are a 404: it loads as none). */
+  private async fetchPayload(): Promise<ListPayload> {
+    const id = this.itemId
+    if (id === null) return this.api.get<ListPayload>(this.listUrl())
+    const [item, links] = await Promise.all([
+      this.api.get<ItemDto>(`/api/items/${id}`),
+      this.api.get<LinkView[]>(`/api/items/${id}/links`).catch((e: unknown) => {
+        if (e instanceof ApiError && e.status === 404) return null
+        throw e
+      }),
+    ])
+    if (links === null) throw new ApiError(404, 'NOT_FOUND', GONE)
+    return { templateVersion: this.templateVersion, items: [item], links, commentCounts: {}, attachmentCounts: {} }
+  }
+
   private onSocketState(s: SocketState): void {
     if (this.disposed) return
     if (s === 'open') {
@@ -443,10 +469,10 @@ export class ListStore {
   private async fetchAndReplay(gen: number, answered: Promise<void> = Promise.resolve()): Promise<boolean> {
     let payload: ListPayload | null = null
     try {
-      payload = await this.api.get<ListPayload>(this.listUrl())
+      payload = await this.fetchPayload()
     } catch (e) {
       if (gen !== this.syncGen || this.disposed) return false
-      this.error = e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다.'
+      this.loadFailed(e)
     }
     await answered
     if (gen !== this.syncGen || this.disposed) return false
@@ -474,17 +500,27 @@ export class ListStore {
     const gen = this.syncGen
     const superseded = () => gen !== this.syncGen || this.buffering || this.live || this.disposed
     try {
-      const p = await this.api.get<ListPayload>(this.listUrl())
+      const p = await this.fetchPayload()
       if (superseded()) return
       this.applyPayload(p)
       this.loaded = true
       this.error = null
     } catch (e) {
       if (superseded()) return
-      this.error = e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다.'
+      this.loadFailed(e)
     }
     this.changed()
     this.firstLoad?.()
+  }
+
+  private loadFailed(e: unknown): void {
+    this.error = e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다.'
+    if (this.itemId !== null && e instanceof ApiError && e.status === 404) {
+      this.error = GONE
+      this.base.delete(this.itemId)
+      this.order = []
+      this.loaded = true
+    }
   }
 
   private applyPayload(p: ListPayload): void {
@@ -521,6 +557,19 @@ export class ListStore {
   private readForeign(): void {
     const id = (x: number) => this.tempToReal.get(x) ?? x
     const temps = new Set<number>()
+    const one = this.itemId
+    if (one !== null) { // the list's batches: only the edits and the delete of this item
+      this.foreign = new Map(this.socket.pendingFor(this.key()).map((e) => [e.op, {
+        creates: [],
+        edits: (e.batch.edits ?? []).filter((x) => x.itemId === one).map(({ itemId, field, value }) => {
+          const k = cellKey(itemId, field)
+          return { itemId, field, value: e.locals && k in e.locals ? e.locals[k] : value }
+        }),
+        deletes: (e.batch.deletes ?? []).filter((x) => x === one),
+        moves: [],
+      }]))
+      return
+    }
     this.foreign = new Map(this.socket.pendingFor(this.key()).map((e) => {
       const creates = (e.batch.creates ?? []).map((wire, i) => {
         const tempId = e.tempIds[i]
@@ -602,11 +651,11 @@ export class ListStore {
   private apply(m: ServerMsg): void {
     switch (m.t) {
       case 'items':
-        for (const it of m.items) this.upsert(it)
-        for (const id of m.deleted) this.removeItem(id)
+        for (const it of m.items) if (this.itemId === null || it.id === this.itemId) this.upsert(it)
+        for (const id of m.deleted) if (this.itemId === null || id === this.itemId) this.removeItem(id)
         break
       case 'links':
-        for (const l of m.added) if (l.from.type === this.type || l.to.type === this.type) this.links.set(l.id, l)
+        for (const l of m.added) if (this.touches(l)) this.links.set(l.id, l)
         for (const id of m.removed) this.links.delete(id)
         this.linksDirty = true
         break
@@ -622,6 +671,10 @@ export class ListStore {
         else this.failBatch(m)
         break
     }
+  }
+
+  private touches(l: LinkView): boolean {
+    return this.itemId === null ? l.from.type === this.type || l.to.type === this.type : l.from.id === this.itemId || l.to.id === this.itemId
   }
 
   private upsert(it: ItemDto): void {
@@ -734,6 +787,7 @@ export class ListStore {
   }
 
   private settled(op: string, rejectedCells: number): void {
+    this.snap = null // the callbacks read the answered state
     this.settleListeners.forEach((cb) => cb(op, rejectedCells))
   }
 

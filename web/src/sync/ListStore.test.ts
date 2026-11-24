@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../api/http'
 import type { ItemDto, LinkView, ListPayload } from '../api/types'
 import { ListStore, type ListSnapshot } from './ListStore'
 import type { ClientMsg, ListKeyMsg, MsgOf, OutboxEntry, ServerMsg, SocketLike, SocketState } from './SyncSocket'
@@ -835,6 +836,87 @@ describe('ListStore', () => {
     expect(a).toBeLessThan(0)
     expect(b).toBeLessThan(0)
     expect(a).not.toBe(b)
+  })
+})
+
+describe('ListStore settling', () => {
+  it('a refused restore marks the code cell, and the snapshot shows it to the settle callback', async () => {
+    const { socket, store } = await setup([item({ id: 1 })])
+    const seen: (string | undefined)[] = []
+    store.onSettled(() => seen.push(store.getSnapshot().rejected.get('9|code')?.message))
+    const op = store.applyBatch({ restores: [9] })
+    store.getSnapshot() // the list drew it: cached until the answer
+    socket.emit(ack(op, { rejected: [{ createIndex: null, itemId: 9, field: 'code', code: 'DUPLICATE_CODE', message: '이미 있는 코드입니다: X' }] }))
+    expect(seen).toEqual(['이미 있는 코드입니다: X'])
+  })
+})
+
+describe('ListStore for one item (the item page, a detail panel outside its list)', () => {
+  /** REST by path: a value, or an error to throw. */
+  function routes(r: Record<string, unknown>) {
+    const calls: string[] = []
+    return {
+      calls,
+      get: async <T,>(path: string): Promise<T> => {
+        calls.push(path)
+        const v = r[path]
+        if (v instanceof Error) throw v
+        if (v === undefined) throw new ApiError(404, 'NOT_FOUND', '항목을 찾을 수 없습니다.')
+        return structuredClone(v) as T
+      },
+    }
+  }
+
+  it('loads the item and its links alone, from its type\'s list messages for that id, and edits it as a list would', async () => {
+    const socket = new FakeSocket()
+    const api = routes({ '/api/items/5': item({ id: 5, name: '하나' }), '/api/items/5/links': [link(1, 'USES', 5, 300)] })
+    const store = new ListStore({ project: P, type: 'SCREEN', itemId: 5, socket, api })
+    await store.load()
+    expect(socket.sent[0]).toEqual({ t: 'sub', project: P, type: 'SCREEN', parent: null })
+    expect(api.calls.sort()).toEqual(['/api/items/5', '/api/items/5/links'])
+    let s = store.getSnapshot()
+    expect(s.loaded).toBe(true)
+    expect(s.items.map((i) => [i.id, i.name])).toEqual([[5, '하나']])
+    expect(s.links.map((l) => l.id)).toEqual([1])
+
+    socket.emit(itemsMsg([item({ id: 5, name: '바뀜', version: 2 }), item({ id: 6 })]))
+    socket.emit({ t: 'links', added: [link(2, 'USES', 5, 301), link(3, 'USES', 6, 302)], removed: [1] })
+    s = store.getSnapshot()
+    expect(s.items.map((i) => [i.id, i.name])).toEqual([[5, '바뀜']])
+    expect(s.links.map((l) => l.id)).toEqual([2])
+
+    const op = store.applyBatch({ edits: [{ itemId: 5, field: 'name', value: '내가' }] })
+    expect(socket.batches().map((b) => b.op)).toEqual([op])
+    expect(store.getSnapshot().items[0].name).toBe('내가')
+
+    socket.emit(itemsMsg([], [6]))
+    expect(store.getSnapshot().items.map((i) => i.id)).toEqual([5])
+    socket.emit(itemsMsg([], [5]))
+    expect(store.getSnapshot().items).toEqual([])
+  })
+
+  it('a deleted item loads as none, saying so', async () => {
+    const socket = new FakeSocket()
+    const api = routes({ '/api/items/5': item({ id: 5 }) }) // the links of a deleted item: 404
+    const store = new ListStore({ project: P, type: 'SCREEN', itemId: 5, socket, api })
+    await store.load()
+    const s = store.getSnapshot()
+    expect(s.items).toEqual([])
+    expect(s.error).toBe('삭제되었거나 없는 항목입니다.')
+  })
+
+  it('of the list\'s batches still in the outbox, shows only the edits of its item, never their new rows', async () => {
+    const socket = new FakeSocket()
+    socket.adopted.push({
+      op: 'o1', project: P, list: LIST, sent: true, tempIds: [-900],
+      batch: { creates: [{ type: 'SCREEN', parentId: null, afterId: 5, values: {} }], edits: [{ itemId: 5, field: 'name', value: '밖' }, { itemId: 6, field: 'name', value: '딴' }] },
+    })
+    const api = routes({ '/api/items/5': item({ id: 5 }), '/api/items/5/links': [] })
+    const store = new ListStore({ project: P, type: 'SCREEN', itemId: 5, socket, api })
+    await store.load()
+    const s = store.getSnapshot()
+    expect(s.items.map((i) => [i.id, i.name])).toEqual([[5, '밖']])
+    expect([...s.pending.keys()]).toEqual(['5|name'])
   })
 })
 
