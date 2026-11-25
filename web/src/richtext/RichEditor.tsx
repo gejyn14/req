@@ -27,6 +27,8 @@ export interface RichEditorProps {
   /** Why a picture could not be added. */
   onError?: (text: string) => void
   autoFocus?: boolean
+  /** What a picture whose file cannot be shown reads as instead of a broken image (a copy kept after its files went). */
+  pictureGone?: string
 }
 
 /** The server serves these as pictures (never SVG, which it serves as a download). */
@@ -92,7 +94,7 @@ export function RichEditor(p: RichEditorProps) {
   }
 
   const editor = useEditor({
-    extensions: richExtensions(p.editable ? PLACEHOLDER : undefined),
+    extensions: richExtensions(p.editable ? PLACEHOLDER : undefined, p.pictureGone),
     content: p.doc ?? EMPTY_DOC,
     editable: p.editable,
     autofocus: p.autoFocus ? 'end' : false,

@@ -126,3 +126,17 @@ describe('RichEditor', () => {
     expect(onCommit.mock.calls[0][0].content.map((n: RichNode) => n.content?.[0]?.text)).toEqual(['마지막', '남의 수정'])
   })
 })
+
+describe('RichEditor with pictureGone', () => {
+  afterEach(cleanup)
+
+  it('a picture whose file cannot be loaded reads as the placeholder instead of a broken image', async () => {
+    render(<RichEditor doc={BODY} label="요구 내용" editable={false} pictureGone="삭제된 그림" />)
+    const img = await screen.findByRole('img', { name: '화면' })
+    expect(img.getAttribute('src')).toBe('/api/attachments/9')
+    fireEvent.error(img)
+    expect(screen.queryByRole('img')).toBeNull()
+    expect(screen.getByText('삭제된 그림')).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: '증거금 한도' })).toBeTruthy()
+  })
+})

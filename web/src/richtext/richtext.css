@@ -179,3 +179,11 @@
   min-height: 240px;
   max-height: 60vh;
 }
+.rtbody .rtgone {
+  display: inline-block;
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 4px;
+  color: var(--muted);
+}

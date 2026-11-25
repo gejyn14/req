@@ -49,11 +49,41 @@ const AttachmentImage = Image.extend({
   },
 })
 
+/** A picture drawn by hand, so one whose file cannot be loaded becomes the text `gone` instead of a broken image. */
+function pictureOr(gone: string) {
+  return AttachmentImage.extend({
+    addNodeView() {
+      return ({ node }) => {
+        const dom = document.createElement('div')
+        dom.className = 'rtpic'
+        const showGone = () => {
+          const note = document.createElement('span')
+          note.className = 'rtgone'
+          note.textContent = gone
+          dom.replaceChildren(note)
+        }
+        const id = attachmentIdOf(node.attrs.src)
+        if (id === null) {
+          showGone()
+          return { dom }
+        }
+        const img = document.createElement('img')
+        img.src = fileUrl(id)
+        if (node.attrs.alt) img.alt = String(node.attrs.alt)
+        img.addEventListener('error', showGone, { once: true })
+        dom.append(img)
+        return { dom }
+      }
+    },
+  })
+}
+
 /**
  * What a body may hold, the same set req.template.RichText allows: headings 1 to 3, lists, quotes, code, rules, tables,
  * the item's images, and bold, italic, underline, strike, code and links that go where the server lets them.
+ * `pictureGone`: what a picture whose file cannot be loaded reads as (without it, a broken image).
  */
-export function richExtensions(placeholder?: string): Extensions {
+export function richExtensions(placeholder?: string, pictureGone?: string): Extensions {
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
@@ -68,7 +98,7 @@ export function richExtensions(placeholder?: string): Extensions {
         shouldAutoLink: (url) => allowedHref(url) || (!/^[a-z][a-z0-9+.-]*:/i.test(url) && allowedHref(`https://${url}`)),
       },
     }),
-    AttachmentImage,
+    pictureGone ? pictureOr(pictureGone) : AttachmentImage,
     TableKit.configure({ table: { resizable: false } }),
     ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
   ]
