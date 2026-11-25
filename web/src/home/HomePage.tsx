@@ -12,6 +12,7 @@ import { OsNotifyToggle } from '../notify/osNotify'
 import { useSync } from '../sync/SyncContext'
 import { seoulText } from '../time'
 import { GuideCard } from './GuideCard'
+import { reloadGate } from './reloadGate'
 import { homeApi, sectionAnchor, type Home, type HomeGroup, type HomeRow, type HomeSection, type SectionKey } from './api'
 
 /**
@@ -50,8 +51,8 @@ export function HomePage() {
 }
 
 /**
- * The sections of the user's role, read again on each bell push of the project (something changed for the user) and
- * when the tab comes back into view.
+ * The sections of the user's role, read again after bell pushes of the project (something changed for the user) and
+ * when the tab comes back into view, at most once per 2 s (reloadGate).
  */
 export function HomeView({ projectId, socket }: { projectId: number | undefined; socket: InboxSocket | null }) {
   const navigate = useNavigate()
@@ -73,14 +74,16 @@ export function HomeView({ projectId, socket }: { projectId: number | undefined;
   }, [])
   useEffect(load, [load])
   useEffect(() => {
-    if (!socket || projectId === undefined) return
-    return socket.on('inbox', (m) => m.project === projectId && load())
-  }, [socket, projectId, load])
-  useEffect(() => {
-    const onShow = () => document.visibilityState === 'visible' && load()
+    const gate = reloadGate(load)
+    const off = socket && projectId !== undefined ? socket.on('inbox', (m) => m.project === projectId && gate.push()) : undefined
+    const onShow = () => document.visibilityState === 'visible' && gate.visible()
     document.addEventListener('visibilitychange', onShow)
-    return () => document.removeEventListener('visibilitychange', onShow)
-  }, [load])
+    return () => {
+      off?.()
+      document.removeEventListener('visibilitychange', onShow)
+      gate.stop()
+    }
+  }, [socket, projectId, load])
 
   useHashTarget(home !== null)
 
