@@ -326,11 +326,10 @@ class ItemServiceTest extends IntegrationTest {
         assertThat(RichText.textOf(kept.fields().get("content"))).isEqualTo("원문");
         assertThat(items.list(p, ItemType.BIZ_REQ, null)).extracting(ItemDto::id).contains(theirs);
 
-        BatchResult triage = items.apply(ba, p, edits(new FieldEdit(theirs, "status", "분석중"), new FieldEdit(theirs, "owner", ba.id()),
+        BatchResult triage = items.apply(ba, p, edits(new FieldEdit(theirs, "owner", ba.id()),
                 new FieldEdit(theirs, "system", sys), new FieldEdit(theirs, "biz", ac)));
         assertThat(triage.rejected()).isEmpty();
         ItemDto triaged = items.get(theirs);
-        assertThat(triaged.status()).isEqualTo("분석중");
         assertThat(triaged.ownerId()).isEqualTo(ba.id());
         assertThat(triaged.systemId()).isEqualTo(sys);
         assertThat(triaged.bizId()).isEqualTo(ac);

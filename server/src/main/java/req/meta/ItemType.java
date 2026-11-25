@@ -5,8 +5,8 @@ import java.util.List;
 /** The thirteen kinds of item. Children (parent != null) live inside their parent item. */
 public enum ItemType {
     GOAL("원장 목표", "GOAL-", null, Kind.REQUIREMENT, "진행중", "완료"),
-    BIZ_REQ("현업 요구사항", "REQ-H-", null, Kind.REQUIREMENT, "작성중", "제출", "분석중", "반영완료", "반려"),
-    BA_REQ("BA 요구사항", "REQ-B-", null, Kind.REQUIREMENT, "작성중", "확인요청", "확인완료", "보완요청"),
+    BIZ_REQ("현업 요구사항", "REQ-H-", null, Kind.REQUIREMENT, BizReqStatus.labels()),
+    BA_REQ("BA 요구사항", "REQ-B-", null, Kind.REQUIREMENT, BaReqStatus.labels()),
     ENTITY("엔터티", "ENT-", null, Kind.DELIVERABLE, "작성중", "검토중", "작성완료"),
     ENTITY_ATTR("속성", "ATTR-", ENTITY, Kind.CHILD),
     SCREEN("화면", "TMP-SCR-", null, Kind.DELIVERABLE, "작성중", "검토중", "작성완료"),
@@ -27,11 +27,20 @@ public enum ItemType {
     private final List<String> defaultStatuses;
 
     ItemType(String label, String autoPrefix, ItemType parent, Kind kind, String... statuses) {
+        this(label, autoPrefix, parent, kind, List.of(statuses));
+    }
+
+    ItemType(String label, String autoPrefix, ItemType parent, Kind kind, List<String> statuses) {
         this.label = label;
         this.autoPrefix = autoPrefix;
         this.parent = parent;
         this.kind = kind;
-        this.defaultStatuses = List.of(statuses);
+        this.defaultStatuses = statuses;
+    }
+
+    /** P1: status moves only through 흐름 actions and their automatic rules, never by a cell edit; the labels are fixed. */
+    public boolean hasWorkflow() {
+        return this == BIZ_REQ || this == BA_REQ;
     }
 
     public String label() {

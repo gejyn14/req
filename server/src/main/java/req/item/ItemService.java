@@ -3,16 +3,21 @@ package req.item;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.UserPrincipal;
+import req.change.Cause;
 import req.change.ChangeLog;
 import req.change.Origin;
 import req.common.ApiException;
@@ -29,6 +34,10 @@ import req.template.TemplateService;
  * coercion code) and the rest still applies. Permission is checked per cell against the locked row's current 업무 and
  * creator. Each edit writes only its own column or JSON key, bumps {@code version} and {@code updated_*}, recomputes
  * {@code search_text} and records one history row; unchanged values are skipped.
+ *
+ * <p>The status of 현업 and BA 요구사항 is no person's cell (P1): after the same-value skip, a cell edit of it is refused
+ * STATUS_READ_ONLY, and a create starts at 작성중 (a differing status value is refused the same way). Only
+ * {@link #applyFlow}, which req.flow calls under its own locks, writes it.
  *
  * <p>Creates: a blank code gets the type's automatic code; a child takes its parent's 업무; otherwise a missing 업무
  * defaults to the creator's first assigned 업무 (GOAL may stay without one). Changing a parent's 업무 moves its children
@@ -74,6 +83,9 @@ public class ItemService {
 
     /** The answer to a client batch that could not get its locks before {@code req.batch.lock-deadline}. */
     public static final String BUSY = "BUSY";
+    /** P1: a person's change of a 현업 or BA 요구사항's status, refused per cell; the item's 진행 actions move it. */
+    public static final String STATUS_READ_ONLY = "STATUS_READ_ONLY";
+    public static final String STATUS_BY_FLOW = "상태는 진행 버튼으로만 바꿀 수 있습니다.";
 
     /**
      * A client batch: more than {@link #MAX_CELLS} creates plus edits is refused with 413 BATCH_TOO_LARGE.
@@ -89,6 +101,17 @@ public class ItemService {
             throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "BATCH_TOO_LARGE", "한 번에 10,000칸까지 바꿀 수 있습니다.");
         }
         if (TransactionSynchronizationManager.isActualTransactionActive()) return run(u, Origin.USER, projectId, b);
+        Writer w = new Writer.Person(u, Origin.USER);
+        return withLockRetry(status -> new BatchRun(deps, w, projectId, clock.instant(), status).run(b));
+    }
+
+    /**
+     * Runs {@code work} in a transaction of its own that waits at most {@code req.batch.lock-timeout} for any one lock, and
+     * again from the start after a pause while the wait times out, as {@link #apply} does; 503 {@value #BUSY} after
+     * {@code req.batch.lock-deadline}. Every write of {@code work} must be redone by a retry, and every side effect must wait
+     * for the commit.
+     */
+    public <T> T withLockRetry(TransactionCallback<T> work) {
         Duration timeout = lockTimeout;
         long deadline = System.nanoTime() + lockDeadline.toNanos();
         long pause = Math.max(1, 2 * timeout.toMillis());
@@ -99,7 +122,7 @@ public class ItemService {
             try {
                 return tx.execute(status -> {
                     repo.lockTimeout(wait);
-                    return new BatchRun(deps, u, Origin.USER, projectId, clock.instant(), status).run(b);
+                    return work.doInTransaction(status);
                 });
             } catch (RuntimeException e) {
                 if (!lockTimedOut(e)) throw e;
@@ -145,7 +168,27 @@ public class ItemService {
     }
 
     private BatchResult run(UserPrincipal u, Origin origin, long projectId, Batch b) {
-        return tx.execute(status -> new BatchRun(deps, u, origin, projectId, clock.instant(), status).run(b));
+        return tx.execute(status -> new BatchRun(deps, new Writer.Person(u, origin), projectId, clock.instant(), status).run(b));
+    }
+
+    /**
+     * The one writer of the status of 현업 and BA 요구사항 (P1), for req.flow alone: FlowCallersTest fails the build for any
+     * other caller. In the caller's transaction (IllegalStateException without one), which must hold the items' row locks
+     * already, as the cause's actor and at its time: the status cells, their history with each write's cause, the EVENT
+     * rows, the version, the read-back, the items broadcast after commit, and the Status changes queued with the cause's
+     * origin. An unchanged status writes nothing.
+     */
+    public BatchResult applyFlow(Cause cause, long projectId, List<StatusWrite> writes, List<HistoryEvent> events) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("applyFlow needs the flow's transaction");
+        Map<Long, String> causes = new HashMap<>();
+        List<FieldEdit> edits = new ArrayList<>();
+        for (StatusWrite w : writes) {
+            causes.put(w.itemId(), w.cause());
+            edits.add(new FieldEdit(w.itemId(), FieldAddress.Core.STATUS.address, w.status()));
+        }
+        Batch b = new Batch(List.of(), edits, List.of(), List.of(), List.of());
+        Writer w = new Writer.Flow(cause, causes, List.copyOf(events));
+        return tx.execute(status -> new BatchRun(deps, w, projectId, cause.at(), status).run(b));
     }
 
     /** Live items of one list in sort order; {@code parentId == null} for a child type gives every child, grouped by parent. */

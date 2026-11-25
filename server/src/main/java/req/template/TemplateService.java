@@ -119,13 +119,16 @@ public class TemplateService {
         }
     }
 
-    /** Copies statuses and project-wide live fields (added 업무 fields stay behind); missing types get the defaults. */
+    /**
+     * Copies statuses (the fixed ones for the types with a workflow) and project-wide live fields (added 업무 fields stay
+     * behind); missing types get the defaults.
+     */
     @Transactional
     public void copy(long fromProject, long toProject) {
         for (ItemType type : ItemType.values()) {
             var src = repo.template(fromProject, type, false);
             if (src.isEmpty()) continue;
-            repo.insertTemplate(toProject, type, src.get().statuses()).ifPresent(id -> {
+            repo.insertTemplate(toProject, type, type.hasWorkflow() ? type.defaultStatuses() : src.get().statuses()).ifPresent(id -> {
                 for (FieldRow f : repo.liveFields(src.get().id())) {
                     if (f.bizId() == null) repo.insertField(id, null, f.key(), f.label(), f.type(), f.options(), f.required(), f.sortKey());
                 }
@@ -254,9 +257,13 @@ public class TemplateService {
         changed(projectId, type, t);
     }
 
+    /** P1: the statuses of the types with a workflow are fixed by code; {@code WORKFLOW_STATUSES} for those. */
     @Transactional
     public void setStatuses(UserPrincipal u, long projectId, ItemType type, List<String> statuses) {
         permissions.requireAdmin(u);
+        if (type.hasWorkflow()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "WORKFLOW_STATUSES", type.label() + "의 상태는 진행 흐름이 정하므로 바꿀 수 없습니다.");
+        }
         List<String> clean = new ArrayList<>(new LinkedHashSet<>(
                 (statuses == null ? List.<String>of() : statuses).stream().map(String::trim).filter(s -> !s.isEmpty()).toList()));
         if (type.kind() == ItemType.Kind.CHILD && !clean.isEmpty()) throw invalid("하위 항목은 상태를 갖지 않습니다.");

@@ -28,7 +28,6 @@ import req.auth.UserPrincipal;
 import req.change.Cause;
 import req.change.Change;
 import req.change.ChangeLog;
-import req.change.Origin;
 import req.item.FieldAddress.Core;
 import req.item.ItemRepository.HistoryRow;
 import req.meta.ItemType;
@@ -104,8 +103,8 @@ final class BatchRun {
     private final CodeGenerator codes;
     private final ApplicationEventPublisher events;
     private final ChangeLog changes;
-    private final UserPrincipal u;
-    private final Origin origin;
+    private final Writer writer;
+    private final long actor;
     private final long projectId;
     private final Instant now;
     private final TransactionStatus status;
@@ -133,14 +132,14 @@ final class BatchRun {
     private Phase phase;
     private long phaseStart;
 
-    BatchRun(Deps d, UserPrincipal u, Origin origin, long projectId, Instant now, TransactionStatus status) {
+    BatchRun(Deps d, Writer writer, long projectId, Instant now, TransactionStatus status) {
         this.repo = d.repo();
         this.permissions = d.permissions();
         this.codes = d.codes();
         this.events = d.events();
         this.changes = d.changes();
-        this.u = u;
-        this.origin = origin;
+        this.writer = writer;
+        this.actor = writer.actorId();
         this.projectId = projectId;
         this.now = now;
         this.status = status;
@@ -149,6 +148,9 @@ final class BatchRun {
 
     BatchResult run(Batch b) {
         long started = System.nanoTime();
+        if (writer instanceof Writer.Flow f) {
+            for (HistoryEvent e : f.events()) record(e.itemId(), "EVENT", e.kind().field(), e.oldValue(), e.newValue(), e.cause());
+        }
         enter(Phase.LOCK);
         lock(b);
         enter(Phase.RESTORES);
@@ -167,9 +169,9 @@ final class BatchRun {
         enter(Phase.DELETES);
         b.deletes().forEach(this::delete);
         enter(Phase.HISTORY);
-        repo.insertHistory(batchId, u.id(), now, history);
+        repo.insertHistory(batchId, actor, now, history);
         enter(Phase.QUEUE);
-        changes.append(projectId, new Cause(u.id(), origin, now), historyChanges());
+        changes.append(projectId, new Cause(actor, writer.origin(), now), historyChanges());
 
         enter(Phase.READ_BACK);
         Set<Long> touched = new LinkedHashSet<>(changed);
@@ -178,7 +180,7 @@ final class BatchRun {
         repo.byIds(touched).forEach(d -> finals.put(d.id(), d));
         BatchResult result = new BatchResult(batchId, changed.stream().map(finals::get).toList(), deleted.stream().map(finals::get).toList(),
                 List.copyOf(rejected), Collections.unmodifiableList(created));
-        if (!touched.isEmpty()) publishAfterCommit(new ItemsChangedEvent(projectId, u.id(), result));
+        if (!touched.isEmpty()) publishAfterCommit(new ItemsChangedEvent(projectId, actor, result));
         enter(null);
         if (log.isDebugEnabled()) log.debug("batch {}: {} creates, {} edits, {} moves, {} deletes, {} restores in {} ms ({})", batchId,
                 b.creates().size(), b.edits().size(), b.moves().size(), b.deletes().size(), b.restores().size(),
@@ -270,6 +272,7 @@ final class BatchRun {
 
     /** Checks one create and queues its row; {@link #flush} writes it and fills in {@link #created}. */
     private void create(int index, NewItem n) {
+        UserPrincipal u = person();
         ItemType type = n.type();
         if (type == null) {
             reject(index, null, null, "INVALID_TYPE", "항목 유형이 없습니다.");
@@ -289,8 +292,8 @@ final class BatchRun {
         ItemRow r = new ItemRow();
         r.projectId = projectId;
         r.type = type;
-        r.createdBy = u.id();
-        r.updatedBy = u.id();
+        r.createdBy = actor;
+        r.updatedBy = actor;
         r.updatedAt = now;
         Map<String, Object> values = n.values();
         boolean noBiz = false;
@@ -314,7 +317,8 @@ final class BatchRun {
             return;
         }
         ResolvedTemplate t = cells.template(type, r.bizId);
-        if (!t.statuses().isEmpty()) r.status = t.statuses().get(0);
+        if (type.hasWorkflow()) r.status = type.defaultStatuses().getFirst();
+        else if (!t.statuses().isEmpty()) r.status = t.statuses().getFirst();
         String code = null;
         LiveCodes taken = liveCodes(type, r.parentId);
         if (Cells.text(values.get(Core.CODE.address)) != null) {
@@ -336,7 +340,12 @@ final class BatchRun {
             if (Core.CODE.address.equals(field) || Core.BIZ.address.equals(field)) continue;
             FieldAddress a = FieldAddress.parse(field);
             try {
-                r.set(a, cells.value(type, r.bizId, a, field, v.getValue()));
+                Object value = cells.value(type, r.bizId, a, field, v.getValue());
+                if (a.core() == Core.STATUS && type.hasWorkflow() && !cells.same(r.status, value)) {
+                    cellErrors.add(new Rejection(index, null, field, ItemService.STATUS_READ_ONLY, ItemService.STATUS_BY_FLOW)); // created at 작성중 all the same
+                } else {
+                    r.set(a, value);
+                }
             } catch (FieldValueException e) {
                 cellErrors.add(new Rejection(index, null, field, e.code(), e.getMessage()));
             }
@@ -403,8 +412,12 @@ final class BatchRun {
             return;
         }
         if (cells.same(r.get(a), v)) return;
+        if (a.core() == Core.STATUS && r.type.hasWorkflow() && writer instanceof Writer.Person) {
+            reject(null, r.id, e.field(), ItemService.STATUS_READ_ONLY, ItemService.STATUS_BY_FLOW);
+            return;
+        }
         // Moving an item to another 업무 needs the right to edit it there as well.
-        if (a.core() == Core.BIZ && !permissions.canEdit(u, r.type, (Long) v, r.createdBy)) {
+        if (a.core() == Core.BIZ && !permissions.canEdit(person(), r.type, (Long) v, r.createdBy)) {
             reject(null, r.id, e.field(), "FORBIDDEN", FORBIDDEN);
             return;
         }
@@ -439,7 +452,7 @@ final class BatchRun {
         if ((lo == null || r.sortKey.compareTo(lo) > 0) && (hi == null || r.sortKey.compareTo(hi) < 0)) return; // already there
         String old = r.sortKey;
         r.sortKey = SortKeys.between(lo, hi);
-        repo.setSortKey(r.id, r.sortKey, u.id(), now);
+        repo.setSortKey(r.id, r.sortKey, actor, now);
         touch(r);
         record(r.id, "MOVE", null, old, r.sortKey);
         changed.add(r.id);
@@ -448,7 +461,7 @@ final class BatchRun {
     private void delete(long id) {
         ItemRow r = editable(id, true);
         if (r == null) return;
-        if (!permissions.canRewrite(u, r.type, r.bizId, r.createdBy)) {
+        if (!permissions.canRewrite(person(), r.type, r.bizId, r.createdBy)) {
             reject(null, id, null, "FORBIDDEN", Permissions.AS_WRITTEN);
             return;
         }
@@ -473,7 +486,7 @@ final class BatchRun {
         r.set(a, v);
         String search = SearchText.of(r.dto(), cells.template(r.type, r.bizId));
         if (a.core() == Core.CODE) {
-            if (!inSavepoint(() -> repo.setCore(r.id, Core.CODE, r.code, search, u.id(), now))) {
+            if (!inSavepoint(() -> repo.setCore(r.id, Core.CODE, r.code, search, actor, now))) {
                 r.set(a, old);
                 return false;
             }
@@ -491,7 +504,7 @@ final class BatchRun {
     }
 
     private boolean undelete(ItemRow r) {
-        if (repo.codeTaken(projectId, r.type, r.parentId, r.code, r.id) || !inSavepoint(() -> repo.setDeleted(r.id, null, u.id(), now))) {
+        if (repo.codeTaken(projectId, r.type, r.parentId, r.code, r.id) || !inSavepoint(() -> repo.setDeleted(r.id, null, actor, now))) {
             reject(null, r.id, Core.CODE.address, "DUPLICATE_CODE", duplicate(r.code));
             return false;
         }
@@ -504,7 +517,7 @@ final class BatchRun {
         if (repo.sortKeyTaken(projectId, r.type, r.parentId, r.sortKey, r.id)) {
             String old = r.sortKey;
             r.sortKey = SortKeys.between(old, repo.nextSortKey(projectId, r.type, r.parentId, old, r.id));
-            repo.setSortKey(r.id, r.sortKey, u.id(), now);
+            repo.setSortKey(r.id, r.sortKey, actor, now);
             touch(r);
             record(r.id, "MOVE", null, old, r.sortKey);
         }
@@ -512,7 +525,7 @@ final class BatchRun {
     }
 
     private void markDeleted(ItemRow r) {
-        repo.setDeleted(r.id, now, u.id(), now);
+        repo.setDeleted(r.id, now, actor, now);
         r.deletedAt = now;
         touch(r);
         record(r.id, "DELETE", null, null, null);
@@ -527,7 +540,7 @@ final class BatchRun {
         List<ItemRepository.CellWrites> writes = new ArrayList<>(updates.size());
         for (Update w : updates.values()) writes.add(new ItemRepository.CellWrites(w.row, w.columns, w.keys, w.cells, w.searchText));
         updates.clear();
-        repo.updateCells(writes, u.id(), now);
+        repo.updateCells(writes, actor, now);
         enter(was);
     }
 
@@ -554,7 +567,8 @@ final class BatchRun {
 
     /**
      * The locked row the user may change (deleted ones only when {@code deletedOk}), or null after recording why not. With
-     * a {@code field}, the user must also be allowed that cell ({@link Permissions#canEditCell}).
+     * a {@code field}, the user must also be allowed that cell ({@link Permissions#canEditCell}). The flow writes status
+     * cells of the types with a workflow and nothing else.
      */
     private ItemRow editable(long id, String field, boolean deletedOk) {
         ItemRow r = rows.get(id);
@@ -562,6 +576,11 @@ final class BatchRun {
             reject(null, id, field, "NOT_FOUND", NOT_FOUND);
             return null;
         }
+        if (writer instanceof Writer.Flow) {
+            if (!Core.STATUS.address.equals(field) || !r.type.hasWorkflow()) throw new IllegalStateException("the flow writes workflow statuses only");
+            return r;
+        }
+        UserPrincipal u = person();
         if (!permissions.canEdit(u, r.type, r.bizId, r.createdBy)) {
             reject(null, id, field, "FORBIDDEN", FORBIDDEN);
             return null;
@@ -697,18 +716,30 @@ final class BatchRun {
     }
 
     private Long defaultBiz() {
-        if (defaultBiz == null) defaultBiz = Optional.ofNullable(repo.defaultBiz(u.id(), projectId));
+        if (defaultBiz == null) defaultBiz = Optional.ofNullable(repo.defaultBiz(actor, projectId));
         return defaultBiz.orElse(null);
+    }
+
+    /** The person a batch writes as; only the flow writes without one, and it writes status cells alone. */
+    private UserPrincipal person() {
+        if (writer instanceof Writer.Person p) return p.user();
+        throw new IllegalStateException("the flow writes workflow statuses only");
     }
 
     private void touch(ItemRow r) {
         r.version++;
-        r.updatedBy = u.id();
+        r.updatedBy = actor;
         r.updatedAt = now;
     }
 
+    /** A person's own change has no cause; the flow's status rows carry the one it gave each item. */
     private void record(long itemId, String op, String field, Object oldValue, Object newValue) {
-        history.add(new HistoryRow(itemId, op, field, oldValue, newValue));
+        String cause = writer instanceof Writer.Flow f ? f.causes().get(itemId) : null;
+        record(itemId, op, field, oldValue, newValue, cause);
+    }
+
+    private void record(long itemId, String op, String field, Object oldValue, Object newValue, String cause) {
+        history.add(new HistoryRow(itemId, op, field, oldValue, newValue, cause));
     }
 
     /**

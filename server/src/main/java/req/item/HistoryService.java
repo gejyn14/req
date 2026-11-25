@@ -41,6 +41,9 @@ public class HistoryService {
                     r.set(a, h.oldValue());
                 }
                 case "MOVE" -> r.sortKey = (String) h.oldValue();
+                case "EVENT" -> {
+                    continue; // a round, an answer, a flag: no item value and no version
+                }
                 default -> { } // DELETE and RESTORE change no value
             }
             undone++;

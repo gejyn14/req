@@ -31,14 +31,14 @@ import tools.jackson.databind.json.JsonMapper;
 @Repository
 public class ItemRepository {
 
-    /** One history row to write; values are canonical Java values (written as JSON). */
-    record HistoryRow(long itemId, String op, String field, Object oldValue, Object newValue) {}
+    /** One history row to write; values are canonical Java values (written as JSON). {@code cause}: null for a person's own edit. */
+    record HistoryRow(long itemId, String op, String field, Object oldValue, Object newValue, String cause) {}
 
     private static final String DTO_COLS = "i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, "
             + "i.parent_id, i.sort_key, i.fields::text as fields, i.version, i.created_by, i.updated_by, i.updated_at";
     private static final String ROW_COLS = DTO_COLS + ", i.project_id, i.deleted_at";
     private static final String HISTORY_COLS = "h.id, h.item_id, h.batch_id, h.changed_by, u.display_name, h.changed_at, h.op, h.field, "
-            + "h.old_value::text as old_value, h.new_value::text as new_value";
+            + "h.old_value::text as old_value, h.new_value::text as new_value, h.cause";
     private static final String HISTORY_FROM = " from item_history h join app_user u on u.id = h.changed_by ";
 
     private final JdbcClient jdbc;
@@ -523,6 +523,7 @@ public class ItemRepository {
         String[] fields = new String[n];
         String[] olds = new String[n];
         String[] news = new String[n];
+        String[] causes = new String[n];
         for (int i = 0; i < n; i++) {
             HistoryRow r = rows.get(i);
             items[i] = r.itemId();
@@ -530,19 +531,22 @@ public class ItemRepository {
             fields[i] = r.field();
             olds[i] = toJson(r.oldValue());
             news[i] = toJson(r.newValue());
+            causes[i] = r.cause();
         }
         jdbc.sql("""
-                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value)
-                select t.item_id, ?, ?, ?, t.op, t.field, t.old_value::jsonb, t.new_value::jsonb
-                from unnest(?::bigint[], ?::text[], ?::text[], ?::text[], ?::text[]) with ordinality as t(item_id, op, field, old_value, new_value, ord)
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value, cause)
+                select t.item_id, ?, ?, ?, t.op, t.field, t.old_value::jsonb, t.new_value::jsonb, t.cause
+                from unnest(?::bigint[], ?::text[], ?::text[], ?::text[], ?::text[], ?::text[])
+                  with ordinality as t(item_id, op, field, old_value, new_value, cause, ord)
                 order by t.ord""")
-                .param(batchId).param(userId).param(utc(at)).param(items).param(ops).param(fields).param(olds).param(news).update();
+                .param(batchId).param(userId).param(utc(at)).param(items).param(ops).param(fields).param(olds).param(news).param(causes)
+                .update();
     }
 
     private HistoryEntry entry(ResultSet rs, int n) throws SQLException {
         return new HistoryEntry(rs.getLong("id"), rs.getLong("item_id"), rs.getObject("batch_id", UUID.class), rs.getLong("changed_by"),
                 rs.getString("display_name"), instant(rs, "changed_at"), rs.getString("op"), rs.getString("field"),
-                fromJson(rs.getString("old_value")), fromJson(rs.getString("new_value")));
+                fromJson(rs.getString("old_value")), fromJson(rs.getString("new_value")), rs.getString("cause"));
     }
 
     List<HistoryEntry> history(long itemId) {
@@ -556,7 +560,7 @@ public class ItemRepository {
     }
 
     Optional<HistoryEntry> lastHistoryAtOrBefore(long itemId, Instant at) {
-        return jdbc.sql("select " + HISTORY_COLS + HISTORY_FROM + "where h.item_id = ? and h.changed_at <= ? "
+        return jdbc.sql("select " + HISTORY_COLS + HISTORY_FROM + "where h.item_id = ? and h.changed_at <= ? and h.op <> 'EVENT' "
                 + "and (h.field is null or (h.field not like 'link.%' and h.field <> 'attachments')) order by h.id desc limit 1")
                 .param(itemId).param(utc(at)).query(this::entry).optional();
     }

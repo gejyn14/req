@@ -290,9 +290,9 @@ class ImportServiceTest extends ImportFixture {
         UserPrincipal ba = member(Role.BA, "MG");
         long theirs = create(ItemType.BIZ_REQ, Map.of("code", "H1", "name", "현업이 쓴 그대로", "biz", "MG"));
         long other = create(ItemType.BIZ_REQ, Map.of("code", "H2", "name", "둘째", "biz", "MG"));
-        UUID up = upload(ba, ItemType.BIZ_REQ, xlsx(row("요구사항ID", "요구사항명", "상태"), row("H1", "BA 가 고침", "분석중"),
-                row("H2", null, "분석중")));
-        ImportRequest r = req(ItemType.BIZ_REQ, map(0, "code"), map(1, "name"), map(2, "status"));
+        UUID up = upload(ba, ItemType.BIZ_REQ, xlsx(row("요구사항ID", "요구사항명", "담당자"), row("H1", "BA 가 고침", ba.login()),
+                row("H2", null, ba.login())));
+        ImportRequest r = req(ItemType.BIZ_REQ, map(0, "code"), map(1, "name"), map(2, "owner"));
         ImportPreview p = imports.preview(ba, up, r);
         assertThat(actions(p)).containsExactly("ERROR", "UPDATE");
         assertThat(rowAt(p, 2).errors()).extracting(ImportPreview.Error::target, ImportPreview.Error::code)
@@ -300,8 +300,34 @@ class ImportServiceTest extends ImportFixture {
 
         imports.commit(ba, up, r);
         assertThat(items.get(theirs).name()).isEqualTo("현업이 쓴 그대로");
-        assertThat(items.get(theirs).status()).isEqualTo("작성중");
-        assertThat(items.get(other).status()).isEqualTo("분석중");
+        assertThat(items.get(theirs).ownerId()).isNull();
+        assertThat(items.get(other).ownerId()).isEqualTo(ba.id());
+    }
+
+    /**
+     * P1: an import changes no workflow status. A row that would is ERROR and writes nothing; an unchanged status is no
+     * change; a new requirement is created at 작성중 with the status cell refused.
+     */
+    @Test
+    void anImportLeavesWorkflowStatusesToTheFlow() {
+        UserPrincipal ba = member(Role.BA, "MG");
+        long mine = create(ItemType.BA_REQ, Map.of("code", "B1", "name", "BA 요구사항", "biz", "MG"));
+        long same = create(ItemType.BA_REQ, Map.of("code", "B2", "name", "그대로", "biz", "MG"));
+        UUID up = upload(ba, ItemType.BA_REQ, xlsx(row("요구사항ID", "요구사항명", "상태"), row("B1", "이름도 바꿈", "확인완료"),
+                row("B2", null, "작성중"), row("B3", "새 요구사항", "확인완료")));
+        ImportRequest r = req(ItemType.BA_REQ, map(0, "code"), map(1, "name"), map(2, "status"));
+        ImportPreview p = imports.preview(ba, up, r);
+        assertThat(actions(p)).containsExactly("ERROR", "SKIP", "CREATE");
+        assertThat(rowAt(p, 2).errors()).extracting(ImportPreview.Error::target, ImportPreview.Error::code)
+                .containsExactly(tuple("status", "STATUS_READ_ONLY"));
+        assertThat(rowAt(p, 4).errors()).extracting(ImportPreview.Error::target, ImportPreview.Error::code)
+                .containsExactly(tuple("status", "STATUS_READ_ONLY"));
+
+        imports.commit(ba, up, r);
+        assertThat(items.get(mine).name()).isEqualTo("BA 요구사항");
+        assertThat(items.get(mine).status()).isEqualTo("작성중");
+        assertThat(items.get(same).status()).isEqualTo("작성중");
+        assertThat(byCode(ItemType.BA_REQ, "B3").status()).isEqualTo("작성중");
     }
 
     @Test

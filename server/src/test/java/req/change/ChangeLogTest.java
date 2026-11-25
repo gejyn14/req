@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
 import req.comment.CommentService;
@@ -28,6 +29,7 @@ import req.item.BatchResult;
 import req.item.FieldEdit;
 import req.item.ItemService;
 import req.item.NewItem;
+import req.item.StatusWrite;
 import req.link.LinkService;
 import req.link.LinkView;
 import req.meta.ItemType;
@@ -123,12 +125,14 @@ class ChangeLogTest extends IntegrationTest {
     }
 
     @Test
-    void aStatusEditQueuesStatus() {
+    void aStatusEditOrAFlowWriteQueuesStatus() {
         long screen = create(ItemType.SCREEN, null, "화면");
         long ba = create(ItemType.BA_REQ, null, "BA 요구사항");
         drained();
 
-        items.apply(admin, p, edits(new FieldEdit(screen, "status", "검토중"), new FieldEdit(ba, "status", "확인완료")));
+        items.apply(admin, p, edits(new FieldEdit(screen, "status", "검토중")));
+        new TransactionTemplate(txManager).executeWithoutResult(t ->
+                items.applyFlow(Cause.user(admin, now), p, List.of(new StatusWrite(ba, "확인완료", "AUTO:ALL_CONFIRMED")), List.of()));
 
         Change s = new Change.Status(screen, ItemType.SCREEN, "작성중", "검토중"), b = new Change.Status(ba, ItemType.BA_REQ, "작성중", "확인완료");
         assertThat(drained()).isEqualTo(lanes(List.of(b), List.of(), List.of(s, b)));
@@ -159,15 +163,14 @@ class ChangeLogTest extends IntegrationTest {
 
         items.applyImport(admin, p, new Batch(List.of(new NewItem(ItemType.SCREEN, null, null, Map.of("name", "가져온 화면"))),
                 List.of(new FieldEdit(screen, "name", "가져온 이름"), new FieldEdit(screen, "status", "검토중"),
-                        new FieldEdit(ba, "name", "가져온 BA"), new FieldEdit(ba, "status", "확인완료")),
+                        new FieldEdit(ba, "name", "가져온 BA")),
                 List.of(), List.of(), List.of()));
 
         Map<Lane, List<Queued>> rows = drainedRows();
         assertThat(rows.get(Lane.IMPACT)).isEmpty();
         assertThat(rows.get(Lane.NOTIFY)).isEmpty();
         assertThat(rows.get(Lane.FLOW)).singleElement().satisfies(q -> {
-            assertThat(q.changes()).containsExactly(new Change.Content(ba, ItemType.BA_REQ, null),
-                    new Change.Status(ba, ItemType.BA_REQ, "작성중", "확인완료"));
+            assertThat(q.changes()).containsExactly(new Change.Content(ba, ItemType.BA_REQ, null));
             assertThat(q.cause()).isEqualTo(new Cause(admin.id(), Origin.IMPORT, now));
         });
     }

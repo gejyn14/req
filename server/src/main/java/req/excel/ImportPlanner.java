@@ -22,6 +22,7 @@ import req.excel.SheetReader.GridRow;
 import req.item.Batch;
 import req.item.FieldEdit;
 import req.item.ItemDto;
+import req.item.ItemService;
 import req.item.NewItem;
 import req.meta.FieldType;
 import req.meta.ItemType;
@@ -320,8 +321,15 @@ final class ImportPlanner {
             errors.add(error(null, "FORBIDDEN", biz == null ? "담당 업무가 없어 추가할 수 없습니다." : "이 업무에 추가할 권한이 없습니다."));
             return error(p, g, row, code, errors);
         }
+        // P1: created at 작성중 all the same, as the batch does
+        List<ImportPreview.Error> notes = new ArrayList<>();
+        if (type.hasWorkflow() && values.containsKey("status") && !type.defaultStatuses().getFirst().equals(values.get("status"))) {
+            values.remove("status");
+            changes.remove("status");
+            notes.add(error("status", ItemService.STATUS_READ_ONLY, ItemService.STATUS_BY_FLOW));
+        }
         p.create = new NewItem(type, parent == null ? null : parent.id(), null, values);
-        p.row = new ImportPreview.Row(g.index(), row.rowNum(), CREATE, code, changes, List.of(), null);
+        p.row = new ImportPreview.Row(g.index(), row.rowNum(), CREATE, code, changes, notes, null);
         return p;
     }
 
@@ -364,6 +372,7 @@ final class ImportPlanner {
         }
         for (String field : changes.keySet()) {
             if (!ctx.canEditCell(item, field)) errors.add(error(field, "FORBIDDEN", Permissions.AS_WRITTEN));
+            else if (field.equals("status") && type.hasWorkflow()) errors.add(error(field, ItemService.STATUS_READ_ONLY, ItemService.STATUS_BY_FLOW));
         }
         if (!errors.isEmpty()) return error(p, g, row, item.code(), errors);
         p.edits = edits;
