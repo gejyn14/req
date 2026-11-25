@@ -15,6 +15,7 @@ import org.dhatim.fastexcel.Workbook;
 import org.dhatim.fastexcel.Worksheet;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.DisconnectedClientHelper;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
 import req.meta.FieldType;
@@ -82,16 +83,21 @@ public class XlsxExporter {
     /**
      * Streams the workbook. A failure after the first bytes cannot become an error response, and a truncated zip must
      * never pass for a finished file: it is logged and rethrown, so the connection is aborted and the client sees the
-     * download fail.
+     * download fail. A client that went away (a cancelled download) is one INFO line; nothing failed.
      */
     void write(OutputStream out, ExportSpec spec, Plan plan) throws IOException {
         int[] written = {0};
         try {
             stream(out, spec, plan, written);
         } catch (IOException e) {
-            // most often the client went away
-            log.warn("export aborted: project={} type={} rows written={} of {}: {}", spec.projectId(), spec.type(), written[0], plan.ids().size(),
-                    e.toString());
+            if (DisconnectedClientHelper.isClientDisconnectedException(e)) {
+                // a cancelled download (the tab closed, 취소): nothing failed here, so one quiet line
+                log.info("export cancelled by the client: project={} type={} rows written={} of {}", spec.projectId(), spec.type(), written[0],
+                        plan.ids().size());
+            } else {
+                log.warn("export aborted: project={} type={} rows written={} of {}: {}", spec.projectId(), spec.type(), written[0],
+                        plan.ids().size(), e.toString());
+            }
             throw e;
         } catch (RuntimeException | Error e) {
             log.error("export failed: project={} type={} rows written={} of {}", spec.projectId(), spec.type(), written[0], plan.ids().size(), e);
