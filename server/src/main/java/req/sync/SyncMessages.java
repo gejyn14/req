@@ -180,6 +180,14 @@ public class SyncMessages {
         return message(m);
     }
 
+    /** One user's unread notifications in the project now; sent to every socket of that user. */
+    public TextMessage inbox(long projectId, int unread) {
+        var m = typed("inbox");
+        m.put("project", projectId);
+        m.put("unread", unread);
+        return message(m);
+    }
+
     public TextMessage pong() {
         return pong;
     }

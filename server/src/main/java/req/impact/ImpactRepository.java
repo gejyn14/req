@@ -157,13 +157,68 @@ class ImpactRepository {
                 .list();
     }
 
-    /** Deletes the item's flags, locked first in key order like {@link #propagate} writes them; the codes of their sources. */
-    List<String> clear(long itemId) {
+    /** A source whose flag 확인 cleared. */
+    record Cleared(long sourceId, String code) {}
+
+    /** Deletes the item's flags, locked first in key order like {@link #propagate} writes them; their sources by code. */
+    List<Cleared> clear(long itemId) {
         jdbc.sql("select 1 from impact_flag where item_id = ? order by source_id for update").param(itemId).query(Integer.class).list();
         return jdbc.sql("""
                 with d as (delete from impact_flag where item_id = ? returning source_id)
-                select s.code from d join item s on s.id = d.source_id order by s.code""")
-                .param(itemId).query(String.class).list();
+                select s.id, s.code from d join item s on s.id = d.source_id order by s.code""")
+                .param(itemId).query((rs, n) -> new Cleared(rs.getLong(1), rs.getString(2))).list();
+    }
+
+    /** One owner's open flags from one source. */
+    record OwnerSource(long ownerId, long sourceId) {}
+
+    /** The open flags of each owner from each source, on live items whose parent (if any) is live; pairs with none left out. */
+    Map<OwnerSource, Integer> openOwned(Collection<Long> sourceIds, Collection<Long> ownerIds) {
+        Map<OwnerSource, Integer> out = new HashMap<>();
+        if (sourceIds.isEmpty() || ownerIds.isEmpty()) return out;
+        jdbc.sql("""
+                select i.owner_id, f.source_id, count(*)::int from impact_flag f
+                  join item i on i.id = f.item_id
+                  left join item p on p.id = i.parent_id
+                where f.source_id = any(?) and i.owner_id = any(?) and i.deleted_at is null and (p.id is null or p.deleted_at is null)
+                group by i.owner_id, f.source_id""")
+                .param(sourceIds.toArray(Long[]::new)).param(ownerIds.toArray(Long[]::new))
+                .query(rs -> {
+                    out.put(new OwnerSource(rs.getLong(1), rs.getLong(2)), rs.getInt(3));
+                });
+        return out;
+    }
+
+    /** A flagged item, and what deciding who may clear it needs. */
+    record Owned(long itemId, Target target) {}
+
+    /** The live items (whose parent, if any, is live) the user owns that the source flagged, by id. */
+    List<Owned> flaggedOwned(long sourceId, long ownerId) {
+        return jdbc.sql("""
+                select i.id, i.project_id, i.item_type, i.parent_id, i.biz_id, i.created_by, i.owner_id from impact_flag f
+                  join item i on i.id = f.item_id
+                  left join item p on p.id = i.parent_id
+                where f.source_id = ? and i.owner_id = ? and i.deleted_at is null and (p.id is null or p.deleted_at is null)
+                order by i.id""")
+                .param(sourceId).param(ownerId)
+                .query((rs, n) -> new Owned(rs.getLong("id"), new Target(rs.getLong("project_id"), ItemType.valueOf(rs.getString("item_type")),
+                        rs.getObject("parent_id", Long.class), rs.getObject("biz_id", Long.class), rs.getLong("created_by"),
+                        rs.getObject("owner_id", Long.class))))
+                .list();
+    }
+
+    /** Deletes the source's flag on each item, locked first in (item, source) order like {@link #propagate}; the items cleared. */
+    List<Long> clearSource(long sourceId, List<Long> itemIds) {
+        if (itemIds.isEmpty()) return List.of();
+        Long[] ids = itemIds.toArray(Long[]::new);
+        jdbc.sql("select 1 from impact_flag where source_id = ? and item_id = any(?) order by item_id for update").param(sourceId).param(ids)
+                .query(Integer.class).list();
+        return jdbc.sql("delete from impact_flag where source_id = ? and item_id = any(?) returning item_id").param(sourceId).param(ids)
+                .query(Long.class).list().stream().sorted().toList();
+    }
+
+    String code(long itemId) {
+        return jdbc.sql("select code from item where id = ?").param(itemId).query(String.class).optional().orElse("");
     }
 
     private static Instant instant(ResultSet rs, String col) throws SQLException {

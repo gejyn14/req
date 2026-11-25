@@ -17,7 +17,11 @@ import req.change.Lane;
 import req.change.LaneHandler;
 import req.change.Queued;
 import req.impact.ImpactRepository.Flagged;
+import req.impact.ImpactRepository.OwnerSource;
 import req.impact.ImpactRepository.Source;
+import req.inbox.Inbox;
+import req.inbox.Note;
+import req.inbox.NoteKind;
 
 /**
  * The IMPACT lane: 영향확인 flags (P4, P4a, O3, O7). A content change or delete of an item is a change of its source, the
@@ -25,8 +29,7 @@ import req.impact.ImpactRepository.Source;
  * ({@link ImpactRepository#propagate}). One hop by default: at two, a 신규 hub 테이블 flagged 9,634 items of U1's 50,050
  * (docs/perf/phase2.md). Only USER changes come here (Lanes), so an import flags nothing.
  *
- * <p>The flags each pass writes, per source with the flagged items' owners, are {@link Flagged} rows: what U5's IMPACT
- * notifications are made from.
+ * <p>The same pass writes the owners' IMPACT notes (P5a), one per owner and source, through {@link Inbox#write}.
  */
 @Component
 class ImpactReactor implements LaneHandler {
@@ -35,11 +38,13 @@ class ImpactReactor implements LaneHandler {
     static final int MAX_SOURCES = 200;
 
     private final ImpactRepository repo;
+    private final Inbox inbox;
     private final ApplicationEventPublisher events;
     private final int hops;
 
-    ImpactReactor(ImpactRepository repo, ApplicationEventPublisher events, @Value("${req.impact.hops:1}") int hops) {
+    ImpactReactor(ImpactRepository repo, Inbox inbox, ApplicationEventPublisher events, @Value("${req.impact.hops:1}") int hops) {
         this.repo = repo;
+        this.inbox = inbox;
         this.events = events;
         this.hops = hops;
     }
@@ -67,13 +72,39 @@ class ImpactReactor implements LaneHandler {
         byProject.forEach((projectId, sources) -> {
             List<Source> all = new ArrayList<>(sources.values());
             Set<Long> flagged = new LinkedHashSet<>();
+            Set<OwnerSource> owners = new LinkedHashSet<>();
             for (int i = 0; i < all.size(); i += MAX_SOURCES) {
-                for (Flagged f : repo.propagate(projectId, all.subList(i, Math.min(all.size(), i + MAX_SOURCES)), hops)) flagged.add(f.itemId());
+                for (Flagged f : repo.propagate(projectId, all.subList(i, Math.min(all.size(), i + MAX_SOURCES)), hops)) {
+                    flagged.add(f.itemId());
+                    if (f.ownerId() != null) owners.add(new OwnerSource(f.ownerId(), f.sourceId()));
+                }
             }
             if (flagged.isEmpty()) return;
             ImpactChangedEvent e = new ImpactChangedEvent(projectId, repo.counts(flagged));
             publishAfterCommit(events, e);
+            inbox.write(notes(projectId, sources, owners));
         });
+    }
+
+    /**
+     * P5a: one IMPACT note per owner of a flagged item and per source, about the source, counting the owner's open flags
+     * from it now (all of them, not only this pass's). Written in this transaction: the count is exact only beside the
+     * flags it counts, and a crash rolls the flags and their notes back together.
+     */
+    private List<Note> notes(long projectId, Map<Long, Source> sources, Set<OwnerSource> owners) {
+        Set<Long> ownerIds = new LinkedHashSet<>();
+        Set<Long> sourceIds = new LinkedHashSet<>();
+        for (OwnerSource o : owners) {
+            ownerIds.add(o.ownerId());
+            sourceIds.add(o.sourceId());
+        }
+        List<Note> notes = new ArrayList<>();
+        repo.openOwned(sourceIds, ownerIds).forEach((o, open) -> {
+            if (!owners.contains(o)) return;
+            Source s = sources.get(o.sourceId());
+            notes.add(new Note(o.ownerId(), projectId, NoteKind.IMPACT, o.sourceId(), s.actorId(), open, s.at(), Map.of()));
+        });
+        return notes;
     }
 
     static void publishAfterCommit(ApplicationEventPublisher events, Object e) {

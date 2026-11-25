@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
-import req.meta.ItemType;
+import req.auth.Role;
 import req.project.ProjectService;
 import req.support.IntegrationTest;
 import req.support.TestSession;
@@ -20,7 +20,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * The e2e server's configuration with its lanes on, as the server runs them: a grid edit sent over the socket is queued
- * and taken by its lanes within a second of its ack.
+ * and taken by its lanes within a second of its ack; NOTIFY has told the screen's owner by then.
  */
 @ActiveProfiles("e2e")
 @TestPropertySource(properties = "req.changes.background=true")
@@ -29,7 +29,6 @@ class LiveQueueTest extends IntegrationTest {
     private static final Duration WAIT = Duration.ofSeconds(10);
 
     @Autowired ProjectService projects;
-    @Autowired ConsumingLane notifyLane;
     @Autowired ChangeReactor reactor;
 
     /**
@@ -49,7 +48,11 @@ class LiveQueueTest extends IntegrationTest {
     void aGridEditLeavesTheQueueEmptyWithinASecondOfItsAck() throws Exception {
         long p = projects.createProject("L" + UUID.randomUUID().toString().substring(0, 8), "살아 있는 큐", null);
         TestSession s = admin();
-        long screen = s.post("/api/projects/" + p + "/batch", Map.of("creates", List.of(Map.of("type", "SCREEN", "values", Map.of("name", "화면")))))
+        String login = uniqueLogin();
+        createUser(login, Role.DEV);
+        long owner = jdbc.sql("select id from app_user where login = ?").param(login).query(Long.class).single();
+        long screen = s.post("/api/projects/" + p + "/batch",
+                        Map.of("creates", List.of(Map.of("type", "SCREEN", "values", Map.of("name", "화면", "owner", owner)))))
                 .json().path("createdIds").get(0).asLong();
         try (TestWs ws = s.ws()) {
             ws.send(Map.of("t", "hello", "build", "dev"));
@@ -71,8 +74,7 @@ class LiveQueueTest extends IntegrationTest {
             assertThat(left).as("rows left %d ms after the ack", ms).isZero();
             System.out.printf("LIVE_QUEUE change_queue of the project empty %d ms after the ack%n", ms);
         }
-        Change content = new Change.Content(screen, ItemType.SCREEN, null);
-        assertThat(notifyLane.recent().stream().filter(q -> q.projectId() == p).flatMap(q -> q.changes().stream()).toList())
-                .as("taken by NOTIFY").containsExactly(content);
+        assertThat(jdbc.sql("select kind from notification where item_id = ? and user_id = ?").param(screen).param(owner).query(String.class).list())
+                .as("NOTIFY told the owner").containsExactly("CHANGE");
     }
 }

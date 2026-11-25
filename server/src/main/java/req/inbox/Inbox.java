@@ -1,0 +1,168 @@
+package req.inbox;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import req.auth.UserPrincipal;
+import req.common.ApiException;
+import req.inbox.InboxRepository.Cursor;
+import req.inbox.InboxRepository.Row;
+
+/**
+ * The bell's notifications: the one writer of their rows ({@link #write}), and what a user reads and marks read.
+ * {@link #write} is where "never the actor" and "never a deactivated user" hold for every kind.
+ */
+@Service
+public class Inbox {
+
+    static final int PAGE = 50;
+    static final Duration KEEP_READ = Duration.ofDays(90);
+    private static final Logger log = LoggerFactory.getLogger(Inbox.class);
+    private static final Comparator<Note> ROW_ORDER = Comparator.comparingLong(Note::userId).thenComparingLong(Note::itemId)
+            .thenComparing(Note::kind);
+
+    private final InboxRepository repo;
+    private final ApplicationEventPublisher events;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+
+    public Inbox(InboxRepository repo, ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager) {
+        this.repo = repo;
+        this.events = events;
+        this.clock = clock;
+        this.tx = new TransactionTemplate(txManager);
+    }
+
+    /**
+     * In the caller's transaction (IllegalStateException without one). Drops notes to their own actor and to deactivated
+     * users; writes the rest in (user, item, kind) order, so two writers lock the rows they share in one order; after the
+     * commit tells each touched user's sockets the unread count then.
+     */
+    public void write(Collection<Note> notes) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("write needs the caller's transaction");
+        List<Note> addressed = notes.stream().filter(n -> n.userId() != n.actorId()).toList();
+        if (addressed.isEmpty()) return;
+        Set<Long> active = repo.active(addressed.stream().map(Note::userId).distinct().toList());
+        List<Note> rows = merged(addressed.stream().filter(n -> active.contains(n.userId())).toList());
+        Map<Long, Set<Long>> touched = new HashMap<>();
+        for (InboxRepository.Touched t : repo.upsert(rows)) touched.computeIfAbsent(t.projectId(), k -> new TreeSet<>()).add(t.userId());
+        publishUnreadAfterCommit(touched);
+    }
+
+    /**
+     * One note per coalescing (user, item, kind), since one statement may not update a row twice: counts add, or the
+     * newest replaces them for REPLACE_COUNT; the newest gives the actor and the time; details are joined, the newest's
+     * keys winning.
+     */
+    private static List<Note> merged(List<Note> notes) {
+        Map<List<Object>, Note> byKey = new LinkedHashMap<>();
+        List<Note> out = new ArrayList<>();
+        for (Note n : notes) {
+            if (!n.kind().coalesces()) {
+                out.add(n);
+                continue;
+            }
+            byKey.merge(List.of(n.userId(), n.itemId(), n.kind()), n, Inbox::combine);
+        }
+        out.addAll(byKey.values());
+        out.sort(ROW_ORDER);
+        return out;
+    }
+
+    /** Two notes of one (user, item, kind). */
+    private static Note combine(Note a, Note b) {
+        Note newer = b.at().isBefore(a.at()) ? a : b;
+        Note older = newer == a ? b : a;
+        int count = a.kind().repeat() == NoteKind.Repeat.ADD_COUNT ? a.count() + b.count() : newer.count();
+        Map<String, Object> detail = new LinkedHashMap<>(older.detail());
+        detail.putAll(newer.detail());
+        return new Note(newer.userId(), newer.projectId(), newer.kind(), newer.itemId(), newer.actorId(), count, newer.at(), detail);
+    }
+
+    /** Newest first, {@value #PAGE} a page; {@code before} is the previous page's {@code next}. 400 for any other text. */
+    public InboxPage page(UserPrincipal u, long projectId, String before) {
+        Cursor after = before == null || before.isEmpty() ? null : Cursor.parse(before)
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "잘못된 위치입니다."));
+        List<Row> rows = repo.page(u.id(), projectId, after, PAGE + 1);
+        List<Row> shown = rows.subList(0, Math.min(PAGE, rows.size()));
+        String next = rows.size() > PAGE ? new Cursor(shown.getLast().at(), shown.getLast().id()).text() : null;
+        return new InboxPage(shown.stream().map(NotificationView::of).toList(), next, unread(u, projectId));
+    }
+
+    public int unread(UserPrincipal u, long projectId) {
+        return repo.unread(projectId, List.of(u.id())).get(u.id());
+    }
+
+    /** 404 when the notification is not the user's. Reading one already read changes nothing. */
+    public void read(UserPrincipal u, long notificationId) {
+        tx.executeWithoutResult(s -> {
+            long projectId = repo.projectOf(u.id(), notificationId).orElseThrow(Inbox::notFound);
+            if (repo.read(u.id(), notificationId, clock.instant()) > 0) publishUnreadAfterCommit(Map.of(projectId, Set.of(u.id())));
+        });
+    }
+
+    public void readAll(UserPrincipal u, long projectId) {
+        tx.executeWithoutResult(s -> {
+            if (repo.readAll(u.id(), projectId, clock.instant()) > 0) publishUnreadAfterCommit(Map.of(projectId, Set.of(u.id())));
+        });
+    }
+
+    /**
+     * In the caller's transaction, after 영향확인 flags were cleared: the user's unread IMPACT notes of these sources take
+     * the open counts given, and one at 0 is read.
+     */
+    public void recountImpact(long userId, long projectId, Map<Long, Integer> openBySource) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("recountImpact needs the caller's transaction");
+        if (repo.recountImpact(userId, projectId, openBySource, clock.instant()) > 0) publishUnreadAfterCommit(Map.of(projectId, Set.of(userId)));
+    }
+
+    /** Read notifications older than {@link #KEEP_READ}; the count deleted. */
+    @Scheduled(cron = "0 40 3 * * *", zone = "Asia/Seoul")
+    public int purge() {
+        int n = repo.purge(clock.instant().minus(KEEP_READ));
+        if (n > 0) log.info("Deleted {} notifications read more than {} days ago", n, KEEP_READ.toDays());
+        return n;
+    }
+
+    /**
+     * The count is read after the commit, not inside the transaction, so it includes what another lane committed for the
+     * same user meanwhile.
+     */
+    private void publishUnreadAfterCommit(Map<Long, Set<Long>> usersByProject) {
+        if (usersByProject.isEmpty()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                usersByProject.forEach((projectId, users) -> {
+                    try {
+                        events.publishEvent(new InboxChangedEvent(projectId, repo.unread(projectId, users)));
+                    } catch (RuntimeException e) {
+                        log.error("Could not tell {} users of project {} their unread notifications", users.size(), projectId, e);
+                    }
+                });
+            }
+        });
+    }
+
+    static ApiException notFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "알림을 찾을 수 없습니다.");
+    }
+}

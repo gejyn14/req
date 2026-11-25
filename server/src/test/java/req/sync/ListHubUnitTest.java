@@ -24,6 +24,7 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketExtension;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
+import req.inbox.InboxChangedEvent;
 import req.item.BatchResult;
 import req.item.ItemDto;
 import req.item.ItemsChangedEvent;
@@ -175,6 +176,29 @@ class ListHubUnitTest {
         assertThat(hub.subscribe(out, SCREENS)).isFalse();
         hub.publish(List.of(SCREENS), text(1));
         assertThat(s.sent.poll(100, TimeUnit.MILLISECONDS)).isNull();
+    }
+
+    @Test
+    void anInboxPushReachesEverySocketOfItsUserAndNoOther() throws Exception {
+        ListHub hub = hub(5000, 1000);
+        FakeSession first = new FakeSession("first", false);
+        FakeSession second = new FakeSession("second", false);
+        FakeSession someoneElse = new FakeSession("else", false);
+        FakeSession closed = new FakeSession("closed", false);
+        hub.open(first, 7, "http-1", hub::remove);
+        hub.open(second, 7, "http-2", hub::remove);
+        hub.open(someoneElse, 8, "http-3", hub::remove);
+        hub.open(closed, 7, "http-4", hub::remove).closed();
+
+        hub.onInbox(new InboxChangedEvent(1, Map.of(7L, 3, 9L, 1)));
+        for (FakeSession s : List.of(first, second)) {
+            JsonNode m = json(s.sent.poll(1, TimeUnit.SECONDS));
+            assertThat(m.path("t").asString()).isEqualTo("inbox");
+            assertThat(m.path("project").asLong()).isEqualTo(1);
+            assertThat(m.path("unread").asInt()).isEqualTo(3);
+        }
+        assertThat(someoneElse.sent.poll(100, TimeUnit.MILLISECONDS)).isNull();
+        assertThat(closed.sent.poll(100, TimeUnit.MILLISECONDS)).isNull();
     }
 
     private static JsonNode json(WebSocketMessage<?> m) {

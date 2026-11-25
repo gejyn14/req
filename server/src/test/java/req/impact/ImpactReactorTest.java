@@ -30,6 +30,7 @@ import req.change.RecordingLanes;
 import req.item.Batch;
 import req.item.BatchResult;
 import req.item.FieldEdit;
+import req.inbox.Inbox;
 import req.item.ItemService;
 import req.item.NewItem;
 import req.link.LinkService;
@@ -52,6 +53,7 @@ class ImpactReactorTest extends IntegrationTest {
 
     @Autowired ImpactReactor reactor;
     @Autowired ImpactRepository repo;
+    @Autowired Inbox inbox;
     @Autowired ApplicationEventPublisher events;
     @Autowired ItemService items;
     @Autowired LinkService links;
@@ -134,11 +136,11 @@ class ImpactReactorTest extends IntegrationTest {
     }
 
     private void drain(LaneHandler impact) {
-        RecordingLanes.withImpact(impact, context).drainNow();
+        RecordingLanes.with(context, impact).drainNow();
     }
 
     private ImpactReactor hops(int n) {
-        return new ImpactReactor(repo, events, n);
+        return new ImpactReactor(repo, inbox, events, n);
     }
 
     /** The items each source flagged, by source. */

@@ -1,0 +1,62 @@
+package req.inbox;
+
+import java.util.List;
+import java.util.Map;
+import req.change.Change;
+
+/**
+ * What one change asks the bell to tell, before its audience is resolved to users: the routing table of P5, P5b and P3a,
+ * one row per kind of change. Who is left out (the actor, deactivated users) is {@link Inbox#write}'s rule, for every
+ * kind alike.
+ */
+record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) {
+
+    /** Who a note goes to. */
+    sealed interface Audience {
+        /** P5's "linked to the item": its owner and creator, and those of the live items REFINES links to it (requirements). */
+        record Linked(long itemId) implements Audience {}
+
+        /** Who started the thread or wrote a live comment in it. */
+        record Thread(long threadId) implements Audience {}
+
+        record Users(List<Long> ids) implements Audience {}
+    }
+
+    static List<Ask> of(Change c) {
+        return switch (c) {
+            // P5b: a child's change is its parent's, and a delete is a change.
+            case Change.Content x -> List.of(change(x.parentId() == null ? x.itemId() : x.parentId(), Map.of()));
+            case Change.Deleted x -> List.of(change(x.parentId() == null ? x.itemId() : x.parentId(),
+                    x.parentId() == null ? Map.of("deleted", true) : Map.of()));
+            case Change.Status x -> List.of(new Ask(NoteKind.STATUS, x.itemId(), new Audience.Linked(x.itemId()),
+                    Map.of("from", x.from() == null ? "" : x.from(), "to", x.to() == null ? "" : x.to())));
+            case Change.Commented x -> commented(x);
+            case Change.RoundOpened x -> List.of(new Ask(NoteKind.CONFIRM_REQUEST, x.itemId(), new Audience.Users(x.recipients()),
+                    Map.of("roundId", x.roundId())));
+            case Change.Answered x -> List.of(new Ask(NoteKind.CONFIRM_RESULT, x.itemId(), new Audience.Users(List.of(x.requestedBy())),
+                    Map.of("roundId", x.roundId(), "confirmed", x.confirmed(), "closed", x.roundClosed())));
+            // P3a: the 확인 they gave no longer counts.
+            case Change.AnswersReset x -> List.of(new Ask(NoteKind.CHANGE, x.itemId(), new Audience.Users(x.users()), Map.of("reset", true)));
+            case Change.Restored x -> List.of();
+            case Change.Linked x -> List.of();
+            case Change.Resolved x -> List.of();
+            case Change.RecipientLeft x -> List.of();
+        };
+    }
+
+    private static Ask change(long itemId, Map<String, Object> detail) {
+        return new Ask(NoteKind.CHANGE, itemId, new Audience.Linked(itemId), detail);
+    }
+
+    /** MENTION to the users it names (an edit: those it added); a REPLY also to the thread's people. */
+    private static List<Ask> commented(Change.Commented x) {
+        Map<String, Object> where = Map.of("threadId", x.threadId(), "commentId", x.commentId());
+        Ask mention = new Ask(NoteKind.MENTION, x.itemId(), new Audience.Users(x.mentioned()), where);
+        Ask reply = new Ask(NoteKind.REPLY, x.itemId(), new Audience.Thread(x.threadId()), where);
+        return switch (x.kind()) {
+            case THREAD, EDIT -> x.mentioned().isEmpty() ? List.of() : List.of(mention);
+            case REPLY -> x.mentioned().isEmpty() ? List.of(reply) : List.of(mention, reply);
+            case DELETE -> List.of();
+        };
+    }
+}

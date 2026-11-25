@@ -1,0 +1,183 @@
+package req.inbox;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import req.item.ItemLabel;
+import req.meta.ItemType;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+
+/** SQL of the {@code notification} table. */
+@Repository
+class InboxRepository {
+
+    /** One user's rows in a project that an upsert wrote or updated. */
+    record Touched(long userId, long projectId) {}
+
+    /** A notification as the bell reads it, with the names its sentence needs. */
+    record Row(long id, NoteKind kind, ItemLabel item, long actorId, String actorName, int count, Map<String, Object> detail, Instant at,
+            boolean read) {}
+
+    private static final TypeReference<Map<String, Object>> DETAIL = new TypeReference<>() {};
+
+    /** The predicate of the partial unique index notification_coalesce, from the kinds that coalesce. */
+    private static final String COALESCING = Arrays.stream(NoteKind.values()).filter(NoteKind::coalesces)
+            .map(k -> "'" + k.name() + "'").collect(Collectors.joining(",", "kind in (", ")"));
+    private static final String[] REPLACING = Arrays.stream(NoteKind.values()).filter(k -> k.repeat() == NoteKind.Repeat.REPLACE_COUNT)
+            .map(Enum::name).toArray(String[]::new);
+
+    /**
+     * Rows go in the order given (the caller sorts by user, item, kind, so two writers lock existing rows in one order).
+     * While a row is unread a coalescing note updates it: its count is added, or replaced for REPLACE_COUNT kinds; the
+     * newest note by time gives the actor and the detail.
+     */
+    private static final String UPSERT = """
+            insert into notification (user_id, project_id, kind, item_id, actor_id, count, detail, created_at, updated_at)
+            select u.user_id, u.project_id, u.kind, u.item_id, u.actor_id, u.count, u.detail::jsonb, u.at, u.at
+            from unnest(?::bigint[], ?::bigint[], ?::text[], ?::bigint[], ?::bigint[], ?::int[], ?::text[], ?::timestamptz[])
+              with ordinality u(user_id, project_id, kind, item_id, actor_id, count, detail, at, n)
+            order by u.n
+            on conflict (user_id, item_id, kind) where read_at is null and %s do update set
+              count = case when excluded.kind = any(?::text[]) then excluded.count else notification.count + excluded.count end,
+              actor_id = case when excluded.updated_at >= notification.updated_at then excluded.actor_id else notification.actor_id end,
+              detail = case when excluded.updated_at >= notification.updated_at then excluded.detail else notification.detail end,
+              updated_at = greatest(excluded.updated_at, notification.updated_at)
+            returning user_id, project_id""".formatted(COALESCING);
+
+    private static final String ROW_COLS = """
+            n.id, n.kind, n.item_id, i.item_type, i.code, i.name, n.actor_id, u.display_name, n.count, n.detail, n.updated_at,
+            n.read_at is not null as read""";
+
+    private final JdbcClient jdbc;
+    private final JsonMapper json;
+
+    InboxRepository(JdbcClient jdbc, JsonMapper json) {
+        this.jdbc = jdbc;
+        this.json = json;
+    }
+
+    List<Touched> upsert(List<Note> notes) {
+        if (notes.isEmpty()) return List.of();
+        return jdbc.sql(UPSERT)
+                .param(notes.stream().map(Note::userId).toArray(Long[]::new))
+                .param(notes.stream().map(Note::projectId).toArray(Long[]::new))
+                .param(notes.stream().map(n -> n.kind().name()).toArray(String[]::new))
+                .param(notes.stream().map(Note::itemId).toArray(Long[]::new))
+                .param(notes.stream().map(Note::actorId).toArray(Long[]::new))
+                .param(notes.stream().map(Note::count).toArray(Integer[]::new))
+                .param(notes.stream().map(n -> json.writeValueAsString(n.detail())).toArray(String[]::new))
+                .param(notes.stream().map(n -> n.at().toString()).toArray(String[]::new))
+                .param(REPLACING)
+                .query((rs, n) -> new Touched(rs.getLong(1), rs.getLong(2)))
+                .list();
+    }
+
+    /** The active users among the ids. */
+    Set<Long> active(Collection<Long> userIds) {
+        if (userIds.isEmpty()) return Set.of();
+        return Set.copyOf(jdbc.sql("select id from app_user where id = any(?) and active").param(userIds.toArray(Long[]::new)).query(Long.class).list());
+    }
+
+    /** Unread rows per user of the project; 0 for a user with none. */
+    Map<Long, Integer> unread(long projectId, Collection<Long> userIds) {
+        Map<Long, Integer> out = new HashMap<>();
+        for (Long u : userIds) out.put(u, 0);
+        if (userIds.isEmpty()) return out;
+        jdbc.sql("select user_id, count(*)::int from notification where project_id = ? and user_id = any(?) and read_at is null group by user_id")
+                .param(projectId).param(userIds.toArray(Long[]::new))
+                .query(rs -> {
+                    out.put(rs.getLong(1), rs.getInt(2));
+                });
+        return out;
+    }
+
+    /** Newest first by (updated_at, id); {@code before} null for the first page; at most {@code limit} rows. */
+    List<Row> page(long userId, long projectId, Cursor before, int limit) {
+        String after = before == null ? "" : " and (n.updated_at, n.id) < (?, ?)";
+        var q = jdbc.sql("select " + ROW_COLS + """
+                 from notification n join item i on i.id = n.item_id join app_user u on u.id = n.actor_id
+                where n.user_id = ? and n.project_id = ?""" + after + " order by n.updated_at desc, n.id desc limit ?")
+                .param(userId).param(projectId);
+        if (before != null) q = q.param(utc(before.at())).param(before.id());
+        return q.param(limit).query(this::row).list();
+    }
+
+    /** The project of the user's notification, if it is the user's. */
+    Optional<Long> projectOf(long userId, long notificationId) {
+        return jdbc.sql("select project_id from notification where id = ? and user_id = ?").param(notificationId).param(userId)
+                .query(Long.class).optional();
+    }
+
+    int read(long userId, long notificationId, Instant at) {
+        return jdbc.sql("update notification set read_at = ? where id = ? and user_id = ? and read_at is null")
+                .param(utc(at)).param(notificationId).param(userId).update();
+    }
+
+    int readAll(long userId, long projectId, Instant at) {
+        return jdbc.sql("update notification set read_at = ? where user_id = ? and project_id = ? and read_at is null")
+                .param(utc(at)).param(userId).param(projectId).update();
+    }
+
+    /**
+     * The user's unread IMPACT rows of these sources take the counts given; a source at 0 has nothing left to re-check,
+     * so its row is read (keeping the count it last told).
+     */
+    int recountImpact(long userId, long projectId, Map<Long, Integer> openBySource, Instant at) {
+        if (openBySource.isEmpty()) return 0;
+        Long[] sources = openBySource.keySet().toArray(Long[]::new);
+        Integer[] counts = Arrays.stream(sources).map(openBySource::get).toArray(Integer[]::new);
+        return jdbc.sql("""
+                update notification n set count = case when c.open = 0 then n.count else c.open end,
+                  read_at = case when c.open = 0 then ?::timestamptz end
+                from unnest(?::bigint[], ?::int[]) c(item_id, open)
+                where n.user_id = ? and n.project_id = ? and n.kind = 'IMPACT' and n.read_at is null and n.item_id = c.item_id""")
+                .param(utc(at)).param(sources).param(counts).param(userId).param(projectId).update();
+    }
+
+    int purge(Instant readBefore) {
+        return jdbc.sql("delete from notification where read_at < ?").param(utc(readBefore)).update();
+    }
+
+    private Row row(ResultSet rs, int n) throws SQLException {
+        ItemLabel item = new ItemLabel(rs.getLong("item_id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"));
+        return new Row(rs.getLong("id"), NoteKind.valueOf(rs.getString("kind")), item, rs.getLong("actor_id"), rs.getString("display_name"),
+                rs.getInt("count"), json.readValue(rs.getString("detail"), DETAIL), rs.getObject("updated_at", OffsetDateTime.class).toInstant(),
+                rs.getBoolean("read"));
+    }
+
+    private static OffsetDateTime utc(Instant at) {
+        return at.atOffset(ZoneOffset.UTC);
+    }
+
+    /** Where a page ends: the (updated_at, id) of its last row. */
+    record Cursor(Instant at, long id) {
+
+        String text() {
+            return at.getEpochSecond() + "." + at.getNano() + "." + id;
+        }
+
+        /** Empty for text that is not a cursor. */
+        static Optional<Cursor> parse(String text) {
+            String[] p = text.split("\\.");
+            if (p.length != 3) return Optional.empty();
+            try {
+                return Optional.of(new Cursor(Instant.ofEpochSecond(Long.parseLong(p[0]), Long.parseLong(p[1])), Long.parseLong(p[2])));
+            } catch (RuntimeException e) {
+                return Optional.empty();
+            }
+        }
+    }
+}

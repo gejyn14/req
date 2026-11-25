@@ -28,6 +28,7 @@ import req.comment.CommentsChangedEvent;
 import req.common.ApiException;
 import req.flow.FlowChangedEvent;
 import req.impact.ImpactChangedEvent;
+import req.inbox.InboxChangedEvent;
 import req.item.ItemDto;
 import req.item.ItemService;
 import req.item.ItemsChangedEvent;
@@ -61,6 +62,8 @@ public class ListHub {
     /** Live sockets and the lists each is subscribed to. */
     private final ConcurrentHashMap<Outbound, Set<ListKey>> sessions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<ListKey, Set<Outbound>> subscribers = new ConcurrentHashMap<>();
+    /** Live sockets by user: a push to one user is a lookup, never a scan. */
+    private final ConcurrentHashMap<Long, Set<Outbound>> byUser = new ConcurrentHashMap<>();
     private final ScheduledExecutorService sweeper = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().name("ws-sweep").factory());
 
     public ListHub(SyncMessages messages, ItemService items, @Value("${req.sync.send-time-limit-ms:5000}") int sendTimeLimitMs,
@@ -82,6 +85,7 @@ public class ListHub {
     Outbound open(WebSocketSession ws, long userId, String httpSessionId, Consumer<Outbound> onClosed) {
         Outbound out = new Outbound(ws, userId, httpSessionId, sendTimeLimitMs, queueLimit, onClosed);
         sessions.put(out, ConcurrentHashMap.newKeySet());
+        byUser.computeIfAbsent(userId, u -> ConcurrentHashMap.newKeySet()).add(out);
         return out;
     }
 
@@ -89,6 +93,10 @@ public class ListHub {
     void remove(Outbound out) {
         Set<ListKey> keys = sessions.remove(out);
         if (keys != null) keys.forEach(k -> leave(out, k));
+        byUser.computeIfPresent(out.userId(), (u, set) -> {
+            set.remove(out);
+            return set.isEmpty() ? null : set;
+        });
     }
 
     /** False when the socket has been closed meanwhile. */
@@ -223,6 +231,21 @@ public class ListHub {
             });
         } catch (RuntimeException ex) {
             log.error("Could not broadcast the 영향확인 counts in project {}", e.projectId(), ex);
+        }
+    }
+
+    /** Each user's unread count goes to every socket of that user, and to no one else. */
+    @EventListener
+    public void onInbox(InboxChangedEvent e) {
+        try {
+            e.unreadByUser().forEach((user, unread) -> {
+                Set<Outbound> s = byUser.get(user);
+                if (s == null) return;
+                TextMessage m = messages.inbox(e.projectId(), unread);
+                for (Outbound o : s) o.send(m);
+            });
+        } catch (RuntimeException ex) {
+            log.error("Could not push the unread notifications in project {}", e.projectId(), ex);
         }
     }
 

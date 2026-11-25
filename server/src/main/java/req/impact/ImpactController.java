@@ -23,6 +23,15 @@ public class ImpactController {
         return impact.acknowledge(u, id);
     }
 
+    /**
+     * The bell's 확인 of one 영향확인 대기 group: clears the flags the source raised on the caller's own items, each as its
+     * 확인 would; how many were cleared and how many the caller may not clear.
+     */
+    @PostMapping("/api/impact/sources/{sourceId}/ack")
+    ImpactService.SourceAck acknowledgeSource(UserPrincipal u, @PathVariable long sourceId) {
+        return impact.acknowledgeSource(u, sourceId);
+    }
+
     /** The item's open flags, for a store of one item (a list has them in its payload). */
     @GetMapping("/api/items/{id}/impact-count")
     Map<String, Integer> count(@PathVariable long id) {

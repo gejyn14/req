@@ -1,6 +1,7 @@
 package req.impact;
 
 import java.time.Clock;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.context.ApplicationEventPublisher;
@@ -11,7 +12,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
 import req.impact.ImpactChangedEvent.ItemCount;
+import req.impact.ImpactRepository.Cleared;
+import req.impact.ImpactRepository.Owned;
+import req.impact.ImpactRepository.OwnerSource;
 import req.impact.ImpactRepository.Target;
+import req.inbox.Inbox;
 import req.item.HistoryEvent;
 import req.item.ItemService;
 import req.meta.ItemType;
@@ -24,15 +29,17 @@ public class ImpactService {
     private final ImpactRepository repo;
     private final ItemService items;
     private final Permissions permissions;
+    private final Inbox inbox;
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final TransactionTemplate tx;
 
-    public ImpactService(ImpactRepository repo, ItemService items, Permissions permissions, ApplicationEventPublisher events, Clock clock,
-            PlatformTransactionManager txManager) {
+    public ImpactService(ImpactRepository repo, ItemService items, Permissions permissions, Inbox inbox, ApplicationEventPublisher events,
+            Clock clock, PlatformTransactionManager txManager) {
         this.repo = repo;
         this.items = items;
         this.permissions = permissions;
+        this.inbox = inbox;
         this.events = events;
         this.clock = clock;
         this.tx = new TransactionTemplate(txManager);
@@ -54,21 +61,54 @@ public class ImpactService {
     }
 
     /**
-     * 확인: deletes every open flag of the item, writes the EVENT row that says which (O4), and tells the item's lists its
-     * count is 0 after commit. 403 for a user who may not ({@link Permissions#canClearImpact}), 404 for no item.
+     * 확인: deletes every open flag of the item, writes the EVENT row that says which (O4), recounts the owner's IMPACT
+     * notes of those sources, and tells the item's lists its count is 0 after commit. 403 for a user who may not
+     * ({@link Permissions#canClearImpact}), 404 for no item.
      */
     public ImpactView acknowledge(UserPrincipal u, long itemId) {
         tx.executeWithoutResult(s -> {
             Target t = repo.target(itemId).orElseThrow(ImpactService::notFound);
             if (!canAck(u, t)) throw Permissions.forbidden();
-            List<String> sources = repo.clear(itemId);
+            List<Cleared> sources = repo.clear(itemId);
             if (sources.isEmpty()) return;
-            HistoryEvent cleared = new HistoryEvent(itemId, HistoryEvent.Kind.IMPACT, Map.of("sources", sources), null, null);
-            items.recordEvents(u.id(), clock.instant(), List.of(cleared));
+            List<String> codes = sources.stream().map(Cleared::code).toList();
+            items.recordEvents(u.id(), clock.instant(), List.of(new HistoryEvent(itemId, HistoryEvent.Kind.IMPACT, Map.of("sources", codes), null, null)));
+            if (t.ownerId() != null) recount(t.ownerId(), t.projectId(), sources.stream().map(Cleared::sourceId).toList());
             ItemCount none = new ItemCount(itemId, t.type(), t.parentId(), 0);
             ImpactReactor.publishAfterCommit(events, new ImpactChangedEvent(t.projectId(), List.of(none)));
         });
         return view(u, itemId);
+    }
+
+    /** What a group's 확인 did: the flags it cleared. */
+    public record SourceAck(int cleared) {}
+
+    /**
+     * The bell's 확인 for one source (O7): of the live items the caller owns that the source flagged, clears that source's
+     * flag on each the caller may clear ({@link Permissions#canClearImpact}, as {@link #acknowledge} asks), with an EVENT
+     * row per item; other sources' flags stay. The caller's IMPACT note of the source is recounted, read at 0. 404 for no
+     * source.
+     */
+    public SourceAck acknowledgeSource(UserPrincipal u, long sourceId) {
+        return tx.execute(s -> {
+            Target source = repo.target(sourceId).orElseThrow(ImpactService::notFound);
+            List<Long> clearable = repo.flaggedOwned(sourceId, u.id()).stream().filter(o -> canAck(u, o.target())).map(Owned::itemId).toList();
+            List<Long> cleared = repo.clearSource(sourceId, clearable);
+            recount(u.id(), source.projectId(), List.of(sourceId));
+            if (cleared.isEmpty()) return new SourceAck(0);
+            Map<String, Object> what = Map.of("sources", List.of(repo.code(sourceId)));
+            items.recordEvents(u.id(), clock.instant(), cleared.stream().map(id -> new HistoryEvent(id, HistoryEvent.Kind.IMPACT, what, null, null)).toList());
+            ImpactReactor.publishAfterCommit(events, new ImpactChangedEvent(source.projectId(), repo.counts(cleared)));
+            return new SourceAck(cleared.size());
+        });
+    }
+
+    /** The owner's unread IMPACT notes of these sources take the owner's open flags from each now. */
+    private void recount(long ownerId, long projectId, List<Long> sourceIds) {
+        Map<OwnerSource, Integer> open = repo.openOwned(sourceIds, List.of(ownerId));
+        Map<Long, Integer> bySource = new HashMap<>();
+        for (long id : sourceIds) bySource.put(id, open.getOrDefault(new OwnerSource(ownerId, id), 0));
+        inbox.recountImpact(ownerId, projectId, bySource);
     }
 
     private boolean canAck(UserPrincipal u, Target t) {

@@ -101,7 +101,7 @@ class ImpactServiceTest extends IntegrationTest {
     }
 
     private void drain() {
-        RecordingLanes.withImpact(reactor, context).drainNow();
+        RecordingLanes.with(context, reactor).drainNow();
     }
 
     /** The program flagged by both tables, the second change the newer. */

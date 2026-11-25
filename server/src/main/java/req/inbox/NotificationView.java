@@ -1,0 +1,42 @@
+package req.inbox;
+
+import java.time.Instant;
+import java.util.Map;
+import req.item.ItemLabel;
+
+/**
+ * One bell entry as the client draws it. The server writes the sentence, so the client keeps no text per kind.
+ * {@code opens}: "item", "comments" (MENTION, REPLY) or "recheck" (IMPACT: the bell's 영향확인 대기 list).
+ */
+public record NotificationView(long id, NoteKind kind, ItemLabel item, String summary, int count, Instant at, boolean read, String opens) {
+
+    static NotificationView of(InboxRepository.Row r) {
+        return new NotificationView(r.id(), r.kind(), r.item(), summary(r.kind(), r.actorName(), r.item().code(), r.count(), r.detail()), r.count(),
+                r.at(), r.read(), r.kind().opens().wire);
+    }
+
+    static String summary(NoteKind kind, String actor, String code, int count, Map<String, Object> d) {
+        String times = count > 1 ? " (" + count + "건)" : "";
+        return switch (kind) {
+            case MENTION -> actor + "님이 언급했습니다";
+            case REPLY -> actor + "님이 답글을 달았습니다";
+            case CONFIRM_REQUEST -> actor + "님이 확인을 요청했습니다";
+            case CONFIRM_RESULT -> !yes(d, "confirmed") ? actor + "님이 보완을 요청했습니다"
+                    : yes(d, "closed") ? actor + "님이 확인했습니다 (확인 완료)" : actor + "님이 확인했습니다";
+            case IMPACT -> code + " 변경: 내 항목 " + count + "개 영향확인 필요";
+            case STATUS -> code + " 상태: " + label(d.get("from")) + " → " + label(d.get("to")) + times;
+            // The edit and the reset it caused are two events (FLOW resets in its own pass): no count for them.
+            case CHANGE -> yes(d, "reset") ? code + " 내용이 바뀌어 다시 확인해야 합니다"
+                    : yes(d, "deleted") ? actor + "님이 " + code + " 항목을 삭제했습니다" + times
+                    : actor + "님이 " + code + " 내용을 바꿨습니다" + times;
+        };
+    }
+
+    private static boolean yes(Map<String, Object> d, String key) {
+        return Boolean.TRUE.equals(d.get(key));
+    }
+
+    private static String label(Object status) {
+        return status == null || status.toString().isEmpty() ? "없음" : status.toString();
+    }
+}

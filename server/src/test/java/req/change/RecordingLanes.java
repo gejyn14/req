@@ -1,6 +1,7 @@
 package req.change;
 
 import java.time.Clock;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -54,27 +55,20 @@ public final class RecordingLanes {
     final ChangeReactor reactor;
 
     RecordingLanes(ChangeQueueRepository queue, ChangeLog changeLog, PlatformTransactionManager txManager, Clock clock, boolean background) {
-        this(null, null, queue, changeLog, txManager, clock, background);
+        this(List.of(), queue, changeLog, txManager, clock, background);
     }
 
-    private RecordingLanes(LaneHandler flowHandler, LaneHandler impactHandler, ChangeQueueRepository queue, ChangeLog changeLog,
-            PlatformTransactionManager txManager, Clock clock, boolean background) {
-        reactor = new ChangeReactor(List.of(flowHandler == null ? flow : flowHandler, impactHandler == null ? impact : impactHandler, notifies),
-                queue, changeLog, txManager, clock, background);
+    private RecordingLanes(List<LaneHandler> real, ChangeQueueRepository queue, ChangeLog changeLog, PlatformTransactionManager txManager,
+            Clock clock, boolean background) {
+        Map<Lane, LaneHandler> handlers = new EnumMap<>(Lane.class);
+        for (Recorder r : List.of(flow, impact, notifies)) handlers.put(r.lane, r);
+        for (LaneHandler h : real) handlers.put(h.lane(), h);
+        reactor = new ChangeReactor(List.copyOf(handlers.values()), queue, changeLog, txManager, clock, background);
     }
 
-    /** Lanes on the context's database whose FLOW is {@code flowHandler}, a real reaction; IMPACT and NOTIFY record. */
-    public static RecordingLanes withFlow(LaneHandler flowHandler, ApplicationContext ctx) {
-        return of(flowHandler, null, ctx);
-    }
-
-    /** Lanes on the context's database whose IMPACT is {@code impactHandler}, a real reaction; FLOW and NOTIFY record. */
-    public static RecordingLanes withImpact(LaneHandler impactHandler, ApplicationContext ctx) {
-        return of(null, impactHandler, ctx);
-    }
-
-    private static RecordingLanes of(LaneHandler flowHandler, LaneHandler impactHandler, ApplicationContext ctx) {
-        return new RecordingLanes(flowHandler, impactHandler, ctx.getBean(ChangeQueueRepository.class), ctx.getBean(ChangeLog.class),
+    /** Lanes on the context's database whose handlers are these real reactions, one per lane; the other lanes record. */
+    public static RecordingLanes with(ApplicationContext ctx, LaneHandler... real) {
+        return new RecordingLanes(List.of(real), ctx.getBean(ChangeQueueRepository.class), ctx.getBean(ChangeLog.class),
                 ctx.getBean(PlatformTransactionManager.class), ctx.getBean(Clock.class), false);
     }
 

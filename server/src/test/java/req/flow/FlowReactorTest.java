@@ -115,7 +115,7 @@ class FlowReactorTest extends IntegrationTest {
 
     private List<Change> drain(LaneHandler flow) {
         clock.advance(Duration.ofSeconds(1));
-        RecordingLanes lanes = RecordingLanes.withFlow(flow, context);
+        RecordingLanes lanes = RecordingLanes.with(context, flow);
         lanes.drainNow();
         return lanes.notifies().changesOf(p);
     }
