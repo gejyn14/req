@@ -48,7 +48,7 @@ function watcher() {
   }
 }
 
-function setup(opts: { me?: SessionUser | null; max?: number } = {}) {
+function setup(opts: { me?: SessionUser | null; max?: number; item?: ItemDto } = {}) {
   const lists = { live: structuredClone(LIVE), removed: structuredClone(REMOVED) }
   vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
     if (path === '/api/users') return structuredClone(USERS)
@@ -58,7 +58,7 @@ function setup(opts: { me?: SessionUser | null; max?: number } = {}) {
   const forItem = vi.spyOn(attachmentApi, 'forItem').mockImplementation(async (_id: number, removed = false) =>
     structuredClone(removed ? lists.removed : lists.live))
   const w = watcher()
-  render(<AttachmentsTab item={ITEM} projectId={1} watch={w.watch} me={opts.me === undefined ? ME : opts.me} />)
+  render(<AttachmentsTab item={opts.item ?? ITEM} projectId={1} watch={w.watch} me={opts.me === undefined ? ME : opts.me} />)
   const tab = screen.getByRole('region', { name: '첨부 파일' })
   return { lists, forItem, fire: w.fire, tab }
 }
@@ -244,12 +244,7 @@ describe('AttachmentsTab', () => {
   })
 
   it('a DEV assigned to the 업무 adds files to a 화면 and removes any of them', async () => {
-    vi.spyOn(attachmentApi, 'forItem').mockResolvedValue(structuredClone(LIVE))
-    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
-      if (path === '/api/users') return structuredClone(USERS)
-      return { maxAttachmentSize: 200 * 1024 * 1024 }
-    })
-    render(<AttachmentsTab item={{ ...ITEM, type: 'SCREEN', createdBy: 3 }} projectId={1} watch={() => () => {}} me={user(4, 'DEV')} />)
+    setup({ me: user(4, 'DEV'), item: { ...ITEM, type: 'SCREEN', createdBy: 3 } })
     const list = await screen.findByRole('list', { name: '첨부 파일 목록' })
     expect(screen.getByText(/파일을 끌어다 놓거나/)).toBeTruthy()
     expect(within(list).getAllByRole('button', { name: '삭제' })).toHaveLength(3)
