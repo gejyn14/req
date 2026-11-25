@@ -362,7 +362,6 @@ public class ImportService {
         private CoreContext core;
         private Long defaultBiz;
         private boolean defaultBizKnown;
-        private Map<Long, Long> creators;
         private Map<Long, String> bizNames;
         private Map<Long, String> systemNames;
         private final Map<Long, String> itemCodes = new HashMap<>();
@@ -455,12 +454,12 @@ public class ImportService {
 
         @Override
         public boolean canEdit(ItemDto item, Long bizId) {
-            long createdBy = -1;
-            if (u.role() == Role.BUSINESS) {
-                if (creators == null) creators = repo.creators(projectId, type);
-                createdBy = creators.getOrDefault(item.id(), -1L);
-            }
-            return permissions.canEdit(u, type, bizId, createdBy);
+            return permissions.canEdit(u, type, bizId, item.createdBy());
+        }
+
+        @Override
+        public boolean canEditCell(ItemDto item, String field) {
+            return permissions.canEditCell(u, type, item.bizId(), item.createdBy(), field);
         }
 
         @Override

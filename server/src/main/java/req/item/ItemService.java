@@ -170,6 +170,14 @@ public class ItemService {
     }
 
     /**
+     * Whether the user may change what the item says ({@link Permissions#canRewrite}), as its files need. False when there
+     * is no such item.
+     */
+    public boolean canRewrite(UserPrincipal u, long itemId) {
+        return repo.findRow(itemId).map(r -> deps.permissions().canRewrite(u, r.type, r.bizId, r.createdBy)).orElse(false);
+    }
+
+    /**
      * Whether {@code field} addresses a cell an item of the type in the 업무 has, as a batch edit would accept it: a core
      * field of the type, or a template field visible under that 업무.
      */

@@ -2,6 +2,7 @@ package req.excel;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.math.BigDecimal;
 import java.nio.file.Files;
@@ -282,6 +283,25 @@ class ImportServiceTest extends ImportFixture {
         assertThat(byCode(ItemType.SCREEN, "MG0110").bizId()).isEqualTo(biz("MG"));
         assertThat(byCode(ItemType.SCREEN, "AC0210")).isNull();
         assertThat(items.get(acScreen).name()).isEqualTo("회계 화면");
+    }
+
+    @Test
+    void aBaImportTriagesAnothersBizReqButLeavesItsText() {
+        UserPrincipal ba = member(Role.BA, "MG");
+        long theirs = create(ItemType.BIZ_REQ, Map.of("code", "H1", "name", "현업이 쓴 그대로", "biz", "MG"));
+        long other = create(ItemType.BIZ_REQ, Map.of("code", "H2", "name", "둘째", "biz", "MG"));
+        UUID up = upload(ba, ItemType.BIZ_REQ, xlsx(row("요구사항ID", "요구사항명", "상태"), row("H1", "BA 가 고침", "분석중"),
+                row("H2", null, "분석중")));
+        ImportRequest r = req(ItemType.BIZ_REQ, map(0, "code"), map(1, "name"), map(2, "status"));
+        ImportPreview p = imports.preview(ba, up, r);
+        assertThat(actions(p)).containsExactly("ERROR", "UPDATE");
+        assertThat(rowAt(p, 2).errors()).extracting(ImportPreview.Error::target, ImportPreview.Error::code)
+                .containsExactly(tuple("name", "FORBIDDEN"));
+
+        imports.commit(ba, up, r);
+        assertThat(items.get(theirs).name()).isEqualTo("현업이 쓴 그대로");
+        assertThat(items.get(theirs).status()).isEqualTo("작성중");
+        assertThat(items.get(other).status()).isEqualTo("분석중");
     }
 
     @Test

@@ -39,10 +39,11 @@ import req.project.Permissions;
 /**
  * Files on items and on comments, of any type, up to {@code req.attachments.max-size} each.
  *
- * <p>Rules: every signed-in role reads and opens them. An item takes files from those who may edit it
- * ({@link ItemService#canEdit}: the batch's own check, so BUSINESS on its own BIZ_REQ); its uploader, its editors and
- * ADMIN remove and restore them. A comment takes files from its author only (any role may comment); its author and ADMIN
- * remove and restore them. A deleted item, or a child of a deleted parent, takes none and lists none in its counts.
+ * <p>Rules: every signed-in role reads and opens them. An item takes files from those who may change what it says
+ * ({@link ItemService#canRewrite}: the batch's own check, so BUSINESS on its own BIZ_REQ, and no BA on a BIZ_REQ another
+ * user wrote); its uploader, those and ADMIN remove and restore them. A comment takes files from its author only (any
+ * role may comment); its author and ADMIN remove and restore them. A deleted item, or a child of a deleted parent,
+ * takes none and lists none in its counts.
  *
  * <p>An upload streams into a temp file beside the blobs (never into memory), then one transaction upserts the blob's
  * row (holding it, see {@link BlobGc}), inserts the attachment and, last, moves the file into place unless the same bytes
@@ -89,17 +90,17 @@ public class AttachmentService {
 
     // ---- changes
 
-    /** A file on the item, for those who may edit it. 404 for a missing or deleted item, 413 FILE_TOO_LARGE. */
+    /** A file on the item, for those who may change what it says. 404 for a missing or deleted item, 413 FILE_TOO_LARGE. */
     public AttachmentView addToItem(UserPrincipal u, long itemId, MultipartFile f) {
         liveItem(itemId);
-        if (!items.canEdit(u, itemId)) throw Permissions.forbidden();
+        if (!items.canRewrite(u, itemId)) throw Permissions.forbidden();
         String name = cleanName(f.getOriginalFilename());
         Received r = receive(f);
         try {
             return tx.execute(status -> {
                 repo.lockItem(itemId);
                 ItemInfo item = liveItem(itemId); // deleted meanwhile?
-                if (!items.canEdit(u, itemId)) throw Permissions.forbidden(); // moved to another 업무 meanwhile?
+                if (!items.canRewrite(u, itemId)) throw Permissions.forbidden(); // moved to another 업무 meanwhile?
                 AttachmentView v = insert(r, item.projectId(), itemId, null, name, u);
                 repo.insertHistory(itemId, u.id(), clock.instant(), v.id(), v.fileName(), null, true);
                 changed(item);
@@ -148,7 +149,7 @@ public class AttachmentService {
                 repo.lockItem(itemId);
                 ItemInfo item = liveItem(itemId);
                 AttachmentRow a = repo.lock(id).orElseThrow(AttachmentService::notFound); // as of the lock
-                if (a.uploadedBy() != u.id() && u.role() != Role.ADMIN && !items.canEdit(u, itemId)) throw Permissions.forbidden();
+                if (a.uploadedBy() != u.id() && u.role() != Role.ADMIN && !items.canRewrite(u, itemId)) throw Permissions.forbidden();
                 if ((a.removedAt() != null) != removed) {
                     Instant now = clock.instant();
                     repo.setRemoved(id, removed ? now : null, removed ? u.id() : null);

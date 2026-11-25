@@ -340,6 +340,32 @@ class AttachmentServiceTest extends IntegrationTest {
         assertThat(user(Role.VIEWER).post("/api/attachments/" + other + "/restore", Map.of()).status()).isEqualTo(403);
     }
 
+    /** Spec §6.3: the files a 현업 attached are part of what they wrote. A BA neither adds to them nor takes them away. */
+    @Test
+    void aBaLeavesTheFilesOfAnothersBizReqAlone() {
+        TestSession author = user(Role.BUSINESS);
+        UserPrincipal business = directory.principal(author.get("/api/auth/me").json().path("id").asLong());
+        BatchResult made = items.apply(business, p, new Batch(List.of(new NewItem(ItemType.BIZ_REQ, null, null,
+                Map.of("name", "현업 요구", "biz", bizId))), List.of(), List.of(), List.of(), List.of()));
+        assertThat(made.rejected()).isEmpty();
+        long theirs = made.createdIds().get(0);
+        long att = attach(author, theirs, "요청.txt", unique("요청")).path("id").asLong();
+
+        TestSession ba = user(Role.BA, bizCode);
+        TestResponse add = ba.upload("/api/items/" + theirs + "/attachments", "file", "BA.txt", unique("BA"));
+        assertThat(add.status()).isEqualTo(403);
+        assertThat(add.json().path("code").asString()).isEqualTo("FORBIDDEN");
+        TestResponse remove = ba.delete("/api/attachments/" + att, null);
+        assertThat(remove.status()).isEqualTo(403);
+        assertThat(remove.json().path("code").asString()).isEqualTo("FORBIDDEN");
+        assertThat(list(ba, theirs).size()).isEqualTo(1);
+
+        // the BA's own 현업 요구사항 takes and gives up files as before
+        long own = create(directory.principal(ba.get("/api/auth/me").json().path("id").asLong()), ItemType.BIZ_REQ, null);
+        long mine = attach(ba, own, "BA.txt", unique("BA 것")).path("id").asLong();
+        assertThat(ba.delete("/api/attachments/" + mine, null).status()).isEqualTo(200);
+    }
+
     @Test
     void businessAttachesToOwnBizReqOnly() {
         TestSession biz1 = user(Role.BUSINESS);

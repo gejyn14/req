@@ -34,6 +34,9 @@ class PermissionsTest {
             "BA,SCREEN,true,false,true",
             "BA,SCREEN,false,false,false",
             "BA,BA_REQ,true,false,true",
+            // the item as a whole (links, comment resolve, its triage cells): a BA works on any 현업 요구사항 of the 업무
+            "BA,BIZ_REQ,true,false,true",
+            "BA,BIZ_REQ,false,false,false",
             "DEV,SCREEN,true,false,true",
             "DEV,SCREEN,false,false,false",
             "DEV,BA_REQ,true,false,false",
@@ -42,6 +45,48 @@ class PermissionsTest {
     })
     void canEdit(Role role, ItemType type, boolean assigned, boolean mine, boolean expected) {
         assertThat(permissions.canEdit(user(role, assigned), type, BIZ, mine ? ME : 999)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest(name = "{0} {1} mine={2} {3} -> edit {4}")
+    @CsvSource({
+            // a 현업 요구사항 someone else wrote: a BA triages it and keeps what it says (spec §6.3)
+            "BA,BIZ_REQ,false,biz,true",
+            "BA,BIZ_REQ,false,system,true",
+            "BA,BIZ_REQ,false,status,true",
+            "BA,BIZ_REQ,false,owner,true",
+            "BA,BIZ_REQ,false,name,false",
+            "BA,BIZ_REQ,false,code,false",
+            "BA,BIZ_REQ,false,origin,false",
+            "BA,BIZ_REQ,false,fields.content,false",
+            // one the BA wrote, and every other type: the item's rule
+            "BA,BIZ_REQ,true,name,true",
+            "BA,BIZ_REQ,true,fields.content,true",
+            "BA,BA_REQ,false,name,true",
+            "BA,SCREEN,false,fields.menu_path,true",
+            "ADMIN,BIZ_REQ,false,name,true",
+            "BUSINESS,BIZ_REQ,true,name,true",
+            "BUSINESS,BIZ_REQ,false,status,false",
+            "DEV,BIZ_REQ,false,status,false",
+            "VIEWER,BIZ_REQ,true,status,false",
+    })
+    void canEditCell(Role role, ItemType type, boolean mine, String field, boolean expected) {
+        assertThat(permissions.canEditCell(user(role, true), type, BIZ, mine ? ME : 999, field)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest(name = "{0} {1} mine={2} -> delete, attach {3}")
+    @CsvSource({
+            "BA,BIZ_REQ,false,false",
+            "BA,BIZ_REQ,true,true",
+            "BA,BA_REQ,false,true",
+            "BA,SCREEN,false,true",
+            "ADMIN,BIZ_REQ,false,true",
+            "BUSINESS,BIZ_REQ,true,true",
+            "BUSINESS,BIZ_REQ,false,false",
+            "DEV,SCREEN,false,true",
+            "VIEWER,SCREEN,true,false",
+    })
+    void canRewrite(Role role, ItemType type, boolean mine, boolean expected) {
+        assertThat(permissions.canRewrite(user(role, true), type, BIZ, mine ? ME : 999)).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} {1} assigned={2} -> create {3}")

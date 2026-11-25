@@ -24,6 +24,7 @@ import req.item.ItemDto;
 import req.item.NewItem;
 import req.meta.FieldType;
 import req.meta.ItemType;
+import req.project.Permissions;
 import req.template.CoreContext;
 import req.template.FieldCoercer;
 import req.template.FieldDef;
@@ -84,6 +85,9 @@ final class ImportPlanner {
 
         /** Whether the importer may change the item while it is, or once it is moved, in {@code bizId}. */
         boolean canEdit(ItemDto item, Long bizId);
+
+        /** Whether the importer may change this cell of the item (a BA keeps a 현업 요구사항 another user wrote as written). */
+        boolean canEditCell(ItemDto item, String field);
 
         String name(Ref ref, long id);
     }
@@ -356,6 +360,10 @@ final class ImportPlanner {
             errors.add(error(moves && ctx.canEdit(item, item.bizId()) ? "biz" : null, "FORBIDDEN", "이 항목을 바꿀 권한이 없습니다."));
             return error(p, g, row, item.code(), errors);
         }
+        for (String field : changes.keySet()) {
+            if (!ctx.canEditCell(item, field)) errors.add(error(field, "FORBIDDEN", Permissions.AS_WRITTEN));
+        }
+        if (!errors.isEmpty()) return error(p, g, row, item.code(), errors);
         p.edits = edits;
         p.row = new ImportPreview.Row(g.index(), row.rowNum(), UPDATE, item.code(), changes, List.of(), null);
         return p;

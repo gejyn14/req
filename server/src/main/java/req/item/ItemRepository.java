@@ -35,8 +35,8 @@ public class ItemRepository {
     record HistoryRow(long itemId, String op, String field, Object oldValue, Object newValue) {}
 
     private static final String DTO_COLS = "i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, "
-            + "i.parent_id, i.sort_key, i.fields::text as fields, i.version, i.updated_by, i.updated_at";
-    private static final String ROW_COLS = DTO_COLS + ", i.project_id, i.created_by, i.deleted_at";
+            + "i.parent_id, i.sort_key, i.fields::text as fields, i.version, i.created_by, i.updated_by, i.updated_at";
+    private static final String ROW_COLS = DTO_COLS + ", i.project_id, i.deleted_at";
     private static final String HISTORY_COLS = "h.id, h.item_id, h.batch_id, h.changed_by, u.display_name, h.changed_at, h.op, h.field, "
             + "h.old_value::text as old_value, h.new_value::text as new_value";
     private static final String HISTORY_FROM = " from item_history h join app_user u on u.id = h.changed_by ";
@@ -84,13 +84,12 @@ public class ItemRepository {
         return new ItemDto(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),
                 rs.getObject("biz_id", Long.class), rs.getObject("system_id", Long.class), rs.getString("origin"),
                 rs.getObject("owner_id", Long.class), rs.getString("status"), rs.getObject("parent_id", Long.class), rs.getString("sort_key"),
-                fields, rs.getLong("version"), rs.getLong("updated_by"), instant(rs, "updated_at"));
+                fields, rs.getLong("version"), rs.getLong("created_by"), rs.getLong("updated_by"), instant(rs, "updated_at"));
     }
 
     private ItemRow row(ResultSet rs, int n) throws SQLException {
         ItemRow r = ItemRow.of(dto(rs, n));
         r.projectId = rs.getLong("project_id");
-        r.createdBy = rs.getLong("created_by");
         r.deletedAt = instant(rs, "deleted_at");
         return r;
     }

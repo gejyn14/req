@@ -437,7 +437,12 @@ final class BatchRun {
 
     private void delete(long id) {
         ItemRow r = editable(id, true);
-        if (r == null || r.deleted()) return;
+        if (r == null) return;
+        if (!permissions.canRewrite(u, r.type, r.bizId, r.createdBy)) {
+            reject(null, id, null, "FORBIDDEN", Permissions.AS_WRITTEN);
+            return;
+        }
+        if (r.deleted()) return;
         markDeleted(r);
         if (!PARENT_TYPES.contains(r.type)) return;
         for (ItemRow c : lockChildren(id)) {
@@ -537,7 +542,10 @@ final class BatchRun {
 
     // ---- helpers
 
-    /** The locked row the user may change (deleted ones only when {@code deletedOk}), or null after recording why not. */
+    /**
+     * The locked row the user may change (deleted ones only when {@code deletedOk}), or null after recording why not. With
+     * a {@code field}, the user must also be allowed that cell ({@link Permissions#canEditCell}).
+     */
     private ItemRow editable(long id, String field, boolean deletedOk) {
         ItemRow r = rows.get(id);
         if (r == null || (r.deleted() && !deletedOk)) {
@@ -546,6 +554,10 @@ final class BatchRun {
         }
         if (!permissions.canEdit(u, r.type, r.bizId, r.createdBy)) {
             reject(null, id, field, "FORBIDDEN", FORBIDDEN);
+            return null;
+        }
+        if (field != null && !permissions.canEditCell(u, r.type, r.bizId, r.createdBy, field)) {
+            reject(null, id, field, "FORBIDDEN", Permissions.AS_WRITTEN);
             return null;
         }
         return r;

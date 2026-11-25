@@ -3,14 +3,12 @@ package req.excel;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import req.meta.ItemType;
 
-/** SQL of the import: saved mappings (import_mapping), and the one item read the batch engine does not offer. */
+/** SQL of the import's saved mappings (import_mapping). */
 @Repository
 class ImportMappingRepository {
 
@@ -42,15 +40,5 @@ class ImportMappingRepository {
                 .query((rs, n) -> new Row(rs.getString("name"), rs.getString("header_signature"), rs.getString("config"),
                         rs.getObject("updated_at", OffsetDateTime.class).toInstant()))
                 .list();
-    }
-
-    /** Who created each live item of the type: the edit right of BUSINESS depends on it. */
-    Map<Long, Long> creators(long projectId, ItemType type) {
-        Map<Long, Long> out = new HashMap<>();
-        jdbc.sql("select id, created_by from item where project_id = ? and item_type = ? and deleted_at is null")
-                .param(projectId).param(type.name()).query(rs -> {
-                    out.put(rs.getLong(1), rs.getLong(2));
-                });
-        return out;
     }
 }

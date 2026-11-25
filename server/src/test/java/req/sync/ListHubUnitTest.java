@@ -183,7 +183,7 @@ class ListHubUnitTest {
     }
 
     private static ItemDto item(long id, ItemType type, Long parentId) {
-        return new ItemDto(id, type, "C" + id, "이름", null, null, null, null, null, parentId, "a0", Map.of(), 1, 7, Instant.EPOCH);
+        return new ItemDto(id, type, "C" + id, "이름", null, null, null, null, null, parentId, "a0", Map.of(), 1, 7, 7, Instant.EPOCH);
     }
 
     /** A socket that records what it is sent; a stalled one blocks in sendMessage until it is closed. */

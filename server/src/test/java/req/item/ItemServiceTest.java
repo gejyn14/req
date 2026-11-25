@@ -1,6 +1,7 @@
 package req.item;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -300,6 +301,51 @@ class ItemServiceTest extends IntegrationTest {
         // moving an item into an 업무 the BA does not have is refused too
         TestResponse away = ba1.post("/api/projects/" + p + "/batch", editBody(mgItem, "biz", "AC"));
         assertThat(away.json().path("rejected").get(0).path("code").asString()).isEqualTo("FORBIDDEN");
+    }
+
+    /** Spec §6.3: what a 현업 wrote is kept exactly as written. A BA triages it; the text, its files and the item stay. */
+    @Test
+    void baTriagesAnothersBizReqButKeepsItAsWritten() {
+        long p = bootstrapProject();
+        long sys = projects.createSystem(p, "WINGS+" + unique()).id();
+        UserPrincipal ba = directory.principal(idOf(user(Role.BA, "MG", "AC")));
+        long ac = biz(p, "AC");
+        UserPrincipal business = directory.principal(idOf(user(Role.BUSINESS)));
+        long theirs = create(business, p, ItemType.BIZ_REQ, Map.of("name", "현업이 쓴 그대로", "biz", "MG", "fields.content", "원문"));
+
+        BatchResult rewrite = items.apply(ba, p, edits(new FieldEdit(theirs, "name", "BA 가 고침"), new FieldEdit(theirs, "code", unique()),
+                new FieldEdit(theirs, "origin", "신규"), new FieldEdit(theirs, "fields.content", "BA 가 고침")));
+        assertThat(rewrite.rejected()).extracting(Rejection::field, Rejection::code).containsExactly(tuple("name", "FORBIDDEN"),
+                tuple("code", "FORBIDDEN"), tuple("origin", "FORBIDDEN"), tuple("fields.content", "FORBIDDEN"));
+        assertThat(rewrite.changed()).isEmpty();
+        BatchResult delete = items.apply(ba, p, new Batch(List.of(), List.of(), List.of(theirs), List.of(), List.of()));
+        assertThat(delete.rejected()).extracting(Rejection::itemId, Rejection::code).containsExactly(tuple(theirs, "FORBIDDEN"));
+        ItemDto kept = items.get(theirs);
+        assertThat(kept.name()).isEqualTo("현업이 쓴 그대로");
+        assertThat(kept.fields()).containsEntry("content", "원문");
+        assertThat(items.list(p, ItemType.BIZ_REQ, null)).extracting(ItemDto::id).contains(theirs);
+
+        BatchResult triage = items.apply(ba, p, edits(new FieldEdit(theirs, "status", "분석중"), new FieldEdit(theirs, "owner", ba.id()),
+                new FieldEdit(theirs, "system", sys), new FieldEdit(theirs, "biz", ac)));
+        assertThat(triage.rejected()).isEmpty();
+        ItemDto triaged = items.get(theirs);
+        assertThat(triaged.status()).isEqualTo("분석중");
+        assertThat(triaged.ownerId()).isEqualTo(ba.id());
+        assertThat(triaged.systemId()).isEqualTo(sys);
+        assertThat(triaged.bizId()).isEqualTo(ac);
+
+        // 되돌리기 is an edit like any other: the 현업's own change of the text stays theirs to undo
+        items.apply(business, p, edits(new FieldEdit(theirs, "name", "현업이 다시 씀")));
+        long rename = history.list(theirs).stream().filter(h -> "name".equals(h.field())).reduce((a, b) -> b).orElseThrow().id();
+        assertThat(history.restoreField(ba, rename).rejected()).extracting(Rejection::code).containsExactly("FORBIDDEN");
+        assertThat(items.get(theirs).name()).isEqualTo("현업이 다시 씀");
+
+        // one the BA wrote follows the old rule; ADMIN keeps every right
+        long mine = create(ba, p, ItemType.BIZ_REQ, Map.of("name", "BA 가 쓴 것", "biz", "MG"));
+        assertThat(items.apply(ba, p, edits(new FieldEdit(mine, "name", "BA 가 고침"), new FieldEdit(mine, "fields.content", "내용")))
+                .rejected()).isEmpty();
+        assertThat(items.apply(ba, p, new Batch(List.of(), List.of(), List.of(mine), List.of(), List.of())).rejected()).isEmpty();
+        assertThat(items.apply(adminUser(), p, edits(new FieldEdit(theirs, "name", "관리자가 고침"))).rejected()).isEmpty();
     }
 
     @Test

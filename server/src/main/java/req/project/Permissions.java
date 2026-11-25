@@ -1,5 +1,6 @@
 package req.project;
 
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import req.auth.Role;
@@ -7,9 +8,19 @@ import req.auth.UserPrincipal;
 import req.common.ApiException;
 import req.meta.ItemType;
 
-/** Who may edit, create and comment, by role and assigned 업무. */
+/**
+ * Who may edit, create and comment, by role and assigned 업무. {@link #canEdit} is the item as a whole: links, comment
+ * resolve, moves and restores, and its triage cells. {@link #canEditCell} and {@link #canRewrite} narrow it for what the item
+ * says.
+ */
 @Component
 public class Permissions {
+
+    /** The cells of an item that place and track it rather than say what it is: 업무, 현행 시스템, 상태, 담당자. */
+    public static final Set<String> TRIAGE = Set.of("biz", "system", "status", "owner");
+
+    /** Why a cell, a file or a delete of a 현업 요구사항 someone else wrote is refused to a BA. */
+    public static final String AS_WRITTEN = "다른 사람이 쓴 현업 요구사항은 업무, 현행 시스템, 상태, 담당자만 바꿀 수 있습니다.";
 
     public boolean canEdit(UserPrincipal u, ItemType type, Long bizId, long createdBy) {
         return switch (u.role()) {
@@ -18,6 +29,23 @@ public class Permissions {
             case BUSINESS -> type == ItemType.BIZ_REQ && createdBy == u.id();
             default -> byBiz(u, type, bizId);
         };
+    }
+
+    /**
+     * One cell of the item. The triage cells ({@link #TRIAGE}) need the right to edit the item; every other cell is what
+     * the item says, and needs {@link #canRewrite}.
+     */
+    public boolean canEditCell(UserPrincipal u, ItemType type, Long bizId, long createdBy, String field) {
+        return TRIAGE.contains(field) ? canEdit(u, type, bizId, createdBy) : canRewrite(u, type, bizId, createdBy);
+    }
+
+    /**
+     * What the item says: its text cells, its files, the item itself (delete). Spec §6.3: what a 현업 wrote is kept exactly
+     * as written, so a BA who may edit a 현업 요구사항 someone else wrote triages it and no more.
+     */
+    public boolean canRewrite(UserPrincipal u, ItemType type, Long bizId, long createdBy) {
+        if (u.role() == Role.BA && type == ItemType.BIZ_REQ && createdBy != u.id()) return false;
+        return canEdit(u, type, bizId, createdBy);
     }
 
     public boolean canCreate(UserPrincipal u, ItemType type, Long bizId) {

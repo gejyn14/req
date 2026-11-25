@@ -42,6 +42,7 @@ final class ItemRow {
         r.sortKey = d.sortKey();
         r.fields = new LinkedHashMap<>(d.fields());
         r.version = d.version();
+        r.createdBy = d.createdBy();
         r.updatedBy = d.updatedBy();
         r.updatedAt = d.updatedAt();
         return r;
@@ -109,7 +110,7 @@ final class ItemRow {
 
     ItemDto dto() {
         return new ItemDto(id, type, code, name, bizId, systemId, origin, ownerId, status, parentId, sortKey, new LinkedHashMap<>(fields),
-                version, updatedBy, updatedAt);
+                version, createdBy, updatedBy, updatedAt);
     }
 
     private static Long id(Object v) {
