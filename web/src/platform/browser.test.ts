@@ -113,4 +113,21 @@ describe('browserPlatform', () => {
   it('is not desktop', () => {
     expect(browserPlatform.isDesktop).toBe(false)
   })
+
+  it('notifyPermission says insecure on a page that is not a secure context, else the browser\'s answer', () => {
+    vi.stubGlobal('isSecureContext', false)
+    expect(browserPlatform.notifyPermission()).toBe('insecure')
+    vi.stubGlobal('isSecureContext', true)
+    vi.stubGlobal('Notification', { permission: 'denied' })
+    expect(browserPlatform.notifyPermission()).toBe('denied')
+    vi.unstubAllGlobals()
+  })
+
+  it('pageHidden follows the document visibility', () => {
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    expect(browserPlatform.pageHidden()).toBe(true)
+    state.mockReturnValue('visible')
+    expect(browserPlatform.pageHidden()).toBe(false)
+  })
 })
+

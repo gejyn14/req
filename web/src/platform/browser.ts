@@ -54,10 +54,30 @@ export const browserPlatform: Platform = {
     }
   },
 
-  notify(title, body) {
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      new Notification(title, { body })
+  notifyPermission() {
+    if (!window.isSecureContext) return 'insecure'
+    if (typeof Notification === 'undefined') return 'unsupported'
+    return Notification.permission
+  },
+
+  async requestNotifyPermission() {
+    const now = browserPlatform.notifyPermission()
+    if (now !== 'default') return now
+    return Notification.requestPermission()
+  },
+
+  notify(title, body, opts = {}) {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+    const n = new Notification(title, { body, tag: opts.tag })
+    n.onclick = () => {
+      window.focus()
+      n.close()
+      opts.onClick?.()
     }
+  },
+
+  pageHidden() {
+    return document.visibilityState === 'hidden'
   },
 
   openWindow(path) {

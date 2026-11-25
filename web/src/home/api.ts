@@ -1,0 +1,60 @@
+import { api } from '../api/http'
+import type { ItemLabel, Role, Todo, TodoPerson } from '../api/types'
+
+/** A section of 내 할 일 (req.home.Home.Key); which ones a role reads, in order, is the server's Home.LAYOUT. */
+export type SectionKey =
+  | 'FEEDBACK' | 'CONFIRM' | 'REJECTED' | 'MY_REQS' | 'TO_ANALYZE' | 'REVISION' | 'MY_REQUESTS' | 'RECHECK' | 'MY_ITEMS' | 'UNDOCUMENTED'
+  | 'RECENT' | 'REQ_TOTALS'
+
+/** One item of a section: `by` and `at` who did what put it there and when, `note` a reason or who still waits. */
+export interface HomeRow {
+  item: ItemLabel
+  status: string | null
+  by: TodoPerson | null
+  at: string | null
+  note: string | null
+  mark: 'NEW' | 'PINNED' | null
+}
+
+/** A count by type, or by type and status. */
+export interface HomeGroup {
+  type: string
+  status: string | null
+  count: number
+}
+
+/** `count` is all there are; `rows` the first ten, `groups` the counts by type or status, `recheck` 영향확인 대기 by source. */
+export interface HomeSection {
+  key: SectionKey
+  count: number
+  rows: HomeRow[]
+  groups: HomeGroup[]
+  recheck: Todo['recheck']
+}
+
+/** GET /api/projects/{p}/home (req.home.Home). */
+export interface Home {
+  role: Role
+  sections: HomeSection[]
+}
+
+export interface Marked {
+  item: ItemLabel
+  status: string | null
+  at: string
+}
+
+/** GET /api/projects/{p}/marks: the user's 고정 items, then the 최근 본 항목 not pinned, newest first. */
+export interface Marks {
+  pinned: Marked[]
+  recent: Marked[]
+}
+
+export const homeApi = {
+  home: (projectId: number) => api.get<Home>(`/api/projects/${projectId}/home`),
+  marks: (projectId: number) => api.get<Marks>(`/api/projects/${projectId}/marks`),
+  /** The item's detail opened: first under 최근 본 항목. */
+  seen: (itemId: number) => api.post<{ pinned: boolean }>(`/api/items/${itemId}/seen`),
+  pin: (itemId: number, on: boolean) =>
+    on ? api.put<{ pinned: boolean }>(`/api/items/${itemId}/pin`, {}) : api.del<{ pinned: boolean }>(`/api/items/${itemId}/pin`),
+}

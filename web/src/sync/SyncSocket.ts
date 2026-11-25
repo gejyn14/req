@@ -1,5 +1,5 @@
 import { api, ApiError, redirectToLogin } from '../api/http'
-import type { Batch, ItemDto, LinkView, Rejection } from '../api/types'
+import type { Batch, ItemDto, LinkView, NotificationView, Rejection } from '../api/types'
 import { buildId } from '../buildId'
 
 /** A list on the wire: (project, type, parent); `parent` is set only for a child type scoped to one parent. */
@@ -61,8 +61,8 @@ export type ServerMsg =
   | { t: 'attachments'; project: number; type: string; item: number; count: number }
   /** Open 영향확인 flags of items of one list by item id (0: none), replacing what the client had for those ids. */
   | { t: 'impact'; project: number; type: string; counts: Record<string, number> }
-  /** The user's unread notifications in the project now, after any of them changed. */
-  | { t: 'inbox'; project: number; unread: number }
+  /** The user's unread notifications in the project now, after any of them changed; `note` their newest, after one was written. */
+  | { t: 'inbox'; project: number; unread: number; note?: NotificationView }
   | { t: 'pong' }
 
 export type MsgOf<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>

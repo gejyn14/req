@@ -7,6 +7,7 @@ import { attachmentApi } from '../attachments/api'
 import type { AttachmentView } from '../attachments/types'
 import { AuthProvider } from '../auth/AuthContext'
 import { BizProvider } from '../biz/BizContext'
+import { homeApi } from '../home/api'
 import { resetLookups } from '../lookups'
 import { resetMetaCache } from '../meta'
 import type { ListSnapshot, ListStore } from '../sync/ListStore'
@@ -31,7 +32,7 @@ function fakeStore(flags = 0): ListStore {
   } as unknown as ListStore
 }
 
-function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer', flags = 0) {
+function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer', flags = 0, pinned = false) {
   vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
     if (path === '/api/auth/me') return structuredClone(ME)
     if (path === '/api/items/5/flow') {
@@ -43,6 +44,8 @@ function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer', flags = 0) {
     throw new Error(`not needed here: ${path}`)
   })
   vi.spyOn(attachmentApi, 'forItem').mockResolvedValue([])
+  const seen = vi.spyOn(homeApi, 'seen').mockResolvedValue({ pinned })
+  const pin = vi.spyOn(homeApi, 'pin').mockImplementation(async (_id: number, on: boolean) => ({ pinned: on }))
   const upload = vi.spyOn(attachmentApi, 'toItem').mockResolvedValue({ id: 1 } as AttachmentView)
   render(
     <MemoryRouter>
@@ -55,7 +58,7 @@ function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer', flags = 0) {
       </AuthProvider>
     </MemoryRouter>,
   )
-  return { upload, panel: screen.getByLabelText('항목 상세') }
+  return { upload, seen, pin, panel: screen.getByLabelText('항목 상세') }
 }
 
 function Where() {
@@ -95,6 +98,24 @@ describe('DetailPanel', () => {
     setup('info', 'page')
     fireEvent.click(within(screen.getByLabelText('항목 상세')).getByRole('link', { name: '명세' }))
     expect(screen.getByTestId('where').textContent).toBe('/items/5/spec')
+  })
+
+  it('opening the detail marks it seen, and 고정 beside 명세 pins and unpins it', async () => {
+    const { seen, pin, panel } = setup('info')
+    expect(seen).toHaveBeenCalledWith(5)
+    const button = await within(panel).findByRole('button', { name: '고정', pressed: false })
+    const header = within(panel).getByRole('link', { name: '명세' }).parentElement!
+    expect(header.contains(button)).toBe(true)
+    fireEvent.click(button)
+    expect(pin).toHaveBeenLastCalledWith(5, true)
+    await within(panel).findByRole('button', { name: '고정', pressed: true })
+    fireEvent.click(within(panel).getByRole('button', { name: '고정' }))
+    expect(pin).toHaveBeenLastCalledWith(5, false)
+    await within(panel).findByRole('button', { name: '고정', pressed: false })
+    cleanup()
+
+    const again = setup('info', 'page', 0, true)
+    expect(await within(again.panel).findByRole('button', { name: '고정', pressed: true })).toBeTruthy()
   })
 
   it('on 첨부, a paste right after the tab was clicked (the tab button has the focus) attaches the clipboard\'s files', async () => {

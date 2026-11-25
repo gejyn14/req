@@ -1821,24 +1821,139 @@ dialog.feedbackdialog .count {
 .inboxpanel .more {
   margin: 4px 10px;
 }
-.inboxpanel .recheck {
+:is(.inboxpanel, .home) .recheck {
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
 }
-.inboxpanel .rhead {
+:is(.inboxpanel, .home) .rhead {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
 }
-.inboxpanel .rcount {
+:is(.inboxpanel, .home) .rcount {
   font-size: 12px;
   font-weight: 600;
   color: var(--warn);
 }
-.inboxpanel .ritems {
+:is(.inboxpanel, .home) .ritems {
   list-style: none;
   margin: 4px 0 0;
   padding: 0 0 0 10px;
   font-size: 12.5px;
 }
+
+/* 내 할 일 (/) */
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 1080px;
+  margin-top: 16px;
+}
+.homehead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.osnotify {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 13px;
+}
+.hsections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hsec {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 10px 14px;
+}
+.hsec.hline {
+  padding: 6px 14px;
+}
+.hsechead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hsechead h3 {
+  font-size: 15px;
+}
+.hcount {
+  margin-left: 4px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.hgroups {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: 13px;
+}
+.hrows {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.hrows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 4px 0;
+  border-top: 1px solid var(--surface-2);
+}
+.hrows li:first-child {
+  border-top: 0;
+}
+.hrow {
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.hrow:hover {
+  text-decoration: underline;
+}
+.hrows .nmeta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.hnote {
+  flex-basis: 100%;
+  font-size: 12.5px;
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pill.hnew {
+  color: var(--accent);
+  background: var(--accent-weak);
+}
+.home .pill:not(.hnew) {
+  color: var(--grey);
+  background: var(--grey-weak);
+}
+.home .recheck {
+  padding: 6px 0;
+}
+.home .recheck:last-child {
+  border-bottom: 0;
+}
+.home .rhead .nmeta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.pinbtn[aria-pressed='true'] {
+  background: var(--accent-weak);
+  font-weight: 600;
+}
+

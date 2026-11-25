@@ -47,7 +47,7 @@ function Where() {
   return <p data-testid="at">{l.pathname + l.search}</p>
 }
 
-function mount(pages: Record<string, InboxPage>, opts: { unread?: number; todo?: Todo } = {}) {
+function mount(pages: Record<string, InboxPage>, opts: { unread?: number; todo?: Todo; at?: string } = {}) {
   const get = vi.spyOn(api, 'get').mockImplementation((path: string) => {
     if (path === `/api/projects/${P}/notifications/unread`) return Promise.resolve({ unread: opts.unread ?? 3 })
     if (path === `/api/projects/${P}/todo`) return Promise.resolve(opts.todo ?? TODO)
@@ -57,7 +57,7 @@ function mount(pages: Record<string, InboxPage>, opts: { unread?: number; todo?:
   const post = vi.spyOn(api, 'post').mockResolvedValue(undefined)
   const socket = new FakeSocket()
   render(
-    <MemoryRouter initialEntries={['/lists/SCREEN']}>
+    <MemoryRouter initialEntries={[opts.at ?? '/lists/SCREEN']}>
       <BellView projectId={P} socket={socket} />
       <Routes>
         <Route path="*" element={<Where />} />
@@ -157,5 +157,17 @@ describe('Bell', () => {
     fireEvent.click(within(group).getByRole('button', { name: '확인' }))
     await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/api/impact/sources/12/ack'))
     await vi.waitFor(() => expect(get).toHaveBeenCalledWith(`/api/projects/${P}/todo`))
+  })
+
+  it('a link with ?inbox=recheck or ?inbox=confirm opens the panel on that list, and the address drops it', async () => {
+    mount({ [FIRST]: { items: [], next: null, unread: 0 } }, { at: '/?inbox=recheck' })
+    const panel = await screen.findByRole('dialog', { name: '알림' })
+    expect(within(panel).getByRole('tab', { name: /영향확인 대기/, selected: true })).toBeTruthy()
+    await vi.waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/'))
+    cleanup()
+
+    mount({ [FIRST]: { items: [], next: null, unread: 0 } }, { at: '/?inbox=confirm' })
+    const again = await screen.findByRole('dialog', { name: '알림' })
+    expect(within(again).getByRole('tab', { name: /확인 대기/, selected: true }).textContent).toMatch(/^확인 대기/)
   })
 })

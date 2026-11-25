@@ -5,8 +5,9 @@ import { BizProvider, useBiz } from '../biz/BizContext'
 import { FeedbackButton } from '../feedback/FeedbackButton'
 import { Bell } from '../inbox/Bell'
 import { loadMeta, type ItemKind, type Meta } from '../meta'
+import { useOsNotify } from '../notify/osNotify'
 import { SearchBox } from '../search/SearchBox'
-import { SyncProvider } from '../sync/SyncContext'
+import { SyncProvider, useSync } from '../sync/SyncContext'
 
 /** Top bar (brand, project, 업무 filter, user menu) and the left list menu around every signed-in page. */
 export function AppShell() {
@@ -78,6 +79,7 @@ function SideNav({ admin }: { admin: boolean }) {
 function Shell() {
   const { user, logout } = useAuth()
   const { project, bizList, bizId, setBiz } = useBiz()
+  useOsNotify(project?.id, useSync())
   if (!user) return null
 
   return (

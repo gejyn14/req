@@ -1,0 +1,198 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../api/http'
+import type { ItemLabel } from '../api/types'
+import * as metaModule from '../meta'
+import { TEST_META } from '../panels/testing'
+import { platform } from '../platform'
+import type { MsgOf } from '../sync/SyncSocket'
+import { homeApi, type Home, type HomeRow, type HomeSection, type SectionKey } from './api'
+import { HomeView } from './HomePage'
+
+const P = 1
+const AT = '2026-11-25T01:00:00Z'
+const KIM = { id: 2, name: '김민준' }
+const label = (id: number, type: string, code: string, name: string): ItemLabel => ({ id, type, code, name })
+const row = (item: ItemLabel, over: Partial<HomeRow> = {}): HomeRow => ({ item, status: null, by: null, at: null, note: null, mark: null, ...over })
+const section = (key: SectionKey, over: Partial<HomeSection> = {}): HomeSection => ({
+  key, count: over.rows?.length ?? 0, rows: [], groups: [], recheck: [], ...over,
+})
+
+const BUSINESS: Home = {
+  role: 'BUSINESS',
+  sections: [
+    section('CONFIRM', { count: 12, rows: [row(label(7, 'BA_REQ', 'REQ-B-7', '증거금 계산'), { by: KIM, at: AT })] }),
+    section('REJECTED'),
+    section('MY_REQS', { count: 3, groups: [{ type: 'BIZ_REQ', status: '작성중', count: 2 }, { type: 'BIZ_REQ', status: '반려', count: 1 }] }),
+    section('RECHECK'),
+    section('RECENT', { rows: [row(label(9, 'SCREEN', 'SCR-9', '주문'), { mark: 'PINNED', status: '작성중' }), row(label(10, 'SCREEN', 'SCR-10', '체결'))] }),
+  ],
+}
+
+const BA: Home = {
+  role: 'BA',
+  sections: [
+    section('TO_ANALYZE', { rows: [row(label(3, 'BIZ_REQ', 'REQ-H-3', '한도 관리'), { by: { id: 4, name: '최현업' }, at: AT })] }),
+    section('REVISION', { rows: [row(label(5, 'BA_REQ', 'REQ-B-5', '마감 처리'), { by: { id: 4, name: '최현업' }, at: AT, note: '금액 단위를 원으로' })] }),
+    section('MY_REQUESTS', { rows: [row(label(6, 'BA_REQ', 'REQ-B-6', '정산'), { at: AT, note: '확인 대기: 최현업' })] }),
+    section('RECHECK'),
+    section('UNDOCUMENTED', { count: 3, rows: [row(label(20, 'SCREEN', 'SCR-20', '조회'))], groups: [{ type: 'SCREEN', status: null, count: 2 }, { type: 'PROGRAM', status: null, count: 1 }] }),
+    section('RECENT'),
+  ],
+}
+
+const DEV: Home = {
+  role: 'DEV',
+  sections: [
+    section('RECHECK', {
+      count: 37,
+      recheck: [{ source: label(12, 'TABLE', 'TBL-0012', '고객'), by: KIM, at: AT, count: 37, items: [label(30, 'PROGRAM', 'PGM-30', '조회')] }],
+    }),
+    section('MY_ITEMS', {
+      count: 4,
+      rows: [row(label(30, 'PROGRAM', 'PGM-30', '조회'), { mark: 'NEW', by: KIM, at: AT, status: '작성중' }), row(label(31, 'PROGRAM', 'PGM-31', '저장'))],
+      groups: [{ type: 'SCREEN', status: null, count: 1 }, { type: 'PROGRAM', status: null, count: 3 }],
+    }),
+    section('UNDOCUMENTED'),
+    section('RECENT'),
+  ],
+}
+
+const ADMIN: Home = { role: 'ADMIN', sections: [section('FEEDBACK', { count: 2 }), ...BA.sections] }
+const VIEWER: Home = {
+  role: 'VIEWER',
+  sections: [section('RECENT'), section('REQ_TOTALS', { count: 4, groups: [{ type: 'BIZ_REQ', status: '작성중', count: 3 }, { type: 'BA_REQ', status: '작성중', count: 1 }] })],
+}
+
+class FakeSocket {
+  private inbox = new Set<(m: MsgOf<'inbox'>) => void>()
+  on(_t: 'inbox', h: (m: MsgOf<'inbox'>) => void): () => void {
+    this.inbox.add(h)
+    return () => void this.inbox.delete(h)
+  }
+  onState(): () => void {
+    return () => {}
+  }
+  push(project: number, unread: number) {
+    act(() => this.inbox.forEach((h) => h({ t: 'inbox', project, unread })))
+  }
+}
+
+function Where() {
+  const l = useLocation()
+  return <p data-testid="at">{l.pathname + l.search}</p>
+}
+
+function mount(home: Home) {
+  const get = vi.spyOn(homeApi, 'home').mockResolvedValue(home)
+  const socket = new FakeSocket()
+  render(
+    <MemoryRouter>
+      <HomeView projectId={P} socket={socket} />
+      <Routes><Route path="*" element={<Where />} /></Routes>
+    </MemoryRouter>,
+  )
+  return { get, socket }
+}
+
+const regions = () => screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))
+const region = (name: string) => screen.getByRole('region', { name })
+
+describe('HomeView', () => {
+  beforeEach(() => {
+    vi.spyOn(metaModule, 'loadMeta').mockResolvedValue(TEST_META)
+    vi.spyOn(platform, 'notifyPermission').mockReturnValue('default')
+  })
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('a 현업 reads 확인 대기, 반려, 내 요구사항 진행, 영향확인 대기 and 최근 본 항목 in order, an empty one as one line', async () => {
+    mount(BUSINESS)
+    await screen.findByRole('region', { name: '확인 대기' })
+    expect(regions()).toEqual(['확인 대기', '반려된 내 요구사항', '내 요구사항 진행', '영향확인 대기', '최근 본 항목'])
+
+    expect(region('반려된 내 요구사항').textContent).toBe('반려된 요구사항 없음')
+    expect(within(region('반려된 내 요구사항')).queryByRole('heading')).toBeNull()
+    expect(region('영향확인 대기').textContent).toBe('영향확인 대기 없음')
+
+    const confirm = region('확인 대기')
+    expect(within(confirm).getByRole('heading', { name: /확인 대기/ }).textContent).toContain('12')
+    expect(within(confirm).getByRole('link', { name: /REQ-B-7/ }).getAttribute('href')).toBe('/items/7')
+    expect(confirm.textContent).toContain('김민준 요청')
+    expect(within(confirm).getByRole('link', { name: '더 보기' }).getAttribute('href')).toBe('/?inbox=confirm')
+
+    const mine = region('내 요구사항 진행')
+    expect(within(mine).getByRole('link', { name: '작성중 2' }).getAttribute('href')).toBe('/lists/BIZ_REQ?status=%EC%9E%91%EC%84%B1%EC%A4%91')
+    expect(within(mine).getByRole('link', { name: '반려 1' })).toBeTruthy()
+
+    const recent = within(region('최근 본 항목')).getAllByRole('listitem')
+    expect(recent.map((r) => r.textContent)).toEqual([expect.stringContaining('SCR-9'), expect.stringContaining('SCR-10')])
+    expect(within(recent[0]).getByText('고정')).toBeTruthy()
+  })
+
+  it('a BA reads 분석 대기, 보완요청 with its reason, 내 확인요청 with who still waits, and 문서화 미완료 by type', async () => {
+    mount(BA)
+    await screen.findByRole('region', { name: '분석 대기' })
+    expect(regions()).toEqual(['분석 대기', '보완요청 받음', '내 확인요청', '영향확인 대기', '문서화 미완료', '최근 본 항목'])
+    expect(region('분석 대기').textContent).toContain('최현업 제출')
+    expect(region('보완요청 받음').textContent).toContain('금액 단위를 원으로')
+    expect(region('내 확인요청').textContent).toContain('확인 대기: 최현업')
+    const undocumented = region('문서화 미완료')
+    expect(within(undocumented).getByRole('link', { name: '화면 2' }).getAttribute('href')).toBe('/lists/SCREEN?owner=me')
+    expect(within(undocumented).getByRole('link', { name: '프로그램 1' }).getAttribute('href')).toBe('/lists/PROGRAM?owner=me')
+    expect(region('최근 본 항목').textContent).toBe('최근 본 항목 없음')
+  })
+
+  it('a developer reads 영향확인 대기 by source first, clears a source with 확인, and sees a new assignment marked', async () => {
+    const { get } = mount(DEV)
+    const recheck = await screen.findByRole('region', { name: '영향확인 대기' })
+    expect(regions()).toEqual(['영향확인 대기', '내 담당 항목', '문서화 미완료', '최근 본 항목'])
+    const group = within(recheck).getByRole('group', { name: 'TBL-0012 변경' })
+    expect(group.textContent).toContain('내 항목 37개')
+
+    const post = vi.spyOn(api, 'post').mockResolvedValue(undefined)
+    get.mockResolvedValue({ ...DEV, sections: [section('RECHECK'), ...DEV.sections.slice(1)] })
+    fireEvent.click(within(group).getByRole('button', { name: '확인' }))
+    expect(post).toHaveBeenCalledWith('/api/impact/sources/12/ack')
+    expect(await screen.findByText('영향확인 대기 없음')).toBeTruthy()
+
+    const mine = region('내 담당 항목')
+    expect(within(mine).getByRole('link', { name: '프로그램 3' }).getAttribute('href')).toBe('/lists/PROGRAM?owner=me')
+    expect(within(within(mine).getAllByRole('listitem').find((li) => li.textContent?.includes('PGM-30'))!).getByText('새로 지정')).toBeTruthy()
+  })
+
+  it('an admin reads the new 의견 count with links to 의견 and 사용 현황 above the BA sections', async () => {
+    mount(ADMIN)
+    const line = await screen.findByRole('region', { name: '새 의견' })
+    expect(regions()[0]).toBe('새 의견')
+    expect(line.textContent).toContain('새 의견 2건')
+    expect(within(line).getByRole('link', { name: '의견' }).getAttribute('href')).toBe('/admin/feedback')
+    expect(within(line).getByRole('link', { name: '사용 현황' }).getAttribute('href')).toBe('/admin/usage')
+    expect(regions().slice(1)).toEqual(['분석 대기', '보완요청 받음', '내 확인요청', '영향확인 대기', '문서화 미완료', '최근 본 항목'])
+  })
+
+  it('a viewer reads 최근 본 항목 and the requirements by type and status', async () => {
+    mount(VIEWER)
+    const totals = await screen.findByRole('region', { name: '요구사항 현황' })
+    expect(regions()).toEqual(['최근 본 항목', '요구사항 현황'])
+    expect(within(totals).getByRole('link', { name: '현업 요구사항 작성중 3' }).getAttribute('href')).toBe('/lists/BIZ_REQ?status=%EC%9E%91%EC%84%B1%EC%A4%91')
+    expect(within(totals).getByRole('link', { name: 'BA 요구사항 작성중 1' })).toBeTruthy()
+  })
+
+  it('reads again on an inbox push of its project and when the tab comes back into view', async () => {
+    const { get, socket } = mount(BUSINESS)
+    await screen.findByRole('region', { name: '확인 대기' })
+    expect(get).toHaveBeenCalledTimes(1)
+    socket.push(2, 1)
+    expect(get).toHaveBeenCalledTimes(1)
+    socket.push(P, 1)
+    expect(get).toHaveBeenCalledTimes(2)
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(get).toHaveBeenCalledTimes(3)
+  })
+})

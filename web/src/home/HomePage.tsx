@@ -1,0 +1,159 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { api, ApiError } from '../api/http'
+import type { ItemLabel } from '../api/types'
+import { useBiz } from '../biz/BizContext'
+import { listLink } from '../grid/listLink'
+import { RecheckGroups } from '../inbox/RecheckGroups'
+import type { InboxSocket } from '../inbox/useUnread'
+import { loadMeta, type Meta } from '../meta'
+import { OsNotifyToggle } from '../notify/osNotify'
+import { useSync } from '../sync/SyncContext'
+import { seoulText } from '../time'
+import { homeApi, type Home, type HomeGroup, type HomeRow, type HomeSection, type SectionKey } from './api'
+
+/**
+ * How each section reads: its title, the one line it collapses to when empty, where 더 보기 leads, where a count by
+ * type or status leads, and the verb after a row's `by` (김민준 요청).
+ */
+interface SectionSpec {
+  title: string
+  empty: string
+  more?: string
+  groupLink?: (g: HomeGroup) => string
+  by?: string
+}
+
+const SECTIONS: Record<SectionKey, SectionSpec> = {
+  FEEDBACK: { title: '새 의견', empty: '새 의견 없음' },
+  CONFIRM: { title: '확인 대기', empty: '확인 대기 없음', more: '/?inbox=confirm', by: '요청' },
+  REJECTED: { title: '반려된 내 요구사항', empty: '반려된 요구사항 없음', more: listLink('BIZ_REQ', { status: '반려' }), by: '반려' },
+  MY_REQS: { title: '내 요구사항 진행', empty: '작성한 요구사항 없음', groupLink: (g) => listLink(g.type, { status: g.status }) },
+  TO_ANALYZE: { title: '분석 대기', empty: '분석 대기 없음', more: listLink('BIZ_REQ', { status: '제출' }), by: '제출' },
+  REVISION: { title: '보완요청 받음', empty: '보완요청 없음', more: listLink('BA_REQ', { status: '보완요청' }), by: '보완요청' },
+  MY_REQUESTS: { title: '내 확인요청', empty: '진행 중인 확인요청 없음', more: listLink('BA_REQ', { status: '확인요청' }) },
+  RECHECK: { title: '영향확인 대기', empty: '영향확인 대기 없음', more: '/?inbox=recheck' },
+  MY_ITEMS: { title: '내 담당 항목', empty: '담당 항목 없음', groupLink: (g) => listLink(g.type, { owner: 'me' }), by: '지정' },
+  UNDOCUMENTED: { title: '문서화 미완료', empty: '문서화 미완료 없음', groupLink: (g) => listLink(g.type, { owner: 'me' }) },
+  RECENT: { title: '최근 본 항목', empty: '최근 본 항목 없음' },
+  REQ_TOTALS: { title: '요구사항 현황', empty: '요구사항 없음', groupLink: (g) => listLink(g.type, { status: g.status }) },
+}
+
+/** `/`: 내 할 일 of the signed-in user in the current project. */
+export function HomePage() {
+  const { project } = useBiz()
+  return <HomeView projectId={project?.id} socket={useSync()} />
+}
+
+/**
+ * The sections of the user's role, read again on each bell push of the project (something changed for the user) and
+ * when the tab comes back into view.
+ */
+export function HomeView({ projectId, socket }: { projectId: number | undefined; socket: InboxSocket | null }) {
+  const navigate = useNavigate()
+  const [home, setHome] = useState<Home | null>(null)
+  const [meta, setMeta] = useState<Meta | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(() => {
+    if (projectId === undefined) return
+    homeApi.home(projectId).then((h) => {
+      setHome(h)
+      setError(null)
+    }, (e) => setError(e instanceof ApiError ? e.message : '내 할 일을 불러오지 못했습니다.'))
+  }, [projectId])
+  useEffect(() => {
+    loadMeta().then(setMeta, () => {})
+  }, [])
+  useEffect(load, [load])
+  useEffect(() => {
+    if (!socket || projectId === undefined) return
+    return socket.on('inbox', (m) => m.project === projectId && load())
+  }, [socket, projectId, load])
+  useEffect(() => {
+    const onShow = () => document.visibilityState === 'visible' && load()
+    document.addEventListener('visibilitychange', onShow)
+    return () => document.removeEventListener('visibilitychange', onShow)
+  }, [load])
+
+  const ack = (sourceId: number) => {
+    api.post(`/api/impact/sources/${sourceId}/ack`).then(load, (e) => setError(e instanceof ApiError ? e.message : '확인하지 못했습니다.'))
+  }
+  const typeLabel = (type: string) => meta?.itemTypes.find((t) => t.code === type)?.label ?? type
+
+  return (
+    <div className="home">
+      <div className="homehead">
+        <h2>내 할 일</h2>
+        <div className="grow" />
+        <OsNotifyToggle />
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {home === null ? <p className="meta">불러오는 중…</p> : (
+        <div className="hsections">
+          {home.sections.map((s) => (
+            <Section key={s.key} s={s} typeLabel={typeLabel} onOpen={(i) => navigate(`/items/${i.id}`)} onAck={ack} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Section({ s, typeLabel, onOpen, onAck }: {
+  s: HomeSection
+  typeLabel: (type: string) => string
+  onOpen: (item: ItemLabel) => void
+  onAck: (sourceId: number) => void
+}) {
+  const spec = SECTIONS[s.key]
+  if (s.key === 'FEEDBACK') {
+    return (
+      <section className="hsec hline" aria-label={spec.title}>
+        <p>새 의견 <b>{s.count}</b>건 · <Link to="/admin/feedback">의견</Link> · <Link to="/admin/usage">사용 현황</Link></p>
+      </section>
+    )
+  }
+  if (s.count === 0) {
+    return <section className="hsec hline" aria-label={spec.title}><p className="meta">{spec.empty}</p></section>
+  }
+  const types = new Set(s.groups.map((g) => g.type)).size
+  const groupText = (g: HomeGroup) => (g.status === null ? typeLabel(g.type) : types > 1 ? `${typeLabel(g.type)} ${g.status}` : g.status)
+  return (
+    <section className="hsec" aria-label={spec.title}>
+      <header className="hsechead">
+        <h3>{spec.title} <span className="hcount">{s.count}</span></h3>
+        <div className="grow" />
+        {spec.more && <Link className="btn ghost sm" to={spec.more}>더 보기</Link>}
+      </header>
+      {s.groups.length > 0 && (
+        <ul className="hgroups">
+          {s.groups.map((g) => (
+            <li key={`${g.type}:${g.status ?? ''}`}>
+              {spec.groupLink ? <Link to={spec.groupLink(g)}>{groupText(g)} <b>{g.count}</b></Link> : <>{groupText(g)} <b>{g.count}</b></>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {s.recheck.length > 0 && <RecheckGroups groups={s.recheck} onOpen={onOpen} onAck={onAck} />}
+      {s.rows.length > 0 && (
+        <ul className="hrows">
+          {s.rows.map((r) => <RowLine key={`${r.mark ?? ''}${r.item.id}`} r={r} by={spec.by} />)}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function RowLine({ r, by }: { r: HomeRow; by?: string }) {
+  const meta = [r.status, r.by && (by ? `${r.by.name} ${by}` : r.by.name), r.at && seoulText(r.at)].filter(Boolean).join(' · ')
+  return (
+    <li>
+      <Link to={`/items/${r.item.id}`} className="hrow"><span className="tcode">{r.item.code}</span> {r.item.name}</Link>
+      {r.mark === 'NEW' && <span className="pill hnew">새로 지정</span>}
+      {r.mark === 'PINNED' && <span className="pill">고정</span>}
+      {meta && <span className="nmeta">{meta}</span>}
+      {r.note && <span className="hnote">{r.note}</span>}
+    </li>
+  )
+}

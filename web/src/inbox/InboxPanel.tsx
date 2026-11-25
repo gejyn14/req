@@ -3,18 +3,24 @@ import { useNavigate } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { InboxPage, ItemLabel, NotificationView, Todo } from '../api/types'
 import { seoulText } from '../time'
+import { RecheckGroups } from './RecheckGroups'
 
-type View = 'notes' | 'confirm' | 'recheck'
+export type InboxView = 'notes' | 'confirm' | 'recheck'
 
 const failed = (e: unknown, what: string) => (e instanceof ApiError ? e.message : `${what}을 불러오지 못했습니다.`)
 
 /**
  * The bell's panel: 알림 (newest first, 50 a page), 확인 대기 and 영향확인 대기 (computed by the server as things are
- * now). Opening a notification marks it read; `onRead` asks for the unread count again.
+ * now), opened on `initial`. Opening a notification marks it read; `onRead` asks for the unread count again.
  */
-export function InboxPanel({ projectId, onClose, onRead }: { projectId: number; onClose: () => void; onRead: () => void }) {
+export function InboxPanel({ projectId, initial = 'notes', onClose, onRead }: {
+  projectId: number
+  initial?: InboxView
+  onClose: () => void
+  onRead: () => void
+}) {
   const navigate = useNavigate()
-  const [view, setView] = useState<View>('notes')
+  const [view, setView] = useState<InboxView>(initial)
   const [notes, setNotes] = useState<NotificationView[] | null>(null)
   const [next, setNext] = useState<string | null>(null)
   const [todo, setTodo] = useState<Todo | null>(null)
@@ -68,7 +74,7 @@ export function InboxPanel({ projectId, onClose, onRead }: { projectId: number; 
     }, (e) => setError(e instanceof ApiError ? e.message : '확인하지 못했습니다.'))
   }
 
-  const tabs: { view: View; label: string; count?: number }[] = [
+  const tabs: { view: InboxView; label: string; count?: number }[] = [
     { view: 'notes', label: '알림' },
     { view: 'confirm', label: '확인 대기', count: todo?.confirm.length },
     { view: 'recheck', label: '영향확인 대기', count: todo?.recheck.reduce((n, g) => n + g.count, 0) },
@@ -127,29 +133,7 @@ export function InboxPanel({ projectId, onClose, onRead }: { projectId: number; 
         {view === 'recheck' && (todo === null ? <p className="empty">불러오는 중…</p> : (
           <>
             {todo.recheck.length === 0 && <p className="empty">영향확인할 항목이 없습니다</p>}
-            {todo.recheck.map((g) => (
-              <section key={g.source.id} className="recheck" role="group" aria-label={`${g.source.code} 변경`}>
-                <div className="rhead">
-                  <button type="button" className="linkbtn" onClick={() => go(g.source)}>
-                    <span className="tcode">{g.source.code}</span> {g.source.name}
-                  </button>
-                  <span className="nmeta">{g.by.name} 변경 · {seoulText(g.at)}</span>
-                  <div className="grow" />
-                  <span className="rcount">내 항목 {g.count}개</span>
-                  <button type="button" className="btn sm" onClick={() => ack(g.source.id)}>확인</button>
-                </div>
-                <ul className="ritems">
-                  {g.items.map((i) => (
-                    <li key={i.id}>
-                      <button type="button" className="linkbtn" onClick={() => go(i)}>
-                        <span className="tcode">{i.code}</span> {i.name}
-                      </button>
-                    </li>
-                  ))}
-                  {g.count > g.items.length && <li className="nmeta">외 {g.count - g.items.length}개</li>}
-                </ul>
-              </section>
-            ))}
+            <RecheckGroups groups={todo.recheck} onOpen={(i) => go(i)} onAck={ack} />
           </>
         ))}
       </div>

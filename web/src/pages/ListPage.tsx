@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { api } from '../api/http'
 import type { ItemRef, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
@@ -13,6 +13,7 @@ import { Grid, type GridCursor, type GridHandle } from '../grid/Grid'
 import type { HeaderControls } from '../grid/HeaderRow'
 import { usePins } from '../grid/pins'
 import type { PresenceMark } from '../grid/PresenceLayer'
+import { viewFromLink } from '../grid/listLink'
 import { useListView } from '../grid/useListView'
 import { ViewPicker } from '../grid/ViewPicker'
 import {
@@ -179,6 +180,18 @@ export function ListPage() {
   // (pins.ts): the cursor never ends up on another row by itself.
   const lv = useListView(type)
   const { view, setView } = lv
+  // A link from 내 할 일 (?status=, ?owner=me) sets the filters once; the address then drops them, so a reload or a
+  // later change of filters is not undone.
+  const [params, setParams] = useSearchParams()
+  useEffect(() => {
+    if (!user || !params.has('status') && !params.has('owner')) return
+    setView((v) => viewFromLink(v, params, user.id) ?? v)
+    setParams((p) => {
+      p.delete('status')
+      p.delete('owner')
+      return p
+    }, { replace: true })
+  }, [params, setParams, setView, user])
   const shown = useMemo(() => (columns ? applyView(columns, view) : null), [columns, view])
   const impactOnly = view.filters.some((f) => f.key === IMPACT && f.op === 'gt' && f.value === 0)
   const { pins, pin, hold } = usePins(store, [view.sort, view.filters, view.groupBy, bizId, type])

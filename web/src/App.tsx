@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 import { AuthProvider } from './auth/AuthContext'
+import { HomePage } from './home/HomePage'
 import { AppShell } from './pages/AppShell'
 import { ItemPage } from './pages/ItemPage'
 import { ListPage } from './pages/ListPage'
@@ -21,17 +22,13 @@ const BaselinesPage = lazyChunk(() => import('./baseline/BaselinesPage').then((m
 const BaselineListPage = lazyChunk(() => import('./baseline/BaselineListPage').then((m) => ({ default: m.BaselineListPage })))
 const SpecPage = lazyChunk(() => import('./spec/SpecPage').then((m) => ({ default: m.SpecPage })))
 
-function Home() {
-  return <p className="meta">왼쪽 메뉴에서 목록을 고르세요.</p>
-}
-
 export function App() {
   return (
     <AuthProvider>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route element={<AppShell />}>
-          <Route index element={<Home />} />
+          <Route index element={<HomePage />} />
           <Route path="/password" element={<PasswordPage />} />
           <Route path="/lists/:type" element={<ListPage />} />
           <Route path="/import" element={<StaleChunkBoundary><Suspense fallback={null}><ImportPage /></Suspense></StaleChunkBoundary>} />

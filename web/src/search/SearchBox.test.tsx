@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
+import { homeApi, type Marks } from '../home/api'
 import * as lookups from '../lookups'
 import * as metaModule from '../meta'
 import { SearchBox } from './SearchBox'
@@ -44,6 +45,7 @@ describe('SearchBox', () => {
     vi.spyOn(lookups, 'loadUsers').mockResolvedValue([{ id: 5, login: 'u', displayName: '김현재', department: '', active: true }])
     vi.spyOn(lookups, 'loadSystems').mockResolvedValue([])
     vi.spyOn(api, 'get').mockResolvedValue(answer)
+    vi.spyOn(homeApi, 'marks').mockResolvedValue({ pinned: [], recent: [] })
   })
   afterEach(() => {
     cleanup()
@@ -133,5 +135,31 @@ describe('SearchBox', () => {
     await new Promise((r) => setTimeout(r, 300))
     expect(api.get).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(0))
+  })
+
+  it('Mod+K on a blank box lists the pinned items first, then the recent ones, and Enter opens one', async () => {
+    const mark = (id: number, code: string, name: string) => ({ item: { id, type: 'SCREEN', code, name }, status: '작성중', at: '2026-11-25T01:00:00Z' })
+    const marks: Marks = { pinned: [mark(4, 'SCR-4', '고정한 화면')], recent: [mark(5, 'SCR-5', '방금 본 화면'), mark(6, 'SCR-6', '어제 본 화면')] }
+    vi.mocked(homeApi.marks).mockResolvedValue(marks)
+    const box = setup()
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    expect(document.activeElement).toBe(box)
+    const options = await screen.findAllByRole('option')
+    expect(homeApi.marks).toHaveBeenCalledWith(1)
+    expect(screen.getAllByRole('presentation').map((g) => g.textContent)).toEqual(['고정', '최근 본 항목'])
+    expect(options.map((o) => o.textContent)).toEqual([
+      expect.stringContaining('SCR-4'), expect.stringContaining('SCR-5'), expect.stringContaining('SCR-6'),
+    ])
+    expect(api.get).not.toHaveBeenCalled()
+    fireEvent.keyDown(box, { key: 'ArrowDown' })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(screen.getByTestId('where').textContent).toBe('/items/5|null')
+  })
+
+  it('a blank box with nothing pinned or seen says so', async () => {
+    const box = setup()
+    box.focus()
+    expect(await screen.findByText('고정하거나 최근 본 항목이 없습니다')).toBeTruthy()
+    expect(screen.queryAllByRole('option')).toHaveLength(0)
   })
 })
