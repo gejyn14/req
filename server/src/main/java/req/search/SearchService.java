@@ -66,6 +66,37 @@ public class SearchService {
         return new SearchResult(items, comments);
     }
 
+    /** The most {@link #similar} gives. */
+    static final int SIMILAR_LIMIT = 5;
+    /** What of the name and the text is compared, in characters; the rest is left out. */
+    static final int NAME_MAX = 200;
+    static final int TEXT_MAX = 500;
+    /** Fewer characters (spaces aside) in the name and the text together find nothing. */
+    static final int SIMILAR_MIN = 3;
+    /** A closeness below this is noise (docs/perf/phase3.md). */
+    static final double SIMILAR_FLOOR = 0.15;
+
+    /**
+     * The live items of the types most like a requirement being written: its name and its text (the body's plain
+     * text), each cut to its first {@link #NAME_MAX} or {@link #TEXT_MAX} characters. The name is compared with each
+     * item's name, and the name and text together with the item's search text, and the two closenesses averaged:
+     * compared whole, a body that grows brings first the requirements written in the same words about another subject
+     * (docs/perf/phase3.md). {@code exclude} is the item being written.
+     */
+    public List<SimilarItem> similar(long projectId, Set<ItemType> types, String name, String text, Long exclude) {
+        String n = cut(name, NAME_MAX);
+        String t = cut(text, TEXT_MAX);
+        if ((n + t).codePoints().filter(c -> !Character.isWhitespace(c)).count() < SIMILAR_MIN) return List.of();
+        String whole = n.isEmpty() ? t : t.isEmpty() ? n : n + "\n" + t;
+        List<SimilarItem> best = tx.execute(s -> repo.similar(projectId, types, n, whole, exclude == null ? 0 : exclude, SIMILAR_LIMIT));
+        return best.stream().filter(x -> x.score() >= SIMILAR_FLOOR).toList();
+    }
+
+    private static String cut(String s, int max) {
+        String t = s == null ? "" : s.strip();
+        return t.codePointCount(0, t.length()) <= max ? t : t.substring(0, t.offsetByCodePoints(0, max)).strip();
+    }
+
     /** Backslash, percent and underscore stand for themselves. */
     static String escape(String s) {
         return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");

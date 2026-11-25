@@ -113,6 +113,36 @@ class SearchRepository {
         return out;
     }
 
+    /** How many of the nearest names {@link #similarSql} scores. */
+    static final int NEAREST_NAMES = 50;
+
+    /**
+     * The live items of the types closest to a text being written, best first. With a name: of the
+     * {@value #NEAREST_NAMES} items whose names are nearest it (for requirements, the V25 index walked in trigram distance
+     * order), the mean of the name's similarity to the item's name and of the text's to the item's search text. Without
+     * one: the text's similarity, over every live item of the types. Parameters in order: project, the id left out, the
+     * name twice and the text; without a name, the text, project and the id left out.
+     */
+    static String similarSql(Set<ItemType> types, boolean named, int limit) {
+        String live = "from item i left join item p on p.id = i.parent_id where i.project_id = ? and " + LIVE + typeFilter(types) + " and i.id <> ?";
+        String columns = "select i.id, i.item_type, i.code, i.name, i.status, i.biz_id, ";
+        if (!named) return columns + "similarity(i.search_text, ?) as score " + live + " order by score desc, i.id desc limit " + limit;
+        return "with near as materialized (select i.id " + live + " order by i.name <-> ? limit " + NEAREST_NAMES + ") " + columns
+                + "(similarity(coalesce(i.name, ''), ?) + similarity(i.search_text, ?)) / 2 as score from near join item i on i.id = near.id"
+                + " order by score desc, i.id desc limit " + limit;
+    }
+
+    List<SimilarItem> similar(long projectId, Set<ItemType> types, String name, String text, long exclude, int limit) {
+        var spec = jdbc.sql(similarSql(types, !name.isEmpty(), limit));
+        spec = name.isEmpty() ? spec.param(text).param(projectId).param(exclude)
+                : spec.param(projectId).param(exclude).param(name).param(name).param(text);
+        return spec.query((rs, n) -> {
+            long biz = rs.getLong("biz_id");
+            return new SimilarItem(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),
+                    rs.getString("status"), rs.wasNull() ? null : biz, rs.getDouble("score"));
+        }).list();
+    }
+
     private List<ItemRow> rows(JdbcClient.StatementSpec spec) {
         return spec.query((rs, n) -> new ItemRow(ref(rs), rs.getString("parent_code"), rs.getString("name"), rs.getString("fields"),
                         rs.getString("search_text")))
