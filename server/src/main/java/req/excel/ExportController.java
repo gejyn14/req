@@ -13,7 +13,7 @@ import req.attachment.ContentDisposition;
 import req.auth.UserPrincipal;
 import req.meta.ItemType;
 
-/** Lists as xlsx, for every signed-in role. The workbook is written straight to the response. */
+/** Lists and the 요구사항추적표 as xlsx, for every signed-in role. The workbook is written straight to the response. */
 @RestController
 public class ExportController {
 
@@ -23,19 +23,31 @@ public class ExportController {
     record Body(ItemType type, List<Long> itemIds, List<String> columns, Map<String, Integer> widths) {}
 
     private final XlsxExporter exporter;
+    private final TraceMatrixExporter matrixExporter;
 
-    public ExportController(XlsxExporter exporter) {
+    public ExportController(XlsxExporter exporter, TraceMatrixExporter matrixExporter) {
         this.exporter = exporter;
+        this.matrixExporter = matrixExporter;
     }
 
     @PostMapping("/api/projects/{p}/export")
     ResponseEntity<StreamingResponseBody> export(UserPrincipal u, @PathVariable long p, @RequestBody Body body) {
         ExportSpec spec = new ExportSpec(p, body.type(), body.itemIds(), body.columns(), body.widths());
         XlsxExporter.Plan plan = exporter.plan(spec); // every 4xx is decided here, before the stream starts
+        return file(plan.fileName(), out -> exporter.write(out, spec, plan));
+    }
+
+    @PostMapping("/api/projects/{p}/trace-matrix/export")
+    ResponseEntity<StreamingResponseBody> matrix(@PathVariable long p, @RequestBody TraceMatrixExporter.Request body) {
+        TraceMatrixExporter.Plan plan = matrixExporter.plan(p, body); // every 4xx is decided here, before the stream starts
+        return file(plan.fileName(), out -> matrixExporter.write(out, plan));
+    }
+
+    private static ResponseEntity<StreamingResponseBody> file(String name, StreamingResponseBody body) {
         return ResponseEntity.ok()
-                .header("Content-Disposition", ContentDisposition.header(plan.fileName(), false))
+                .header("Content-Disposition", ContentDisposition.header(name, false))
                 .header("Cache-Control", "no-store")
                 .contentType(XLSX)
-                .body(out -> exporter.write(out, spec, plan));
+                .body(body);
     }
 }

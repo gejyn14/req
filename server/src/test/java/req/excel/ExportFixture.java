@@ -73,16 +73,29 @@ abstract class ExportFixture extends IntegrationTest {
 
     /** The first sheet's rows, row 1 (the labels) first. */
     static List<List<Cell>> read(byte[] xlsx) {
+        return read(xlsx, 0);
+    }
+
+    /** One sheet's rows, each as wide as the widest (a missing cell is null). */
+    static List<List<Cell>> read(byte[] xlsx, int sheet) {
         try (var wb = new ReadableWorkbook(new ByteArrayInputStream(xlsx))) {
+            List<Row> read = wb.getSheet(sheet).orElseThrow().read();
+            int width = read.stream().mapToInt(Row::getCellCount).max().orElse(0);
             List<List<Cell>> rows = new ArrayList<>();
-            int width = 0;
-            for (Row r : wb.getFirstSheet().read()) {
-                if (rows.isEmpty()) width = r.getCellCount();
+            for (Row r : read) {
                 var cells = new ArrayList<Cell>();
-                for (int c = 0; c < Math.max(width, r.getCellCount()); c++) cells.add(c < r.getCellCount() ? r.getCell(c) : null);
+                for (int c = 0; c < width; c++) cells.add(c < r.getCellCount() ? r.getCell(c) : null);
                 rows.add(cells);
             }
             return rows;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static List<String> sheetNames(byte[] xlsx) {
+        try (var wb = new ReadableWorkbook(new ByteArrayInputStream(xlsx))) {
+            return wb.getSheets().map(Sheet::getName).toList();
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
