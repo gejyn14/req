@@ -53,7 +53,7 @@ public class ItemService {
 
     public ItemService(ItemRepository repo, TemplateService templates, TemplateContexts lookups, Permissions permissions, CodeGenerator codes,
             ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager,
-            @Value("${req.batch.lock-timeout:2s}") Duration lockTimeout, @Value("${req.batch.lock-deadline:30s}") Duration lockDeadline) {
+            @Value("${req.batch.lock-timeout:200ms}") Duration lockTimeout, @Value("${req.batch.lock-deadline:30s}") Duration lockDeadline) {
         this.repo = repo;
         this.deps = new BatchRun.Deps(repo, templates, lookups, permissions, codes, events);
         this.clock = clock;
@@ -75,7 +75,8 @@ public class ItemService {
      *
      * <p>It waits at most {@code req.batch.lock-timeout} at a time for a lock another transaction holds (an import holds
      * its lists for as long as it runs). Then its transaction rolls back, so the connection goes back to the pool, and it
-     * waits and runs again from the start, until {@code req.batch.lock-deadline} has passed: then 503 {@value #BUSY}.
+     * pauses (see {@link #MAX_PAUSE_MS}) and runs again from the start, until {@code req.batch.lock-deadline} has passed:
+     * then 503 {@value #BUSY}.
      * Inside a caller's transaction it joins that and waits as long as it takes, like {@link #applySystem}.
      */
     public BatchResult apply(UserPrincipal u, long projectId, Batch b) {
@@ -85,7 +86,8 @@ public class ItemService {
         if (TransactionSynchronizationManager.isActualTransactionActive()) return applySystem(u, projectId, b);
         Duration timeout = lockTimeout;
         long deadline = System.nanoTime() + lockDeadline.toNanos();
-        long pause = FIRST_PAUSE_MS;
+        long pause = Math.max(1, 2 * timeout.toMillis());
+        long maxPause = Math.max(MAX_PAUSE_MS, 4 * timeout.toMillis());
         while (true) {
             long left = deadline - System.nanoTime();
             Duration wait = left < timeout.toNanos() ? Duration.ofNanos(Math.max(left, Duration.ofMillis(1).toNanos())) : timeout;
@@ -99,8 +101,8 @@ public class ItemService {
             }
             left = deadline - System.nanoTime();
             if (left <= 0) throw busy();
-            long ms = Math.min(pause + ThreadLocalRandom.current().nextLong(pause / 2 + 1), Duration.ofNanos(left).toMillis() + 1);
-            pause = Math.min(pause * 2, MAX_PAUSE_MS);
+            long ms = Math.min(pause + ThreadLocalRandom.current().nextLong(pause / 4 + 1), Duration.ofNanos(left).toMillis() + 1);
+            pause = Math.min(pause * 2, maxPause);
             try {
                 Thread.sleep(ms); // a virtual thread: no connection and no carrier thread held meanwhile
             } catch (InterruptedException e) {
@@ -110,9 +112,12 @@ public class ItemService {
         }
     }
 
-    /** Pauses between tries start here (plus up to half again), double each time, and stop growing here. */
-    static final long FIRST_PAUSE_MS = 50;
-    static final long MAX_PAUSE_MS = 1_000;
+    /**
+     * Pauses between tries start at twice the lock-timeout, double each time and stop growing at this or at four times
+     * the lock-timeout, whichever is longer; each gets up to a quarter more at random. So a long wait holds a connection
+     * about a ninth of the time (200 ms tries, 1.6-2 s pauses), and a batch notices a released list within about 2 s.
+     */
+    static final long MAX_PAUSE_MS = 1_600;
 
     private static ApiException busy() {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, BUSY, "다른 작업이 끝나기를 기다리는 중입니다. 잠시 후 다시 시도하세요.");

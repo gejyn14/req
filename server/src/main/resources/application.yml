@@ -54,8 +54,9 @@ req:
       min-length: 10
   batch:
     # A client batch waits this long at a time for a lock another transaction (an import) holds, then gives its
-    # connection back, waits and tries again, until lock-deadline has passed: then 503 BUSY.
-    lock-timeout: 2s
+    # connection back, pauses (2x this, doubling up to 1.6s) and tries again, until lock-deadline has passed: then
+    # 503 BUSY. Short tries keep a waiting batch off the pool most of the time.
+    lock-timeout: 200ms
     lock-deadline: 30s
   sync:
     send-time-limit-ms: 5000

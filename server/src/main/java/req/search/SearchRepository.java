@@ -1,6 +1,5 @@
 package req.search;
 
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -9,10 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.postgresql.PGStatement;
-import org.springframework.jdbc.core.ArgumentPreparedStatementSetter;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import req.link.ItemRef;
 import req.meta.ItemType;
@@ -30,11 +26,11 @@ class SearchRepository {
 
     record CommentRow(long id, long threadId, ItemRef item, String parentCode, String body) {}
 
-    private final JdbcTemplate template;
+    private final JdbcClient jdbc;
     private final JsonMapper json;
 
-    SearchRepository(JdbcTemplate template, JsonMapper json) {
-        this.template = template;
+    SearchRepository(JdbcClient jdbc, JsonMapper json) {
+        this.jdbc = jdbc;
         this.json = json;
     }
 
@@ -45,19 +41,13 @@ class SearchRepository {
     }
 
     /**
-     * Runs a search planned for its own values every time. After five runs of a statement on a connection the driver
-     * would prepare it on the server, and PostgreSQL may then keep one plan for any value: that plan cannot use the
-     * trigram indexes, whose use depends on the text (a 3-character query: 28 ms instead of 0.7), and a short query
-     * sorts every match in full (112 ms instead of 55). Never prepared on the server, each run is planned at bind time
-     * with its values, at no extra round trip.
+     * Until the transaction ends, every statement is planned for its parameter values. After five runs of a statement on
+     * a connection the driver prepares it on the server, and PostgreSQL may then keep one plan for any value: that plan
+     * cannot use the trigram indexes, whose use depends on the text (a 3-character query: 28 ms instead of 0.7), and a
+     * short query sorts every match in full (112 ms instead of 55).
      */
-    private <T> List<T> query(String sql, RowMapper<T> rows, Object... params) {
-        return template.query(con -> {
-            PreparedStatement ps = con.prepareStatement(sql);
-            ps.unwrap(PGStatement.class).setPrepareThreshold(0);
-            new ArgumentPreparedStatementSetter(params).setValues(ps);
-            return ps;
-        }, rows);
+    void planForTheseValues() {
+        jdbc.sql("set local plan_cache_mode = force_custom_plan").update();
     }
 
     /** Parameters in order: project, like pattern, exact code, code prefix pattern, q (for similarity). */
@@ -85,10 +75,12 @@ class SearchRepository {
 
     /** {@code q == null}: order by code alone ({@link #shortItemSql}); otherwise closeness to q after the code matches. */
     List<ItemRow> items(long projectId, String like, String exact, String prefixLike, String q, Set<ItemType> types, int limit) {
-        RowMapper<ItemRow> row = (rs, n) -> new ItemRow(ref(rs), rs.getString("parent_code"), rs.getString("name"), rs.getString("fields"),
-                rs.getString("search_text"));
-        return q == null ? query(shortItemSql(types, limit), row, projectId, like, exact, prefixLike)
-                : query(itemSql(types, limit), row, projectId, like, exact, prefixLike, q);
+        var spec = jdbc.sql(q == null ? shortItemSql(types, limit) : itemSql(types, limit)).param(projectId).param(like).param(exact)
+                .param(prefixLike);
+        if (q != null) spec = spec.param(q);
+        return spec.query((rs, n) -> new ItemRow(ref(rs), rs.getString("parent_code"), rs.getString("name"), rs.getString("fields"),
+                        rs.getString("search_text")))
+                .list();
     }
 
     /** Parameters in order: project, like pattern (over the mention-free, lower-cased {@code search_body}). */
@@ -102,8 +94,10 @@ class SearchRepository {
     }
 
     List<CommentRow> comments(long projectId, String like, Set<ItemType> types, int limit) {
-        return query(commentSql(types, limit), (rs, n) -> new CommentRow(rs.getLong("comment_id"), rs.getLong("thread_id"), ref(rs),
-                rs.getString("parent_code"), rs.getString("body")), projectId, like);
+        return jdbc.sql(commentSql(types, limit)).param(projectId).param(like)
+                .query((rs, n) -> new CommentRow(rs.getLong("comment_id"), rs.getLong("thread_id"), ref(rs), rs.getString("parent_code"),
+                        rs.getString("body")))
+                .list();
     }
 
     private static ItemRef ref(ResultSet rs) throws SQLException {

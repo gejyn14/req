@@ -25,7 +25,7 @@ dependencies {
     implementation("org.dhatim:fastexcel:0.20.3")
     implementation("org.dhatim:fastexcel-reader:0.20.3")
     implementation("org.flywaydb:flyway-database-postgresql")
-    implementation("org.postgresql:postgresql") // compile scope for PGStatement (search statements are never server-prepared)
+    runtimeOnly("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")

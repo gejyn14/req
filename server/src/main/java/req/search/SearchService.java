@@ -5,14 +5,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import req.meta.ItemType;
 
 /**
  * Substring search over live items (code, name and text fields, through {@code item.search_text}) and live comments.
  * Everyone who is signed in may search (spec 6.13). Items order by exact code, then code prefix, then (three or more
  * characters) closeness of the text, then code. Three or more characters use the pg_trgm GIN indexes; one or two
- * characters cannot, and scan the live items, so they skip closeness, which would be worked out for every match. Each
- * query is planned for the text at hand every time it runs (see {@code SearchRepository.query}).
+ * characters cannot, and scan the live items, so they skip closeness, which would be worked out for every match. Both
+ * queries run in one read-only transaction that plans them for the text at hand (see
+ * {@link SearchRepository#planForTheseValues}).
  */
 @Service
 public class SearchService {
@@ -23,10 +26,15 @@ public class SearchService {
     static final int SHORT = 3;
 
     private final SearchRepository repo;
+    private final TransactionTemplate tx;
 
-    SearchService(SearchRepository repo) {
+    SearchService(SearchRepository repo, PlatformTransactionManager txManager) {
         this.repo = repo;
+        this.tx = new TransactionTemplate(txManager);
+        this.tx.setReadOnly(true);
     }
+
+    private record Rows(List<SearchRepository.ItemRow> items, List<SearchRepository.CommentRow> comments) {}
 
     public SearchResult search(long projectId, String q, Set<ItemType> types, int limit) {
         return search(projectId, q, types, limit, true);
@@ -41,18 +49,19 @@ public class SearchService {
         String escaped = escape(text);
         String like = "%" + escaped + "%";
 
-        List<ItemHit> items = new ArrayList<>();
         String closeTo = text.codePointCount(0, text.length()) < SHORT ? null : text;
-        for (SearchRepository.ItemRow r : repo.items(projectId, like, text, escaped + "%", closeTo, only, n)) {
-            items.add(new ItemHit(r.item(), r.parentCode(), itemSnippet(r, text)));
-        }
+        Rows rows = tx.execute(s -> {
+            repo.planForTheseValues();
+            return new Rows(repo.items(projectId, like, text, escaped + "%", closeTo, only, n),
+                    withComments ? repo.comments(projectId, like, only, n) : List.of());
+        });
+        List<ItemHit> items = new ArrayList<>();
+        for (SearchRepository.ItemRow r : rows.items()) items.add(new ItemHit(r.item(), r.parentCode(), itemSnippet(r, text)));
         List<CommentHit> comments = new ArrayList<>();
-        if (withComments) {
-            for (SearchRepository.CommentRow r : repo.comments(projectId, like, only, n)) {
-                int at = Snippets.indexOutsideMentions(r.body(), text);
-                comments.add(new CommentHit(r.id(), r.threadId(), r.item(), r.parentCode(),
-                        Snippets.aroundKeepingMentions(r.body(), at, text.length())));
-            }
+        for (SearchRepository.CommentRow r : rows.comments()) {
+            int at = Snippets.indexOutsideMentions(r.body(), text);
+            comments.add(new CommentHit(r.id(), r.threadId(), r.item(), r.parentCode(),
+                    Snippets.aroundKeepingMentions(r.body(), at, text.length())));
         }
         return new SearchResult(items, comments);
     }

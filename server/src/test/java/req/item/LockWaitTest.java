@@ -155,6 +155,40 @@ class LockWaitTest extends IntegrationTest {
                 .anySatisfy(s -> assertThat(s.active()).isLessThanOrEqualTo(baseline));
     }
 
+    /**
+     * At the configured lock-timeout and back-off (no test override), a batch waiting out a 6-second import holds a
+     * connection for at most a quarter of the wait: 20 editors waiting on an import must not take the pool of 10.
+     */
+    @Test
+    void atTheDefaultsAWaitingBatchHoldsAConnectionAQuarterOfTheTimeAtMost() throws Exception {
+        UserPrincipal admin = adminUser();
+        long p = newProject();
+        Holder holder = holdList(p, Duration.ofSeconds(6));
+
+        long t0 = System.nanoTime();
+        CompletableFuture<BatchResult> batch = CompletableFuture.supplyAsync(() -> items.apply(admin, p, oneScreen("기본값")), virtualThreads);
+        List<Sample> samples = new ArrayList<>();
+        while (!batch.isDone()) {
+            long inTx = jdbc.sql("select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() "
+                    + "and pid <> ? and xact_start is not null").param(holder.pid).query(Long.class).single();
+            samples.add(new Sample(System.nanoTime(), 0, inTx));
+            Thread.sleep(50);
+        }
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        holder.done.get(10, TimeUnit.SECONDS);
+
+        BatchResult r = batch.get();
+        assertThat(r.rejected()).isEmpty();
+        assertThat(r.createdIds()).doesNotContainNull().hasSize(1);
+        assertThat(ms).as("it waited for the lock").isGreaterThan(5_500);
+        List<Sample> held = samples.stream().filter(s -> s.at() < holder.releasedAt - 20_000_000L).toList();
+        long holding = held.stream().filter(s -> s.inTransaction() > 0).count();
+        System.out.printf("LOCK_WAIT at the defaults: a connection held in %d of %d samples (%.0f%%) over %d ms; batch done after %d ms%n",
+                holding, held.size(), 100.0 * holding / held.size(), (holder.releasedAt - t0) / 1_000_000, ms);
+        assertThat(held).hasSizeGreaterThan(60);
+        assertThat((double) holding / held.size()).as("share of samples with the waiting batch in a transaction").isLessThanOrEqualTo(0.25);
+    }
+
     @Test
     void aClientBatchFailsBusyAfterTheDeadline() throws Exception {
         items.lockWaits(Duration.ofMillis(100), Duration.ofSeconds(1));
