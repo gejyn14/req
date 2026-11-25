@@ -56,8 +56,9 @@ export interface Marks {
 export const homeApi = {
   home: (projectId: number) => api.get<Home>(`/api/projects/${projectId}/home`),
   marks: (projectId: number) => api.get<Marks>(`/api/projects/${projectId}/marks`),
-  /** The item's detail opened: first under 최근 본 항목. */
+  /** The item's detail was opened directly, or stayed open a while: first under 최근 본 항목. */
   seen: (itemId: number) => api.post<{ pinned: boolean }>(`/api/items/${itemId}/seen`),
+  pinned: (itemId: number) => api.get<{ pinned: boolean }>(`/api/items/${itemId}/pin`),
   pin: (itemId: number, on: boolean) =>
     on ? api.put<{ pinned: boolean }>(`/api/items/${itemId}/pin`, {}) : api.del<{ pinned: boolean }>(`/api/items/${itemId}/pin`),
 }

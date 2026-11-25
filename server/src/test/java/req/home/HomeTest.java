@@ -3,6 +3,8 @@ package req.home;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -371,6 +373,42 @@ class HomeTest extends IntegrationTest {
         assertThat(marks(dev, "recent")).as("a deleted item leaves the list").doesNotContain(ids.get(21));
         assertThat(seen(dev, ids.get(21)).status()).isEqualTo(404);
         assertThat(session(dev).put("/api/items/" + Long.MAX_VALUE + "/pin", Map.of()).status()).isEqualTo(404);
+    }
+
+    private Instant recentAt(UserPrincipal u, long id) {
+        return jdbc.sql("select at from user_item_mark where user_id = ? and item_id = ? and kind = 'RECENT'").param(u.id()).param(id)
+                .query(OffsetDateTime.class).single().toInstant();
+    }
+
+    @Test
+    void seeingTheItemThatIsAlreadyTheNewestRecentWritesNothing_anotherInBetweenMakesItWriteAgain() {
+        long a = create(ba, ItemType.SCREEN);
+        long b = create(ba, ItemType.SCREEN);
+        assertThat(seen(dev, a).status()).isEqualTo(200);
+        Instant first = recentAt(dev, a);
+
+        TestResponse again = seen(dev, a);
+        assertThat(again.status()).isEqualTo(200);
+        assertThat(again.json().path("pinned").asBoolean()).isFalse();
+        assertThat(recentAt(dev, a)).as("already the newest: not written").isEqualTo(first);
+
+        seen(dev, b);
+        seen(dev, a);
+        assertThat(recentAt(dev, a)).isAfter(first);
+        assertThat(marks(dev, "recent")).startsWith(a, b);
+
+        delete(a);
+        assertThat(seen(dev, a).status()).as("deleted, though still the newest mark").isEqualTo(404);
+    }
+
+    @Test
+    void whetherAnItemIsPinnedReadsWithoutMarkingItSeen() {
+        long a = create(ba, ItemType.SCREEN);
+        assertThat(session(dev).get("/api/items/" + a + "/pin").json().path("pinned").asBoolean()).isFalse();
+        session(dev).put("/api/items/" + a + "/pin", Map.of());
+        assertThat(session(dev).get("/api/items/" + a + "/pin").json().path("pinned").asBoolean()).isTrue();
+        assertThat(session(ba).get("/api/items/" + a + "/pin").json().path("pinned").asBoolean()).as("one's own").isFalse();
+        assertThat(marks(dev, "recent")).doesNotContain(a);
     }
 
     // ---- 조회

@@ -36,6 +36,11 @@ public class HomeController {
         return marks.seen(u, id);
     }
 
+    @GetMapping("/api/items/{id}/pin")
+    Marks.Seen pinned(UserPrincipal u, @PathVariable long id) {
+        return marks.pinned(u, id);
+    }
+
     @PutMapping("/api/items/{id}/pin")
     Marks.Seen pin(UserPrincipal u, @PathVariable long id) {
         return marks.pin(u, id, true);

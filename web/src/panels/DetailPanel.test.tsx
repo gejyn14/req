@@ -45,7 +45,8 @@ function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer', flags = 0, pi
   })
   vi.spyOn(attachmentApi, 'forItem').mockResolvedValue([])
   const seen = vi.spyOn(homeApi, 'seen').mockResolvedValue({ pinned })
-  const pin = vi.spyOn(homeApi, 'pin').mockImplementation(async (_id: number, on: boolean) => ({ pinned: on }))
+  vi.spyOn(homeApi, 'pinned').mockResolvedValue({ pinned })
+  const pin =vi.spyOn(homeApi, 'pin').mockImplementation(async (_id: number, on: boolean) => ({ pinned: on }))
   const upload = vi.spyOn(attachmentApi, 'toItem').mockResolvedValue({ id: 1 } as AttachmentView)
   render(
     <MemoryRouter>
@@ -77,6 +78,7 @@ describe('DetailPanel', () => {
   })
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -100,9 +102,13 @@ describe('DetailPanel', () => {
     expect(screen.getByTestId('where').textContent).toBe('/items/5/spec')
   })
 
-  it('opening the detail marks it seen, and 고정 beside 명세 pins and unpins it', async () => {
+  it('the drawer marks its item seen after it stayed open 1.5 s, the page at once; 고정 beside 명세 pins and unpins it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const { seen, pin, panel } = setup('info')
+    expect(seen).not.toHaveBeenCalled()
+    act(() => vi.advanceTimersByTime(1500))
     expect(seen).toHaveBeenCalledWith(5)
+    vi.useRealTimers()
     const button = await within(panel).findByRole('button', { name: '고정', pressed: false })
     const header = within(panel).getByRole('link', { name: '명세' }).parentElement!
     expect(header.contains(button)).toBe(true)
@@ -115,6 +121,7 @@ describe('DetailPanel', () => {
     cleanup()
 
     const again = setup('info', 'page', 0, true)
+    expect(again.seen).toHaveBeenCalledWith(5)
     expect(await within(again.panel).findByRole('button', { name: '고정', pressed: true })).toBeTruthy()
   })
 

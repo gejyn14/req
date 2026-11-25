@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useRef, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import type { ItemRef } from '../api/types'
 import { filesOf } from '../attachments/files'
@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthContext'
 import { FlowStrip } from '../flow/FlowStrip'
 import { openOnRow } from '../grid/commentMarks'
 import { originLabel } from '../grid/columns'
-import { homeApi } from '../home/api'
+import { useSeenAndPinned } from '../home/useSeen'
 import { keymap, matches } from '../keymap'
 import type { Meta } from '../meta'
 import { platform } from '../platform'
@@ -78,7 +78,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
   // The REFINES links of the item decide who a 확인요청 asks, so 진행 loads again when they change.
   const refines = snap.links.filter((l) => l.type === 'REFINES' && (l.from.id === itemId || l.to.id === itemId)).map((l) => l.id).sort().join(',')
 
-  const [pinned, togglePin] = useSeenAndPinned(itemId)
+  const [pinned, togglePin] = useSeenAndPinned(itemId, mode === 'drawer')
 
   // 첨부: a paste anywhere in the panel attaches (a click leaves the focus on the tab button, or on the panel itself
   // where buttons take none), except one into a text field. The tab handles pastes inside it itself.
@@ -177,27 +177,4 @@ function typesText(target: EventTarget): boolean {
   if (!(target instanceof HTMLElement)) return false
   if (target.isContentEditable || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true
   return target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(target.type)
-}
-
-/**
- * Opening an item's detail puts it first under the user's 최근 본 항목; the answer says whether it is 고정 (null until
- * then). The toggle shows its new state at once and goes back if the server refuses.
- */
-function useSeenAndPinned(itemId: number): [boolean | null, () => void] {
-  const [pinned, setPinned] = useState<boolean | null>(null)
-  useEffect(() => {
-    let live = true
-    setPinned(null)
-    homeApi.seen(itemId).then((r) => live && setPinned(r.pinned), () => {})
-    return () => {
-      live = false
-    }
-  }, [itemId])
-  const toggle = () => {
-    if (pinned === null) return
-    const on = !pinned
-    setPinned(on)
-    homeApi.pin(itemId, on).then((r) => setPinned(r.pinned), () => setPinned(!on))
-  }
-  return [pinned, toggle]
 }

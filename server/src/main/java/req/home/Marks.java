@@ -43,9 +43,22 @@ public class Marks {
         this.clock = clock;
     }
 
-    /** The item's detail opened: it goes to the top of the user's recent ones. 404 for an item deleted or not there. */
+    /**
+     * The item's detail opened: it goes to the top of the user's recent ones, unless it is there already (nothing is
+     * written then). 404 for an item deleted or not there.
+     */
     @Transactional
     public Seen seen(UserPrincipal u, long itemId) {
+        Opened o = jdbc.sql("""
+                select i.deleted_at is null as live,
+                  exists (select 1 from user_item_mark k where k.user_id = ? and k.item_id = i.id and k.kind = 'PIN') as pinned,
+                  i.id is not distinct from (select m.item_id from user_item_mark m where m.user_id = ? and m.kind = 'RECENT'
+                    order by m.at desc, m.item_id desc limit 1) as newest
+                from item i where i.id = ?""")
+                .param(u.id()).param(u.id()).param(itemId)
+                .query((rs, n) -> new Opened(rs.getBoolean("live"), rs.getBoolean("pinned"), rs.getBoolean("newest"))).optional()
+                .filter(Opened::live).orElseThrow(Marks::notFound);
+        if (o.newest()) return new Seen(o.pinned());
         OffsetDateTime now = clock.instant().atOffset(ZoneOffset.UTC);
         int n = jdbc.sql("""
                 insert into user_item_mark (user_id, item_id, kind, at) select ?, i.id, 'RECENT', ? from item i where i.id = ? and i.deleted_at is null
@@ -56,6 +69,14 @@ public class Marks {
                 delete from user_item_mark m where m.user_id = ? and m.kind = 'RECENT' and m.item_id not in
                   (select k.item_id from user_item_mark k where k.user_id = ? and k.kind = 'RECENT' order by k.at desc, k.item_id desc limit ?)""")
                 .param(u.id()).param(u.id()).param(RECENT).update();
+        return new Seen(o.pinned());
+    }
+
+    private record Opened(boolean live, boolean pinned, boolean newest) {}
+
+    /** Whether the user pinned the item; reading it marks nothing. */
+    @Transactional(readOnly = true)
+    public Seen pinned(UserPrincipal u, long itemId) {
         return new Seen(pinned(u.id(), itemId));
     }
 
