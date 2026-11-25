@@ -1,0 +1,207 @@
+package req.status;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.lang.management.ManagementFactory;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import req.auth.UserDirectory;
+import req.auth.UserPrincipal;
+import req.project.ProjectService;
+import req.support.IntegrationTest;
+import req.support.ProjectSeed;
+import req.support.TestResponse;
+import req.support.TestSession;
+import req.template.TemplateService;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * The 현황 and the 주간 보고 on U1's 50,050-item project, given 26 weeks of history: every item created and every link
+ * added once in that span, 500,000 other edits the reports skip, the 현업 and BA 요구사항 moved through their statuses,
+ * 300 open 확인요청, 3,000 영향확인 raised of which 1,000 were cleared. GET /status p95 under 500 ms, GET /status/weekly
+ * p95 under 1 s, the workbook under 5 s. Prints STATUS_TIMING lines with the load average. Only with IMPORT_TIMING_50K=1.
+ */
+@EnabledIfEnvironmentVariable(named = "IMPORT_TIMING_50K", matches = "1")
+class StatusTimingTest extends IntegrationTest {
+
+    private static final int RUNS = 20;
+    private static final int SPAN_SECONDS = 26 * 7 * 86_400;
+
+    @Autowired ProjectService projects;
+    @Autowired TemplateService templates;
+    @Autowired UserDirectory directory;
+
+    @Test
+    void theStatusAndTheWeeklyReportOfA50kProjectReadInTime() {
+        UserPrincipal admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
+        long p = projects.createProject("ST" + UUID.randomUUID().toString().substring(0, 6), "현황 시간", null);
+        ProjectSeed seed = new ProjectSeed(jdbc, jsonMapper, projects, templates, admin, p);
+        List<String> out = new ArrayList<>();
+        try {
+            long t0 = System.nanoTime();
+            seed.seed();
+            Instant now = clock.instant();
+            history(p, admin.id(), now);
+            for (String t : List.of("item", "item_history", "impact_flag", "impact_raise", "confirm_round", "confirm_recipient")) {
+                jdbc.sql("vacuum (analyze) " + t).update();
+            }
+            out.add("STATUS_TIMING seed and history %d s: %s".formatted((System.nanoTime() - t0) / 1_000_000_000, sizes(p)));
+            out.add("STATUS_TIMING plan of the week's history read:");
+            explain(p, now).forEach(l -> out.add("STATUS_TIMING   " + l));
+
+            TestSession s = admin();
+            String base = "/api/projects/" + p + "/status";
+            long bizId = jdbc.sql("select min(id) from biz where project_id = ?").param(p).query(Long.class).single();
+            LocalDate lastWeek = SeoulWeek.of(now).minus(1).monday();
+            out.add(time(s, "GET /status (every 업무, 8 weeks)", base, 500));
+            out.add(time(s, "GET /status?biz (one 업무)", base + "?biz=" + bizId, 500));
+            out.add(time(s, "GET /status?weeks=26", base + "?weeks=26", 500));
+            out.add(time(s, "GET /status/weekly (last week, every 업무)", base + "/weekly?week=" + lastWeek, 1000));
+            out.add(time(s, "GET /status/gaps/UNDOCUMENTED?type=SCREEN", base + "/gaps/UNDOCUMENTED?type=SCREEN", 500));
+            JsonNode week = s.get(base + "/weekly?week=" + lastWeek).json();
+            out.add("STATUS_TIMING   last week's totals: " + week.path("totals"));
+
+            long[] ms = new long[3];
+            int bytes = 0;
+            for (int i = 0; i < ms.length; i++) {
+                long start = System.nanoTime();
+                TestResponse r = s.get(base + "/weekly/export?week=" + lastWeek);
+                ms[i] = (System.nanoTime() - start) / 1_000_000;
+                assertThat(r.status()).isEqualTo(200);
+                bytes = r.body().length;
+            }
+            out.add("STATUS_TIMING export of last week: %s ms, %d bytes, load %.2f".formatted(Arrays.toString(ms), bytes, load()));
+            assertThat(Arrays.stream(ms).max().orElseThrow()).as("ms for the weekly workbook").isLessThan(5000);
+        } finally {
+            out.forEach(System.out::println);
+            jdbc.sql("delete from confirm_recipient c using confirm_round r where c.round_id = r.id and r.project_id = ?").param(p).update();
+            jdbc.sql("delete from confirm_round where project_id = ?").param(p).update();
+            seed.delete();
+        }
+    }
+
+    /** 20 timed GETs after 3 warm-ups; p95 under {@code boundMs}. */
+    private String time(TestSession s, String name, String path, long boundMs) {
+        for (int i = 0; i < 3; i++) assertThat(s.get(path).status()).as(path).isEqualTo(200);
+        double before = load();
+        long[] ms = new long[RUNS];
+        int bytes = 0;
+        for (int i = 0; i < RUNS; i++) {
+            long start = System.nanoTime();
+            TestResponse r = s.get(path);
+            ms[i] = (System.nanoTime() - start) / 1_000_000;
+            assertThat(r.status()).isEqualTo(200);
+            bytes = r.body().length;
+        }
+        Arrays.sort(ms);
+        long p95 = ms[(int) Math.ceil(RUNS * 0.95) - 1];
+        assertThat(p95).as("p95 ms of " + name).isLessThan(boundMs);
+        return "STATUS_TIMING %-44s p50=%d p95=%d max=%d ms, %d bytes, load %.2f to %.2f".formatted(name, ms[RUNS / 2], p95, ms[RUNS - 1], bytes,
+                before, load());
+    }
+
+    private static OffsetDateTime utc(Instant t) {
+        return t.atOffset(ZoneOffset.UTC);
+    }
+
+    private static double load() {
+        return ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage();
+    }
+
+    /**
+     * Times spread evenly over the 26 weeks before {@code now} by a hash of the row's key. Requirements get statuses and
+     * the rows that put them there; flags open and close on 산출물.
+     */
+    private void history(long p, long actor, Instant now) {
+        String at = "?::timestamptz - make_interval(secs => abs(hashtext(%s)) %% " + SPAN_SECONDS + ")";
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op)
+                select i.id, gen_random_uuid(), ?, %s, 'CREATE' from item i where i.project_id = ?""".formatted(at.formatted("i.id::text")))
+                .param(actor).param(utc(now)).param(p).update();
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, new_value)
+                select e.item_id, gen_random_uuid(), ?, %s, 'UPDATE', 'link.' || l.link_type, jsonb_build_object('id', e.other, 'code', o.code)
+                from link l cross join lateral (values (l.from_id, l.to_id), (l.to_id, l.from_id)) e(item_id, other) join item o on o.id = e.other
+                where l.project_id = ?""".formatted(at.formatted("l.id::text")))
+                .param(actor).param(utc(now)).param(p).update();
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value)
+                select i.id, gen_random_uuid(), ?, %s, 'UPDATE', 'name', to_jsonb(i.name), to_jsonb(i.name || ' ' || g)
+                from item i cross join generate_series(1, 10) g where i.project_id = ?""".formatted(at.formatted("i.id::text || g::text")))
+                .param(actor).param(utc(now)).param(p).update();
+
+        // 현업: 작성중 10%, 제출 20%, 분석중 40%, 반영완료 20%, 반려 10%. BA: 작성중 20%, 확인요청 30%, 확인완료 40%, 보완요청 10%.
+        jdbc.sql("""
+                update item set status = case
+                  when item_type = 'BIZ_REQ' then (array['작성중','제출','분석중','분석중','분석중','분석중','반영완료','반영완료','반려','제출'])[1 + id % 10]
+                  else (array['작성중','작성중','확인요청','확인요청','확인요청','확인완료','확인완료','확인완료','확인완료','보완요청'])[1 + id % 10] end
+                where project_id = ? and item_type in ('BIZ_REQ', 'BA_REQ')""").param(p).update();
+        status(p, actor, now, "BIZ_REQ", "status <> '작성중'", "제출", 1);
+        status(p, actor, now, "BIZ_REQ", "status = '반려'", "반려", 2);
+        status(p, actor, now, "BA_REQ", "status <> '작성중'", "확인요청", 1);
+        status(p, actor, now, "BA_REQ", "status = '확인완료'", "확인완료", 2);
+        status(p, actor, now, "BA_REQ", "status = '보완요청'", "보완요청", 2);
+        jdbc.sql("""
+                insert into confirm_round (project_id, item_id, seq, requested_by, requested_at, reason)
+                select i.project_id, i.id, 1, ?, %s, 'REQUEST' from item i where i.project_id = ? and i.item_type = 'BA_REQ' and i.status = '확인요청'"""
+                .formatted(at.formatted("i.id::text")))
+                .param(actor).param(utc(now)).param(p).update();
+        jdbc.sql("""
+                insert into confirm_recipient (round_id, user_id) select r.id, ? from confirm_round r where r.project_id = ?""")
+                .param(actor).param(p).update();
+
+        List<Long> sources = jdbc.sql("select id from item where project_id = ? and item_type = 'TABLE' and parent_id is null order by id limit 30")
+                .param(p).query(Long.class).list();
+        jdbc.sql("""
+                with picked as (
+                  select i.id, (?::bigint[])[1 + i.id %% 30] as source from item i
+                  where i.project_id = ? and i.item_type = 'PROGRAM' and i.parent_id is null order by abs(hashtext(i.id::text)), i.id limit 3000)
+                insert into impact_raise (project_id, item_id, source_id, actor_id, at)
+                select ?, id, source, ?, %s from picked""".formatted(at.formatted("id::text")))
+                .param(sources.toArray(Long[]::new)).param(p).param(p).param(actor).param(utc(now)).update();
+        jdbc.sql("""
+                insert into impact_flag (item_id, source_id, project_id, item_type, actor_id, at)
+                select r.item_id, r.source_id, r.project_id, 'PROGRAM', r.actor_id, r.at from impact_raise r
+                where r.project_id = ? and r.item_id % 3 <> 0""").param(p).update();
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value)
+                select r.item_id, gen_random_uuid(), ?, r.at + interval '2 days', 'EVENT', 'impact', jsonb_build_object('sources', jsonb_build_array(s.code))
+                from impact_raise r join item s on s.id = r.source_id where r.project_id = ? and r.item_id % 3 = 0""")
+                .param(actor).param(p).update();
+    }
+
+    /** One status row to {@code label} for each item of the type matching {@code which}, {@code step} days into its life. */
+    private void status(long p, long actor, Instant now, String type, String which, String label, int step) {
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, new_value, cause)
+                select i.id, gen_random_uuid(), ?, ?::timestamptz - make_interval(secs => abs(hashtext(i.id::text)) %% ?) + make_interval(days => ?),
+                  'UPDATE', 'status', to_jsonb(?::text), 'SEED'
+                from item i where i.project_id = ? and i.item_type = ? and %s""".formatted(which))
+                .param(actor).param(utc(now)).param(SPAN_SECONDS - 3 * 86_400).param(step).param(label).param(p).param(type).update();
+    }
+
+    private String sizes(long p) {
+        return jdbc.sql("""
+                select (select count(*) from item_history h join item i on i.id = h.item_id where i.project_id = ?) || ' history rows, '
+                  || (select count(*) from impact_raise where project_id = ?) || ' raises, '
+                  || (select count(*) from impact_flag where project_id = ?) || ' open flags'""")
+                .param(p).param(p).param(p).query(String.class).single();
+    }
+
+    private List<String> explain(long p, Instant now) {
+        SeoulWeek w = SeoulWeek.of(now).minus(1);
+        return jdbc.sql("explain (analyze, buffers off, costs off, timing off, summary on) select h.id from item_history h join item i on i.id = h.item_id "
+                + "where h.changed_at >= ? and h.changed_at < ? and " + StatusRepository.Rows.ALL.where + " and i.project_id = ?")
+                .param(utc(w.from())).param(utc(w.to())).param(p)
+                .query(String.class).list();
+    }
+}
