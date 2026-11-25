@@ -5,7 +5,7 @@ import { HELP, helpLink } from './sections'
 describe('help sections', () => {
   it('cover every screen, each with an anchor of its own', () => {
     expect(HELP.map((s) => s.title)).toEqual([
-      '내 할 일', '목록', '상세', '연결 보기', '요구사항추적표', '개발 명세', '기준선', '엑셀 가져오기·내보내기', '알림', '의견 보내기',
+      '내 할 일', '요구사항 쓰기', '목록', '상세', '연결 보기', '요구사항추적표', '개발 명세', '기준선', '엑셀 가져오기·내보내기', '알림', '의견 보내기',
     ])
     expect(new Set(HELP.map((s) => s.id)).size).toBe(HELP.length)
   })
@@ -27,8 +27,15 @@ describe('help sections', () => {
     for (const a of named) expect(Object.keys(keymap), a).toContain(a)
   })
 
+  it('요구사항 쓰기 says how to write on its page, and keeps the list as the other way', () => {
+    const write = HELP.find((s) => s.id === 'write')!.items.map((i) => i.text).join(' ')
+    for (const w of ['비슷한 요구사항', '제출', '작성 계속', '행 추가']) expect(write).toContain(w)
+  })
+
   it('the ? of each page opens the section of that page', () => {
     expect(helpLink('/')).toBe('/help#home')
+    expect(helpLink('/write')).toBe('/help#write')
+    expect(helpLink('/write/12')).toBe('/help#write')
     expect(helpLink('/lists/SCREEN')).toBe('/help#list')
     expect(helpLink('/items/5')).toBe('/help#detail')
     expect(helpLink('/items/5/trace')).toBe('/help#trace')

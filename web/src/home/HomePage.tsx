@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { ItemLabel } from '../api/types'
 import { useBiz } from '../biz/BizContext'
+import { WriteButton } from '../compose/WriteButton'
 import { listLink } from '../grid/listLink'
 import { useHashTarget } from '../hashTarget'
 import { RecheckGroups } from '../inbox/RecheckGroups'
@@ -27,13 +28,15 @@ interface SectionSpec {
   groupLink?: (g: HomeGroup) => string
   by?: string
   status?: true
+  /** Its rows are drafts: each has 작성 계속, to the composer. */
+  resume?: true
 }
 
 const SECTIONS: Record<SectionKey, SectionSpec> = {
   FEEDBACK: { title: '새 의견', empty: '새 의견 없음' },
   CONFIRM: { title: '확인 대기', empty: '확인 대기 없음', more: '/?inbox=confirm', by: '요청' },
   REJECTED: { title: '반려된 내 요구사항', empty: '반려된 요구사항 없음', more: listLink('BIZ_REQ', { mine: true, status: '반려' }), by: '반려' },
-  MY_REQS: { title: '내 요구사항 진행', empty: '작성한 요구사항 없음', groupLink: (g) => listLink(g.type, { mine: true, status: g.status }) },
+  MY_REQS: { title: '내 요구사항 진행', empty: '작성한 요구사항 없음', groupLink: (g) => listLink(g.type, { mine: true, status: g.status }), resume: true },
   TO_ANALYZE: { title: '분석 대기', empty: '분석 대기 없음', more: listLink('BIZ_REQ', { status: '제출' }), by: '제출' },
   REVISION: { title: '보완요청 받음', empty: '보완요청 없음', more: listLink('BA_REQ', { mine: true, status: '보완요청' }), by: '보완요청' },
   MY_REQUESTS: { title: '내 확인요청', empty: '진행 중인 확인요청 없음', more: listLink('BA_REQ', { mine: true, status: '확인요청' }) },
@@ -47,14 +50,14 @@ const SECTIONS: Record<SectionKey, SectionSpec> = {
 /** `/`: 내 할 일 of the signed-in user in the current project. */
 export function HomePage() {
   const { project } = useBiz()
-  return <HomeView projectId={project?.id} socket={useSync()} />
+  return <HomeView projectId={project?.id} socket={useSync()} write={<WriteButton />} />
 }
 
 /**
  * The sections of the user's role, read again after bell pushes of the project (something changed for the user) and
  * when the tab comes back into view, at most once per 2 s (reloadGate).
  */
-export function HomeView({ projectId, socket }: { projectId: number | undefined; socket: InboxSocket | null }) {
+export function HomeView({ projectId, socket, write }: { projectId: number | undefined; socket: InboxSocket | null; write?: ReactNode }) {
   const navigate = useNavigate()
   const [home, setHome] = useState<Home | null>(null)
   const [meta, setMeta] = useState<Meta | null>(null)
@@ -96,6 +99,7 @@ export function HomeView({ projectId, socket }: { projectId: number | undefined;
     <div className="home">
       <div className="homehead">
         <h2>내 할 일</h2>
+        {write}
         <div className="grow" />
         <OsNotifyToggle />
       </div>
@@ -165,6 +169,7 @@ function RowLine({ r, spec }: { r: HomeRow; spec: SectionSpec }) {
       <Link to={`/items/${r.item.id}`} className="hrow"><span className="tcode">{r.item.code}</span> {r.item.name}</Link>
       {r.mark === 'NEW' && <span className="pill hnew">새로 지정</span>}
       {r.mark === 'PINNED' && <span className="pill">고정</span>}
+      {spec.resume && <Link className="btn ghost sm" to={`/write/${r.item.id}`}>작성 계속</Link>}
       {meta && <span className="nmeta">{meta}</span>}
       {r.note && <span className="hnote">{r.note}</span>}
     </li>

@@ -5,6 +5,7 @@ import { filesOf } from '../attachments/files'
 import { BaselineCompare } from '../baseline/BaselineCompare'
 import { useBaselines } from '../baseline/useBaselines'
 import { useAuth } from '../auth/AuthContext'
+import { canResume } from '../compose/draft'
 import { FlowStrip } from '../flow/FlowStrip'
 import { openOnRow } from '../grid/commentMarks'
 import { originLabel } from '../grid/columns'
@@ -147,6 +148,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
         </div>
         <button type="button" className="btn ghost sm pinbtn" aria-pressed={pinned === true} disabled={pinned === null} onClick={togglePin}
           title="고정한 항목은 내 할 일과 빈 검색창 맨 위에 보입니다">고정</button>
+        {item && canResume(user, item) && <Link className="btn ghost sm" to={`/write/${itemId}`} title="요구사항 쓰기에서 이어서 씁니다">작성 계속</Link>}
         <Link className="btn ghost sm" to={`/items/${itemId}/spec`} title="개발 명세">명세</Link>
         {mode === 'drawer' && (
           <button type="button" className="btn ghost sm" title="새 창에서 열기" onClick={() => platform.openWindow(`/items/${itemId}`)}>새 창</button>

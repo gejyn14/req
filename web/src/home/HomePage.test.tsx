@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
@@ -25,7 +26,10 @@ const BUSINESS: Home = {
   sections: [
     section('CONFIRM', { count: 12, rows: [row(label(7, 'BA_REQ', 'REQ-B-7', '증거금 계산'), { by: KIM, at: AT })] }),
     section('REJECTED'),
-    section('MY_REQS', { count: 3, groups: [{ type: 'BIZ_REQ', status: '작성중', count: 2 }, { type: 'BIZ_REQ', status: '반려', count: 1 }] }),
+    section('MY_REQS', {
+      count: 3, groups: [{ type: 'BIZ_REQ', status: '작성중', count: 2 }, { type: 'BIZ_REQ', status: '반려', count: 1 }],
+      rows: [row(label(40, 'BIZ_REQ', 'REQ-H-40', '한도 알림'), { status: '작성중', at: AT })],
+    }),
     section('RECHECK'),
     section('RECENT', { rows: [row(label(9, 'SCREEN', 'SCR-9', '주문'), { mark: 'PINNED', status: '작성중' }), row(label(10, 'SCREEN', 'SCR-10', '체결'))] }),
   ],
@@ -88,12 +92,12 @@ function Where() {
   return <p data-testid="at">{l.pathname + l.search}</p>
 }
 
-function mount(home: Home, at = '/') {
+function mount(home: Home, at = '/', write?: ReactNode) {
   const get = vi.spyOn(homeApi, 'home').mockResolvedValue(home)
   const socket = new FakeSocket()
   render(
     <MemoryRouter initialEntries={[at]}>
-      <HomeView projectId={P} socket={socket} />
+      <HomeView projectId={P} socket={socket} write={write} />
       <Routes><Route path="*" element={<Where />} /></Routes>
     </MemoryRouter>,
   )
@@ -131,10 +135,19 @@ describe('HomeView', () => {
     const mine = region('내 요구사항 진행')
     expect(within(mine).getByRole('link', { name: '작성중 2' }).getAttribute('href')).toBe('/lists/BIZ_REQ?mine=1&status=%EC%9E%91%EC%84%B1%EC%A4%91')
     expect(within(mine).getByRole('link', { name: '반려 1' })).toBeTruthy()
+    expect(within(mine).getByRole('link', { name: '작성 계속' }).getAttribute('href')).toBe('/write/40')
+    expect(within(mine).getByRole('link', { name: /REQ-H-40/ }).getAttribute('href')).toBe('/items/40')
 
     const recent = within(region('최근 본 항목')).getAllByRole('listitem')
     expect(recent.map((r) => r.textContent)).toEqual([expect.stringContaining('SCR-9'), expect.stringContaining('SCR-10')])
     expect(within(recent[0]).getByText('고정')).toBeTruthy()
+  })
+
+  it('the head carries the 요구사항 쓰기 it is given, before the rest', async () => {
+    mount(BUSINESS, '/', <a href="/write">요구사항 쓰기</a>)
+    await screen.findByRole('region', { name: '확인 대기' })
+    const head = screen.getByRole('heading', { level: 2, name: '내 할 일' }).parentElement!
+    expect(within(head).getByRole('link', { name: '요구사항 쓰기' })).toBeTruthy()
   })
 
   it('a BA reads 분석 대기, 보완요청 with its reason, 내 확인요청 with who still waits, and 문서화 미완료 by type', async () => {

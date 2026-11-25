@@ -21,20 +21,20 @@ const ITEM: ItemDto = {
 const ME: SessionUser = { id: 8, login: 'ba1', displayName: '김민준', role: 'BA', roleLabel: 'BA', bizIds: [3], mustChangePassword: false }
 
 /** What DetailPanel reads of its store: one loaded item, no links, no counts. */
-function fakeStore(flags = 0): ListStore {
+function fakeStore(flags = 0, item = ITEM): ListStore {
   const snap = {
-    byId: new Map([[5, ITEM]]), links: [], templateVersion: 1, loaded: true, error: null, pending: new Map(), rejected: new Map(),
+    byId: new Map([[5, item]]), links: [], templateVersion: 1, loaded: true, error: null, pending: new Map(), rejected: new Map(),
     commentCounts: new Map(), attachmentCounts: new Map(), impactCounts: new Map(flags > 0 ? [[5, flags]] : []),
   } as unknown as ListSnapshot
   return {
-    type: 'SCREEN', subscribe: () => () => {}, getSnapshot: () => snap, applyBatch: () => 'op',
+    type: item.type, subscribe: () => () => {}, getSnapshot: () => snap, applyBatch: () => 'op',
     watchComments: () => () => {}, watchAttachments: () => () => {}, watchFlow: () => () => {},
   } as unknown as ListStore
 }
 
-function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer', flags = 0, pinned = false) {
+function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer', flags = 0, pinned = false, item = ITEM, me = ME) {
   vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
-    if (path === '/api/auth/me') return structuredClone(ME)
+    if (path === '/api/auth/me') return structuredClone(me)
     if (path === '/api/items/5/flow') {
       return {
         itemId: 5, status: '작성중', actions: [], round: null,
@@ -52,7 +52,7 @@ function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer', flags = 0, pi
     <MemoryRouter>
       <AuthProvider>
         <BizProvider>
-          <DetailPanel store={fakeStore(flags)} itemId={5} meta={TEST_META} projectId={1} mode={mode} tab={tab} onTab={() => {}} onOpen={() => {}}
+          <DetailPanel store={fakeStore(flags, item)} itemId={5} meta={TEST_META} projectId={1} mode={mode} tab={tab} onTab={() => {}} onOpen={() => {}}
             onClose={() => {}} />
           <Where />
         </BizProvider>
@@ -100,6 +100,22 @@ describe('DetailPanel', () => {
     setup('info', 'page')
     fireEvent.click(within(screen.getByLabelText('항목 상세')).getByRole('link', { name: '명세' }))
     expect(screen.getByTestId('where').textContent).toBe('/items/5/spec')
+  })
+
+  it('작성 계속 in the header reopens the 현업\'s own 작성중 requirement in 요구사항 쓰기; never another\'s, nor one past 작성중', async () => {
+    const draft = { ...ITEM, type: 'BIZ_REQ', code: 'REQ-H-5', createdBy: 8 }
+    const biz = { ...ME, role: 'BUSINESS' as const, bizIds: [] }
+    setup('info', 'drawer', 0, false, draft, biz)
+    const head = () => within(screen.getByLabelText('항목 상세'))
+    const link = await head().findByRole('link', { name: '작성 계속' })
+    expect(link.getAttribute('href')).toBe('/write/5')
+    for (const [item, user] of [[{ ...draft, status: '제출' }, biz], [{ ...draft, createdBy: 1 }, ME], [{ ...draft, createdBy: 1 }, biz]] as const) {
+      cleanup()
+      setup('info', 'drawer', 0, false, item, user)
+      await head().findByRole('link', { name: '명세' })
+      await new Promise((r) => setTimeout(r, 0))
+      expect(head().queryByRole('link', { name: '작성 계속' }), `${item.status} ${user.role} ${item.createdBy}`).toBeNull()
+    }
   })
 
   it('the drawer marks its item seen after it stayed open 1.5 s, the page at once; 고정 beside 명세 pins and unpins it', async () => {

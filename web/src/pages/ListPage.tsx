@@ -4,6 +4,7 @@ import { api } from '../api/http'
 import type { ItemLabel, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
+import { WriteButton } from '../compose/WriteButton'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
 import { makeCellContext, refIds, withAttachments, withComments, withImpact } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
@@ -314,6 +315,7 @@ export function ListPage() {
           댓글
         </button>
         {snap.loaded && store && !trash && canAddRow && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}>행 추가</button>}
+        {snap.loaded && !trash && typeMeta.code === 'BIZ_REQ' && <WriteButton />}
         {snap.loaded && split && shown && projectId !== undefined && !trash && (
           <button type="button" className="btn" disabled={exporting !== null} title="지금 보이는 행과 열을 엑셀 파일로" onClick={() => void exportList({
             projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items, columns: shown.columns,
