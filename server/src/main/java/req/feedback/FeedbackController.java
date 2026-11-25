@@ -1,0 +1,58 @@
+package req.feedback;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import java.time.Clock;
+import java.util.List;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import req.auth.UserPrincipal;
+import req.common.ApiException;
+import req.feedback.FeedbackView.Status;
+
+/** 의견 보내기: anyone signed in sends; ADMIN lists them and marks them done (/api/admin needs ADMIN). */
+@RestController
+public class FeedbackController {
+
+    /**
+     * {@code page} is the path and query the user was on. The admin list opens it as a link inside the app, so it has to
+     * be such a path: one slash, never a scheme or another host.
+     */
+    public record Send(Long projectId,
+            @Size(max = 2_000, message = "화면 주소가 너무 깁니다.")
+            @Pattern(regexp = "/(?![/\\\\]).*", message = "화면 주소가 올바르지 않습니다.") String page,
+            @Size(max = 100, message = "빌드 표시가 너무 깁니다.") String buildId,
+            @NotBlank(message = "내용을 입력하세요.") @Size(max = 4_000, message = "의견은 4,000자까지 쓸 수 있습니다.") String body) {}
+
+    private final FeedbackRepository repo;
+    private final Clock clock;
+
+    FeedbackController(FeedbackRepository repo, Clock clock) {
+        this.repo = repo;
+        this.clock = clock;
+    }
+
+    @PostMapping("/api/feedback")
+    Map<String, Object> send(UserPrincipal me, @Valid @RequestBody Send s) {
+        return Map.of("id", repo.insert(me.id(), s.projectId(), s.page(), s.buildId(), s.body(), clock.instant()));
+    }
+
+    @GetMapping("/api/admin/feedback")
+    List<FeedbackView> list(@RequestParam(required = false) Status status) {
+        return repo.list(status);
+    }
+
+    @PostMapping("/api/admin/feedback/{id}/done")
+    FeedbackView done(UserPrincipal me, @PathVariable long id) {
+        repo.markDone(id, me.id(), clock.instant());
+        return repo.find(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "의견을 찾을 수 없습니다."));
+    }
+}
