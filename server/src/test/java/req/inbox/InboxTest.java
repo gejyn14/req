@@ -156,6 +156,29 @@ class InboxTest extends IntegrationTest {
     }
 
     @Test
+    void aPushAfterANoteIsWrittenCarriesTheNewestNote_aPushAfterReadingCarriesNone() {
+        UserPrincipal u = person(Role.DEV);
+        TestSession s = session(u);
+        try (TestWs ws = s.ws()) {
+            ws.send(Map.of("t", "hello", "build", "dev"));
+            ws.poll("hello", WAIT);
+            mentions(u, 2, clock.instant());
+            JsonNode push = ws.poll("inbox", WAIT);
+            assertThat(push.path("unread").asInt()).isEqualTo(2);
+            JsonNode note = push.path("note");
+            assertThat(note.path("summary").asString()).isEqualTo(admin.displayName() + "님이 언급했습니다");
+            assertThat(note.path("item").path("id").asLong()).isEqualTo(screen);
+            assertThat(note.path("opens").asString()).isEqualTo("comments");
+            assertThat(note.path("id").asLong()).isEqualTo(s.get("/api/projects/" + p + "/notifications").json().path("items").get(0).path("id").asLong());
+
+            assertThat(s.post("/api/projects/" + p + "/notifications/read-all", Map.of()).status()).isEqualTo(204);
+            JsonNode read = ws.poll("inbox", WAIT);
+            assertThat(read.path("unread").asInt()).isZero();
+            assertThat(read.has("note")).isFalse();
+        }
+    }
+
+    @Test
     void thePurgeDeletesOnlyNotificationsReadMoreThanNinetyDaysAgo() {
         UserPrincipal u = person(Role.DEV);
         mentions(u, 3, clock.instant().minus(Duration.ofDays(200)));

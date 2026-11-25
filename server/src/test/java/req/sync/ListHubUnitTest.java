@@ -190,7 +190,7 @@ class ListHubUnitTest {
         hub.open(someoneElse, 8, "http-3", hub::remove);
         hub.open(closed, 7, "http-4", hub::remove).closed();
 
-        hub.onInbox(new InboxChangedEvent(1, Map.of(7L, 3, 9L, 1)));
+        hub.onInbox(new InboxChangedEvent(1, Map.of(7L, 3, 9L, 1), Map.of()));
         for (FakeSession s : List.of(first, second)) {
             JsonNode m = json(s.sent.poll(1, TimeUnit.SECONDS));
             assertThat(m.path("t").asString()).isEqualTo("inbox");

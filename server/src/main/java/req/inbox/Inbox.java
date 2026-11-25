@@ -54,7 +54,7 @@ public class Inbox {
     /**
      * In the caller's transaction (IllegalStateException without one). Drops notes to their own actor and to deactivated
      * users; writes the rest in (user, item, kind) order, so two writers lock the rows they share in one order; after the
-     * commit tells each touched user's sockets the unread count then.
+     * commit tells each touched user's sockets the unread count then, and their newest unread note.
      */
     public void write(Collection<Note> notes) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("write needs the caller's transaction");
@@ -64,7 +64,7 @@ public class Inbox {
         List<Note> rows = merged(addressed.stream().filter(n -> active.contains(n.userId())).toList());
         Map<Long, Set<Long>> touched = new HashMap<>();
         for (InboxRepository.Touched t : repo.upsert(rows)) touched.computeIfAbsent(t.projectId(), k -> new TreeSet<>()).add(t.userId());
-        publishUnreadAfterCommit(touched);
+        publishAfterCommit(touched, true);
     }
 
     /**
@@ -115,13 +115,13 @@ public class Inbox {
     public void read(UserPrincipal u, long notificationId) {
         tx.executeWithoutResult(s -> {
             long projectId = repo.projectOf(u.id(), notificationId).orElseThrow(Inbox::notFound);
-            if (repo.read(u.id(), notificationId, clock.instant()) > 0) publishUnreadAfterCommit(Map.of(projectId, Set.of(u.id())));
+            if (repo.read(u.id(), notificationId, clock.instant()) > 0) publishAfterCommit(Map.of(projectId, Set.of(u.id())), false);
         });
     }
 
     public void readAll(UserPrincipal u, long projectId) {
         tx.executeWithoutResult(s -> {
-            if (repo.readAll(u.id(), projectId, clock.instant()) > 0) publishUnreadAfterCommit(Map.of(projectId, Set.of(u.id())));
+            if (repo.readAll(u.id(), projectId, clock.instant()) > 0) publishAfterCommit(Map.of(projectId, Set.of(u.id())), false);
         });
     }
 
@@ -131,7 +131,7 @@ public class Inbox {
      */
     public void recountImpact(long userId, long projectId, Map<Long, Integer> openBySource) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("recountImpact needs the caller's transaction");
-        if (repo.recountImpact(userId, projectId, openBySource, clock.instant()) > 0) publishUnreadAfterCommit(Map.of(projectId, Set.of(userId)));
+        if (repo.recountImpact(userId, projectId, openBySource, clock.instant()) > 0) publishAfterCommit(Map.of(projectId, Set.of(userId)), false);
     }
 
     /** Read notifications older than {@link #KEEP_READ}; the count deleted. */
@@ -143,17 +143,19 @@ public class Inbox {
     }
 
     /**
-     * The count is read after the commit, not inside the transaction, so it includes what another lane committed for the
-     * same user meanwhile.
+     * The count, and with {@code newest} each user's newest unread note, are read after the commit, not inside the
+     * transaction, so they include what another lane committed for the same user meanwhile.
      */
-    private void publishUnreadAfterCommit(Map<Long, Set<Long>> usersByProject) {
+    private void publishAfterCommit(Map<Long, Set<Long>> usersByProject, boolean newest) {
         if (usersByProject.isEmpty()) return;
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
                 usersByProject.forEach((projectId, users) -> {
                     try {
-                        events.publishEvent(new InboxChangedEvent(projectId, repo.unread(projectId, users)));
+                        Map<Long, NotificationView> notes = new HashMap<>();
+                        if (newest) repo.newestUnread(projectId, users).forEach((user, row) -> notes.put(user, NotificationView.of(row)));
+                        events.publishEvent(new InboxChangedEvent(projectId, repo.unread(projectId, users), notes));
                     } catch (RuntimeException e) {
                         log.error("Could not tell {} users of project {} their unread notifications", users.size(), projectId, e);
                     }

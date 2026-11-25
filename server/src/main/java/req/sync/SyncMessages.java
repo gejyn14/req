@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
+import req.inbox.NotificationView;
 import req.item.Batch;
 import req.item.BatchResult;
 import req.item.ItemDto;
@@ -180,11 +181,12 @@ public class SyncMessages {
         return message(m);
     }
 
-    /** One user's unread notifications in the project now; sent to every socket of that user. */
-    public TextMessage inbox(long projectId, int unread) {
+    /** One user's unread notifications in the project now, and their newest note when one was just written (else null). */
+    public TextMessage inbox(long projectId, int unread, NotificationView note) {
         var m = typed("inbox");
         m.put("project", projectId);
         m.put("unread", unread);
+        if (note != null) m.put("note", note);
         return message(m);
     }
 

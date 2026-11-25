@@ -234,14 +234,14 @@ public class ListHub {
         }
     }
 
-    /** Each user's unread count goes to every socket of that user, and to no one else. */
+    /** Each user's unread count, with their newest note when one was written, goes to every socket of that user, and to no one else. */
     @EventListener
     public void onInbox(InboxChangedEvent e) {
         try {
             e.unreadByUser().forEach((user, unread) -> {
                 Set<Outbound> s = byUser.get(user);
                 if (s == null) return;
-                TextMessage m = messages.inbox(e.projectId(), unread);
+                TextMessage m = messages.inbox(e.projectId(), unread, e.newestByUser().get(user));
                 for (Outbound o : s) o.send(m);
             });
         } catch (RuntimeException ex) {

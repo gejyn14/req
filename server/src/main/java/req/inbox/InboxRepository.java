@@ -104,6 +104,23 @@ class InboxRepository {
         return out;
     }
 
+    /** Each user's newest unread row of the project, by user; a user with none is left out. */
+    Map<Long, Row> newestUnread(long projectId, Collection<Long> userIds) {
+        Map<Long, Row> out = new HashMap<>();
+        if (userIds.isEmpty()) return out;
+        jdbc.sql("""
+                select x.user_id as for_user, %s
+                from unnest(?::bigint[]) x(user_id)
+                  cross join lateral (select * from notification n where n.user_id = x.user_id and n.project_id = ? and n.read_at is null
+                    order by n.updated_at desc, n.id desc limit 1) n
+                  join item i on i.id = n.item_id join app_user u on u.id = n.actor_id""".formatted(ROW_COLS))
+                .param(userIds.toArray(Long[]::new)).param(projectId)
+                .query(rs -> {
+                    out.put(rs.getLong("for_user"), row(rs, 0));
+                });
+        return out;
+    }
+
     /** Newest first by (updated_at, id); {@code before} null for the first page; at most {@code limit} rows. */
     List<Row> page(long userId, long projectId, Cursor before, int limit) {
         String after = before == null ? "" : " and (n.updated_at, n.id) < (?, ?)";
