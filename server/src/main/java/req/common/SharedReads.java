@@ -1,4 +1,4 @@
-package req.item;
+package req.common;
 
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -11,7 +11,7 @@ import java.util.function.Supplier;
  * next read, which starts after it came and which every caller coming before that start shares: what a caller gets is
  * never older than a read of its own would be, and a crowd of callers costs two reads, not one each.
  */
-final class SharedReads<K, V> {
+public final class SharedReads<K, V> {
 
     private final class Slot {
         /** The read in progress. */
@@ -23,7 +23,7 @@ final class SharedReads<K, V> {
     private final Map<K, Slot> slots = new ConcurrentHashMap<>();
 
     /** The value of a {@code read} that started after this call; a read's exception goes to every caller sharing it. */
-    V get(K key, Supplier<V> read) {
+    public V get(K key, Supplier<V> read) {
         Slot s = slots.computeIfAbsent(key, k -> new Slot());
         CompletableFuture<V> mine;
         CompletableFuture<V> before = null;

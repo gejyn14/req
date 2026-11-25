@@ -1,4 +1,4 @@
-package req.item;
+package req.common;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

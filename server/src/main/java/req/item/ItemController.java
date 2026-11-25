@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,6 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 import req.attachment.AttachmentService;
 import req.auth.UserPrincipal;
 import req.comment.CommentService;
+import req.common.GzipJson;
+import req.common.SharedReads;
 import req.link.LinkService;
 import req.meta.ItemType;
 import req.template.TemplateService;
@@ -37,7 +38,7 @@ public class ItemController {
     private final CommentService comments;
     private final AttachmentService attachments;
     private final JsonMapper json;
-    private final SharedReads<ListKey, ListBody> loads = new SharedReads<>();
+    private final SharedReads<ListKey, GzipJson> loads = new SharedReads<>();
 
     private record ListKey(long project, ItemType type, Long parent) {}
 
@@ -60,32 +61,9 @@ public class ItemController {
             return ResponseEntity.ok(new ListPayload(templates.resolve(p, type, null).version(), items.listDeleted(p, type, parent), List.of(),
                     Map.of(), Map.of()));
         }
-        ListBody body = loads.get(new ListKey(p, type, parent), () -> ListBody.of(json, new ListPayload(templates.resolve(p, type, null).version(),
-                items.list(p, type, parent), links.forList(p, type), comments.openCounts(p, type, parent), attachments.counts(p, type, parent))));
-        var ok = ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).header(HttpHeaders.VARY, HttpHeaders.ACCEPT_ENCODING);
-        return takesGzip(encodings) ? ok.header(HttpHeaders.CONTENT_ENCODING, "gzip").body(body.gzip()) : ok.body(body.plain());
-    }
-
-    /** Whether an Accept-Encoding header names gzip with a weight above 0. */
-    static boolean takesGzip(String encodings) {
-        if (encodings == null) return false;
-        for (String part : encodings.split(",")) {
-            String[] p = part.split(";");
-            if (!p[0].strip().equalsIgnoreCase("gzip")) continue;
-            boolean refused = false;
-            for (int i = 1; i < p.length; i++) {
-                String q = p[i].strip();
-                if (q.startsWith("q=")) {
-                    try {
-                        refused = Double.parseDouble(q.substring(2)) <= 0;
-                    } catch (NumberFormatException e) {
-                        refused = true;
-                    }
-                }
-            }
-            if (!refused) return true;
-        }
-        return false;
+        return loads.get(new ListKey(p, type, parent), () -> GzipJson.of(json, new ListPayload(templates.resolve(p, type, null).version(),
+                items.list(p, type, parent), links.forList(p, type), comments.openCounts(p, type, parent), attachments.counts(p, type, parent))))
+                .response(encodings);
     }
 
     /** {@code ids=1,2,3}: code and name of those live items of the project, for ITEM_REF cells and link targets. */
