@@ -15,16 +15,18 @@ export interface ThreadCardProps {
   /** What the thread is on: 행 전체, or the column's label. */
   anchor: string
   meId: number | null
+  /** May 해결 or 다시 열기 the thread. */
+  mayResolve: boolean
   users: ReadonlyMap<number, string>
   /** After any change made here: load the threads again. */
   onChanged: () => void
 }
 
 /**
- * One thread: its comments in order (a deleted one as 삭제된 댓글입니다), 해결 / 다시 열기, a reply composer, and 수정 and 삭제
- * on the reader's own comments. The server decides who may resolve; a refusal shows here.
+ * One thread: its comments in order (a deleted one as 삭제된 댓글입니다), 해결 / 다시 열기 for who may, a reply composer, and
+ * 수정 and 삭제 on the reader's own comments. A refusal shows here.
  */
-export function ThreadCard({ thread, anchor, meId, users, onChanged }: ThreadCardProps) {
+export function ThreadCard({ thread, anchor, meId, mayResolve, users, onChanged }: ThreadCardProps) {
   const [replying, setReplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const resolved = thread.resolvedAt !== null
@@ -45,10 +47,12 @@ export function ThreadCard({ thread, anchor, meId, users, onChanged }: ThreadCar
         <span className="canchor">{anchor}</span>
         {resolved && <span className="tstatus">해결됨</span>}
         <span className="grow" />
-        <button type="button" className="btn ghost sm"
-          onClick={() => void run(() => (resolved ? commentApi.reopen(thread.id) : commentApi.resolve(thread.id)))}>
-          {resolved ? '다시 열기' : '해결'}
-        </button>
+        {mayResolve && (
+          <button type="button" className="btn ghost sm"
+            onClick={() => void run(() => (resolved ? commentApi.reopen(thread.id) : commentApi.resolve(thread.id)))}>
+            {resolved ? '다시 열기' : '해결'}
+          </button>
+        )}
       </header>
       <ol className="ccomments">
         {thread.comments.map((c) => (

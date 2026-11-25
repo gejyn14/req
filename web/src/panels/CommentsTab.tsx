@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from '../api/http'
-import type { ItemDto } from '../api/types'
+import type { ItemDto, SessionUser } from '../api/types'
 import { anchorLabel, anchorOptions } from '../comments/anchors'
 import { commentApi } from '../comments/api'
 import { Composer } from '../comments/Composer'
 import { ThreadCard } from '../comments/Thread'
 import type { ThreadView } from '../comments/types'
 import type { ColumnDef } from '../grid/columns'
+import { canEdit } from '../permissions'
 import { useNames } from '../useLookups'
 
 /** A new thread to start: on `field` (null: the row); a new `key` opens and focuses the composer again. */
@@ -22,7 +23,8 @@ export interface CommentsTabProps {
   /** ListStore.watchComments of the item's store: the threads load again on each comments message for the item. */
   watch: (cb: (itemId: number) => void) => () => void
   projectId: number
-  meId: number | null
+  /** The signed-in user (null: not known yet): their own comments, and the threads they may resolve. */
+  me: SessionUser | null
   /** keymap.comment on a cell or row: the composer for a thread there, focused. */
   compose?: CommentCompose
 }
@@ -31,7 +33,7 @@ export interface CommentsTabProps {
  * 댓글: the item's threads (open first, then 해결됨), each with replies; 댓글 쓰기 starts one on the row or on a cell. It
  * loads on its own, again after each change made here and on each comments message for the item (anyone's change).
  */
-export function CommentsTab({ item, columns, watch, projectId, meId, compose }: CommentsTabProps) {
+export function CommentsTab({ item, columns, watch, projectId, me, compose }: CommentsTabProps) {
   const { users } = useNames(projectId)
   const [threads, setThreads] = useState<ThreadView[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -62,8 +64,11 @@ export function CommentsTab({ item, columns, watch, projectId, meId, compose }: 
 
   const open = threads?.filter((t) => t.resolvedAt === null) ?? []
   const resolved = threads?.filter((t) => t.resolvedAt !== null) ?? []
+  // CommentService.setResolved: the thread's starter, or one who may edit the item.
+  const editsItem = me !== null && canEdit(me, item.type, item.bizId, item.createdBy)
   const card = (t: ThreadView) => (
-    <ThreadCard key={t.id} thread={t} anchor={anchorLabel(t.field, columns)} meId={meId} users={users} onChanged={reload} />
+    <ThreadCard key={t.id} thread={t} anchor={anchorLabel(t.field, columns)} meId={me?.id ?? null} mayResolve={editsItem || t.createdBy === me?.id}
+      users={users} onChanged={reload} />
   )
 
   return (

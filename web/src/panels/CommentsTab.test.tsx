@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
-import type { ItemDto } from '../api/types'
+import type { ItemDto, Role, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
 import type { AttachmentView } from '../attachments/types'
 import type { CommentView, ThreadView } from '../comments/types'
@@ -22,6 +22,10 @@ const COLS: ColumnDef[] = [
   { key: 'fields.content', label: '화면 내용', kind: 'field', fieldType: 'LONG_TEXT', readOnly: false, required: false, width: 100 },
   { key: 'link:USES:out', label: '사용', kind: 'link', readOnly: true, required: false, width: 100 },
 ]
+const user = (id: number, role: Role, bizIds = [3]): SessionUser =>
+  ({ id, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds, mustChangePassword: false })
+/** ba1, assigned to the item's 업무. */
+const ME = user(3, 'BA')
 const USERS = [
   { id: 3, login: 'ba1', displayName: '김민준', department: '증거금운영팀', active: true },
   { id: 4, login: 'dev1', displayName: '박개발', department: '증거금개발팀', active: true },
@@ -76,7 +80,7 @@ describe('CommentsTab', () => {
 
   it('shows open threads, then resolved ones; deleted comments as such; mentions with the current name', async () => {
     routeGets({ '/api/items/5/comments': threads, '/api/users': USERS })
-    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} meId={3} />)
+    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={ME} />)
     const open = await screen.findByRole('article', { name: '댓글 스레드 · 화면명' })
     expect(within(open).getByText('삭제된 댓글입니다')).toBeTruthy()
     await waitFor(() => expect(within(open).getByText('@박개발')).toBeTruthy())
@@ -89,10 +93,31 @@ describe('CommentsTab', () => {
     expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['댓글 스레드 · 화면명', '댓글 스레드 · 행 전체'])
   })
 
+  it('해결 and 다시 열기 for the thread\'s starter and for who may edit the item; the others read and reply', async () => {
+    const resolveButtons = async () => {
+      const cards = await screen.findAllByRole('article')
+      return cards.map((a) => within(a).queryByRole('button', { name: /^(해결|다시 열기)$/ })?.textContent ?? null)
+    }
+    // Thread 1 started by 3 (ba1), thread 2 by 4 (dev1).
+    const two = [thread(1, 'name', [comment(11, 1, 3, '확인')]), thread(2, null, [comment(20, 2, 4, '의견')], { createdBy: 4, resolvedAt: '2026-11-24T02:00:00Z' })]
+    routeGets({ '/api/items/5/comments': two, '/api/users': USERS })
+    const viewer = render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={user(20, 'VIEWER')} />)
+    expect(await resolveButtons()).toEqual([null, null])
+    expect(screen.getAllByRole('button', { name: '답글' })).toHaveLength(1) // the open thread
+    viewer.unmount()
+
+    const outsider = render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={user(4, 'DEV', [9])} />)
+    expect(await resolveButtons()).toEqual([null, '다시 열기'])
+    outsider.unmount()
+
+    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={user(4, 'DEV')} />)
+    expect(await resolveButtons()).toEqual(['해결', '다시 열기'])
+  })
+
   it('opened for a cell (Shift+F2): a focused composer anchored to it; it posts, reloads, and Esc closes it', async () => {
     const get = routeGets({ '/api/items/5/comments': [], '/api/users': USERS })
     const post = vi.spyOn(api, 'post').mockResolvedValue(thread(3, 'fields.content', [comment(30, 3, 3, '내용 확인')]))
-    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} meId={3} compose={{ field: 'fields.content', key: 1 }} />)
+    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={ME} compose={{ field: 'fields.content', key: 1 }} />)
     const box = await screen.findByLabelText('새 댓글')
     expect(document.activeElement).toBe(box)
     expect((screen.getByLabelText('댓글 대상') as HTMLSelectElement).value).toBe('fields.content')
@@ -119,7 +144,7 @@ describe('CommentsTab', () => {
     const withFiles = [thread(1, null, [comment(11, 1, 3, '첨부 봐 주세요', { attachments: [att(7, '화면.png', 'image/png'), att(8, '정의서.hwp', 'application/octet-stream')] })])]
     routeGets({ '/api/items/5/comments': withFiles, '/api/users': USERS })
     const download = vi.spyOn(platform, 'download').mockImplementation(() => {})
-    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} meId={3} compose={{ field: null, key: 1 }} />)
+    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={ME} compose={{ field: null, key: 1 }} />)
     const card = await screen.findByRole('article', { name: '댓글 스레드 · 행 전체' })
     const files = within(card).getByRole('list', { name: '댓글 첨부 파일' })
     expect(files.querySelector('img')?.getAttribute('src')).toBe('/api/attachments/7')
@@ -140,7 +165,7 @@ describe('CommentsTab', () => {
   it('loads again on every comments message for the item (a reply leaves the counts as they were), not for others', async () => {
     const get = routeGets({ '/api/items/5/comments': [], '/api/users': USERS })
     const w = watcher()
-    const { unmount } = render(<CommentsTab item={ITEM} columns={COLS} watch={w.watch} projectId={1} meId={3} />)
+    const { unmount } = render(<CommentsTab item={ITEM} columns={COLS} watch={w.watch} projectId={1} me={ME} />)
     const loads = () => get.mock.calls.filter(([p]) => p === '/api/items/5/comments').length
     await waitFor(() => expect(loads()).toBe(1))
     act(() => w.fire(6))

@@ -101,7 +101,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
           me={user ?? null} traceRoot={traceRoot} onOpen={onOpen} />
       case 'comments':
         return <CommentsTab key={item.id} item={item} columns={columns} watch={store.watchComments} projectId={projectId}
-          meId={user?.id ?? null} compose={comment} />
+          me={user ?? null} compose={comment} />
       case 'attachments':
         return <AttachmentsTab key={item.id} ref={attach} item={item} projectId={projectId} watch={store.watchAttachments}
           me={user ?? null} />
