@@ -1561,3 +1561,44 @@ main > .meta {
   color: var(--accent);
   text-decoration: none;
 }
+
+/* 의견 보내기: a native modal. Only an open one gets a display, or the closed one would show inline. */
+dialog.feedbackdialog {
+  inline-size: min(520px, calc(100% - 32px));
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--fg);
+  padding: 20px 24px;
+}
+dialog.feedbackdialog[open],
+dialog.feedbackdialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+dialog.feedbackdialog:modal {
+  overscroll-behavior: contain;
+}
+/* Without these, scrolling over the backdrop scrolls the page behind it. */
+dialog.feedbackdialog::backdrop {
+  background: rgb(22 32 43 / 0.28);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+dialog.feedbackdialog h1 {
+  margin: 0;
+  font-size: 16px;
+}
+dialog.feedbackdialog p {
+  margin: 0;
+}
+dialog.feedbackdialog textarea {
+  inline-size: 100%;
+  resize: vertical;
+}
+dialog.feedbackdialog .count {
+  margin-top: -6px;
+  text-align: right;
+  font-size: 12px;
+}
