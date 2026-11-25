@@ -13,6 +13,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.UserPrincipal;
+import req.change.ChangeLog;
+import req.change.Origin;
 import req.common.ApiException;
 import req.meta.ItemType;
 import req.project.Permissions;
@@ -36,6 +38,9 @@ import req.template.TemplateService;
  * items whose 업무 changes or that are deleted or restored, {@code for update} in ascending id order; (2) a transaction
  * advisory lock per list (project, type, parent) whose codes or sort keys the batch writes, in key order; (3) the
  * {@code code_seq} rows of the types that get automatic codes, in type-name order. The work itself is in {@link BatchRun}.
+ *
+ * <p>What a batch changed is queued for the reactors ({@link ChangeLog}) in the batch's transaction, after its history:
+ * a try that rolls back queues nothing, and an import's changes are marked {@link Origin#IMPORT}.
  */
 @Service
 public class ItemService {
@@ -52,10 +57,10 @@ public class ItemService {
     private volatile Duration lockDeadline;
 
     public ItemService(ItemRepository repo, TemplateService templates, TemplateContexts lookups, Permissions permissions, CodeGenerator codes,
-            ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager,
+            ApplicationEventPublisher events, ChangeLog changes, Clock clock, PlatformTransactionManager txManager,
             @Value("${req.batch.lock-timeout:200ms}") Duration lockTimeout, @Value("${req.batch.lock-deadline:30s}") Duration lockDeadline) {
         this.repo = repo;
-        this.deps = new BatchRun.Deps(repo, templates, lookups, permissions, codes, events);
+        this.deps = new BatchRun.Deps(repo, templates, lookups, permissions, codes, events, changes);
         this.clock = clock;
         this.tx = new TransactionTemplate(txManager);
         lockWaits(lockTimeout, lockDeadline);
@@ -83,7 +88,7 @@ public class ItemService {
         if (b.creates().size() + b.edits().size() > MAX_CELLS) {
             throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "BATCH_TOO_LARGE", "한 번에 10,000칸까지 바꿀 수 있습니다.");
         }
-        if (TransactionSynchronizationManager.isActualTransactionActive()) return run(u, projectId, b);
+        if (TransactionSynchronizationManager.isActualTransactionActive()) return run(u, Origin.USER, projectId, b);
         Duration timeout = lockTimeout;
         long deadline = System.nanoTime() + lockDeadline.toNanos();
         long pause = Math.max(1, 2 * timeout.toMillis());
@@ -94,7 +99,7 @@ public class ItemService {
             try {
                 return tx.execute(status -> {
                     repo.lockTimeout(wait);
-                    return new BatchRun(deps, u, projectId, clock.instant(), status).run(b);
+                    return new BatchRun(deps, u, Origin.USER, projectId, clock.instant(), status).run(b);
                 });
             } catch (RuntimeException e) {
                 if (!lockTimedOut(e)) throw e;
@@ -136,11 +141,11 @@ public class ItemService {
      * is one, and waits for its locks as long as it takes. After commit an {@link ItemsChangedEvent} is published.
      */
     public BatchResult applyImport(UserPrincipal u, long projectId, Batch b) {
-        return run(u, projectId, b);
+        return run(u, Origin.IMPORT, projectId, b);
     }
 
-    private BatchResult run(UserPrincipal u, long projectId, Batch b) {
-        return tx.execute(status -> new BatchRun(deps, u, projectId, clock.instant(), status).run(b));
+    private BatchResult run(UserPrincipal u, Origin origin, long projectId, Batch b) {
+        return tx.execute(status -> new BatchRun(deps, u, origin, projectId, clock.instant(), status).run(b));
     }
 
     /** Live items of one list in sort order; {@code parentId == null} for a child type gives every child, grouped by parent. */

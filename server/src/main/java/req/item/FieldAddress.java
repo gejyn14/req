@@ -41,6 +41,18 @@ record FieldAddress(String text, Core core, String key) {
         return key != null;
     }
 
+    /** CONTENT: code, name or a template field. STATUS. PLACEMENT: 업무, 현행 시스템, 구분, owner. */
+    enum ChangeKind { CONTENT, STATUS, PLACEMENT }
+
+    ChangeKind changeKind() {
+        if (isField()) return ChangeKind.CONTENT;
+        return switch (core) {
+            case CODE, NAME -> ChangeKind.CONTENT;
+            case STATUS -> ChangeKind.STATUS;
+            case BIZ, SYSTEM, ORIGIN, OWNER -> ChangeKind.PLACEMENT;
+        };
+    }
+
     /** Child types have no status of their own. */
     boolean allowedFor(ItemType type) {
         return !(core == Core.STATUS && type.kind() == ItemType.Kind.CHILD);

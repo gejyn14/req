@@ -25,6 +25,10 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import req.auth.Role;
 import req.auth.UserPrincipal;
+import req.change.Cause;
+import req.change.Change;
+import req.change.ChangeLog;
+import req.change.Origin;
 import req.item.FieldAddress.Core;
 import req.item.ItemRepository.HistoryRow;
 import req.meta.ItemType;
@@ -53,10 +57,10 @@ final class BatchRun {
 
     /** The collaborators every run uses. */
     record Deps(ItemRepository repo, TemplateService templates, TemplateContexts lookups, Permissions permissions, CodeGenerator codes,
-            ApplicationEventPublisher events) {}
+            ApplicationEventPublisher events, ChangeLog changes) {}
 
     /** Where a batch's time goes; logged at DEBUG after each batch. */
-    enum Phase { LOCK, RESTORES, CREATES, LIST_READS, INSERTS, EDITS, UPDATES, MOVES, DELETES, HISTORY, READ_BACK }
+    enum Phase { LOCK, RESTORES, CREATES, LIST_READS, INSERTS, EDITS, UPDATES, MOVES, DELETES, HISTORY, QUEUE, READ_BACK }
 
     /** A create whose row waits to be written, or a rejection queued behind such creates so the order stays as they ran. */
     private record Pending(int index, ItemRow row, String searchText, List<Rejection> cellErrors, Rejection rejection) {}
@@ -99,7 +103,9 @@ final class BatchRun {
     private final Permissions permissions;
     private final CodeGenerator codes;
     private final ApplicationEventPublisher events;
+    private final ChangeLog changes;
     private final UserPrincipal u;
+    private final Origin origin;
     private final long projectId;
     private final Instant now;
     private final TransactionStatus status;
@@ -127,12 +133,14 @@ final class BatchRun {
     private Phase phase;
     private long phaseStart;
 
-    BatchRun(Deps d, UserPrincipal u, long projectId, Instant now, TransactionStatus status) {
+    BatchRun(Deps d, UserPrincipal u, Origin origin, long projectId, Instant now, TransactionStatus status) {
         this.repo = d.repo();
         this.permissions = d.permissions();
         this.codes = d.codes();
         this.events = d.events();
+        this.changes = d.changes();
         this.u = u;
+        this.origin = origin;
         this.projectId = projectId;
         this.now = now;
         this.status = status;
@@ -160,6 +168,8 @@ final class BatchRun {
         b.deletes().forEach(this::delete);
         enter(Phase.HISTORY);
         repo.insertHistory(batchId, u.id(), now, history);
+        enter(Phase.QUEUE);
+        changes.append(projectId, new Cause(u.id(), origin, now), historyChanges());
 
         enter(Phase.READ_BACK);
         Set<Long> touched = new LinkedHashSet<>(changed);
@@ -699,6 +709,33 @@ final class BatchRun {
 
     private void record(long itemId, String op, String field, Object oldValue, Object newValue) {
         history.add(new HistoryRow(itemId, op, field, oldValue, newValue));
+    }
+
+    /**
+     * What this try's history rows tell the reactors, in their order: a content change once per item, each status change,
+     * each delete and restore. Creates, moves and placement changes tell them nothing.
+     */
+    private List<Change> historyChanges() {
+        List<Change> out = new ArrayList<>();
+        Set<Long> content = new HashSet<>();
+        for (HistoryRow h : history) {
+            ItemRow r = rows.get(h.itemId());
+            switch (h.op()) {
+                case "UPDATE" -> {
+                    switch (FieldAddress.parse(h.field()).changeKind()) {
+                        case CONTENT -> {
+                            if (content.add(r.id)) out.add(new Change.Content(r.id, r.type, r.parentId));
+                        }
+                        case STATUS -> out.add(new Change.Status(r.id, r.type, (String) h.oldValue(), (String) h.newValue()));
+                        case PLACEMENT -> { }
+                    }
+                }
+                case "DELETE" -> out.add(new Change.Deleted(r.id, r.type, r.parentId));
+                case "RESTORE" -> out.add(new Change.Restored(r.id, r.type));
+                default -> { }
+            }
+        }
+        return out;
     }
 
     private void reject(Integer createIndex, Long itemId, String field, String code, String message) {

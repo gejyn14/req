@@ -14,19 +14,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
@@ -59,7 +55,7 @@ class ChangeReactorTest extends IntegrationTest {
         p = projects.createProject("Q" + UUID.randomUUID().toString().substring(0, 8), "변경 큐", null);
         start = clock.instant().truncatedTo(ChronoUnit.MILLIS); // as the database keeps it
         clock.set(start);
-        reactor(false).reactor().drainNow(); // what other tests left
+        reactor(false).reactor.drainNow(); // what other tests left
     }
 
     @AfterEach
@@ -68,51 +64,13 @@ class ChangeReactorTest extends IntegrationTest {
         clock.set(start);
     }
 
-    /** A lane's handler that keeps what it took once the lane's transaction commits; {@code inside} runs in that transaction. */
-    static final class Recorder implements LaneHandler {
-        final Lane lane;
-        final List<Queued> taken = new CopyOnWriteArrayList<>();
-        volatile Consumer<List<Queued>> inside = rows -> {};
-
-        Recorder(Lane lane) {
-            this.lane = lane;
-        }
-
-        @Override
-        public Lane lane() {
-            return lane;
-        }
-
-        @Override
-        public void handle(List<Queued> rows) {
-            inside.accept(rows);
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    taken.addAll(rows);
-                }
-            });
-        }
-
-        List<Queued> of(long projectId) {
-            return taken.stream().filter(q -> q.projectId() == projectId).toList();
-        }
-
-        List<Change> changesOf(long projectId) {
-            return of(projectId).stream().flatMap(q -> q.changes().stream()).toList();
-        }
-    }
-
-    private record Lanes3(Recorder flow, Recorder impact, Recorder notifies, ChangeReactor reactor) {}
-
-    private Lanes3 reactor(boolean background) {
-        Recorder f = new Recorder(Lane.FLOW), i = new Recorder(Lane.IMPACT), n = new Recorder(Lane.NOTIFY);
-        ChangeReactor r = new ChangeReactor(List.of(f, i, n), queue, changeLog, txManager, clock, background);
+    private RecordingLanes reactor(boolean background) {
+        RecordingLanes r = new RecordingLanes(queue, changeLog, txManager, clock, background);
         if (background) {
-            r.start();
-            started.add(r);
+            r.reactor.start();
+            started.add(r.reactor);
         }
-        return new Lanes3(f, i, n, r);
+        return r;
     }
 
     private void append(Change... changes) {
@@ -135,7 +93,7 @@ class ChangeReactorTest extends IntegrationTest {
 
     @Test
     void aCommittedChangeIsTakenAtOnceAndNotBefore() throws Exception {
-        Lanes3 lanes = reactor(true);
+        RecordingLanes lanes = reactor(true);
         Change content = new Change.Content(1, ItemType.SCREEN, null);
         new TransactionTemplate(txManager).executeWithoutResult(s -> {
             changeLog.append(p, Cause.user(admin, clock.instant()), List.of(content));
@@ -144,16 +102,16 @@ class ChangeReactorTest extends IntegrationTest {
             } catch (InterruptedException e) {
                 throw new IllegalStateException(e);
             }
-            assertThat(lanes.impact().of(p)).as("nothing is taken before the commit").isEmpty();
+            assertThat(lanes.impact.of(p)).as("nothing is taken before the commit").isEmpty();
         });
         long committed = System.nanoTime();
         await("the lanes take the rows well before their poll", Duration.ofSeconds(1),
-                () -> !lanes.impact().of(p).isEmpty() && !lanes.notifies().of(p).isEmpty());
+                () -> !lanes.impact.of(p).isEmpty() && !lanes.notifies.of(p).isEmpty());
         assertThat((System.nanoTime() - committed) / 1_000_000).isLessThan(ChangeReactor.POLL.toMillis());
-        assertThat(lanes.impact().changesOf(p)).containsExactly(content);
-        assertThat(lanes.notifies().changesOf(p)).containsExactly(content);
-        assertThat(lanes.flow().of(p)).isEmpty();
-        Queued q = lanes.impact().of(p).getFirst();
+        assertThat(lanes.impact.changesOf(p)).containsExactly(content);
+        assertThat(lanes.notifies.changesOf(p)).containsExactly(content);
+        assertThat(lanes.flow.of(p)).isEmpty();
+        Queued q = lanes.impact.of(p).getFirst();
         assertThat(q.cause()).isEqualTo(new Cause(admin.id(), Origin.USER, start));
         assertThat(queued()).isZero();
     }
@@ -163,17 +121,17 @@ class ChangeReactorTest extends IntegrationTest {
         Change content = new Change.Content(2, ItemType.BA_REQ, null);
         append(content);
         assertThat(queued()).isEqualTo(3);
-        Lanes3 lanes = reactor(true);
+        RecordingLanes lanes = reactor(true);
         await("startup drains the queue", Duration.ofSeconds(1),
-                () -> lanes.flow().of(p).size() + lanes.impact().of(p).size() + lanes.notifies().of(p).size() == 3);
-        assertThat(lanes.flow().changesOf(p)).containsExactly(content);
+                () -> lanes.flow.of(p).size() + lanes.impact.of(p).size() + lanes.notifies.of(p).size() == 3);
+        assertThat(lanes.flow.changesOf(p)).containsExactly(content);
         assertThat(queued()).isZero();
     }
 
     @Test
     void aThrowingHandlerParksOnlyItsRowAfterFiveAttempts() {
-        Lanes3 lanes = reactor(false);
-        lanes.notifies().inside = rows -> {
+        RecordingLanes lanes = reactor(false);
+        lanes.notifies.inside = rows -> {
             for (Queued q : rows) {
                 if (q.changes().contains(new Change.Content(66, ItemType.SCREEN, null))) throw new IllegalStateException("no reaction for 66");
             }
@@ -181,26 +139,26 @@ class ChangeReactorTest extends IntegrationTest {
         append(new Change.Content(65, ItemType.SCREEN, null), new Change.Content(66, ItemType.SCREEN, null),
                 new Change.Content(67, ItemType.SCREEN, null));
 
-        lanes.reactor().drainNow();
-        assertThat(lanes.notifies().changesOf(p)).containsExactly(new Change.Content(65, ItemType.SCREEN, null),
+        lanes.reactor.drainNow();
+        assertThat(lanes.notifies.changesOf(p)).containsExactly(new Change.Content(65, ItemType.SCREEN, null),
                 new Change.Content(67, ItemType.SCREEN, null));
-        assertThat(lanes.impact().of(p)).hasSize(3);
+        assertThat(lanes.impact.of(p)).hasSize(3);
         assertThat(row()).isEqualTo(Map.of("attempts", 1, "not_before", start.plusSeconds(2), "parked", false));
 
-        lanes.reactor().drainNow();
+        lanes.reactor.drainNow();
         assertThat(row()).as("not due again before its backoff").containsEntry("attempts", 1);
         for (int attempt = 2; attempt <= ChangeReactor.MAX_ATTEMPTS; attempt++) {
             clock.advance(Duration.ofMinutes(1));
-            lanes.reactor().drainNow();
+            lanes.reactor.drainNow();
             assertThat(row()).containsEntry("attempts", attempt).containsEntry("parked", attempt == ChangeReactor.MAX_ATTEMPTS);
         }
         clock.advance(Duration.ofDays(1));
-        lanes.reactor().drainNow();
+        lanes.reactor.drainNow();
         assertThat(row()).containsEntry("attempts", ChangeReactor.MAX_ATTEMPTS).containsEntry("parked", true);
         assertThat(jdbc.sql("select last_error from change_queue where project_id = ?").param(p).query(String.class).single())
                 .contains("no reaction for 66");
-        assertThat(lanes.notifies().changesOf(p)).hasSize(2);
-        assertThat(lanes.impact().of(p)).hasSize(3);
+        assertThat(lanes.notifies.changesOf(p)).hasSize(2);
+        assertThat(lanes.impact.of(p)).hasSize(3);
     }
 
     /** The one row left in the project's queue. */
@@ -219,8 +177,8 @@ class ChangeReactorTest extends IntegrationTest {
     void aLockWaitPostponesTheRowsWithoutAnAttempt() throws Exception {
         long screen = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.SCREEN, null, null, Map.of("name", "잠긴 화면"))),
                 List.of(), List.of(), List.of(), List.of())).createdIds().getFirst();
-        Lanes3 lanes = reactor(false);
-        lanes.impact().inside = rows -> jdbc.sql("select id from item where id = ? for update").param(screen).query(Long.class).list();
+        RecordingLanes lanes = reactor(false);
+        lanes.impact.inside = rows -> jdbc.sql("select id from item where id = ? for update").param(screen).query(Long.class).list();
         append(new Change.Content(screen, ItemType.SCREEN, null));
 
         CountDownLatch locked = new CountDownLatch(1), release = new CountDownLatch(1);
@@ -240,24 +198,24 @@ class ChangeReactorTest extends IntegrationTest {
         });
         assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
         long t0 = System.nanoTime();
-        lanes.reactor().drainNow();
+        lanes.reactor.drainNow();
         long waited = (System.nanoTime() - t0) / 1_000_000;
         release.countDown();
         holder.get(10, TimeUnit.SECONDS);
 
         assertThat(waited).as("it waited for the lock about LOCK_WAIT").isBetween(150L, 2_000L);
-        assertThat(lanes.impact().of(p)).isEmpty();
+        assertThat(lanes.impact.of(p)).isEmpty();
         assertThat(jdbc.sql("select attempts, not_before, last_error from change_queue where project_id = ? and lane = 'IMPACT'").param(p)
                 .query((rs, n) -> List.of(rs.getInt("attempts"), rs.getObject("not_before", java.time.OffsetDateTime.class).toInstant(),
                         String.valueOf(rs.getString("last_error")))).single())
                 .containsExactly(0, start.plus(ChangeReactor.POSTPONE), "null");
-        assertThat(lanes.notifies().of(p)).as("the other lanes went on").hasSize(1);
+        assertThat(lanes.notifies.of(p)).as("the other lanes went on").hasSize(1);
 
-        lanes.reactor().drainNow();
-        assertThat(lanes.impact().of(p)).as("not due before the postponement ends").isEmpty();
+        lanes.reactor.drainNow();
+        assertThat(lanes.impact.of(p)).as("not due before the postponement ends").isEmpty();
         clock.advance(ChangeReactor.POSTPONE);
-        lanes.reactor().drainNow();
-        assertThat(lanes.impact().changesOf(p)).containsExactly(new Change.Content(screen, ItemType.SCREEN, null));
+        lanes.reactor.drainNow();
+        assertThat(lanes.impact.changesOf(p)).containsExactly(new Change.Content(screen, ItemType.SCREEN, null));
         assertThat(queued()).isZero();
     }
 
@@ -271,10 +229,10 @@ class ChangeReactorTest extends IntegrationTest {
 
         // Each drain's first IMPACT pass waits, holding its rows, until the other has taken rows too.
         CyclicBarrier both = new CyclicBarrier(2);
-        Lanes3 a = reactor(false), b = reactor(false);
-        for (Lanes3 l : List.of(a, b)) {
+        RecordingLanes a = reactor(false), b = reactor(false);
+        for (RecordingLanes l : List.of(a, b)) {
             boolean[] first = {true};
-            l.impact().inside = rows -> {
+            l.impact.inside = rows -> {
                 if (!first[0]) return;
                 first[0] = false;
                 try {
@@ -284,15 +242,15 @@ class ChangeReactorTest extends IntegrationTest {
                 }
             };
         }
-        CompletableFuture<Void> da = CompletableFuture.runAsync(() -> a.reactor().drainNow());
-        CompletableFuture<Void> db = CompletableFuture.runAsync(() -> b.reactor().drainNow());
+        CompletableFuture<Void> da = CompletableFuture.runAsync(() -> a.reactor.drainNow());
+        CompletableFuture<Void> db = CompletableFuture.runAsync(() -> b.reactor.drainNow());
         da.get(30, TimeUnit.SECONDS);
         db.get(30, TimeUnit.SECONDS);
 
-        Set<Long> byA = new HashSet<>(a.impact().of(p).stream().map(Queued::id).toList());
-        Set<Long> byB = new HashSet<>(b.impact().of(p).stream().map(Queued::id).toList());
-        assertThat(a.impact().of(p)).hasSameSizeAs(byA);
-        assertThat(b.impact().of(p)).hasSameSizeAs(byB);
+        Set<Long> byA = new HashSet<>(a.impact.of(p).stream().map(Queued::id).toList());
+        Set<Long> byB = new HashSet<>(b.impact.of(p).stream().map(Queued::id).toList());
+        assertThat(a.impact.of(p)).hasSameSizeAs(byA);
+        assertThat(b.impact.of(p)).hasSameSizeAs(byB);
         assertThat(byA).doesNotContainAnyElementsOf(byB);
         Set<Long> all = new HashSet<>(byA);
         all.addAll(byB);
