@@ -1,12 +1,12 @@
 /* 요구사항 쓰기 (/write): the requirement on the left, the similar ones (or one of them in 상세) on the right. */
-.compose {
+.writer {
   display: flex;
   align-items: flex-start;
   gap: 16px;
   margin-top: 16px;
   min-height: 0;
 }
-.cmain {
+.wmain {
   flex: 1;
   min-width: 0;
   max-width: 880px;
@@ -18,56 +18,56 @@
   border-radius: var(--r);
   padding: 14px 18px 16px;
 }
-.chead {
+.whead {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.chead h2 {
+.whead h2 {
   font-size: 17px;
   margin: 0;
 }
-.cform {
+.wform {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.cfield {
+.wfield {
   display: flex;
   flex-direction: column;
   gap: 3px;
   min-width: 0;
 }
-.cfield > .inp,
-.cfield > .sel {
+.wfield > .inp,
+.wfield > .sel {
   width: 100%;
 }
-.cfield.rejected .inp,
-.cfield.rejected .sel,
-.cfield.rejected .rt {
+.wfield.rejected .inp,
+.wfield.rejected .sel,
+.wfield.rejected .rt {
   border-color: var(--bad);
 }
-.crow {
+.wrow {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
-.cbody .rtbody {
+.wbody .rtbody {
   min-height: 260px;
 }
-.cactions {
+.wactions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
-.cdone {
+.wdone {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 8px 0 4px;
 }
-.cdone p {
+.wdone p {
   margin: 0;
 }
 
@@ -126,7 +126,7 @@
   color: var(--muted);
   font-size: 12px;
 }
-.compose > .detail.drawer {
+.writer > .detail.drawer {
   width: min(520px, 42%);
   max-height: calc(100vh - 120px);
 }
@@ -135,7 +135,7 @@
   .similar {
     width: 280px;
   }
-  .crow {
+  .wrow {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

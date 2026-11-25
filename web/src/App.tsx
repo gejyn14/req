@@ -1,7 +1,6 @@
 import { Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 import { AuthProvider } from './auth/AuthContext'
-import { ComposePage } from './compose/ComposePage'
 import { HomePage } from './home/HomePage'
 import { AppShell } from './pages/AppShell'
 import { ItemPage } from './pages/ItemPage'
@@ -25,6 +24,8 @@ const SpecPage = lazyChunk(() => import('./spec/SpecPage').then((m) => ({ defaul
 const HelpPage = lazyChunk(() => import('./help/HelpPage'))
 const StatusPage = lazyChunk(() => import('./status/StatusPage').then((m) => ({ default: m.StatusPage })))
 const WeeklyPage = lazyChunk(() => import('./status/WeeklyPage').then((m) => ({ default: m.WeeklyPage })))
+// 요구사항 쓰기 is the 현업's page; the other roles seldom open it.
+const ComposePage = lazyChunk(() => import('./compose/ComposePage').then((m) => ({ default: m.ComposePage })))
 
 export function App() {
   return (
@@ -35,8 +36,8 @@ export function App() {
           <Route index element={<HomePage />} />
           <Route path="/password" element={<PasswordPage />} />
           <Route path="/lists/:type" element={<ListPage />} />
-          <Route path="/write" element={<ComposePage />} />
-          <Route path="/write/:id" element={<ComposePage />} />
+          <Route path="/write" element={<StaleChunkBoundary><Suspense fallback={null}><ComposePage /></Suspense></StaleChunkBoundary>} />
+          <Route path="/write/:id" element={<StaleChunkBoundary><Suspense fallback={null}><ComposePage /></Suspense></StaleChunkBoundary>} />
           <Route path="/import" element={<StaleChunkBoundary><Suspense fallback={null}><ImportPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/trace-matrix" element={<StaleChunkBoundary><Suspense fallback={null}><TraceMatrixPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/baselines" element={<StaleChunkBoundary><Suspense fallback={null}><BaselinesPage /></Suspense></StaleChunkBoundary>} />

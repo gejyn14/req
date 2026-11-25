@@ -7,7 +7,7 @@ import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { loadMeta, type Meta } from '../meta'
 import { canCreate } from '../permissions'
-import { RichEditor } from '../richtext/RichEditor'
+import { RichBody } from '../richtext/RichBody'
 import { seoulText } from '../time'
 import type { SimilarItem } from './api'
 import {
@@ -221,33 +221,33 @@ function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onC
   const status = busy === 'save' ? '저장 중…' : dirty ? '저장하지 않은 내용이 있습니다' : savedAt ? `저장됨 · ${seoulText(savedAt).slice(11)}` : created ? '저장됨' : ''
 
   return (
-    <div className="page compose">
-      <section className="cmain" aria-label="요구사항 쓰기">
-        <header className="chead">
+    <div className="page writer">
+      <section className="wmain" aria-label="요구사항 쓰기">
+        <header className="whead">
           <h2>요구사항 쓰기</h2>
           {code && phase === 'writing' && <><span className="tcode">{code}</span><span className="tstatus">{DRAFT_STATUS}</span></>}
           <div className="grow" />
           {created && phase === 'writing' && <Link className="btn ghost sm" to={`/items/${itemId}`} title="첨부, 댓글, 연결은 상세에서 봅니다">상세에서 보기</Link>}
         </header>
         {phase === 'submitted' ? (
-          <section className="cdone" aria-label="제출 완료">
+          <section className="wdone" aria-label="제출 완료">
             <p><b>제출했습니다.</b> BA가 분석합니다. 확인 요청이 오면 내 할 일에 나타납니다.</p>
             <p className="meta"><span className="tcode">{code}</span> {draft.name}</p>
-            <div className="cactions">
+            <div className="wactions">
               <button type="button" className="btn primary" onClick={onNew}>새 요구사항 쓰기</button>
               <Link className="btn" to={`/items/${itemId}`}>상세 보기</Link>
               <Link className="btn ghost" to="/">내 할 일</Link>
             </div>
           </section>
         ) : (
-          <div className="cform">
-            <label className="cfield">
+          <div className="wform">
+            <label className="wfield">
               <span className="ilabel">요구사항 이름{mark('name')}</span>
               <input className="inp" value={draft.name} placeholder="한 줄로, 바라는 것을 적으세요" onChange={(e) => update({ name: e.target.value })}
                 aria-invalid={flagged('name') || undefined} />
             </label>
-            <div className="crow">
-              <label className={flagged('bizId') ? 'cfield rejected' : 'cfield'}>
+            <div className="wrow">
+              <label className={flagged('bizId') ? 'wfield rejected' : 'wfield'}>
                 <span className="ilabel">업무{mark('bizId')}</span>
                 <select className="sel" value={draft.bizId ?? ''} aria-invalid={flagged('bizId') || undefined} aria-required={required('bizId', template)}
                   onChange={(e) => update({ bizId: e.target.value === '' ? null : Number(e.target.value) })}>
@@ -256,30 +256,30 @@ function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onC
                 </select>
               </label>
               {shows('dept', template) && (
-                <label className={flagged('dept') ? 'cfield rejected' : 'cfield'}>
+                <label className={flagged('dept') ? 'wfield rejected' : 'wfield'}>
                   <span className="ilabel">요청 부서{mark('dept')}</span>
                   <input className="inp" value={draft.dept} onChange={(e) => update({ dept: e.target.value })} aria-invalid={flagged('dept') || undefined} />
                 </label>
               )}
               {shows('date', template) && (
-                <label className={flagged('date') ? 'cfield rejected' : 'cfield'}>
+                <label className={flagged('date') ? 'wfield rejected' : 'wfield'}>
                   <span className="ilabel">희망 일자{mark('date')}</span>
                   <input className="inp" type="date" value={draft.date} onChange={(e) => update({ date: e.target.value })} aria-invalid={flagged('date') || undefined} />
                 </label>
               )}
             </div>
-            <div className={flagged('body') ? 'cfield cbody rejected' : 'cfield cbody'}>
+            <div className={flagged('body') ? 'wfield wbody rejected' : 'wfield wbody'}>
               <span className="ilabel">요구 내용{mark('body')}</span>
-              <RichEditor doc={draft.body} label="요구 내용" editable upload={upload} onChange={(doc) => update({ body: doc })}
+              <RichBody doc={draft.body} text={query.text} label="요구 내용" editable upload={upload} onChange={(doc) => update({ body: doc })}
                 onUploading={setUploading} onError={(t) => setErrors([t])} />
             </div>
             {errors.length > 0 && <p className="error" role="alert">{errors.join(' ')}</p>}
-            <div className="cactions">
+            <div className="wactions">
+              <span className="meta grow" role="status">{status}</span>
               <button type="button" className="btn" disabled={!dirty || busy !== null} onClick={() => void onSave()}>저장</button>
               <button type="button" className="btn primary" disabled={busy !== null || uploading > 0} onClick={() => void onSubmit()}>
                 {busy === 'submit' ? '제출 중…' : '제출'}
               </button>
-              <span className="meta" role="status">{status}</span>
             </div>
           </div>
         )}
