@@ -1,6 +1,8 @@
 import { useRef, useSyncExternalStore } from 'react'
 import type { ItemRef } from '../api/types'
 import { filesOf } from '../attachments/files'
+import { BaselineCompare } from '../baseline/BaselineCompare'
+import { useBaselines } from '../baseline/useBaselines'
 import { useAuth } from '../auth/AuthContext'
 import { FlowStrip } from '../flow/FlowStrip'
 import { openOnRow } from '../grid/commentMarks'
@@ -18,10 +20,10 @@ import { LinksTab } from './LinksTab'
 import { OriginPill } from './TraceTree'
 import { usePanelCells } from './usePanelCells'
 
-export type DetailTab = 'info' | 'children' | 'links' | 'comments' | 'attachments' | 'history'
+export type DetailTab = 'info' | 'children' | 'links' | 'comments' | 'attachments' | 'history' | 'baseline'
 
 const TAB_LABELS: Record<DetailTab, string> = {
-  info: '정보', children: '하위 항목', links: '연결', comments: '댓글', attachments: '첨부', history: '이력',
+  info: '정보', children: '하위 항목', links: '연결', comments: '댓글', attachments: '첨부', history: '이력', baseline: '기준선 비교',
 }
 
 export interface DetailPanelProps {
@@ -51,8 +53,8 @@ export interface DetailPanelProps {
 /**
  * One item in detail: a header (code, name, type, 구분, status; 진행 under it for a type with a workflow, with the status
  * and its actions, and for any item while it has 영향확인 flags, with their reasons) and the tabs 정보, 하위 항목 (types
- * with children), 연결, 댓글 and 이력. Each tab loads what it shows; every item edit goes through `store.applyBatch`, as in
- * the grid.
+ * with children), 연결, 댓글, 이력, and 기준선 비교 once the project has a baseline. Each tab loads what it shows; every
+ * item edit goes through `store.applyBatch`, as in the grid.
  */
 export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, onOpen, onClose }: DetailPanelProps) {
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot)
@@ -61,9 +63,11 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
   const typeMeta = meta.itemTypes.find((t) => t.code === (item?.type ?? store.type))
   const childType = meta.itemTypes.find((t) => t.parent === typeMeta?.code)
   const { columns, ctx } = usePanelCells(meta, projectId, item, snap.links, snap.templateVersion)
+  const baselines = useBaselines(projectId)
   const tabs: DetailTab[] = childType
     ? ['info', 'children', 'links', 'comments', 'attachments', 'history']
     : ['info', 'links', 'comments', 'attachments', 'history']
+  if (baselines?.length) tabs.push('baseline')
   const openComments = openOnRow(snap.commentCounts, itemId)
   const files = snap.attachmentCounts.get(itemId) ?? 0
   const flagged = (snap.impactCounts.get(itemId) ?? 0) > 0
@@ -115,6 +119,10 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
         return columns && ctx
           ? <HistoryTab key={item.id} item={item} columns={columns} ctx={ctx} meta={meta} me={user ?? null} watch={store.watchAttachments} />
           : <p className="meta">불러오는 중…</p>
+      case 'baseline':
+        return baselines?.length
+          ? <BaselineCompare key={item.id} itemId={item.id} projectId={projectId} meta={meta} baselines={baselines} />
+          : null
     }
   }
 

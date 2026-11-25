@@ -14,9 +14,11 @@ import { UsagePage } from './pages/admin/UsagePage'
 import { UsersPage } from './pages/admin/UsersPage'
 import { lazyChunk, StaleChunkBoundary } from './staleChunk'
 
-/** The import wizard and the 추적표 are opened now and then: their code loads when they are. */
+/** The import wizard, the 추적표 and the baselines are opened now and then: their code loads when they are. */
 const ImportPage = lazyChunk(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })))
 const TraceMatrixPage = lazyChunk(() => import('./matrix/TraceMatrixPage').then((m) => ({ default: m.TraceMatrixPage })))
+const BaselinesPage = lazyChunk(() => import('./baseline/BaselinesPage').then((m) => ({ default: m.BaselinesPage })))
+const BaselineListPage = lazyChunk(() => import('./baseline/BaselineListPage').then((m) => ({ default: m.BaselineListPage })))
 
 function Home() {
   return <p className="meta">왼쪽 메뉴에서 목록을 고르세요.</p>
@@ -33,6 +35,8 @@ export function App() {
           <Route path="/lists/:type" element={<ListPage />} />
           <Route path="/import" element={<StaleChunkBoundary><Suspense fallback={null}><ImportPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/trace-matrix" element={<StaleChunkBoundary><Suspense fallback={null}><TraceMatrixPage /></Suspense></StaleChunkBoundary>} />
+          <Route path="/baselines" element={<StaleChunkBoundary><Suspense fallback={null}><BaselinesPage /></Suspense></StaleChunkBoundary>} />
+          <Route path="/baselines/:bid/lists/:type" element={<StaleChunkBoundary><Suspense fallback={null}><BaselineListPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/items/:id" element={<ItemPage />} />
           <Route path="/items/:id/trace" element={<TracePage />} />
           <Route path="/admin/project" element={<ProjectPage />} />

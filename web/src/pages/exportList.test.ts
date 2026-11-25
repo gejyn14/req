@@ -29,6 +29,11 @@ describe('exportBody', () => {
       type: 'SCREEN', itemIds: [9, 4], columns: ['rowNum', 'code', 'fields.x'], widths: { rowNum: 56, code: 130, 'fields.x': 160 },
     })
   })
+
+  it('names the baseline a frozen list was exported from', () => {
+    expect(exportBody('SCREEN', [{ id: 9 }], cols, 7)).toMatchObject({ itemIds: [9], baselineId: 7 })
+    expect(exportBody('SCREEN', [{ id: 9 }], cols)).not.toHaveProperty('baselineId')
+  })
 })
 
 describe('fileNameOf', () => {

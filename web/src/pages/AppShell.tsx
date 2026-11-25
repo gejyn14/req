@@ -52,6 +52,12 @@ function SideNav({ admin }: { admin: boolean }) {
           </ul>
         </section>
       ))}
+      <section>
+        <h3>합의</h3>
+        <ul>
+          <li><NavLink to="/baselines">기준선</NavLink></li>
+        </ul>
+      </section>
       {admin && (
         <section>
           <h3>관리</h3>

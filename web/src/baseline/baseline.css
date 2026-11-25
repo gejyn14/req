@@ -1,0 +1,61 @@
+.bcomparetab .field.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.bcompare .bstate {
+  margin: 10px 0 0;
+}
+.pill.gone {
+  color: var(--bad);
+  background: var(--bad-weak);
+}
+.tbl.bdiff {
+  table-layout: fixed;
+}
+.tbl.bdiff th[scope='row'] {
+  width: 26%;
+  font-weight: normal;
+  color: var(--fg);
+  background: var(--surface);
+  vertical-align: top;
+}
+.tbl.bdiff td {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.tbl.bdiff tr.chg td,
+.tbl.bdiff tr.chg th[scope='row'] {
+  background: var(--warn-weak);
+}
+.tbl.bdiff .pill {
+  margin-left: 6px;
+}
+.tbl.bdiff td.bempty {
+  background: var(--surface-2);
+}
+
+.baselines .bnew {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.baselines .tbl th {
+  white-space: nowrap;
+}
+.baselines .blists {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.frozenbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.frozenbar .pill {
+  color: var(--accent);
+  background: var(--accent-weak);
+}
