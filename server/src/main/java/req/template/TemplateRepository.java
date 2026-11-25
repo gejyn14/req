@@ -140,6 +140,27 @@ public class TemplateRepository {
                 .param(templateId).query(Integer.class).single();
     }
 
+    public record TypedField(ItemType type, FieldRow field) {}
+
+    public record Hidden(ItemType type, long bizId, String key) {}
+
+    /** The required live fields of the project's templates, in field order. */
+    public List<TypedField> requiredFields(long projectId) {
+        return jdbc.sql("select " + FIELD_COLS + ", (select t.item_type from template t where t.id = template_id) as item_type"
+                + " from template_field where template_id in (select id from template where project_id = ?) and required and deleted_at is null"
+                + " order by sort_key, id")
+                .param(projectId).query((rs, n) -> new TypedField(ItemType.valueOf(rs.getString("item_type")), fieldRow(rs, n))).list();
+    }
+
+    public List<Hidden> hiddenFields(long projectId) {
+        return jdbc.sql("select t.item_type, h.biz_id, h.field_key from template t join template_hidden h on h.template_id = t.id where t.project_id = ?")
+                .param(projectId).query((rs, n) -> new Hidden(ItemType.valueOf(rs.getString(1)), rs.getLong(2), rs.getString(3))).list();
+    }
+
+    public List<Long> bizIds(long projectId) {
+        return jdbc.sql("select id from biz where project_id = ? order by id").param(projectId).query(Long.class).list();
+    }
+
     public boolean bizInProject(long projectId, long bizId) {
         return jdbc.sql("select count(*) from biz where id = ? and project_id = ?").param(bizId).param(projectId)
                 .query(Long.class).single() > 0;

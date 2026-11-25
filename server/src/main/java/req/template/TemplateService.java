@@ -54,10 +54,38 @@ public class TemplateService {
     public ResolvedTemplate resolve(long projectId, ItemType type, Long bizId) {
         TemplateRow t = require(projectId, type, false);
         Set<String> hidden = bizId == null ? Set.of() : repo.hidden(t.id(), bizId);
-        List<FieldDef> fields = repo.liveFields(t.id()).stream()
-                .filter(f -> f.bizId() == null ? !hidden.contains(f.key()) : f.bizId().equals(bizId))
+        List<FieldDef> fields = repo.liveFields(t.id()).stream().filter(f -> shows(f.bizId(), f.key(), bizId, hidden))
                 .map(FieldRow::def).toList();
         return new ResolvedTemplate(type, t.version(), t.statuses(), fields);
+    }
+
+    /** A project-wide field shows to the items of every 업무 that does not hide it; a field an 업무 added, to its items only. */
+    private static boolean shows(Long fieldBiz, String key, Long itemBiz, Set<String> hiddenByItemBiz) {
+        return fieldBiz == null ? !hiddenByItemBiz.contains(key) : fieldBiz.equals(itemBiz);
+    }
+
+    /** The keys of the required fields of one item type that the items of one 업무 (null: none) show. */
+    public record Required(ItemType type, Long bizId, List<String> keys) {}
+
+    /** Every (item type, 업무) of the project whose items show a required field, with those fields' keys. */
+    @Transactional(readOnly = true)
+    public List<Required> required(long projectId) {
+        Map<ItemType, List<FieldRow>> fields = new LinkedHashMap<>();
+        for (var f : repo.requiredFields(projectId)) fields.computeIfAbsent(f.type(), k -> new ArrayList<>()).add(f.field());
+        Map<String, Set<String>> hidden = new LinkedHashMap<>();
+        for (var h : repo.hiddenFields(projectId)) hidden.computeIfAbsent(h.type() + ":" + h.bizId(), k -> new LinkedHashSet<>()).add(h.key());
+        List<Long> bizIds = new ArrayList<>();
+        bizIds.add(null);
+        bizIds.addAll(repo.bizIds(projectId));
+        List<Required> out = new ArrayList<>();
+        fields.forEach((type, defs) -> {
+            for (Long biz : bizIds) {
+                Set<String> hides = biz == null ? Set.of() : hidden.getOrDefault(type + ":" + biz, Set.of());
+                List<String> keys = defs.stream().filter(f -> shows(f.bizId(), f.key(), biz, hides)).map(FieldRow::key).toList();
+                if (!keys.isEmpty()) out.add(new Required(type, biz, keys));
+            }
+        });
+        return out;
     }
 
     @Transactional(readOnly = true)
