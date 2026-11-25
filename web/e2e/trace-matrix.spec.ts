@@ -1,4 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { inflateRawSync } from 'node:zlib'
 import { apiAs, loginAs, type ApiClient } from './support'
 
 test.describe.configure({ mode: 'serial' })
@@ -108,4 +110,78 @@ test('a 현업 요구사항 no BA 요구사항 refines is listed under its gap, 
   await page.getByRole('tab', { name: /^추적표/ }).click()
   await expect(bodyRows(matrix)).toHaveCount(1)
   await expect(bodyRows(matrix).first()).toContainText(codes.elsewhere)
+})
+
+test('at 1600 px a row reaches its 단위테스트 with 원장 목표 and both requirements still in view', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  const matrix = await openMatrix(page, `?biz=${here.id}`)
+  const box = page.locator('.matrixbox')
+  expect(await box.evaluate((el) => el.scrollWidth > el.clientWidth), 'the matrix is wider than the screen').toBe(true)
+
+  await box.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth
+  })
+  const row = bodyRows(matrix).filter({ hasText: codes.ba })
+  for (const column of ['goal', 'biz', 'bizName', 'ba', 'baName', 'test'] as const) {
+    const onTop = await row.locator('td').nth(COLUMN[column]).evaluate((td) => {
+      const r = td.getBoundingClientRect()
+      return td.contains(document.elementFromPoint(r.left + Math.min(r.width / 2, 20), r.top + 10))
+    })
+    expect(onTop, `${column} is in view and on top`).toBe(true)
+  }
+  await expect(row.locator('td').nth(COLUMN.test).getByRole('link', { name: codes.test, exact: true })).toBeInViewport()
+})
+
+/** The parts of a zip (an xlsx is one) as text, read through its central directory. */
+function unzip(bytes: Buffer): Map<string, string> {
+  const parts = new Map<string, string>()
+  const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
+  let at = bytes.readUInt32LE(end + 16)
+  for (let n = bytes.readUInt16LE(end + 10); n > 0; n--) {
+    const nameLength = bytes.readUInt16LE(at + 28)
+    const local = bytes.readUInt32LE(at + 42)
+    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28)
+    const raw = bytes.subarray(start, start + bytes.readUInt32LE(at + 20))
+    const name = bytes.toString('utf8', at + 46, at + 46 + nameLength)
+    parts.set(name, (bytes.readUInt16LE(at + 10) === 8 ? inflateRawSync(raw) : raw).toString('utf8'))
+    at += 46 + nameLength + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32)
+  }
+  return parts
+}
+
+const xmlText = (s: string) => s
+  .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+  .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
+  .replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&')
+
+/** A sheet's rows in order, each as its cells' text by column letter. */
+function rowsOf(sheet: string): Record<string, string>[] {
+  return [...sheet.matchAll(/<row r="\d+"[^>]*>(.*?)<\/row>/g)].map(([, cells]) => Object.fromEntries(
+    [...cells.matchAll(/<c r="([A-Z]+)\d+"[^>]*>(?:<is><t[^>]*>(.*?)<\/t><\/is>)?<\/c>/g)].map(([, col, text]) => [col, xmlText(text ?? '')]),
+  ))
+}
+
+test('엑셀 내보내기 downloads the filtered matrix: its rows, then a sheet per gap kind', async ({ page }) => {
+  const matrix = await openMatrix(page, `?biz=${here.id}`)
+  await expect(bodyRows(matrix)).toHaveCount(2)
+
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '엑셀 내보내기' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/_요구사항추적표_\d{8}\.xlsx$/)
+
+  const parts = unzip(readFileSync((await file.path())!))
+  const sheets = [...parts.get('xl/workbook.xml')!.matchAll(/<sheet name="([^"]*)"/g)].map(([, name]) => xmlText(name))
+  expect(sheets).toEqual(['추적표', 'BA 요구사항 없는 현업 요구사항', '산출물 없는 BA 요구사항', '요구사항 없는 신규 항목',
+    '단위테스트 없는 변경·신규 항목', '문서화 미완료', '영향확인 필요'])
+
+  const rows = rowsOf(parts.get('xl/worksheets/sheet1.xml')!)
+  expect(rows[0].A).toMatch(new RegExp(`^요구사항추적표 · \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} 기준 · 업무: ${here.name} · 현행 시스템: 전체 · 구분: 전체$`))
+  expect(rows.slice(3).map((r) => r.B)).toEqual([codes.biz, codes.lone])
+  expect(rows[3]).toMatchObject({
+    A: codes.goal, B: codes.biz, C: '추적 현업 요구사항', E: codes.ba, F: '추적 BA 요구사항',
+    I: `${codes.screen} (변경)`, J: `${codes.program} (변경)`, M: `${codes.test} (현행)`,
+  })
+  const withoutBa = rowsOf(parts.get('xl/worksheets/sheet2.xml')!).slice(2)
+  expect(withoutBa.map((r) => r.B)).toEqual([codes.lone])
 })
