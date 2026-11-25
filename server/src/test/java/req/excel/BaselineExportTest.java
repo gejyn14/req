@@ -28,7 +28,7 @@ class BaselineExportTest extends ExportFixture {
     void setUp() {
         setUpProject();
         api = admin();
-        mg = projects.createBiz(project, "MG", "증거금").id();
+        mg = projects.createBiz(project, "BL", "증거금").id(); // not MG: DevSeedTest counts the MG 업무 in every project
     }
 
     private long baseline(String name) {

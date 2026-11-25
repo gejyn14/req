@@ -48,15 +48,16 @@ class BaselineApiTest extends IntegrationTest {
     private TestSession adminApi;
     private long p;
     private long mg;
-    private long wings;
+    private long edw;
 
     @BeforeEach
     void project() {
         admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
         adminApi = admin();
         p = projects.createProject("B" + UUID.randomUUID().toString().substring(0, 8), "기준선", null);
-        mg = projects.createBiz(p, "BL", "증거금").id(); // not MG: DevSeedTest counts the MG 업무 of every project
-        wings = projects.createSystem(p, "WINGS+").id();
+        // Not MG or WINGS+: DevSeedTest counts those in every project.
+        mg = projects.createBiz(p, "BL", "증거금").id();
+        edw = projects.createSystem(p, "EDW").id();
     }
 
     private long create(ItemType type, Long parent, Map<String, Object> values) {
@@ -164,20 +165,20 @@ class BaselineApiTest extends IntegrationTest {
         JsonNode me = user(Role.BA, "MG").get("/api/auth/me").json();
         long owner = me.path("id").asLong();
         String ownerName = me.path("displayName").asString();
-        long s = create(ItemType.SCREEN, null, Map.of("name", "계좌조회", "biz", "증거금", "system", "WINGS+", "owner", me.path("login").asString(),
+        long s = create(ItemType.SCREEN, null, Map.of("name", "계좌조회", "biz", "증거금", "system", "EDW", "owner", me.path("login").asString(),
                 "fields.menu_path", "증거금 > 조회"));
         long b = take("현행 기준선");
 
         edit(s, "name", "위탁계좌조회");
         assertThat(adminApi.patch("/api/admin/projects/" + p + "/biz/" + mg, Map.of("name", "위탁증거금")).status()).isEqualTo(200);
-        assertThat(adminApi.patch("/api/admin/projects/" + p + "/systems/" + wings, Map.of("name", "WINGS++")).status()).isEqualTo(200);
+        assertThat(adminApi.patch("/api/admin/projects/" + p + "/systems/" + edw, Map.of("name", "EDW2")).status()).isEqualTo(200);
         assertThat(adminApi.patch("/api/admin/users/" + owner, Map.of("displayName", "새 이름")).status()).isEqualTo(200);
         templates.updateField(admin, p, ItemType.SCREEN, "menu_path", "메뉴", Map.of(), false);
 
         JsonNode screens = list(b, ItemType.SCREEN);
         assertThat(names(screens)).containsExactly("계좌조회");
         assertThat(screens.path("names").path("biz").path(String.valueOf(mg)).asString()).isEqualTo("증거금");
-        assertThat(screens.path("names").path("systems").path(String.valueOf(wings)).asString()).isEqualTo("WINGS+");
+        assertThat(screens.path("names").path("systems").path(String.valueOf(edw)).asString()).isEqualTo("EDW");
         assertThat(screens.path("names").path("users").path(String.valueOf(owner)).asString()).isEqualTo(ownerName);
         JsonNode template = adminApi.get("/api/projects/" + p + "/baselines/" + b + "/templates/SCREEN?biz=" + mg).json();
         assertThat(labelOf(template, "menu_path")).isEqualTo("메뉴 경로");
