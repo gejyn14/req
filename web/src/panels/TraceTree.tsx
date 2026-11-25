@@ -149,7 +149,7 @@ function Groups(p: GroupsProps) {
   )
 }
 
-function attrText(attrs: Record<string, unknown>): string {
+export function attrText(attrs: Record<string, unknown>): string {
   const parts = [attrs.crud, attrs.cardinality, attrs.label].filter((v) => typeof v === 'string' && v !== '')
   return parts.length ? ` · ${parts.join(' ')}` : ''
 }

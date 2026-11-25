@@ -98,7 +98,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
           onComment={(child, field) => onOpen(child, { field, key: Date.now() })} /> : null
       case 'links':
         return <LinksTab key={`${item.id}:${traceRoot ?? ''}:${traceKey ?? 0}`} item={item} links={snap.links} meta={meta} projectId={projectId}
-          traceRoot={traceRoot} onOpen={onOpen} />
+          me={user ?? null} traceRoot={traceRoot} onOpen={onOpen} />
       case 'comments':
         return <CommentsTab key={item.id} item={item} columns={columns} watch={store.watchComments} projectId={projectId}
           meId={user?.id ?? null} compose={comment} />

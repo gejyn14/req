@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
-import type { ItemDto, ItemRef, LinkView } from '../api/types'
+import type { ItemDto, ItemRef, LinkView, SessionUser } from '../api/types'
 import { isImeKey } from '../keymap'
 import { HitLabel } from '../search/hits'
 import { useSearch } from '../search/useSearch'
 import type { Meta } from '../meta'
+import { canEdit } from '../permissions'
 import { attrEditors, CARDINALITIES, CRUD, itemLinks, linkOptions, withAttr, withCrud, type ItemLink, type LinkOption } from './linkOptions'
-import { TraceTree } from './TraceTree'
+import { attrText, TraceTree } from './TraceTree'
 import { useTrace, type TrailStep } from './useTrace'
 
 /** The picker asks the search for this many, then drops the item itself and what it already has. */
@@ -20,21 +21,26 @@ export interface LinksTabProps {
   links: LinkView[]
   meta: Meta
   projectId: number
+  /** The signed-in user (null: not known yet): only one who may edit the item changes its links here. */
+  me: SessionUser | null
   /** 연결 보기 starts here (a chip's item), else at the item. */
   traceRoot?: number
   /** 열기 on a node. */
   onOpen: (ref: ItemRef) => void
 }
 
-/** 연결: the item's links (add, remove, CRUD and ERD attributes), then 연결 보기 from it, hop by hop. */
-export function LinksTab({ item, links, meta, projectId, traceRoot, onOpen }: LinksTabProps) {
+/**
+ * 연결: the item's links (add, remove, CRUD and ERD attributes, for one who may edit the item), then 연결 보기 from it,
+ * hop by hop. The server takes a link change from one who may edit either end; here the item shown decides.
+ */
+export function LinksTab({ item, links, meta, projectId, me, traceRoot, onOpen }: LinksTabProps) {
   const mine = useMemo(() => itemLinks(meta, links, item.id), [meta, links, item.id])
   // The trace follows link changes: their ids and attributes.
   const signature = mine.map((l) => `${l.link.id}:${JSON.stringify(l.link.attrs)}`).join(',')
   const t = useTrace(traceRoot ?? item.id, [], signature)
   return (
     <div className="linkstab">
-      <LinkEditor item={item} meta={meta} projectId={projectId} mine={mine} />
+      <LinkEditor item={item} meta={meta} projectId={projectId} mine={mine} editable={me !== null && canEdit(me, item.type, item.bizId, item.createdBy)} />
       <TraceTree trace={t.trace} meta={meta} trail={t.nav.trail} depth={t.depth} onDepth={t.setDepth} onReroot={t.reroot} onOpen={onOpen}
         onBack={t.back} error={t.error}
         actions={<Link className="btn ghost sm" to={`/items/${t.nav.root}/trace`} state={{ trail: t.nav.trail satisfies TrailStep[] }}>전체 화면</Link>} />
@@ -42,7 +48,7 @@ export function LinksTab({ item, links, meta, projectId, traceRoot, onOpen }: Li
   )
 }
 
-function LinkEditor({ item, meta, projectId, mine }: { item: ItemDto; meta: Meta; projectId: number; mine: ItemLink[] }) {
+function LinkEditor({ item, meta, projectId, mine, editable }: { item: ItemDto; meta: Meta; projectId: number; mine: ItemLink[]; editable: boolean }) {
   const options = useMemo(() => linkOptions(meta, item.type), [meta, item.type])
   const [key, setKey] = useState(options[0]?.key ?? '')
   const option = options.find((o) => o.key === key) ?? options[0]
@@ -78,7 +84,7 @@ function LinkEditor({ item, meta, projectId, mine }: { item: ItemDto; meta: Meta
 
   return (
     <section className="linkedit" aria-label="연결 편집">
-      {options.length === 0 ? <p className="meta">이 항목에 걸 수 있는 연결이 없습니다.</p> : (
+      {!editable ? null : options.length === 0 ? <p className="meta">이 항목에 걸 수 있는 연결이 없습니다.</p> : (
         <div className="linkadd">
           <select className="sel" aria-label="연결 종류" value={option?.key ?? ''} onChange={(e) => {
             setKey(e.target.value)
@@ -106,13 +112,17 @@ function LinkEditor({ item, meta, projectId, mine }: { item: ItemDto; meta: Meta
         <ul className="linklist" aria-label="이 항목의 연결">
           {mine.map((l) => (
             <li key={l.link.id}>
-              <span className="tvia">{l.label}</span>
+              <span className="tvia">{l.label}{!editable && attrText(l.link.attrs ?? {})}</span>
               <span className="tcode">{l.other.code}</span>
               {l.other.name && <span className="tname">{l.other.name}</span>}
-              <AttrEditor l={l} onSave={(attrs) => void run(() => api.patch(`/api/links/${l.link.id}`, { attrs }))} />
-              <div className="grow" />
-              <button type="button" className="btn ghost sm" aria-label={`${l.other.code} 연결 삭제`}
-                onClick={() => void run(() => api.del(`/api/links/${l.link.id}`))}>삭제</button>
+              {editable && (
+                <>
+                  <AttrEditor l={l} onSave={(attrs) => void run(() => api.patch(`/api/links/${l.link.id}`, { attrs }))} />
+                  <div className="grow" />
+                  <button type="button" className="btn ghost sm" aria-label={`${l.other.code} 연결 삭제`}
+                    onClick={() => void run(() => api.del(`/api/links/${l.link.id}`))}>삭제</button>
+                </>
+              )}
             </li>
           ))}
         </ul>
