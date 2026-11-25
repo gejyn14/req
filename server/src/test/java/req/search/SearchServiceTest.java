@@ -259,8 +259,16 @@ class SearchServiceTest extends IntegrationTest {
         jdbc.sql("""
                 insert into comment (thread_id, author_id, body)
                 select ?, ?, '메모 ' || n || ' ' || md5(n::text) || case when n % 3000 = 0 then ' 희귀어휘' else '' end from generate_series(1, 30000) n""").param(thread).param(admin.id()).update();
-        jdbc.sql("analyze comment").update();
         try {
+            // Statistics this plan depends on, gathered here rather than left to other tests:
+            // - the thread table's (otherwise none, and the project's threads look like one);
+            // - a vacuumed comment table (rolled-back comments left in the trigram index double its cost);
+            // - search_body from every row, not a 30,000-row sample: a sampled histogram can put one of the 10 rare
+            //   rows on a boundary, 303 rows by estimate, and the newest-first walk wins (11 of 300 ANALYZEs).
+            // Autocommit, outside any transaction, as VACUUM requires.
+            jdbc.sql("analyze comment_thread").update();
+            jdbc.sql("alter table comment alter column search_body set statistics 1000").update();
+            jdbc.sql("vacuum analyze comment").update();
             List<String> plan = tx.execute(st -> {
                 jdbc.sql("set local enable_seqscan = off").update();
                 return jdbc.sql("explain " + SearchRepository.commentSql(Set.of(), 50)).param(p).param("%희귀어휘%").query(String.class).list();
@@ -268,6 +276,7 @@ class SearchServiceTest extends IntegrationTest {
             assertThat(String.join("\n", plan)).contains("comment_search");
         } finally {
             jdbc.sql("delete from comment where thread_id = ? and body like '메모 %'").param(thread).update();
+            jdbc.sql("alter table comment alter column search_body set statistics -1").update();
         }
     }
 

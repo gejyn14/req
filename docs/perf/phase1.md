@@ -100,7 +100,7 @@ Measured follow-ups from earlier tasks. A missed bound was fixed test-first, and
 | 3. 50,000-row import beside editors | 50,000 screens, 20,000 programs; 250 users on screens (20 editing), 250 on programs (30 editing); the import UPDATEs every screen's name 110s into a 150s run; a reader GETs both lists every 500 ms | before: the import's `reload` made all 250 screen viewers load the 50,000 rows at once: the reloads took 16.9s (p50) to 28.7s, program edits p95 13.3s, reads up to 18.2s. After: reloads 836–857 ms, program edits p95 28.6 ms, reads during and after the commit ≤ 554 ms; screen edits 0 BUSY, 0 lost, worst wait 6.0s (below) | other lists p95 < 300 ms; GET < 1s; BUSY or a wait, never a lost edit | **fixed**: overlapping loads of one list share one read and one gzip |
 | 4. Ack of a 2,000-row paste | 20,000-row store, 2,000 creates acked (Vitest, `performance.now()`, median of 7) | the store alone 13.4 ms; with the grid's undo listener 54.5 ms (`UndoStack.remap` walked the stack once per row). After: 13.0 ms | < 50 ms | **fixed**: undo puts all acked ids into its groups in one pass when next read |
 | 5. ITEM_REF ids and 연결 count per remote edit | 20,000 rows with an ITEM_REF column, 2,000 labels cached, 2,000 links; one row changed per step | median 0.85 ms, p95 1.33 ms (refIds 0.43, label refresh 0.04, the drawer's link filter 0.03) | < 4 ms | met |
-| 6. Comment queries | 10 projects of 50,000 screens, each with 10,000 open threads holding one comment (520,000 items, 110,000 threads and comments in all); `explain (analyze, timing off)`, median of 20 after one warm-up | before: open-thread counts 66.8 ms (a parallel seq scan of every project's items), 2-character comment search 111 ms (a comment_pkey walk through 90,050 comments of other projects). After: counts 14.3–17.4 ms by `comment_thread_open (project_id, item_type, item_id)`; a 1–2 character search 0.1 ms (every comment matches) to 4.6 ms (none does) by `comment_project (project_id, id)` (10 projects of 10,000 comments, the searched one the oldest); 3 or more characters by the trigram index as before: rare text 0.3 ms, text most comments hold 98 ms | an index condition on the project, < 20 ms at ten projects | **fixed** for the counts and 1–2 characters: a thread carries its item's project and type, a comment its thread's project (V13). **Open**: 3 or more characters that most comments hold |
+| 6. Comment queries | 10 projects of 50,000 screens, each with 10,000 open threads holding one comment (520,000 items, 110,000 threads and comments in all); `explain (analyze, timing off)`, median of 20 after one warm-up | before: open-thread counts 66.8 ms (a parallel seq scan of every project's items), 2-character comment search 111 ms (a comment_pkey walk through 90,050 comments of other projects). After: counts 14.3–17.4 ms by `comment_thread_open (project_id, item_type, item_id)`; comment search 0.1 ms when every comment matches (2 or 4 characters; 98 ms before for 4) to 4.3 ms when none holds 2 characters, by `comment_project (project_id, id)`; rare text 0.3 ms by the trigram index (10 projects of 10,000 comments, the searched one the oldest) | an index condition on the project, < 20 ms at ten projects | **fixed**: a thread carries its item's project and type, a comment its thread's project (V13) |
 | 7. Counts of a child list | 20,000 화면 IO 항목 under 2,000 screens, 10,000 with an open thread, 5,000 with a file; the list of one screen's 10 | before: 255 KB of counts (the whole type's), the two count queries 25–60 ms + 8 ms. After: 127 B, 0.08–0.24 ms + 0.03–0.09 ms, the GET 4.7 ms median (37.1 before) | count part < 50 ms and < 100 KB | **fixed**: a parent-scoped list counts its own parent's children |
 | 8. `liveSortKey` plan, refs by code | 7 runs of the statement in one transaction; 2,000 edits that set an ITEM_REF field by code, five times | the plan after the switch to a generic one: an item_pkey probe (`id = $3`), the same as the custom plan; `itemByCode`'s generic plan uses item_code_top on all three columns. 2,000 refs by code: 567–707 ms | < 1s | met |
 | 9. Cancelled export | 20,000 rows exported; the client reads 64 KB and closes | before: one WARN line (`export aborted … AsyncRequestNotUsableException … Broken pipe`), no stack trace, nothing from Spring or Tomcat. After: one INFO line | no ERROR stack trace, at most one DEBUG or INFO line | **fixed**: a disconnected client is logged at INFO |
@@ -151,18 +151,19 @@ row is written (an item never changes project or type, and nothing moves a threa
   resolved_at is null` by project and type, each item by its key and each thread's live comment by one probe: 10,000
   threads in 14.3–17.4 ms at ten projects, as at one. A child list probes the same index on all three columns, once per
   child (0.25 ms for 10 children).
-- A search of one or two characters, which most comments hold and no trigram index serves, filters on the comment's
-  own project and walks `comment_project (project_id, id) where deleted_at is null` newest first until the limit, as
-  the short item search walks codes. With 10 projects of 10,000 comments and the searched project the oldest: 0.1 ms
-  when every comment matches; text none of them holds reads the project's 10,000, 4.6 ms. The statement before took
-  98 ms there (a walk of every project's newer comments).
-- Three or more characters keep the statement as it was, on the thread's project, from the trigram index: rare text
-  0.3 ms. Text of three or more characters that most comments hold still walks every project's comments: 98 ms for the
-  oldest project of ten, 0.1 ms for the newest. Filtering on the comment's own project serves it in 0.1 ms, but then
-  the planner walks whenever ANALYZE overestimates rare text: the full suite once got 303 rows for 10
-  (`SearchServiceTest.commentSearchCanUseTheTrigramIndex` failed), so this part is open.
+- Comment search, one statement for every length, filters on the comment's own project. Text that most of the
+  project's comments hold walks `comment_project (project_id, id) where deleted_at is null` newest first until the
+  limit, as the short item search walks codes. Rare text comes from the trigram index. With 10 projects of 10,000
+  comments and the searched project the oldest:
+  - every comment matches: 0.1 ms, for 2 characters and for 4 (98 ms before for both: a walk of every project's
+    newer comments);
+  - no comment matches 2 characters, which the trigram index cannot serve: the project's 10,000 are read, 4.3 ms;
+  - one comment matches: 0.3 ms from the trigram index (3 characters that none holds: 0.02 ms).
 
-`CommentScopeTest` and `CommentSearchScopeTest` pin both plans' index conditions on the project.
+`CommentScopeTest` and `CommentSearchScopeTest` pin both plans' index conditions on the project, and
+`SearchServiceTest.commentSearchCanUseTheTrigramIndex` pins the trigram index for rare text. That test gathers its own
+statistics: the thread table's, a vacuumed comment table, and `search_body` from every row. Left to a 30,000-row sample,
+one histogram boundary on a rare row (303 rows by estimate) made the walk win in 11 of 300 ANALYZEs.
 
 ### 10. Test suite connections
 

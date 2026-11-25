@@ -120,45 +120,23 @@ class SearchRepository {
     }
 
     /**
-     * Three or more characters, from the trigram index. Parameters in order: project, like pattern (over the
-     * mention-free, lower-cased {@code search_body}). The project is the thread's: on the comment's own, the planner
-     * walks the project's comments newest first whenever it overestimates the text, and ANALYZE's sample can make it
-     * overestimate rare text (SearchServiceTest.commentSearchCanUseTheTrigramIndex).
+     * Parameters in order: project, like pattern (over the mention-free, lower-cased {@code search_body}). One statement
+     * for every length. A comment carries its project (V13): text few comments hold comes from the trigram index, and text
+     * most hold (one or two characters, or a common longer word) from the project's live comments newest first
+     * ({@code comment_project}), read until the limit, like the short item search.
      */
     static String commentSql(Set<ItemType> types, int limit) {
-        return commentSql(types, limit, "t.project_id");
-    }
-
-    /**
-     * One or two characters, which most comments hold and no trigram index can find: the same by the comment's own
-     * project (V13), so the project's live comments are read newest first ({@code comment_project}) until the limit, as
-     * the short item search walks codes. Parameters as {@link #commentSql}.
-     */
-    static String shortCommentSql(Set<ItemType> types, int limit) {
-        return commentSql(types, limit, "c.project_id");
-    }
-
-    private static String commentSql(Set<ItemType> types, int limit, String project) {
         return """
                 select c.id as comment_id, c.thread_id, c.body, i.id, i.item_type, i.code, i.name, i.origin, i.status, i.biz_id, p.code as parent_code
                 from comment c join comment_thread t on t.id = c.thread_id
                 join item i on i.id = t.item_id left join item p on p.id = i.parent_id
-                where %s = ? and c.deleted_at is null and c.search_body ilike ? escape '\\' and\s""".formatted(project) + LIVE + typeFilter(types) + """
+                where c.project_id = ? and c.deleted_at is null and c.search_body ilike ? escape '\\' and\s""" + LIVE + typeFilter(types) + """
                  order by c.id desc limit\s""" + limit;
     }
 
-    /** Three or more characters ({@link #commentSql}). */
     List<CommentRow> comments(long projectId, String like, Set<ItemType> types, int limit) {
-        return commentRows(jdbc.sql(commentSql(types, limit)).param(projectId).param(like));
-    }
-
-    /** One or two characters ({@link #shortCommentSql}). */
-    List<CommentRow> shortComments(long projectId, String like, Set<ItemType> types, int limit) {
-        return commentRows(jdbc.sql(shortCommentSql(types, limit)).param(projectId).param(like));
-    }
-
-    private List<CommentRow> commentRows(JdbcClient.StatementSpec spec) {
-        return spec.query((rs, n) -> new CommentRow(rs.getLong("comment_id"), rs.getLong("thread_id"), ref(rs), rs.getString("parent_code"),
+        return jdbc.sql(commentSql(types, limit)).param(projectId).param(like)
+                .query((rs, n) -> new CommentRow(rs.getLong("comment_id"), rs.getLong("thread_id"), ref(rs), rs.getString("parent_code"),
                         rs.getString("body")))
                 .list();
     }
