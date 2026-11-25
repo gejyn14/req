@@ -89,5 +89,33 @@ describe('InfoTab', () => {
       expect(box.closest('.ifield')?.classList.contains('wide')).toBe(true)
       expect(screen.getByRole('button', { name: '그림 넣기' })).toBeTruthy()
     })
+
+    const blanks: [string, unknown][] = [
+      ['never written', undefined],
+      ['emptied in the editor', { doc: { type: 'doc', content: [{ type: 'paragraph' }] }, text: '' }],
+      ['blank lines only', { doc: { type: 'doc', content: [{ type: 'paragraph' }, { type: 'paragraph', content: [{ type: 'text', text: '  ' }] }] }, text: '  ' }],
+    ]
+    it.each(blanks)('empty (%s), it reads 내용 없음 to a VIEWER', (_, content) => {
+      const item: ItemDto = { ...REQ, fields: content === undefined ? {} : { content } }
+      render(<InfoTab item={item} columns={RICH_COLS} ctx={gridContext()} pending={new Map()} rejected={new Map()} me={testUser(20, 'VIEWER')}
+        onEdit={() => {}} />)
+      expect(screen.getByText('내용 없음').closest('.ifield')?.querySelector('.ilabel')?.textContent).toBe('요구사항 내용')
+    })
+
+    it('empty, the 현업 who wrote it gets the editor to fill it, not 내용 없음', async () => {
+      const item: ItemDto = { ...REQ, fields: {} }
+      render(<InfoTab item={item} columns={RICH_COLS} ctx={gridContext()} pending={new Map()} rejected={new Map()} me={testUser(8, 'BUSINESS')}
+        onEdit={() => {}} />)
+      expect(await screen.findByRole('toolbar', { name: '서식' })).toBeTruthy()
+      expect(screen.queryByText('내용 없음')).toBeNull()
+    })
+
+    it('a picture alone is not empty', async () => {
+      const pic = { doc: { type: 'doc', content: [{ type: 'image', attrs: { src: 'attachment:4' } }] }, text: '' }
+      render(<InfoTab item={{ ...REQ, fields: { content: pic } }} columns={RICH_COLS} ctx={gridContext()} pending={new Map()} rejected={new Map()}
+        me={testUser(20, 'VIEWER')} onEdit={() => {}} />)
+      expect(await screen.findByRole('textbox', { name: '요구사항 내용' })).toBeTruthy()
+      expect(screen.queryByText('내용 없음')).toBeNull()
+    })
   })
 })

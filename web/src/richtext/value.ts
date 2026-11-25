@@ -47,6 +47,13 @@ export function richValue(doc: RichNode): RichValue {
 /** An empty body, as the editor holds one. */
 export const EMPTY_DOC: RichNode = { type: 'doc', content: [{ type: 'paragraph' }] }
 
+/** Nothing to read in it: no text but spaces, and no picture. */
+export function blankDoc(doc: RichNode | null): boolean {
+  if (!doc) return true
+  if (doc.type === 'image' || (doc.text ?? '').trim() !== '') return false
+  return (doc.content ?? []).every(blankDoc)
+}
+
 /** The same document whatever order its keys come in (the server's jsonb keeps its own). */
 export function sameDoc(a: RichNode | null, b: RichNode | null): boolean {
   return canonical(a ?? EMPTY_DOC) === canonical(b ?? EMPTY_DOC)
