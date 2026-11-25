@@ -47,6 +47,7 @@ function SideNav({ admin }: { admin: boolean }) {
             {meta?.itemTypes.filter((t) => t.kind === g.kind).map((t) => (
               <li key={t.code}><NavLink to={`/lists/${t.code}`}>{t.label}</NavLink></li>
             ))}
+            {g.kind === 'REQUIREMENT' && <li><NavLink to="/trace-matrix">요구사항추적표</NavLink></li>}
           </ul>
         </section>
       ))}

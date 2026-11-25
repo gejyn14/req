@@ -1362,3 +1362,112 @@ main > .meta {
   color: inherit;
   font-weight: 700;
 }
+
+/* 요구사항추적표 */
+.matrixpage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  flex: 1;
+}
+.mfilters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.mfilters label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gappanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  flex: 1;
+}
+.bizcounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.matrixbox {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.matrixbox .tbl {
+  margin-top: 0;
+  border: 0;
+}
+.matrixbox .tbl.matrix {
+  width: max-content;
+  min-width: 100%;
+}
+.matrixbox thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.matrixbox td {
+  box-sizing: border-box;
+  padding-block: 4px 0;
+  vertical-align: top;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+.matrixbox .tbl.gaps td {
+  padding-block: 0;
+  vertical-align: middle;
+}
+.matrixbox td > div,
+.matrixbox .mentry {
+  height: 22px;
+  line-height: 22px;
+}
+.matrixbox tr.spacer {
+  border: 0;
+}
+.tbl.matrix th,
+.tbl.matrix td {
+  border-right: 1px solid var(--line);
+}
+.matrixbox td.mname {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mentry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mentry a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.mentry a:hover {
+  text-decoration: underline;
+}
+.mentry .mtrace {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+.mentry .mtrace:hover {
+  background: var(--accent-weak);
+  color: var(--accent);
+  text-decoration: none;
+}
