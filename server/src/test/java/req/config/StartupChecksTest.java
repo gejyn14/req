@@ -12,9 +12,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import req.support.IntegrationTest;
 import req.support.TestcontainersConfig;
 
-@SpringBootTest
+@SpringBootTest(properties = "spring.datasource.hikari.maximum-pool-size=" + IntegrationTest.TEST_POOL)
 @Import(TestcontainersConfig.class)
 class StartupChecksTest {
 

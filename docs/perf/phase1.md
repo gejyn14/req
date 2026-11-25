@@ -104,7 +104,7 @@ Measured follow-ups from earlier tasks. A missed bound was fixed test-first, and
 | 7. Counts of a child list | 20,000 화면 IO 항목 under 2,000 screens, 10,000 with an open thread, 5,000 with a file; the list of one screen's 10 | before: 255 KB of counts (the whole type's), the two count queries 25–60 ms + 8 ms. After: 127 B, 0.08–0.24 ms + 0.03–0.09 ms, the GET 4.7 ms median (37.1 before) | count part < 50 ms and < 100 KB | **fixed**: a parent-scoped list counts its own parent's children |
 | 8. `liveSortKey` plan, refs by code | 7 runs of the statement in one transaction; 2,000 edits that set an ITEM_REF field by code, five times | the plan after the switch to a generic one: an item_pkey probe (`id = $3`), the same as the custom plan; `itemByCode`'s generic plan uses item_code_top on all three columns. 2,000 refs by code: 567–707 ms | < 1s | met |
 | 9. Cancelled export | 20,000 rows exported; the client reads 64 KB and closes | before: one WARN line (`export aborted … AsyncRequestNotUsableException … Broken pipe`), no stack trace, nothing from Spring or Tomcat. After: one INFO line | no ERROR stack trace, at most one DEBUG or INFO line | **fixed**: a disconnected client is logged at INFO |
-| 10. Test suite connections | the full `:server:test` (377 tests), client connections on its PostgreSQL counted every 0.5s | peak 77 of its 100: 9 contexts × 4, 2 × 20, the counter itself | report | `IntegrationTest` sets `maximum-pool-size` 4 |
+| 10. Test suite connections | the full `:server:test`, client connections on its PostgreSQL counted every 0.5s | 377 tests: peak 77 of its 100 (9 contexts × 4, 2 × 20, the counter itself). 382 tests: peak 45 (11 contexts × 4, the counter) | report | `IntegrationTest` sets `maximum-pool-size` 4; `SpaFallbackTest` and `StartupChecksTest` set the same |
 | 11. 2-character search | 50,000 items every one of which matches, beside a project of 50,000 (ShortSearchWalkTest; one connection, median of 21 after 12 warm-up runs) | before: 105 ms (the server's API on a larger project: 164–189 ms). After: 2.8 ms | < 100 ms | **fixed**: the exact code, the code prefix and the rest are three statements, each in code order and cut at what the limit still needs (V12: `item_project_lower_code`, `item_project_code`) |
 
 ### 3. The import beside editors
@@ -171,10 +171,12 @@ The full suite (377 tests in 57 classes, 8 minutes) peaked at 77 client connecti
 and each pool opens all its connections:
 
 - 9 contexts extend `IntegrationTest` and hold 4 each: 36.
-- `SpaFallbackTest` and `StartupChecksTest` import `TestcontainersConfig` without `IntegrationTest` and keep the
+- `SpaFallbackTest` and `StartupChecksTest` import `TestcontainersConfig` without `IntegrationTest` and kept the
   application's 20 each: 40.
 - The counter's own `psql`: 1.
 
-A new `IntegrationTest` context adds 4; a new standalone `@SpringBootTest` adds 20. The pool is set in
-`IntegrationTest`, not in `TestcontainersConfig`, because `bootTestRun` (the e2e and load-test server) starts with
-`TestcontainersConfig` too and must keep the production pool.
+Those two now set `IntegrationTest.TEST_POOL` (4) on their `@SpringBootTest` too. The suite (382 tests in 60 classes,
+8 minutes, 11 contexts) then peaks at 45: 11 × 4 and the counter. A new test context adds 4, if it sets the pool;
+a standalone `@SpringBootTest` that does not adds 20. The pool is set in the tests, not in `TestcontainersConfig`,
+because `bootTestRun` (the e2e and load-test server) starts with `TestcontainersConfig` too and must keep the
+production pool.

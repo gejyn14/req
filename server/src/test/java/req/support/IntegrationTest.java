@@ -49,7 +49,8 @@ public abstract class IntegrationTest {
 
     /**
      * Connections each test context keeps open on the one test database. Every cached context keeps its pool, and the
-     * suite runs about ten of them against PostgreSQL's 100: the application's own 20 would take it past that.
+     * suite runs about ten of them against PostgreSQL's 100: the application's own 20 would take it past that. The
+     * contexts that do not extend this class (SpaFallbackTest, StartupChecksTest) take it too.
      */
     public static final int TEST_POOL = 4;
 
