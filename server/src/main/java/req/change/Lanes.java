@@ -4,6 +4,8 @@ import java.util.EnumSet;
 import java.util.Set;
 import req.change.Change.CommentKind;
 import req.change.Change.LinkKind;
+import req.meta.BaReqStatus;
+import req.meta.BizReqStatus;
 import req.meta.ItemType;
 import req.meta.LinkType;
 
@@ -12,9 +14,6 @@ import req.meta.LinkType;
  * since imports raise no 영향확인 flags and send no notifications.
  */
 final class Lanes {
-
-    private static final String CONFIRMED = "확인완료";
-    private static final String ANALYZING = "분석중";
 
     private Lanes() {}
 
@@ -27,6 +26,10 @@ final class Lanes {
             case Change.Linked x -> lanes(x.type() == LinkType.REFINES && x.kind() != LinkKind.ATTRS);
             case Change.Commented x -> x.kind() == CommentKind.REPLY || !x.mentioned().isEmpty() ? lanes(false, Lane.NOTIFY) : lanes(false);
             case Change.Resolved x -> lanes(false);
+            case Change.RoundOpened x -> lanes(false, Lane.NOTIFY);
+            case Change.Answered x -> lanes(false, Lane.NOTIFY);
+            case Change.AnswersReset x -> lanes(false, Lane.NOTIFY);
+            case Change.RecipientLeft x -> lanes(true);
         };
         if (origin == Origin.IMPORT) lanes.retainAll(EnumSet.of(Lane.FLOW));
         return lanes;
@@ -34,8 +37,9 @@ final class Lanes {
 
     /** A BA 요구사항 leaving or reaching 확인완료, or a 현업 요구사항 reaching 분석중: its 현업 요구사항 may settle. */
     private static boolean settles(Change.Status s) {
-        return s.type() == ItemType.BA_REQ && (CONFIRMED.equals(s.from()) || CONFIRMED.equals(s.to()))
-                || s.type() == ItemType.BIZ_REQ && ANALYZING.equals(s.to());
+        String confirmed = BaReqStatus.CONFIRMED.label();
+        return s.type() == ItemType.BA_REQ && (confirmed.equals(s.from()) || confirmed.equals(s.to()))
+                || s.type() == ItemType.BIZ_REQ && BizReqStatus.ANALYZING.label().equals(s.to());
     }
 
     /** FLOW when {@code flow}, and the others. */

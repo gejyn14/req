@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -22,10 +23,12 @@ public class UserService {
     private final PasswordEncoder encoder;
     private final AuditLog audit;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public UserService(UserRepository users, UserDirectory directory, PasswordEncoder encoder, AuditLog audit,
-            Clock clock) {
+            Clock clock, ApplicationEventPublisher events) {
         this.clock = clock;
+        this.events = events;
         this.users = users;
         this.directory = directory;
         this.encoder = encoder;
@@ -92,6 +95,7 @@ public class UserService {
         if (!name.equals(u.displayName())) detail.put("displayName", name);
         if (!dept.equals(u.department())) detail.put("department", dept);
         audit.record(actor.id(), actor.login(), "USER_UPDATE", detail, ip);
+        if (u.active() && !active) events.publishEvent(new UserDeactivated(actor.id(), id));
         return view(find(id));
     }
 

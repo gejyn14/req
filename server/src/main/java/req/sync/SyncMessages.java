@@ -149,6 +149,15 @@ public class SyncMessages {
         return message(m);
     }
 
+    /** The item's round or answers changed: a drawer showing it refetches its FlowView. Sent to the same lists as its comments. */
+    public TextMessage flow(long projectId, ItemType type, long itemId) {
+        var m = typed("flow");
+        m.put("project", projectId);
+        m.put("type", type);
+        m.put("item", itemId);
+        return message(m);
+    }
+
     /** One item's attachment count now, which replaces what the client had; sent to the same lists as its comments. */
     public TextMessage attachments(long projectId, ItemType type, long itemId, int count) {
         var m = typed("attachments");

@@ -18,7 +18,11 @@ import req.meta.LinkType;
         @JsonSubTypes.Type(value = Change.Restored.class, name = "Restored"),
         @JsonSubTypes.Type(value = Change.Linked.class, name = "Linked"),
         @JsonSubTypes.Type(value = Change.Commented.class, name = "Commented"),
-        @JsonSubTypes.Type(value = Change.Resolved.class, name = "Resolved")})
+        @JsonSubTypes.Type(value = Change.Resolved.class, name = "Resolved"),
+        @JsonSubTypes.Type(value = Change.RoundOpened.class, name = "RoundOpened"),
+        @JsonSubTypes.Type(value = Change.Answered.class, name = "Answered"),
+        @JsonSubTypes.Type(value = Change.AnswersReset.class, name = "AnswersReset"),
+        @JsonSubTypes.Type(value = Change.RecipientLeft.class, name = "RecipientLeft")})
 public sealed interface Change {
 
     /** Code, name or a template field changed. {@code parentId}: a child's parent, else null. */
@@ -42,6 +46,26 @@ public sealed interface Change {
 
     /** A thread was resolved ({@code resolved}) or reopened. */
     record Resolved(long itemId, long threadId, boolean resolved) implements Change {}
+
+    /** A BA 요구사항's confirmation round opened, asking {@code recipients} (by a request, or by a content change). */
+    record RoundOpened(long itemId, long roundId, List<Long> recipients) implements Change {
+        public RoundOpened {
+            recipients = List.copyOf(recipients);
+        }
+    }
+
+    /** A recipient answered 확인 ({@code confirmed}) or 보완요청; {@code roundClosed}: the answer ended the round. */
+    record Answered(long itemId, long roundId, long requestedBy, boolean confirmed, boolean roundClosed) implements Change {}
+
+    /** P3a: the content changed while the round was open, so the 확인 of {@code users} no longer counts. */
+    record AnswersReset(long itemId, long roundId, List<Long> users) implements Change {
+        public AnswersReset {
+            users = List.copyOf(users);
+        }
+    }
+
+    /** O5: a recipient the round still waits for was deactivated, so the round may be complete without them. */
+    record RecipientLeft(long itemId, long userId) implements Change {}
 
     enum LinkKind { ADDED, REMOVED, ATTRS }
 

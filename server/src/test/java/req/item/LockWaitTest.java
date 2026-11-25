@@ -30,6 +30,8 @@ import org.springframework.http.HttpStatus;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
+import req.flow.Action;
+import req.flow.WorkflowService;
 import req.meta.ItemType;
 import req.project.ProjectService;
 import req.support.IntegrationTest;
@@ -48,6 +50,7 @@ class LockWaitTest extends IntegrationTest {
     private static final String BUSY_MESSAGE = "다른 작업이 끝나기를 기다리는 중입니다. 잠시 후 다시 시도하세요.";
 
     @Autowired ItemService items;
+    @Autowired WorkflowService workflow;
     @Autowired ProjectService projects;
     @Autowired UserDirectory directory;
     @Autowired DataSource dataSource;
@@ -95,6 +98,30 @@ class LockWaitTest extends IntegrationTest {
                         rs.next();
                         h.pid = rs.getInt(1);
                     }
+                }
+                locked.countDown();
+                Thread.sleep(d.toMillis());
+                h.releasedAt = System.nanoTime();
+                c.commit();
+                h.done.complete(null);
+            } catch (Exception e) {
+                h.done.completeExceptionally(e);
+            }
+        });
+        assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+        return h;
+    }
+
+    /** Holds the item's row lock in a transaction of its own for {@code d}, as a long batch over it does. */
+    private Holder holdRow(long itemId, Duration d) throws InterruptedException {
+        Holder h = new Holder();
+        CountDownLatch locked = new CountDownLatch(1);
+        Thread.ofPlatform().daemon().start(() -> {
+            try (Connection c = dataSource.getConnection()) {
+                c.setAutoCommit(false);
+                try (PreparedStatement st = c.prepareStatement("select id from item where id = ? for update")) {
+                    st.setLong(1, itemId);
+                    st.executeQuery().close();
                 }
                 locked.countDown();
                 Thread.sleep(d.toMillis());
@@ -227,6 +254,31 @@ class LockWaitTest extends IntegrationTest {
         assertThat(ack.path("op").asString()).isEqualTo(op);
         assertThat(ack.path("createdIds").get(0).isIntegralNumber()).isTrue();
         assertThat(items.list(p, ItemType.SCREEN, null)).hasSize(1);
+    }
+
+    /** O2: a 진행 action waits for its item's row the way a client batch does, and answers BUSY at the same deadline. */
+    @Test
+    void aFlowActionRetriesAndFailsBusyLikeABatch() throws Exception {
+        items.lockWaits(Duration.ofMillis(100), Duration.ofSeconds(1));
+        UserPrincipal admin = adminUser();
+        long p = newProject();
+        long req = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.BIZ_REQ, null, null, Map.of("name", "현업 요구사항"))),
+                List.of(), List.of(), List.of(), List.of())).createdIds().getFirst();
+
+        Holder holder = holdRow(req, Duration.ofSeconds(3));
+        long t0 = System.nanoTime();
+        assertThatThrownBy(() -> workflow.act(admin, req, Action.SUBMIT, null, "작성중")).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+            assertThat(e.code()).isEqualTo("BUSY");
+        });
+        assertThat((System.nanoTime() - t0) / 1_000_000).as("gave up at the deadline").isBetween(900L, 2_500L);
+        holder.done.get(10, TimeUnit.SECONDS);
+        assertThat(items.get(req).status()).isEqualTo("작성중");
+
+        items.lockWaits(Duration.ofMillis(100), Duration.ofSeconds(20));
+        holder = holdRow(req, Duration.ofMillis(800));
+        assertThat(workflow.act(admin, req, Action.SUBMIT, null, "작성중").status()).as("tried again once the row was free").isEqualTo("제출");
+        holder.done.get(10, TimeUnit.SECONDS);
     }
 
     @Test

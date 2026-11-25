@@ -26,6 +26,7 @@ import org.springframework.web.socket.WebSocketSession;
 import req.attachment.AttachmentsChangedEvent;
 import req.comment.CommentsChangedEvent;
 import req.common.ApiException;
+import req.flow.FlowChangedEvent;
 import req.item.ItemDto;
 import req.item.ItemService;
 import req.item.ItemsChangedEvent;
@@ -192,6 +193,17 @@ public class ListHub {
             publish(keys, messages.comments(e.projectId(), e.type(), e.itemId(), e.counts()));
         } catch (RuntimeException ex) {
             log.error("Could not broadcast the comment counts of item {} in project {}", e.itemId(), e.projectId(), ex);
+        }
+    }
+
+    @EventListener
+    public void onFlow(FlowChangedEvent e) {
+        try {
+            List<ListKey> keys = itemLists(e.projectId(), e.type(), e.parentId());
+            if (keys.stream().allMatch(k -> subscriberCount(k) == 0)) return;
+            publish(keys, messages.flow(e.projectId(), e.type(), e.itemId()));
+        } catch (RuntimeException ex) {
+            log.error("Could not broadcast the flow of item {} in project {}", e.itemId(), e.projectId(), ex);
         }
     }
 

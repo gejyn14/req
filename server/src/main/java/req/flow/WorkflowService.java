@@ -1,0 +1,251 @@
+package req.flow;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import req.auth.Role;
+import req.auth.UserDeactivated;
+import req.auth.UserPrincipal;
+import req.change.Cause;
+import req.change.Change;
+import req.change.ChangeLog;
+import req.change.Origin;
+import req.comment.CommentService;
+import req.common.ApiException;
+import req.flow.Flow.Answer;
+import req.flow.Flow.Facts;
+import req.flow.Flow.Outcome;
+import req.flow.Flow.Reason;
+import req.flow.FlowRepository.FlowItem;
+import req.flow.FlowRepository.RecipientRow;
+import req.flow.FlowRepository.RoundRow;
+import req.item.BatchResult;
+import req.item.HistoryEvent;
+import req.item.ItemService;
+import req.item.StatusWrite;
+import req.meta.BaReqStatus;
+import req.meta.ItemType;
+import req.project.Permissions;
+
+/**
+ * The workflow actions of 현업 and BA 요구사항 (P2, P3): what a user may do to an item now ({@link #view}) and doing it
+ * ({@link #act}). An action locks its one item row and changes nothing else of another item; what follows for other
+ * items (a 현업 요구사항 settling) is {@link FlowReactor}'s, from the Status change the write queues.
+ */
+@Service
+public class WorkflowService {
+
+    static final String NOT_FOUND = "항목을 찾을 수 없습니다.";
+    private static final Logger log = LoggerFactory.getLogger(WorkflowService.class);
+
+    private final FlowRepository repo;
+    private final ItemService items;
+    private final CommentService comments;
+    private final Permissions permissions;
+    private final ChangeLog changes;
+    private final ApplicationEventPublisher events;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+
+    public WorkflowService(FlowRepository repo, ItemService items, CommentService comments, Permissions permissions, ChangeLog changes,
+            ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager) {
+        this.repo = repo;
+        this.items = items;
+        this.comments = comments;
+        this.permissions = permissions;
+        this.changes = changes;
+        this.events = events;
+        this.clock = clock;
+        this.tx = new TransactionTemplate(txManager);
+    }
+
+    /** Any item, deleted or not; 404 when there is none. */
+    public FlowView view(UserPrincipal u, long itemId) {
+        return tx.execute(s -> snapshot(u, repo.find(itemId).orElseThrow(WorkflowService::notFound)).view());
+    }
+
+    /**
+     * One action in one transaction, under the item's row lock, retried as {@link ItemService#apply} is while that lock is
+     * busy (503 BUSY past the deadline). O2: when what the action brings about already holds it writes nothing and
+     * answers the view; otherwise 409 STALE (with the view) when the status is no longer {@code seenStatus} (null: not
+     * checked), 409 REFUSED with {@link Flow#refusal}'s reason, 400 TEXT_REQUIRED.
+     */
+    public FlowView act(UserPrincipal u, long itemId, Action action, String text, String seenStatus) {
+        String body = text == null ? "" : text.strip();
+        if (action.needsText() && body.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TEXT_REQUIRED", action == Action.REJECT ? "반려 사유를 적어 주세요." : "보완할 내용을 적어 주세요.");
+        }
+        items.withLockRetry(status -> {
+            FlowItem it = repo.lock(List.of(itemId)).stream().findFirst().orElseThrow(WorkflowService::notFound);
+            Snapshot s = snapshot(u, it);
+            if (Flow.holds(action, s.facts)) return null;
+            if (seenStatus != null && !seenStatus.equals(it.label())) {
+                throw new ApiException(HttpStatus.CONFLICT, "STALE", "그 사이에 상태가 바뀌었습니다(" + display(it.label()) + ").",
+                        Map.of("view", s.view()));
+            }
+            Flow.refusal(action, s.facts).ifPresent(why -> {
+                throw new ApiException(HttpStatus.CONFLICT, "REFUSED", why);
+            });
+            take(u, it, s, action, body);
+            return null;
+        });
+        return view(u, itemId);
+    }
+
+    /** O5: the rounds that waited for a deactivated user may be complete now; FlowReactor decides. */
+    @EventListener
+    public void onDeactivated(UserDeactivated e) {
+        try {
+            tx.executeWithoutResult(s -> {
+                Map<Long, List<Change>> byProject = new LinkedHashMap<>();
+                for (FlowRepository.Waiting w : repo.waitingFor(e.userId())) {
+                    byProject.computeIfAbsent(w.projectId(), p -> new ArrayList<>()).add(new Change.RecipientLeft(w.itemId(), e.userId()));
+                }
+                Cause cause = new Cause(e.actorId(), Origin.USER, clock.instant());
+                byProject.forEach((p, list) -> changes.append(p, cause, list));
+            });
+        } catch (RuntimeException ex) {
+            log.error("Could not queue the rounds that waited for deactivated user {}", e.userId(), ex);
+        }
+    }
+
+    // ---- one action
+
+    private void take(UserPrincipal u, FlowItem it, Snapshot s, Action action, String body) {
+        Instant now = clock.instant();
+        Cause cause = Cause.user(u, now);
+        Flow.Rule rule = Flow.RULES.get(action);
+        String why = action.name();
+        List<HistoryEvent> history = new ArrayList<>();
+        List<Change> queued = new ArrayList<>();
+        String to = rule.to() == null ? null : rule.to().label();
+        RoundRow open = s.round.filter(RoundRow::open).orElse(null);
+        switch (action) {
+            case SUBMIT, WITHDRAW, START_ANALYSIS, RESUBMIT -> { }
+            case REJECT -> comments.create(u, it.id(), null, "반려: " + body);
+            case REQUEST_CONFIRM -> {
+                List<Long> recipients = repo.recipients(it.id(), u.id());
+                long round = repo.openRound(it.projectId(), it.id(), u.id(), now, Reason.REQUEST.name(), recipients);
+                int seq = s.round.map(r -> r.seq() + 1).orElse(1);
+                history.add(new HistoryEvent(it.id(), HistoryEvent.Kind.ROUND, null, roundEvent(seq, Reason.REQUEST, recipients), why));
+                queued.add(new Change.RoundOpened(it.id(), round, recipients));
+            }
+            case CANCEL_REQUEST -> {
+                if (open != null) repo.close(open.id(), Outcome.CANCELLED, now);
+            }
+            case CONFIRM, ASK_REVISION -> {
+                boolean confirmed = action == Action.CONFIRM;
+                Long commentId = confirmed ? null : comments.create(u, it.id(), null, "보완요청: " + body).comments().getFirst().id();
+                repo.answer(open.id(), u.id(), confirmed ? Answer.CONFIRMED : Answer.REVISION, commentId, now);
+                history.add(new HistoryEvent(it.id(), HistoryEvent.Kind.ANSWER, null,
+                        answerEvent(open.seq(), u.id(), confirmed ? Answer.CONFIRMED : Answer.REVISION), why));
+                Optional<Outcome> outcome = Flow.outcome(activeAnswers(open.id()));
+                outcome.ifPresent(o -> repo.close(open.id(), o, now));
+                to = outcome.map(o -> o == Outcome.CONFIRMED ? BaReqStatus.CONFIRMED.label() : BaReqStatus.REVISION.label()).orElse(null);
+                why = outcome.map(o -> o == Outcome.CONFIRMED ? Auto.ALL_CONFIRMED.cause() : Auto.CHANGES_REQUESTED.cause()).orElse(why);
+                queued.add(new Change.Answered(it.id(), open.id(), open.requestedBy(), confirmed, outcome.isPresent()));
+            }
+        }
+        List<StatusWrite> writes = to == null ? List.of() : List.of(new StatusWrite(it.id(), to, why));
+        write(items, cause, it.projectId(), writes, history);
+        if (!queued.isEmpty()) changes.append(it.projectId(), cause, queued);
+        if (it.type() == ItemType.BA_REQ) publishAfterCommit(events, new FlowChangedEvent(it.projectId(), it.type(), it.parentId(), it.id()));
+    }
+
+    /** The answers of the round's active recipients (O5: a deactivated one no longer counts). */
+    private List<Answer> activeAnswers(long roundId) {
+        return repo.recipientsOf(roundId).stream().filter(RecipientRow::active).map(r -> Answer.of(r.answer())).toList();
+    }
+
+    /** Through {@link ItemService#applyFlow}, the one writer of these statuses; a refusal there is a bug, not a user error. */
+    static void write(ItemService items, Cause cause, long projectId, List<StatusWrite> writes, List<HistoryEvent> history) {
+        if (writes.isEmpty() && history.isEmpty()) return;
+        BatchResult r = items.applyFlow(cause, projectId, writes, history);
+        if (!r.rejected().isEmpty()) throw new IllegalStateException("the flow's status write was refused: " + r.rejected());
+    }
+
+    static Map<String, Object> roundEvent(int seq, Reason reason, List<Long> recipients) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("round", seq);
+        m.put("reason", reason.name());
+        m.put("recipients", recipients);
+        return m;
+    }
+
+    private static Map<String, Object> answerEvent(int seq, long userId, Answer answer) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("round", seq);
+        m.put("user", userId);
+        m.put("answer", answer.name());
+        return m;
+    }
+
+    static void publishAfterCommit(ApplicationEventPublisher events, Object e) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                events.publishEvent(e);
+            }
+        });
+    }
+
+    // ---- what the user may do now
+
+    /** The item as one user sees it: the facts that decide each action, and the latest round. */
+    private record Snapshot(FlowItem item, Facts facts, Optional<RoundRow> round, List<RecipientRow> recipients, FlowRepository repo) {
+
+        FlowView view() {
+            boolean workflow = item.type().hasWorkflow();
+            List<FlowView.ActionView> actions = workflow ? Flow.offered(facts) : List.of();
+            return new FlowView(item.id(), item.status(), actions, round.map(this::roundView).orElse(null));
+        }
+
+        private FlowView.RoundView roundView(RoundRow r) {
+            List<FlowView.RecipientView> rs = recipients.stream()
+                    .map(x -> {
+                        Answer a = Answer.of(x.answer());
+                        return new FlowView.RecipientView(new FlowView.UserRef(x.userId(), x.name()), x.answer(), a.label, x.answeredAt(), x.active());
+                    })
+                    .toList();
+            String outcome = r.outcome() == null ? null : Outcome.valueOf(r.outcome()).label;
+            return new FlowView.RoundView(r.id(), r.seq(), new FlowView.UserRef(r.requestedBy(), repo.userName(r.requestedBy())), r.requestedAt(),
+                    Reason.valueOf(r.reason()).label, r.open(), outcome, rs);
+        }
+    }
+
+    private Snapshot snapshot(UserPrincipal u, FlowItem it) {
+        Optional<RoundRow> round = it.type() == ItemType.BA_REQ ? repo.latestRound(it.id()) : Optional.empty();
+        List<RecipientRow> recipients = round.map(r -> repo.recipientsOf(r.id())).orElse(List.of());
+        Answer mine = recipients.stream().filter(r -> r.userId() == u.id()).findFirst().map(r -> Answer.of(r.answer())).orElse(null);
+        boolean roundOpen = round.map(RoundRow::open).orElse(false);
+        boolean admin = u.role() == Role.ADMIN;
+        boolean editing = permissions.canEdit(u, it.type(), it.bizId(), it.createdBy());
+        boolean rewriter = permissions.canRewrite(u, it.type(), it.bizId(), it.createdBy());
+        int wouldAsk = it.type() == ItemType.BA_REQ && !roundOpen && rewriter ? repo.recipients(it.id(), u.id()).size() : 0;
+        Facts f = new Facts(it.type(), it.label(), it.live(), admin, it.createdBy() == u.id(), u.role() == Role.BA && editing, rewriter,
+                roundOpen, mine, wouldAsk);
+        return new Snapshot(it, f, round, recipients, repo);
+    }
+
+    private static String display(String label) {
+        return label.isEmpty() ? "없음" : label;
+    }
+
+    static ApiException notFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", NOT_FOUND);
+    }
+}

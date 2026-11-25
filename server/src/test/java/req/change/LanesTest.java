@@ -27,7 +27,8 @@ class LanesTest {
      * P3: a BA 요구사항's content and its 확인완료 move the flow; P2: a BIZ_REQ entering 분석중, a BA_REQ deleted or restored and
      * REFINES links settle it. P4: content and deletes raise flags. P5: content, deletes and status notify, and so do a
      * reply and a comment that mentions someone (for an edit, someone it added). Nothing reacts to link attributes, other
-     * link types, comment deletes or resolving.
+     * link types, comment deletes or resolving. P3: a round opened, an answer and answers reset notify; a recipient
+     * deactivated mid-round moves the flow (O5).
      */
     private static final List<Row> TABLE = List.of(
             new Row(new Change.Content(1, ItemType.SCREEN, null), lanes(IMPACT, NOTIFY)),
@@ -58,7 +59,12 @@ class LanesTest {
             new Row(new Change.Commented(30, 1, 2, CommentKind.EDIT, List.of()), lanes()),
             new Row(new Change.Commented(30, 1, 2, CommentKind.DELETE, List.of()), lanes()),
             new Row(new Change.Resolved(30, 1, true), lanes()),
-            new Row(new Change.Resolved(30, 1, false), lanes()));
+            new Row(new Change.Resolved(30, 1, false), lanes()),
+            new Row(new Change.RoundOpened(40, 1, List.of(5L, 6L)), lanes(NOTIFY)),
+            new Row(new Change.Answered(40, 1, 7, true, false), lanes(NOTIFY)),
+            new Row(new Change.Answered(40, 1, 7, false, true), lanes(NOTIFY)),
+            new Row(new Change.AnswersReset(40, 1, List.of(5L)), lanes(NOTIFY)),
+            new Row(new Change.RecipientLeft(40, 5), lanes(FLOW)));
 
     @Test
     void aPersonsChangeGoesToTheLanesThatReactToIt() {
