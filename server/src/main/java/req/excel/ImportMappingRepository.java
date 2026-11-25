@@ -4,11 +4,12 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import req.meta.ItemType;
 
-/** SQL of the import's saved mappings (import_mapping). */
+/** SQL of the import's saved mappings (import_mapping), and of the batches it wrote (import_batch). */
 @Repository
 class ImportMappingRepository {
 
@@ -40,5 +41,11 @@ class ImportMappingRepository {
                 .query((rs, n) -> new Row(rs.getString("name"), rs.getString("header_signature"), rs.getString("config"),
                         rs.getObject("updated_at", OffsetDateTime.class).toInstant()))
                 .list();
+    }
+
+    /** Marks a batch as an import's, so the usage page tells its items from those written in req. */
+    void recordBatch(UUID batchId, long projectId, long userId, Instant at) {
+        jdbc.sql("insert into import_batch (batch_id, project_id, user_id, at) values (?, ?, ?, ?)")
+                .param(batchId).param(projectId).param(userId).param(at.atOffset(ZoneOffset.UTC)).update();
     }
 }

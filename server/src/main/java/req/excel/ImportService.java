@@ -182,9 +182,10 @@ public class ImportService {
     }
 
     /**
-     * Applies the CREATE and UPDATE rows as one batch, in one transaction; the upload is gone after. The file is read,
-     * every cell cleaned and the request planned before the transaction opens; inside it the same rows are planned again
-     * against the list as it is then, and the batch runs. So the list's locks are held for the batch alone.
+     * Applies the CREATE and UPDATE rows as one batch, in one transaction, and records the batch as an import's
+     * (import_batch); the upload is gone after. The file is read, every cell cleaned and the request planned before the
+     * transaction opens; inside it the same rows are planned again against the list as it is then, and the batch runs. So
+     * the list's locks are held for the batch alone.
      */
     public ImportResult commit(UserPrincipal u, UUID id, ImportRequest r) {
         Stored s = sessions.get(u, id);
@@ -197,6 +198,7 @@ public class ImportService {
                 Plan plan = planner(u, s, r).plan(rows);
                 if (nothingToWrite(plan)) return result(plan, plan.rows(), null);
                 BatchResult done = items.applyImport(u, s.projectId(), plan.batch());
+                repo.recordBatch(done.batchId(), s.projectId(), u.id(), clock.instant());
                 return result(plan, merge(plan, done), done.batchId());
             });
         });
