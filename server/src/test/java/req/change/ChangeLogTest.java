@@ -20,12 +20,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
+import req.comment.CommentService;
+import req.comment.CommentView;
+import req.comment.ThreadView;
 import req.item.Batch;
 import req.item.BatchResult;
 import req.item.FieldEdit;
 import req.item.ItemService;
 import req.item.NewItem;
+import req.link.LinkService;
+import req.link.LinkView;
 import req.meta.ItemType;
+import req.meta.LinkType;
 import req.project.ProjectService;
 import req.support.IntegrationTest;
 
@@ -39,6 +45,8 @@ class ChangeLogTest extends IntegrationTest {
     @Autowired UserDirectory directory;
     @Autowired ItemService items;
     @Autowired DataSource dataSource;
+    @Autowired LinkService links;
+    @Autowired CommentService comments;
 
     private UserPrincipal admin;
     private long p;
@@ -224,6 +232,58 @@ class ChangeLogTest extends IntegrationTest {
         assertThat(rows.get(Lane.IMPACT)).singleElement().satisfies(q -> assertThat(q.changes()).containsExactly(content));
         assertThat(rows.get(Lane.NOTIFY)).singleElement().satisfies(q -> assertThat(q.changes()).containsExactly(content));
         assertThat(rows.get(Lane.FLOW)).isEmpty();
+    }
+
+    /** P2 reacts to REFINES links coming and going; no rule reads link attributes or other link types. */
+    @Test
+    void aLinkQueuesItsChangeForTheLanesThatReactToIt() {
+        long biz = create(ItemType.BIZ_REQ, null, "현업 요구사항");
+        long ba = create(ItemType.BA_REQ, null, "BA 요구사항");
+        long program = create(ItemType.PROGRAM, null, "프로그램");
+        long table = create(ItemType.TABLE, null, "테이블");
+        drained();
+
+        LinkView refines = links.add(admin, LinkType.REFINES, biz, ba, Map.of());
+        LinkView uses = links.add(admin, LinkType.USES, program, table, Map.of("crud", "R"));
+        links.updateAttrs(admin, uses.id(), Map.of("crud", "CRUD"));
+        links.remove(admin, uses.id());
+        assertThat(drained()).isEqualTo(lanes(List.of(new Change.Linked(LinkType.REFINES, biz, ba, Change.LinkKind.ADDED)), List.of(), List.of()));
+
+        links.remove(admin, refines.id());
+        Map<Lane, List<Queued>> rows = drainedRows();
+        assertThat(rows.get(Lane.FLOW)).singleElement().satisfies(q -> {
+            assertThat(q.changes()).containsExactly(new Change.Linked(LinkType.REFINES, biz, ba, Change.LinkKind.REMOVED));
+            assertThat(q.cause()).isEqualTo(new Cause(admin.id(), Origin.USER, now));
+        });
+    }
+
+    /** P5: a reply, and a comment that mentions someone (an edit: someone it added), notify; deletes and resolving do not. */
+    @Test
+    void aCommentQueuesWhatNotifies() {
+        long screen = create(ItemType.SCREEN, null, "화면");
+        String login = uniqueLogin();
+        createUser(login);
+        long other = jdbc.sql("select id from app_user where login = ?").param(login).query(Long.class).single();
+        String mentionOther = "@[다른 사람](user:" + other + ")";
+        String mentionAdmin = "@[관리자](user:" + admin.id() + ")";
+        drained();
+
+        ThreadView quiet = comments.create(admin, screen, null, "그냥 적어 둠");
+        ThreadView asked = comments.create(admin, screen, "name", mentionOther + " 이름 확인 부탁");
+        CommentView reply = comments.reply(admin, asked.id(), "답글");
+        comments.edit(admin, reply.id(), "답글 " + mentionOther);
+        comments.edit(admin, reply.id(), "답글 고침 " + mentionOther);
+        comments.edit(admin, reply.id(), "답글 또 고침 " + mentionOther + " " + mentionAdmin);
+        comments.delete(admin, quiet.comments().getFirst().id());
+        comments.resolve(admin, asked.id());
+        comments.reopen(admin, asked.id());
+
+        long first = asked.comments().getFirst().id();
+        assertThat(drained()).isEqualTo(lanes(List.of(), List.of(), List.of(
+                new Change.Commented(screen, asked.id(), first, Change.CommentKind.THREAD, List.of(other)),
+                new Change.Commented(screen, asked.id(), reply.id(), Change.CommentKind.REPLY, List.of()),
+                new Change.Commented(screen, asked.id(), reply.id(), Change.CommentKind.EDIT, List.of(other)),
+                new Change.Commented(screen, asked.id(), reply.id(), Change.CommentKind.EDIT, List.of(admin.id())))));
     }
 
     @Test

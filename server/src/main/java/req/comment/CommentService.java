@@ -1,6 +1,8 @@
 package req.comment;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -15,6 +17,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.Role;
 import req.auth.UserPrincipal;
+import req.change.Cause;
+import req.change.Change;
+import req.change.ChangeLog;
 import req.comment.CommentRepository.CommentRow;
 import req.comment.CommentRepository.ItemInfo;
 import req.comment.CommentRepository.ListQuery;
@@ -34,8 +39,8 @@ import req.project.Permissions;
  * whose comments are all deleted is gone for clients; threads of a deleted item (or of a child of a deleted parent) are
  * left out of counts and the list panel until it is restored.
  *
- * <p>Each change runs in one transaction holding the item's comment lock, reads the item's open counts there and
- * publishes a {@link CommentsChangedEvent} after commit.
+ * <p>Each change runs in one transaction holding the item's comment lock, queues a {@link Change.Commented} or
+ * {@link Change.Resolved}, reads the item's open counts there and publishes a {@link CommentsChangedEvent} after commit.
  */
 @Service
 public class CommentService {
@@ -51,15 +56,17 @@ public class CommentService {
     private final ItemService items;
     private final Mentions mentions;
     private final ApplicationEventPublisher events;
+    private final ChangeLog changes;
     private final Clock clock;
     private final TransactionTemplate tx;
 
-    public CommentService(CommentRepository repo, ItemService items, Mentions mentions, ApplicationEventPublisher events, Clock clock,
-            PlatformTransactionManager txManager) {
+    public CommentService(CommentRepository repo, ItemService items, Mentions mentions, ApplicationEventPublisher events, ChangeLog changes,
+            Clock clock, PlatformTransactionManager txManager) {
         this.repo = repo;
         this.items = items;
         this.mentions = mentions;
         this.events = events;
+        this.changes = changes;
         this.clock = clock;
         this.tx = new TransactionTemplate(txManager);
     }
@@ -75,8 +82,11 @@ public class CommentService {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FIELD", "이 항목에 없는 칸입니다: " + field);
             }
             repo.lockItem(itemId);
-            long threadId = repo.insertThread(item.projectId(), itemId, field, u.id(), clock.instant());
-            repo.insertComment(threadId, u.id(), text, mentions.extract(text), clock.instant());
+            Instant now = clock.instant();
+            List<Long> mentioned = mentions.extract(text);
+            long threadId = repo.insertThread(item.projectId(), itemId, field, u.id(), now);
+            long commentId = repo.insertComment(threadId, u.id(), text, mentioned, now);
+            queue(u, item, now, new Change.Commented(itemId, threadId, commentId, Change.CommentKind.THREAD, mentioned));
             changed(item);
             return repo.view(threadId).orElseThrow();
         });
@@ -89,7 +99,10 @@ public class CommentService {
             ItemInfo item = liveItem(t.itemId());
             repo.lockItem(t.itemId());
             if (!repo.hasLiveComment(threadId)) throw threadNotFound();
-            long id = repo.insertComment(threadId, u.id(), text, mentions.extract(text), clock.instant());
+            Instant now = clock.instant();
+            List<Long> mentioned = mentions.extract(text);
+            long id = repo.insertComment(threadId, u.id(), text, mentioned, now);
+            queue(u, item, now, new Change.Commented(item.id(), threadId, id, Change.CommentKind.REPLY, mentioned));
             changed(item);
             return repo.commentView(id).orElseThrow();
         });
@@ -102,7 +115,12 @@ public class CommentService {
             CommentRow c = ownComment(u, commentId, false);
             ItemInfo item = itemOfThread(c.threadId());
             repo.lockItem(item.id());
-            repo.updateBody(commentId, text, mentions.extract(text), clock.instant());
+            Instant now = clock.instant();
+            List<Long> mentioned = mentions.extract(text);
+            repo.updateBody(commentId, text, mentioned, now);
+            List<Long> added = new ArrayList<>(mentioned);
+            added.removeAll(c.mentions());
+            queue(u, item, now, new Change.Commented(item.id(), c.threadId(), commentId, Change.CommentKind.EDIT, added));
             changed(item);
             return repo.commentView(commentId).orElseThrow();
         });
@@ -114,7 +132,9 @@ public class CommentService {
             CommentRow c = ownComment(u, commentId, false);
             ItemInfo item = itemOfThread(c.threadId());
             repo.lockItem(item.id());
-            repo.softDelete(commentId, clock.instant());
+            Instant now = clock.instant();
+            repo.softDelete(commentId, now);
+            queue(u, item, now, new Change.Commented(item.id(), c.threadId(), commentId, Change.CommentKind.DELETE, List.of()));
             changed(item);
         });
     }
@@ -135,8 +155,11 @@ public class CommentService {
             if (t.createdBy() != u.id() && u.role() != Role.ADMIN && !items.canEdit(u, t.itemId())) throw Permissions.forbidden();
             t = repo.thread(threadId).orElseThrow(CommentService::threadNotFound); // as of the lock
             if ((t.resolvedAt() != null) != resolved) {
-                repo.setResolved(threadId, resolved ? clock.instant() : null, resolved ? u.id() : null);
-                changed(repo.item(t.itemId()).orElseThrow(CommentService::itemNotFound));
+                Instant now = clock.instant();
+                repo.setResolved(threadId, resolved ? now : null, resolved ? u.id() : null);
+                ItemInfo item = repo.item(t.itemId()).orElseThrow(CommentService::itemNotFound);
+                queue(u, item, now, new Change.Resolved(item.id(), threadId, resolved));
+                changed(item);
             }
             return repo.view(threadId).orElseThrow();
         });
@@ -248,6 +271,10 @@ public class CommentService {
         if (c.deletedAt() != null) throw commentNotFound();
         if (c.authorId() != u.id() && !(adminToo && u.role() == Role.ADMIN)) throw Permissions.forbidden();
         return c;
+    }
+
+    private void queue(UserPrincipal u, ItemInfo item, Instant now, Change c) {
+        changes.append(item.projectId(), Cause.user(u, now), List.of(c));
     }
 
     /** Reads the item's counts now (under its lock) and publishes them once the transaction commits. */

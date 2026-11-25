@@ -1,6 +1,7 @@
 package req.link;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,6 +17,9 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.UserPrincipal;
+import req.change.Cause;
+import req.change.Change;
+import req.change.ChangeLog;
 import req.common.ApiException;
 import req.link.LinkRepository.Endpoint;
 import req.link.LinkRepository.LinkRow;
@@ -26,8 +30,9 @@ import req.project.Permissions;
 /**
  * Typed links between items. Every change runs in one transaction that first locks both endpoint items ({@code select ...
  * for update}, ascending id), so two writers of the same item serialize and the cardinality check cannot be raced. A
- * change writes one history row on each endpoint (field {@code link.<TYPE>}) under one batch id, and publishes a
- * {@link LinksChangedEvent} after commit. Link changes do not bump the endpoints' item version: they change no item field.
+ * change writes one history row on each endpoint (field {@code link.<TYPE>}) under one batch id, queues a
+ * {@link Change.Linked} in the same transaction, and publishes a {@link LinksChangedEvent} after commit. Link changes do
+ * not bump the endpoints' item version: they change no item field.
  */
 @Service
 public class LinkService {
@@ -39,14 +44,16 @@ public class LinkService {
     private final LinkRepository repo;
     private final Permissions permissions;
     private final ApplicationEventPublisher events;
+    private final ChangeLog changes;
     private final Clock clock;
     private final TransactionTemplate tx;
 
-    public LinkService(LinkRepository repo, Permissions permissions, ApplicationEventPublisher events, Clock clock,
+    public LinkService(LinkRepository repo, Permissions permissions, ApplicationEventPublisher events, ChangeLog changes, Clock clock,
             PlatformTransactionManager txManager) {
         this.repo = repo;
         this.permissions = permissions;
         this.events = events;
+        this.changes = changes;
         this.clock = clock;
         this.tx = new TransactionTemplate(txManager);
     }
@@ -74,8 +81,10 @@ public class LinkService {
                         + "' 연결을 " + max + "개까지만 둘 수 있습니다.");
             }
             if (type.lateral() && repo.exists(type, toId, fromId)) throw duplicate();
-            long id = repo.insert(from.projectId(), type, fromId, toId, clean, u.id(), clock.instant()).orElseThrow(LinkService::duplicate);
-            repo.insertHistory(UUID.randomUUID(), u.id(), clock.instant(), type, from, to, true);
+            Instant now = clock.instant();
+            long id = repo.insert(from.projectId(), type, fromId, toId, clean, u.id(), now).orElseThrow(LinkService::duplicate);
+            repo.insertHistory(UUID.randomUUID(), u.id(), now, type, from, to, true);
+            changes.append(from.projectId(), Cause.user(u, now), List.of(new Change.Linked(type, fromId, toId, Change.LinkKind.ADDED)));
             LinkView view = repo.view(id).orElseThrow();
             publishAfterCommit(new LinksChangedEvent(from.projectId(), List.of(view), List.of()));
             return view;
@@ -90,7 +99,10 @@ public class LinkService {
             Endpoint from = ends.get(first.fromId()), to = ends.get(first.toId());
             requireEdit(u, from, to);
             repo.delete(linkId);
-            repo.insertHistory(UUID.randomUUID(), u.id(), clock.instant(), first.type(), from, to, false);
+            Instant now = clock.instant();
+            repo.insertHistory(UUID.randomUUID(), u.id(), now, first.type(), from, to, false);
+            changes.append(first.projectId(), Cause.user(u, now),
+                    List.of(new Change.Linked(first.type(), first.fromId(), first.toId(), Change.LinkKind.REMOVED)));
             publishAfterCommit(new LinksChangedEvent(first.projectId(), List.of(), List.of(view)));
         });
     }
@@ -106,7 +118,10 @@ public class LinkService {
             Map<String, Object> oldAttrs = repo.view(linkId).orElseThrow().attrs();
             Map<String, Object> newAttrs = validate(first.type(), from.type(), to.type(), attrs);
             repo.setAttrs(linkId, newAttrs);
-            repo.insertAttrsHistory(UUID.randomUUID(), u.id(), clock.instant(), first.type(), from, to, oldAttrs, newAttrs);
+            Instant now = clock.instant();
+            repo.insertAttrsHistory(UUID.randomUUID(), u.id(), now, first.type(), from, to, oldAttrs, newAttrs);
+            changes.append(first.projectId(), Cause.user(u, now),
+                    List.of(new Change.Linked(first.type(), first.fromId(), first.toId(), Change.LinkKind.ATTRS)));
             LinkView view = repo.view(linkId).orElseThrow();
             publishAfterCommit(new LinksChangedEvent(first.projectId(), List.of(view), List.of()));
             return view;

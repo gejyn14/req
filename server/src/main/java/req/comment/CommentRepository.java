@@ -39,7 +39,7 @@ class CommentRepository {
     record ThreadRow(long id, long projectId, long itemId, String field, Instant resolvedAt, Long resolvedBy, long createdBy,
             Instant createdAt) {}
 
-    record CommentRow(long id, long threadId, long authorId, Instant deletedAt) {}
+    record CommentRow(long id, long threadId, long authorId, Instant deletedAt, List<Long> mentions) {}
 
     /** What the list panel asks for; {@code resolved} null for both states, {@code mentioned} null for anyone. */
     record ListQuery(long projectId, ItemType type, Long parentId, Boolean resolved, Long mentioned, int limit) {}
@@ -152,8 +152,9 @@ class CommentRepository {
 
     /** Locked, so an edit and a delete of the same comment cannot interleave. */
     Optional<CommentRow> lockComment(long commentId) {
-        return jdbc.sql("select id, thread_id, author_id, deleted_at from comment where id = ? for update").param(commentId)
-                .query((rs, n) -> new CommentRow(rs.getLong("id"), rs.getLong("thread_id"), rs.getLong("author_id"), instant(rs, "deleted_at")))
+        return jdbc.sql("select id, thread_id, author_id, deleted_at, mentions from comment where id = ? for update").param(commentId)
+                .query((rs, n) -> new CommentRow(rs.getLong("id"), rs.getLong("thread_id"), rs.getLong("author_id"), instant(rs, "deleted_at"),
+                        Arrays.asList((Long[]) rs.getArray("mentions").getArray())))
                 .optional();
     }
 
