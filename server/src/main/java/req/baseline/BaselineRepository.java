@@ -88,6 +88,15 @@ class BaselineRepository {
                 .param(baselineId).param(projectId).update();
     }
 
+    /**
+     * Lets the planner count a copy's rows (ANALYZE samples this transaction's own). Until autovacuum gets there, a new
+     * baseline_id reads as one row, and a join over both ends' copies (the link copy, the frozen reads) can plan a loop
+     * over both: the second 기준선 of 50,050 items ran for minutes. The one column keeps it near 20 ms.
+     */
+    void analyze(String table) {
+        jdbc.sql("analyze " + table + " (baseline_id)").update();
+    }
+
     /** Copies the project's links whose two ends the copy holds; how many. */
     int copyLinks(long baselineId, long projectId) {
         return jdbc.sql("""

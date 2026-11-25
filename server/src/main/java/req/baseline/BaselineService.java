@@ -77,8 +77,10 @@ public class BaselineService {
         }
         long t0 = System.nanoTime();
         int items = repo.copyItems(id, projectId);
+        repo.analyze("baseline_item");
         long t1 = System.nanoTime();
         int links = repo.copyLinks(id, projectId);
+        repo.analyze("baseline_link");
         long t2 = System.nanoTime();
         Map<ItemType, FrozenTemplate> frozen = freezeTemplates(projectId);
         List<UserField> userFields = new ArrayList<>();

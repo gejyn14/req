@@ -12,6 +12,8 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -322,6 +324,44 @@ class BaselineApiTest extends IntegrationTest {
         assertThat(rows("baseline_link", b)).isZero();
         assertThat(adminApi.get("/api/projects/" + p + "/baselines/" + b + "/items?type=SCREEN").status()).isEqualTo(404);
         assertThat(adminApi.delete("/api/projects/" + p + "/baselines/" + b, Map.of()).status()).isEqualTo(404);
+    }
+
+    /**
+     * Until autovacuum gets to them, a new baseline_id reads to the planner as one row. On the launch rehearsal's 50,050
+     * items, once the first 기준선 had been analyzed, the second one's link copy planned a loop over both ends' items and
+     * ran for minutes. The copy now leaves the planner counting its rows.
+     */
+    @Test
+    void aBaselineLeavesThePlannerCountingItsRows() {
+        List<NewItem> news = new ArrayList<>();
+        for (int i = 0; i < 200; i++) {
+            news.add(new NewItem(ItemType.SCREEN, null, null, Map.of("name", "화면 " + i, "biz", "증거금")));
+            news.add(new NewItem(ItemType.PROGRAM, null, null, Map.of("name", "프로그램 " + i, "biz", "증거금")));
+        }
+        assertThat(items.apply(admin, p, new Batch(news, List.of(), List.of(), List.of(), List.of())).rejected()).isEmpty();
+        jdbc.sql("""
+                with s as (select id, row_number() over (order by id) n from item where project_id = ? and item_type = 'SCREEN'),
+                     g as (select id, row_number() over (order by id) n from item where project_id = ? and item_type = 'PROGRAM')
+                insert into link (project_id, link_type, from_id, to_id, created_by)
+                select ?, 'USES', s.id, g.id, ? from s join g on g.n in (s.n, s.n % 200 + 1, (s.n + 1) % 200 + 1)""")
+                .param(p).param(p).param(p).param(admin.id()).update();
+        take("첫 기준선");
+        jdbc.sql("analyze baseline_item").update();
+        jdbc.sql("analyze baseline_link").update();
+
+        long b = take("다음 기준선");
+
+        assertThat(rows("baseline_item", b)).isEqualTo(400);
+        assertThat(rows("baseline_link", b)).isEqualTo(600);
+        assertThat(estimate("baseline_item", b)).isGreaterThan(200);
+        assertThat(estimate("baseline_link", b)).isGreaterThan(300);
+    }
+
+    private long estimate(String table, long baseline) {
+        String plan = jdbc.sql("explain select * from " + table + " where baseline_id = " + baseline).query(String.class).list().get(0);
+        Matcher m = Pattern.compile("rows=(\\d+)").matcher(plan);
+        assertThat(m.find()).as(plan).isTrue();
+        return Long.parseLong(m.group(1));
     }
 
     private long rows(String table, long baseline) {
