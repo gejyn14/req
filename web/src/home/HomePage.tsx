@@ -14,7 +14,8 @@ import { homeApi, type Home, type HomeGroup, type HomeRow, type HomeSection, typ
 
 /**
  * How each section reads: its title, the one line it collapses to when empty, where 더 보기 leads, where a count by
- * type or status leads, and the verb after a row's `by` (김민준 요청).
+ * type or status leads, the verb after a row's `by` (김민준 요청), and whether a row shows its status (only where the
+ * section's rows differ in it).
  */
 interface SectionSpec {
   title: string
@@ -22,6 +23,7 @@ interface SectionSpec {
   more?: string
   groupLink?: (g: HomeGroup) => string
   by?: string
+  status?: true
 }
 
 const SECTIONS: Record<SectionKey, SectionSpec> = {
@@ -33,9 +35,9 @@ const SECTIONS: Record<SectionKey, SectionSpec> = {
   REVISION: { title: '보완요청 받음', empty: '보완요청 없음', more: listLink('BA_REQ', { status: '보완요청' }), by: '보완요청' },
   MY_REQUESTS: { title: '내 확인요청', empty: '진행 중인 확인요청 없음', more: listLink('BA_REQ', { status: '확인요청' }) },
   RECHECK: { title: '영향확인 대기', empty: '영향확인 대기 없음', more: '/?inbox=recheck' },
-  MY_ITEMS: { title: '내 담당 항목', empty: '담당 항목 없음', groupLink: (g) => listLink(g.type, { owner: 'me' }), by: '지정' },
-  UNDOCUMENTED: { title: '문서화 미완료', empty: '문서화 미완료 없음', groupLink: (g) => listLink(g.type, { owner: 'me' }) },
-  RECENT: { title: '최근 본 항목', empty: '최근 본 항목 없음' },
+  MY_ITEMS: { title: '내 담당 항목', empty: '담당 항목 없음', groupLink: (g) => listLink(g.type, { owner: 'me' }), by: '지정', status: true },
+  UNDOCUMENTED: { title: '문서화 미완료', empty: '문서화 미완료 없음', groupLink: (g) => listLink(g.type, { owner: 'me' }), status: true },
+  RECENT: { title: '최근 본 항목', empty: '최근 본 항목 없음', status: true },
   REQ_TOTALS: { title: '요구사항 현황', empty: '요구사항 없음', groupLink: (g) => listLink(g.type, { status: g.status }) },
 }
 
@@ -138,15 +140,16 @@ function Section({ s, typeLabel, onOpen, onAck }: {
       {s.recheck.length > 0 && <RecheckGroups groups={s.recheck} onOpen={onOpen} onAck={onAck} />}
       {s.rows.length > 0 && (
         <ul className="hrows">
-          {s.rows.map((r) => <RowLine key={`${r.mark ?? ''}${r.item.id}`} r={r} by={spec.by} />)}
+          {s.rows.map((r) => <RowLine key={`${r.mark ?? ''}${r.item.id}`} r={r} spec={spec} />)}
         </ul>
       )}
     </section>
   )
 }
 
-function RowLine({ r, by }: { r: HomeRow; by?: string }) {
-  const meta = [r.status, r.by && (by ? `${r.by.name} ${by}` : r.by.name), r.at && seoulText(r.at)].filter(Boolean).join(' · ')
+function RowLine({ r, spec }: { r: HomeRow; spec: SectionSpec }) {
+  const by = r.by && (spec.by ? `${r.by.name} ${spec.by}` : r.by.name)
+  const meta = [spec.status && r.status, by, r.at && seoulText(r.at)].filter(Boolean).join(' · ')
   return (
     <li>
       <Link to={`/items/${r.item.id}`} className="hrow"><span className="tcode">{r.item.code}</span> {r.item.name}</Link>

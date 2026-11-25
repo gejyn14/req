@@ -33,7 +33,7 @@ const BUSINESS: Home = {
 const BA: Home = {
   role: 'BA',
   sections: [
-    section('TO_ANALYZE', { rows: [row(label(3, 'BIZ_REQ', 'REQ-H-3', '한도 관리'), { by: { id: 4, name: '최현업' }, at: AT })] }),
+    section('TO_ANALYZE', { rows: [row(label(3, 'BIZ_REQ', 'REQ-H-3', '한도 관리'), { status: '제출', by: { id: 4, name: '최현업' }, at: AT })] }),
     section('REVISION', { rows: [row(label(5, 'BA_REQ', 'REQ-B-5', '마감 처리'), { by: { id: 4, name: '최현업' }, at: AT, note: '금액 단위를 원으로' })] }),
     section('MY_REQUESTS', { rows: [row(label(6, 'BA_REQ', 'REQ-B-6', '정산'), { at: AT, note: '확인 대기: 최현업' })] }),
     section('RECHECK'),
@@ -138,6 +138,7 @@ describe('HomeView', () => {
     await screen.findByRole('region', { name: '분석 대기' })
     expect(regions()).toEqual(['분석 대기', '보완요청 받음', '내 확인요청', '영향확인 대기', '문서화 미완료', '최근 본 항목'])
     expect(region('분석 대기').textContent).toContain('최현업 제출')
+    expect(region('분석 대기').querySelector('.nmeta')?.textContent).toMatch(/^최현업 제출 · /)
     expect(region('보완요청 받음').textContent).toContain('금액 단위를 원으로')
     expect(region('내 확인요청').textContent).toContain('확인 대기: 최현업')
     const undocumented = region('문서화 미완료')
