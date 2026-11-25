@@ -18,7 +18,7 @@ public record Home(Role role, boolean guide, List<Section> sections) {
 
     /**
      * FEEDBACK: the new 의견 (a count only). CONFIRM: 확인 대기. REJECTED: the user's 반려된 현업 요구사항. MY_REQS: the
-     * user's 현업 요구사항 by status. TO_ANALYZE: 제출 현업 요구사항 of the user's 업무. REVISION: BA 요구사항 back with
+     * user's 현업 요구사항 by status, and those still 작성중. TO_ANALYZE: 제출 현업 요구사항 of the user's 업무. REVISION: BA 요구사항 back with
      * 보완요청 for the user to rewrite. MY_REQUESTS: the user's open 확인요청. RECHECK: 영향확인 대기. MY_ITEMS: what the
      * user owns, by type. UNDOCUMENTED: the user's items with a required field empty, by type. RECENT: 고정 and 최근 본
      * 항목. REQ_TOTALS: the project's 요구사항 by type and status.

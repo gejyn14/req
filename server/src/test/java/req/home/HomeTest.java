@@ -188,7 +188,7 @@ class HomeTest extends IntegrationTest {
     void aBusinessUserSeesTheRequestWaitingOnThem_theirRejectedRequirementWithItsReason_andTheirRequirementsByStatus() {
         long analysed = create(biz, ItemType.BIZ_REQ);
         long rejected = create(biz, ItemType.BIZ_REQ);
-        create(biz, ItemType.BIZ_REQ);
+        long draft = create(biz, ItemType.BIZ_REQ);
         create(biz2, ItemType.BIZ_REQ);
         act(biz, analysed, Action.SUBMIT, null);
         act(biz, rejected, Action.SUBMIT, null);
@@ -213,6 +213,8 @@ class HomeTest extends IntegrationTest {
         JsonNode mine = section(h, "MY_REQS");
         assertThat(mine.path("count").asInt()).isEqualTo(3);
         assertThat(groups(mine)).containsExactly("BIZ_REQ 작성중 1", "BIZ_REQ 분석중 1", "BIZ_REQ 반려 1");
+        assertThat(rowItems(mine)).as("the drafts, to go on writing").containsExactly(draft);
+        assertThat(mine.path("rows").get(0).path("status").asString()).isEqualTo("작성중");
         assertThat(section(home(biz2), "MY_REQS").path("count").asInt()).as("only one's own").isEqualTo(1);
     }
 

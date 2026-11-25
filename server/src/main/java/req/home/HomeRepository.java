@@ -71,6 +71,16 @@ class HomeRepository {
                 .param(projectId).param(userId).query(HomeRepository::group).list();
     }
 
+    /** The user's live 현업 요구사항 still 작성중, the last changed first: the 작성 계속 rows. */
+    Rows drafts(long userId, long projectId, int limit) {
+        return rows(jdbc.sql("""
+                select i.id, i.item_type, i.code, i.name, i.status, null as by_id, null as by_name, i.updated_at as at, null as note,
+                  null as mark, count(*) over () as total
+                from item i where i.project_id = ? and i.item_type = 'BIZ_REQ' and i.created_by = ? and i.deleted_at is null and i.status = ?
+                order by i.updated_at desc, i.id desc limit ?""")
+                .param(projectId).param(userId).param(BizReqStatus.DRAFT.label()).param(limit), null);
+    }
+
     /** 제출 현업 요구사항 of these 업무 (null: every 업무), the newest first, each with its author. */
     Rows submitted(Collection<Long> bizIds, long projectId, int limit) {
         var q = jdbc.sql("""

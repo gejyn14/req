@@ -55,7 +55,7 @@ public class HomeService {
                 yield new Section(k, rows.size(), first(rows), List.of(), List.of());
             }
             case REJECTED -> rows(k, repo.rejected(u.id(), p, ROWS));
-            case MY_REQS -> groups(k, repo.myRequirements(u.id(), p), List.of());
+            case MY_REQS -> groups(k, repo.myRequirements(u.id(), p), repo.drafts(u.id(), p, ROWS).rows());
             case TO_ANALYZE -> rows(k, repo.submitted(u.role() == Role.ADMIN && u.bizIds().isEmpty() ? null : u.bizIds(), p, ROWS));
             case REVISION -> rows(k, repo.revisions(u.id(), p, ROWS));
             case MY_REQUESTS -> rows(k, repo.openRequests(u.id(), p, ROWS));
