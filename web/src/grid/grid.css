@@ -214,6 +214,27 @@
   text-align: center;
   vertical-align: middle;
 }
+/* 상세 열기 for mouse users: shown while the pointer is on the row, and on the active row. */
+.gcell.grn .grnopen {
+  visibility: hidden;
+  float: left;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--p1);
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+.grw:hover .gcell.grn .grnopen,
+.gcell.grn.rsel .grnopen {
+  visibility: visible;
+}
+.gcell.grn .grnopen:hover {
+  background: var(--p1-weak);
+}
 .gcell.grn .grncmt {
   display: inline-block;
   min-width: 16px;

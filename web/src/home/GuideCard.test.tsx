@@ -23,7 +23,7 @@ describe('GuideCard', () => {
     expect(within(aside).getByRole('heading').textContent).toBe('현업 사용 안내')
     expect(steps).toEqual([
       '왼쪽 목록의 현업 요구사항에서 행 추가를 누르고 바라는 점을 적으세요.',
-      '행을 고르고 Ctrl+Enter로 상세를 연 뒤, 진행의 제출을 누르세요.',
+      '행 번호를 더블클릭하거나 옆의 ↗를 눌러 상세를 연 뒤, 진행의 제출을 누르세요.',
       'BA가 확인을 요청하면 여기 확인 대기에 나타납니다. 내용이 맞으면 확인, 다르면 보완요청을 누르세요.',
     ])
   })

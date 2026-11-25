@@ -594,6 +594,10 @@ export function Grid({
   const onMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return
     const rowHeader = (e.target as HTMLElement).closest?.<HTMLElement>('[data-rh]')
+    if (rowHeader && (e.target as HTMLElement).closest('.grnopen')) {
+      e.preventDefault()
+      return openRow(Number(rowHeader.dataset.rh))
+    }
     if (rowHeader) return onRowHeaderDown(e, Number(rowHeader.dataset.rh))
     const cell = cellAt(e.target)
     if (!cell) {
@@ -625,7 +629,15 @@ export function Grid({
     if (cell && (cell.r !== s0.focus.r || cell.c !== s0.focus.c)) setSel(moveTo(s0, cell, true, latest.current.bounds))
   }
 
+  // Mouse users have no Mod+Enter: the row number's ↗ and a double-click on the row number open 상세.
+  const openRow = (r: number) => {
+    const id = latest.current.rows[r]?.id
+    if (id !== undefined) latest.current.onOpenDetail?.(id, false)
+  }
+
   const onDoubleClick = (e: React.MouseEvent) => {
+    const rowHeader = (e.target as HTMLElement).closest?.<HTMLElement>('[data-rh]')
+    if (rowHeader) return openRow(Number(rowHeader.dataset.rh))
     if (cellAt(e.target) && !editRef.current) beginEdit('edit', false)
   }
 

@@ -85,6 +85,23 @@ test('정보 edits go through the list store into the grid; 하위 항목 adds a
   await expect(row.locator('[data-col=code]')).toHaveText('ACCT_NO')
 })
 
+test('a mouse opens 상세: a double-click on the row number, or the ↗ beside it', async ({ page }) => {
+  const code = `DM${Date.now()}`
+  await topScreen({ code, name: '마우스 화면' })
+  await loginAs(page, 'ba1')
+  const grid = await openList(page, 'SCREEN', '화면')
+  const drawer = page.getByRole('complementary', { name: '항목 상세' })
+
+  await grid.locator('[data-rh="0"]').dblclick()
+  await expect(drawer.getByRole('heading', { level: 3 })).toContainText(code)
+  await drawer.getByRole('button', { name: '닫기' }).click()
+  await expect(drawer).toHaveCount(0)
+
+  await grid.locator('[data-rh="0"]').hover()
+  await grid.locator('[data-rh="0"]').getByRole('button', { name: '상세 열기' }).click()
+  await expect(drawer.getByRole('heading', { level: 3 })).toContainText(code)
+})
+
 test('Mod+Shift+Enter opens the item page, which edits the item alone and follows other users live', async ({ page, context }) => {
   const code = `IP${Date.now()}`
   const id = await topScreen({ code, name: '창 화면' })

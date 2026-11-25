@@ -602,6 +602,15 @@ describe('Grid', () => {
     expect(onOpenDetail.mock.calls).toEqual([[2, false], [2, true]])
   })
 
+  it('opens a row\'s detail with the mouse: its row number\'s ↗, or a double-click on the row number', () => {
+    sizeGrids(1200, 400)
+    const onOpenDetail = vi.fn()
+    const { grid } = renderWith([gridItem(1), gridItem(2)], { onOpenDetail })
+    fireEvent.mouseDown(grid.querySelector('[data-rh="1"] .grnopen')!, { button: 0 })
+    fireEvent.doubleClick(grid.querySelector('[data-rh="0"]')!)
+    expect(onOpenDetail.mock.calls).toEqual([[2, false], [1, false]])
+  })
+
   it('tells where the cursor is, and when the grid has the keyboard', () => {
     const onCursor = vi.fn()
     const { key, sink } = renderWith([gridItem(1), gridItem(2)], { onCursor })

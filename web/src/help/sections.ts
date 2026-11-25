@@ -46,7 +46,7 @@ export const HELP: HelpSection[] = [
   {
     id: 'detail',
     title: '상세',
-    about: '항목 하나의 모든 내용을 보는 곳입니다. 목록에서 행을 고르고 [openDetail]를 누르면 오른쪽에 열립니다.',
+    about: '항목 하나의 모든 내용을 보는 곳입니다. 목록에서 행 번호를 더블클릭하거나 행 번호 옆의 ↗를 누르면 오른쪽에 열립니다. 키보드로는 [openDetail]입니다.',
     items: [
       { term: '정보', text: '모든 칸을 한 화면에서 보고 고칩니다.' },
       {
