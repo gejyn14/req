@@ -607,3 +607,15 @@
   color: var(--fg);
   font-family: var(--font-code);
 }
+.lostedit .lostcopy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-basis: 100%;
+}
+.lostedit .lostcopy textarea {
+  width: 100%;
+  color: var(--fg);
+  font-family: var(--font-code);
+  resize: vertical;
+}

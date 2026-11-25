@@ -43,6 +43,51 @@ describe('browserPlatform', () => {
     expect(writeText).toHaveBeenCalledWith('a\tb')
   })
 
+  describe('writeClipboardText where the async clipboard is missing (plain http) or refuses', () => {
+    /** document.execCommand as the browser has it: 'copy' fires a copy event at the page, true when it was allowed. */
+    function copyCommand(allowed: boolean) {
+      const data = new Map<string, string>()
+      const exec = vi.fn((command: string) => {
+        if (command !== 'copy' || !allowed) return false
+        const e = new Event('copy', { bubbles: true, cancelable: true })
+        Object.defineProperty(e, 'clipboardData', { value: { setData: (t: string, v: string) => data.set(t, v) } })
+        document.body.dispatchEvent(e)
+        return true
+      })
+      Object.defineProperty(document, 'execCommand', { value: exec, configurable: true })
+      return { data, exec }
+    }
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'execCommand')
+      Reflect.deleteProperty(navigator, 'clipboard')
+    })
+
+    it('copies through the copy command, the text put on its event, which no other copy handler sees', async () => {
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+      const { data, exec } = copyCommand(true)
+      const grid = vi.fn()
+      document.body.addEventListener('copy', grid)
+      await browserPlatform.writeClipboardText('지운 행에 쓰던 글')
+      document.body.removeEventListener('copy', grid)
+      expect(exec).toHaveBeenCalledWith('copy')
+      expect(data.get('text/plain')).toBe('지운 행에 쓰던 글')
+      expect(grid).not.toHaveBeenCalled()
+    })
+
+    it('falls back the same way when the async clipboard refuses', async () => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn(async () => Promise.reject(new Error('denied'))) }, configurable: true })
+      const { data } = copyCommand(true)
+      await browserPlatform.writeClipboardText('a')
+      expect(data.get('text/plain')).toBe('a')
+    })
+
+    it('fails, rather than saying nothing, when the copy command is not allowed either', async () => {
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+      copyCommand(false)
+      await expect(browserPlatform.writeClipboardText('a')).rejects.toThrow()
+    })
+  })
+
   it('openWindow opens the path in a new window', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     browserPlatform.openWindow('/items/1')

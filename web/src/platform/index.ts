@@ -8,6 +8,7 @@ export interface Platform {
   download(url: string, fileName: string): void
   notify(title: string, body: string): void
   openWindow(path: string): void
+  /** Puts the text on the clipboard, by the copy command where the async clipboard is missing; rejects when it could not. */
   writeClipboardText(text: string): Promise<void>
   /** While `shouldStay` says so, leaving or closing the page asks first; returns the remover. */
   onBeforeUnload(shouldStay: () => boolean): () => void

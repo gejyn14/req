@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { keymap, matches } from '../keymap'
 import { platform } from '../platform'
 
@@ -63,17 +63,34 @@ export function useLostEdit(): [Lost | null, LostEditControl] {
  * nothing, so input meant for the deleted row never lands in the row now in its place.
  */
 export function LostEdit({ text, onClose }: { text: string; onClose: () => void }) {
+  // Where the clipboard cannot be written (plain http, an old browser), the text shows selected, to copy by hand. What
+  // 복사 said holds for the text it copied: a later lost edit in the open notice starts fresh.
+  const [result, setResult] = useState<{ text: string; copied: boolean } | null>(null)
+  const copied = result?.text === text ? (result.copied ? 'yes' : 'no') : null
+  const byHand = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (copied !== 'no' || !byHand.current) return
+    byHand.current.focus()
+    byHand.current.select()
+  }, [copied])
+  const copy = () => platform.writeClipboardText(text).then(() => setResult({ text, copied: true }), () => setResult({ text, copied: false }))
   return (
     <div className="lostedit" role="status" aria-label="삭제된 행">
       <strong>편집하던 행이 삭제되었습니다</strong>
       {text && <q className="losttext">{text}</q>}
       <span className="meta">닫거나 Esc를 누르면 다시 입력할 수 있습니다.</span>
       <div className="grow" />
+      {copied === 'yes' && <span className="meta">복사했습니다</span>}
       {text && (
-        <button type="button" className="btn sm" onMouseDown={(e) => e.preventDefault()}
-          onClick={() => platform.writeClipboardText(text).catch(() => {})}>복사</button>
+        <button type="button" className="btn sm" onMouseDown={(e) => e.preventDefault()} onClick={() => void copy()}>복사</button>
       )}
       <button type="button" className="btn ghost sm" onMouseDown={(e) => e.preventDefault()} onClick={onClose}>닫기</button>
+      {copied === 'no' && (
+        <div className="lostcopy">
+          <span>복사하지 못했습니다. 아래 글이 선택되어 있으니 Ctrl+C(Mac은 ⌘C)로 복사하세요.</span>
+          <textarea ref={byHand} readOnly aria-label="복사할 글" value={text} rows={Math.min(4, text.split('\n').length)} />
+        </div>
+      )}
     </div>
   )
 }

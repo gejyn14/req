@@ -1,5 +1,30 @@
 import type { Platform } from './index'
 
+/**
+ * The copy command, for a page without the async clipboard (plain http) or where it refuses: the text goes on the copy
+ * event the command fires, which no other handler sees (the grid's would copy its selection instead). False when the
+ * browser did not allow the command.
+ */
+function copyCommand(text: string): boolean {
+  let put = false
+  const onCopy = (e: Event) => {
+    const data = (e as ClipboardEvent).clipboardData
+    e.stopImmediatePropagation()
+    if (!data) return
+    data.setData('text/plain', text)
+    e.preventDefault()
+    put = true
+  }
+  document.addEventListener('copy', onCopy, true)
+  try {
+    return document.execCommand('copy') && put
+  } catch {
+    return false
+  } finally {
+    document.removeEventListener('copy', onCopy, true)
+  }
+}
+
 export const browserPlatform: Platform = {
   isDesktop: false,
 
@@ -40,7 +65,15 @@ export const browserPlatform: Platform = {
   },
 
   async writeClipboardText(text) {
-    await navigator.clipboard.writeText(text)
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text)
+        return
+      } catch {
+        // refused (no permission, the page not focused): the copy command below
+      }
+    }
+    if (!copyCommand(text)) throw new Error('클립보드에 복사할 수 없습니다.')
   },
 
   onBeforeUnload(shouldStay) {
