@@ -5,6 +5,9 @@ import type { TraceMatrixView } from '../api/types'
 import { useBiz } from '../biz/BizContext'
 import { loadSystems, type SystemRef } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
+import { fileNameOf } from '../pages/exportList'
+import { platform } from '../platform'
+import { useNotify } from '../sync/SyncContext'
 import { seoulText } from '../time'
 import { filterGaps, filterRows, ORIGINS, readFilter, undocumentedByBiz, writeFilter, type MatrixFilter } from './filter'
 import { GapTable, MatrixTable } from './MatrixTable'
@@ -24,6 +27,8 @@ export function TraceMatrixPage() {
   const [tick, setTick] = useState(0)
   const [meta, setMeta] = useState<Meta | null>(null)
   const [systems, setSystems] = useState<SystemRef[]>([])
+  const [exporting, setExporting] = useState(false)
+  const notify = useNotify()
 
   const projectId = project?.id
   useEffect(() => {
@@ -71,6 +76,24 @@ export function TraceMatrixPage() {
     }
   }, [])
 
+  /** The file holds what the page shows: the server writes these rows and gap items from a fresh build, in this order. */
+  const exportShown = async () => {
+    if (projectId === undefined || !rows || !gaps) return
+    setExporting(true)
+    try {
+      const { blob, disposition } = await api.postFile(`/api/projects/${projectId}/trace-matrix/export`, {
+        rows: rows.map((r) => ({ biz: r.biz, ba: r.ba })),
+        gaps: Object.fromEntries(gaps.map((g) => [g.gap, g.ids])),
+        filter,
+      })
+      await platform.saveFile(fileNameOf(disposition, '요구사항추적표.xlsx'), blob)
+    } catch (e) {
+      notify(e instanceof Error && e.message ? e.message : '내보내지 못했습니다.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const number = (n: number) => n.toLocaleString('ko-KR')
   const choice = (v: number | string | null) => (v === null ? '' : String(v))
   const picked = (s: string) => (s === '' ? null : Number(s))
@@ -82,6 +105,10 @@ export function TraceMatrixPage() {
         {view && <span className="meta" aria-label="기준 시각">{seoulText(view.at)} 기준</span>}
         <button type="button" className="btn sm" disabled={loading} onClick={() => setTick((n) => n + 1)}>
           {loading ? '불러오는 중…' : '새로고침'}
+        </button>
+        <button type="button" className="btn sm" disabled={!view || exporting} title="지금 보이는 행과 누락 목록을 엑셀 파일로"
+          onClick={() => void exportShown()}>
+          {exporting ? '내보내는 중…' : '엑셀 내보내기'}
         </button>
         <div className="grow" />
         <form className="mfilters" role="search" aria-label="추적표 필터" onSubmit={(e) => e.preventDefault()}>

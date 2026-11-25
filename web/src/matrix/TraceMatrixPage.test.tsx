@@ -6,6 +6,7 @@ import type { MatrixItem, MatrixRow, TraceMatrixView } from '../api/types'
 import { BizProvider } from '../biz/BizContext'
 import * as lookups from '../lookups'
 import * as metaModule from '../meta'
+import { platform } from '../platform'
 import { seoulText } from '../time'
 import { TraceMatrixPage } from './TraceMatrixPage'
 
@@ -26,13 +27,14 @@ const c1 = item(7, 'TABLE_COLUMN', 'COL-1', { origin: '변경', parentId: 6 })
 const u1 = item(8, 'UNIT_TEST', 'UT-1', { origin: '신규' })
 const h2 = item(9, 'BIZ_REQ', 'REQ-H-2', { bizId: AC, status: '제출' })
 const lone = item(10, 'SCREEN', 'SCR-9', { bizId: AC, origin: '현행' })
+const b2 = item(11, 'BA_REQ', 'REQ-B-2', { status: '작성중' })
 
 function view(over: Partial<TraceMatrixView> = {}): TraceMatrixView {
   return {
     at: '2026-11-25T01:02:00Z',
     columns: [{ type: 'ENTITY', label: '엔터티' }, { type: 'SCREEN', label: '화면' }, { type: 'PROGRAM', label: '프로그램' },
       { type: 'INTERFACE', label: '인터페이스' }, { type: 'TABLE', label: '테이블' }],
-    items: Object.fromEntries([goal, h1, b1, s1, p1, t1, c1, u1, h2, lone].map((i) => [String(i.id), i])),
+    items: Object.fromEntries([goal, h1, b1, s1, p1, t1, c1, u1, h2, lone, b2].map((i) => [String(i.id), i])),
     rows: [
       { goal: goal.id, biz: h1.id, ba: b1.id, cells: { SCREEN: [s1.id], PROGRAM: [p1.id], TABLE: [c1.id] }, tests: [u1.id] },
       { goal: null, biz: h2.id, ba: null, cells: {}, tests: [] },
@@ -151,6 +153,33 @@ describe('TraceMatrixPage', () => {
     expect(bodyRows(table).length).toBeGreaterThan(0)
     expect(bodyRows(table).length).toBeLessThan(100)
     expect(screen.getByLabelText('행 수').textContent).toBe('5,000')
+  })
+
+  it('엑셀 내보내기 posts exactly the rows and gap items the filters leave, in their order, with the filters', async () => {
+    const post = vi.spyOn(api, 'postFile').mockResolvedValue({
+      blob: new Blob(['xlsx']), disposition: "attachment; filename*=UTF-8''%EC%B6%94%EC%A0%81%ED%91%9C.xlsx",
+    })
+    const save = vi.spyOn(platform, 'saveFile').mockResolvedValue()
+    // 업무 회계 with a 신규 산출물, then 증거금 with only a 변경 one: the filters leave the first row alone.
+    matrix = view({
+      rows: [
+        matrix.rows[0],
+        { ...matrix.rows[1], cells: { SCREEN: [s1.id] } },
+        { goal: null, biz: null, ba: b2.id, cells: { PROGRAM: [p1.id] }, tests: [] },
+      ],
+    })
+    open(`/trace-matrix?biz=${MG}&origin=${encodeURIComponent('신규')}`)
+    await screen.findByRole('table', { name: '요구사항추적표' })
+
+    fireEvent.click(screen.getByRole('button', { name: '엑셀 내보내기' }))
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(post).toHaveBeenCalledWith('/api/projects/7/trace-matrix/export', {
+      rows: [{ biz: h1.id, ba: b1.id }],
+      gaps: { BIZ_WITHOUT_BA: [], UNDOCUMENTED: [s1.id, p1.id] },
+      filter: { bizId: MG, systemId: null, origin: '신규' },
+    })
+    expect(save.mock.calls[0][0]).toBe('추적표.xlsx')
   })
 
   it('새로고침 builds the matrix again', async () => {
