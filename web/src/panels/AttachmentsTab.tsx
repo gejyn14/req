@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { ApiError } from '../api/http'
-import type { ItemDto, Role } from '../api/types'
+import type { ItemDto, SessionUser } from '../api/types'
 import { attachmentApi, useAttachmentLimit } from '../attachments/api'
 import { DropZone } from '../attachments/DropZone'
 import { FileList } from '../attachments/FileList'
@@ -8,6 +8,7 @@ import { dragsFiles, filesOf } from '../attachments/files'
 import type { AttachmentView } from '../attachments/types'
 import { UploadList } from '../attachments/UploadList'
 import { useUploads } from '../attachments/useUploads'
+import { canRewrite } from '../permissions'
 import { useNames } from '../useLookups'
 
 export interface AttachmentsTabProps {
@@ -15,7 +16,8 @@ export interface AttachmentsTabProps {
   projectId: number
   /** ListStore.watchAttachments of the item's store: the files load again on each attachments message for the item. */
   watch: (cb: (itemId: number) => void) => () => void
-  me: { id: number; role: Role } | null
+  /** The signed-in user (null: not known yet): what they may add and remove. */
+  me: SessionUser | null
   ref?: Ref<AttachmentsTabHandle>
 }
 
@@ -30,8 +32,8 @@ const errorText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.m
  * 첨부: the item's files, newest first, with a large drop zone, 파일 선택 (several at once), and drop and paste anywhere in
  * the tab (the zone lights up while a file is dragged over any of it);
  * each file on its way up shows 업로드 중… (or why it failed, with 다시 시도). 삭제 takes a file off the list, 삭제된 파일
- * shows those with 복원. Who may add or remove is the server's call (the item's editors; the uploader and ADMIN may
- * remove too): a refusal shows on the file. Viewers only read.
+ * shows those with 복원. Those who may change what the item says (canRewrite) add files, and remove and restore any;
+ * the uploader removes and restores their own (AttachmentService). Everyone else only reads and opens them.
  */
 export function AttachmentsTab({ item, projectId, watch, me, ref }: AttachmentsTabProps) {
   const { users } = useNames(projectId)
@@ -44,7 +46,8 @@ export function AttachmentsTab({ item, projectId, watch, me, ref }: AttachmentsT
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
   const reload = useCallback(() => setTick((n) => n + 1), [])
-  const writer = me !== null && me.role !== 'VIEWER'
+  const writer = me !== null && canRewrite(me, item.type, item.bizId, item.createdBy)
+  const mayRemove = (a: AttachmentView) => writer || a.uploadedBy === me?.id
   const asked = useRef(0)
 
   useEffect(() => {
@@ -112,7 +115,7 @@ export function AttachmentsTab({ item, projectId, watch, me, ref }: AttachmentsT
         <>
           {files.length === 0 && <p className="meta">첨부 파일이 없습니다.</p>}
           <FileList files={files} label="첨부 파일 목록" users={users}
-            action={writer ? (a) => <button type="button" className="btn ghost sm" onClick={() => void run(() => attachmentApi.remove(a.id))}>삭제</button> : undefined} />
+            action={(a) => mayRemove(a) && <button type="button" className="btn ghost sm" onClick={() => void run(() => attachmentApi.remove(a.id))}>삭제</button>} />
         </>
       )}
       <label className="attremoved">
@@ -121,7 +124,7 @@ export function AttachmentsTab({ item, projectId, watch, me, ref }: AttachmentsT
       {showRemoved && removed && (
         removed.length === 0 ? <p className="meta">삭제된 파일이 없습니다.</p> : (
           <FileList files={removed} label="삭제된 파일 목록" users={users}
-            action={writer ? (a) => <button type="button" className="btn ghost sm" onClick={() => void run(() => attachmentApi.restore(a.id))}>복원</button> : undefined} />
+            action={(a) => mayRemove(a) && <button type="button" className="btn ghost sm" onClick={() => void run(() => attachmentApi.restore(a.id))}>복원</button>} />
         )
       )}
     </section>

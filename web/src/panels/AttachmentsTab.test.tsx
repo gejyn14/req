@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/http'
-import type { ItemDto } from '../api/types'
+import type { ItemDto, Role, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
 import type { AttachmentView } from '../attachments/types'
 import { resetLookups } from '../lookups'
@@ -9,15 +9,18 @@ import { resetMetaCache } from '../meta'
 import { platform } from '../platform'
 import { AttachmentsTab } from './AttachmentsTab'
 
+/** A 현업 요구사항 in 업무 3 that biz1 (8) wrote. */
 const ITEM: ItemDto = {
   id: 5, type: 'BIZ_REQ', code: 'REQ-H-5', name: '증거금 요구', bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, status: '작성중',
-  parentId: null, sortKey: 'a', fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
+  parentId: null, sortKey: 'a', fields: {}, version: 1, createdBy: 8, updatedBy: 8, updatedAt: '2026-11-24T00:00:00Z',
 }
 const USERS = [
   { id: 3, login: 'ba1', displayName: '김민준', department: '증거금운영팀', active: true },
   { id: 8, login: 'biz1', displayName: '최현업', department: '증거금부', active: true },
 ]
-const ME = { id: 8, role: 'BUSINESS' as const }
+const user = (id: number, role: Role): SessionUser =>
+  ({ id, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds: [3], mustChangePassword: false })
+const ME = user(8, 'BUSINESS')
 
 function file(id: number, fileName: string, contentType: string, over: Partial<AttachmentView> = {}): AttachmentView {
   return {
@@ -45,7 +48,7 @@ function watcher() {
   }
 }
 
-function setup(opts: { me?: { id: number; role: 'ADMIN' | 'BA' | 'DEV' | 'BUSINESS' | 'VIEWER' } | null; max?: number } = {}) {
+function setup(opts: { me?: SessionUser | null; max?: number } = {}) {
   const lists = { live: structuredClone(LIVE), removed: structuredClone(REMOVED) }
   vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
     if (path === '/api/users') return structuredClone(USERS)
@@ -215,9 +218,40 @@ describe('AttachmentsTab', () => {
   })
 
   it('a viewer sees the files but neither the drop zone nor 삭제', async () => {
-    const { tab } = setup({ me: { id: 20, role: 'VIEWER' } })
+    const { tab } = setup({ me: user(20, 'VIEWER') })
     await screen.findByRole('list', { name: '첨부 파일 목록' })
     expect(within(tab).queryByText(/파일을 끌어다 놓거나/)).toBeNull()
     expect(within(tab).queryByRole('button', { name: '삭제' })).toBeNull()
+  })
+
+  it('a BA adds no file to a 현업 요구사항 someone else wrote, and removes and restores only the files they put there', async () => {
+    const upload = vi.spyOn(attachmentApi, 'toItem')
+    const { tab } = setup({ me: user(3, 'BA') })
+    const list = await screen.findByRole('list', { name: '첨부 파일 목록' })
+    expect(within(tab).queryByText(/파일을 끌어다 놓거나/)).toBeNull()
+    const withRemove = within(list).getAllByRole('listitem').filter((r) => within(r).queryByRole('button', { name: '삭제' }))
+    expect(withRemove.map((r) => within(r).getByRole('button', { name: /열기$/ }).textContent)).toEqual(['화면 설명서.pdf', '정의서.xlsx'])
+    const shot = png()
+    await act(async () => {
+      fireEvent.paste(list, { clipboardData: { getData: () => '', files: [shot], items: [{ kind: 'file', type: 'image/png', getAsFile: () => shot }] } })
+    })
+    expect(upload).not.toHaveBeenCalled()
+    expect(within(tab).queryByRole('list', { name: '올리는 파일' })).toBeNull()
+
+    await act(async () => fireEvent.click(within(tab).getByRole('checkbox', { name: '삭제된 파일' })))
+    const removed = await within(tab).findByRole('list', { name: '삭제된 파일 목록' })
+    expect(within(removed).getByRole('button', { name: '복원' })).toBeTruthy() // 옛 파일.docx: the BA put it there
+  })
+
+  it('a DEV assigned to the 업무 adds files to a 화면 and removes any of them', async () => {
+    vi.spyOn(attachmentApi, 'forItem').mockResolvedValue(structuredClone(LIVE))
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/api/users') return structuredClone(USERS)
+      return { maxAttachmentSize: 200 * 1024 * 1024 }
+    })
+    render(<AttachmentsTab item={{ ...ITEM, type: 'SCREEN', createdBy: 3 }} projectId={1} watch={() => () => {}} me={user(4, 'DEV')} />)
+    const list = await screen.findByRole('list', { name: '첨부 파일 목록' })
+    expect(screen.getByText(/파일을 끌어다 놓거나/)).toBeTruthy()
+    expect(within(list).getAllByRole('button', { name: '삭제' })).toHaveLength(3)
   })
 })

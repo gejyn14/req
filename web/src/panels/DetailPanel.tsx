@@ -104,7 +104,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
           meId={user?.id ?? null} compose={comment} />
       case 'attachments':
         return <AttachmentsTab key={item.id} ref={attach} item={item} projectId={projectId} watch={store.watchAttachments}
-          me={user ? { id: user.id, role: user.role } : null} />
+          me={user ?? null} />
       case 'history':
         return columns && ctx
           ? <HistoryTab key={item.id} item={item} columns={columns} ctx={ctx} meta={meta} watch={store.watchAttachments} />
