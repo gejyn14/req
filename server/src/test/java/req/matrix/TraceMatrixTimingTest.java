@@ -31,6 +31,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
+import req.baseline.BaselineService;
 import req.meta.ItemType;
 import req.project.ProjectService;
 import req.support.IntegrationTest;
@@ -44,7 +45,8 @@ import tools.jackson.databind.JsonNode;
  * The 요구사항추적표 of a 50,050-item project with about 150,000 links (P6: under 2 s for the whole project). Prints
  * MATRIX_TIMING lines: each read, the build and the JSON with gzip, as the server logs them, and the HTTP GET with gzip,
  * cold (the first build) and warm (the next 20). Then the 영향확인 closure (P4 directions, O3 for children) of the 20
- * widest sources on the same data, with its plan. Writes the view's JSON to build/trace-matrix-50k.json for the client
+ * widest sources on the same data, with its plan. Then BASELINE_TIMING lines: a 기준선 of the whole project taken three
+ * times, and its largest list read back over HTTP. Writes the view's JSON to build/trace-matrix-50k.json for the client
  * timing in perf.spec.ts. Minutes long: only with IMPORT_TIMING_50K=1.
  */
 @EnabledIfEnvironmentVariable(named = "IMPORT_TIMING_50K", matches = "1")
@@ -76,6 +78,7 @@ class TraceMatrixTimingTest extends IntegrationTest {
     @Autowired TemplateService templates;
     @Autowired UserDirectory directory;
     @Autowired DataSource dataSource;
+    @Autowired BaselineService baselines;
 
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
     private final List<String> out = new ArrayList<>();
@@ -102,10 +105,12 @@ class TraceMatrixTimingTest extends IntegrationTest {
             plans();
             gets();
             closures();
+            baselines(admin);
         } finally {
             logger.detachAppender(appender);
             logger.setLevel(before);
             out.forEach(System.out::println);
+            jdbc.sql("delete from baseline where project_id = ?").param(p).update();
             if (seed != null) seed.delete();
         }
     }
@@ -263,5 +268,64 @@ class TraceMatrixTimingTest extends IntegrationTest {
                 return rs.getInt(1);
             }
         }
+    }
+
+    // ---- 기준선
+
+    private static final Pattern BASELINE_PHASE = Pattern.compile("(items|links|labels) ([\\d.]+) ms");
+
+    /**
+     * Three 기준선 of the whole project, each taken while nothing else runs, with the server's phases; then the
+     * largest list of the copy (화면 IO, 12,000 rows) and 프로그램 (8,000, the most links) read back over HTTP with gzip,
+     * beside the same live list.
+     */
+    private void baselines(UserPrincipal admin) {
+        Logger logger = (Logger) LoggerFactory.getLogger("req.baseline");
+        Level before = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
+        logger.addAppender(appender);
+        try {
+            long last = 0;
+            for (int run = 1; run <= 3; run++) {
+                appender.list.clear();
+                long t0 = System.nanoTime();
+                var b = baselines.create(admin, p, "기준선 " + run);
+                double ms = (System.nanoTime() - t0) / 1e6;
+                Map<String, Double> phases = new LinkedHashMap<>();
+                for (ILoggingEvent e : appender.list) {
+                    Matcher m = BASELINE_PHASE.matcher(e.getFormattedMessage());
+                    while (m.find()) phases.put(m.group(1), Double.parseDouble(m.group(2)));
+                }
+                out.add("BASELINE_TIMING create run %d: %.0f ms (%,d items, %,d links); %s".formatted(run, ms, b.itemCount(), b.linkCount(), line(phases)));
+                assertThat(b.itemCount()).isEqualTo(count("item"));
+                last = b.id();
+            }
+            TestSession s = admin();
+            for (ItemType type : List.of(ItemType.SCREEN_IO, ItemType.PROGRAM)) {
+                out.add(timedGets(s, "baseline", "/api/projects/" + p + "/baselines/" + last + "/items?type=" + type.name()));
+                out.add(timedGets(s, "live", "/api/projects/" + p + "/items?type=" + type.name()));
+            }
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(before);
+        }
+    }
+
+    /** One GET to warm up and size the answer, then 10 timed. */
+    private String timedGets(TestSession s, String what, String path) {
+        List<Double> times = new ArrayList<>();
+        long bytes = 0;
+        for (int run = 0; run < 11; run++) {
+            long t0 = System.nanoTime();
+            TestResponse r = s.get(path, Map.of("Accept-Encoding", "gzip"));
+            double ms = (System.nanoTime() - t0) / 1e6;
+            assertThat(r.status()).isEqualTo(200);
+            if (run == 0) bytes = r.body().length;
+            else times.add(ms);
+        }
+        JsonNode body = s.get(path).json();
+        double[] a = times.stream().mapToDouble(Double::doubleValue).sorted().toArray();
+        return "BASELINE_TIMING GET %s %s (%,d rows, %,d links, %,d bytes gzipped) warm p50 / p95 / max: %.1f / %.1f / %.1f ms".formatted(what, path,
+                body.path("items").size(), body.path("links").size(), bytes, a[a.length / 2], a[(int) Math.ceil(0.95 * a.length) - 1], a[a.length - 1]);
     }
 }

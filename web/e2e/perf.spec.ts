@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { loginAs } from './support'
+import { apiAs, loginAs } from './support'
 
 /** The 50,050-item project's 추적표 as the server answered it (TraceMatrixTimingTest writes it, docs/perf/phase2.md). */
 const MATRIX_50K = process.env.MATRIX_JSON ?? '../server/build/trace-matrix-50k.json'
@@ -70,4 +70,29 @@ test('a 20,000-row list draws its first rows in under 1s and filters in under 20
   await expect(page.getByLabel('건수')).toContainText(/^[\d,]+ \/ /)
   console.log(`filter ${filter.toFixed(1)} ms (${await page.getByLabel('건수').textContent()})`)
   expect(filter).toBeLessThan(200)
+})
+
+/**
+ * The same 20,000 screens as a 기준선 holds them: navigation start to the first rows of the read-only list, under 1s.
+ * The baseline is taken for the test and deleted after it.
+ */
+test('a 20,000-row baseline list draws its first rows in under 1s @perf', async ({ page }) => {
+  const admin = await apiAs('admin')
+  const projectId = ((await admin.get('/api/projects')) as { id: number }[])[0].id
+  const t0 = Date.now()
+  const baseline = (await admin.post(`/api/projects/${projectId}/baselines`, { name: `성능 ${Date.now()}` })) as { id: number; itemCount: number; linkCount: number }
+  console.log(`baseline create ${Date.now() - t0} ms over HTTP (${baseline.itemCount} items, ${baseline.linkCount} links)`)
+  try {
+    await loginAs(page, 'ba1')
+    await page.goto(`/baselines/${baseline.id}/lists/SCREEN`)
+    await page.waitForFunction(() => performance.getEntriesByName('list:first-render').length > 0, null, { timeout: 30_000 })
+    const firstRender = await page.evaluate(() => performance.getEntriesByName('list:first-render')[0].startTime)
+    const count = await page.getByLabel('건수').textContent()
+    const total = Number((count ?? '').replace(/[^\d/]/g, '').split('/').at(-1))
+    console.log(`baseline list:first-render ${firstRender.toFixed(0)} ms (${count})`)
+    expect(total, 'rows in the list').toBeGreaterThanOrEqual(20_000)
+    expect(firstRender).toBeLessThan(1_000)
+  } finally {
+    await admin.del(`/api/projects/${projectId}/baselines/${baseline.id}`)
+  }
 })

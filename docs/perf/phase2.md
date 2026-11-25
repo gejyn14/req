@@ -243,4 +243,64 @@ mark on dev1's 프로그램 row.
 ```
 IMPORT_TIMING_50K=1 ./gradlew :server:test --tests 'req.impact.ImpactTimingTest'
 # About 30 s. Prints IMPACT_LIVE lines (in the test's XML report under server/build/test-results/test/).
+
+## 기준선
+
+A 기준선 copies every live item and every link between live items in one REPEATABLE READ transaction
+(`BaselineService.create`): two `insert … select` statements, then the names and templates it is read with. The
+guess was under 5 s at 50,000 items; a 기준선 list should open in under 1 s.
+
+### Taking one at 50,050 items
+
+On the seed above, `TraceMatrixTimingTest` takes three 기준선 of the whole project after its other steps, with the
+server's phases from its debug log:
+
+| run | total | items copied | links copied | names and templates |
+|---|---|---|---|---|
+| 1 | 1,224 ms | 332 ms (50,050) | 854 ms (146,227) | 28 ms |
+| 2 | 1,214 ms | 337 ms | 844 ms | 30 ms |
+| 3 | 1,215 ms | 323 ms | 870 ms | 19 ms |
+
+An earlier run of the same test gave 1,180, 1,249 and 1,254 ms. Bound: under 5,000 ms. **Met.** The links are two
+thirds of the time: each copied link is checked against the copied items at both ends (inferred from the statement; the
+plan was not read).
+
+No item is locked while it runs, so edits go on meanwhile; an edit that commits during it is wholly in or wholly out of
+the copy (`BaselineApiTest`).
+
+The same test then reads the largest lists of the copy over HTTP with gzip, warm, 10 times each, beside the live list:
+
+| list | rows, links | 기준선 p50 / p95 | live p50 / p95 |
+|---|---|---|---|
+| 화면 IO 항목 | 12,000, 0 | 117 / 128 ms | 91 / 94 ms |
+| 프로그램 | 8,000, 133,277 | 915 / 1,266 ms | 689 / 862 ms |
+
+The copy's 프로그램 list is about 0.2 s slower than the live one. Inferred, not traced: its links are read with both
+ends joined to `baseline_item`, where the live read joins `item`. Not tuned in this unit; the bound below is the one
+the brief sets.
+
+### A 20,000-row 기준선 list in the browser
+
+On a server seeded with the load test's 20,000 screens of 증거금 (`--seed 20000`, as in [phase1.md](phase1.md)),
+`perf.spec.ts` (@perf) takes a 기준선 over HTTP, opens its 화면 list and times navigation start to the first rows on
+screen (`list:first-render`), then deletes it. Chromium, three runs, beside the live list's test in the same runs:
+
+| run | 기준선 taken (HTTP) | 기준선 list first rows | live list first rows |
+|---|---|---|---|
+| 1 | 154 ms | 515 ms | 542 ms |
+| 2 | 151 ms | 522 ms | 522 ms |
+| 3 | 153 ms | 490 ms | 490 ms |
+
+Bound: under 1,000 ms. **Met.**
+
+### How to run it
+
+```bash
+# Prints BASELINE_TIMING lines after the MATRIX_TIMING ones.
+IMPORT_TIMING_50K=1 ./gradlew :server:test --tests req.matrix.TraceMatrixTimingTest -i | grep BASELINE_TIMING
+
+# A server on its own port, seeded with 20,000 screens, then the browser's part.
+./gradlew :server:bootTestRun --args='--spring.profiles.active=e2e --server.port=18180'
+./gradlew :loadtest:run --args="--base http://127.0.0.1:18180 --admin admin:<admin password> --setup --users 500 --seed 20000 --duration 0s"
+cd web && npm run build && PERF=1 E2E_PORT=18180 npx playwright test e2e/perf.spec.ts -g "20,000-row"
 ```
