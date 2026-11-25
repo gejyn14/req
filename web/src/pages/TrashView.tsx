@@ -2,6 +2,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api/http'
 import type { ItemDto, ListPayload } from '../api/types'
+import type { ListRights } from '../permissions'
 import { cellKey, type ListStore } from '../sync/ListStore'
 import { seoulText } from '../time'
 
@@ -15,11 +16,11 @@ const ROW_HEIGHT = 38
 const byDeletion = (a: ItemDto, b: ItemDto) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id
 
 /**
- * 휴지통: the deleted items of the list's type, read-only, the last deleted first, each with 복원 (a `restores` batch
- * through the list's store: the row comes back at its old place with the echo). A restore refused because its code
- * was reused says so on the row. Only the rows in view are drawn.
+ * 휴지통: the deleted items of the list's type, read-only, the last deleted first, each the user may edit with 복원 (a
+ * `restores` batch through the list's store: the row comes back at its old place with the echo). A restore refused
+ * because its code was reused says so on the row. Only the rows in view are drawn.
  */
-export function TrashView({ store, label }: { store: ListStore; label: string }) {
+export function TrashView({ store, label, rights }: { store: ListStore; label: string; rights: ListRights | undefined }) {
   const [items, setItems] = useState<ItemDto[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<Set<number>>(() => new Set())
@@ -93,7 +94,9 @@ export function TrashView({ store, label }: { store: ListStore; label: string })
                 <td>{it.status}</td>
                 <td className="nowrap">{seoulText(it.updatedAt)}</td>
                 <td>
-                  <button type="button" className="btn sm" disabled={busy.has(it.id)} onClick={() => restore(it.id)}>복원</button>
+                  {rights?.restore(it) && (
+                    <button type="button" className="btn sm" disabled={busy.has(it.id)} onClick={() => restore(it.id)}>복원</button>
+                  )}
                   {refused.has(it.id) && <span className="ierr" role="alert">{refused.get(it.id)}</span>}
                 </td>
               </tr>

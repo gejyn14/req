@@ -304,7 +304,7 @@ export function ListPage() {
         {!snap.loaded || !columns || !shown || !split || !cells || !store || !list ? (
           <p className="meta">목록을 불러오는 중…</p>
         ) : trash ? (
-          <TrashView store={store} label={typeMeta.label} />
+          <TrashView store={store} label={typeMeta.label} rights={rights} />
         ) : (
           <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
             groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cells} commentCounts={snap.commentCounts}
