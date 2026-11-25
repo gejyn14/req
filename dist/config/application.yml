@@ -40,6 +40,10 @@ spring:
       # 업로드를 받는 동안 쓰는 임시 폴더. 200MB 업로드로 작은 시스템 임시 폴더가 차지 않게 첨부 파일과
       # 같은 디스크에 둡니다. 없으면 시작할 때 만듭니다.
       location: ./data/tmp
+  mvc:
+    async:
+      # 엑셀 내보내기를 보내는 데 쓸 수 있는 가장 긴 시간. 느린 PC 로 큰 목록을 받을 때 중간에 끊기지 않게 넉넉히 둡니다.
+      request-timeout: 10m
   # 회사 인증서 묶음(server.ssl.bundle: company 와 함께 씁니다).
   # ssl:
   #   bundle:

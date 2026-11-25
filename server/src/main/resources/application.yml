@@ -21,6 +21,10 @@ spring:
       max-file-size: ${req.attachments.max-size}
       max-request-size: ${req.attachments.max-size}
       file-size-threshold: 0B
+  mvc:
+    async:
+      # Exports stream the workbook as an async request; unset, Tomcat's 30s cuts a large one to a slow client mid-file.
+      request-timeout: 10m
 
 server:
   port: 8080

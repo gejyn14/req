@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -11,10 +12,15 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 import req.auth.Role;
 import req.meta.ItemType;
 
 class ExportControllerTest extends ExportFixture {
+
+    @Autowired RequestMappingHandlerAdapter mvc;
 
     @BeforeEach
     void setUp() {
@@ -28,6 +34,15 @@ class ExportControllerTest extends ExportFixture {
 
     private Map<String, Object> body(List<Long> ids, String... columns) {
         return Map.of("type", "SCREEN", "itemIds", ids, "columns", List.of(columns));
+    }
+
+    /**
+     * The workbook streams as an async request (StreamingResponseBody). Without spring.mvc.async.request-timeout the
+     * container's 30s applies, and a large export to a slow client is cut off mid-file into a corrupt xlsx.
+     */
+    @Test
+    void aStreamedExportMayTakeTenMinutesNotTheContainers30Seconds() {
+        assertThat(ReflectionTestUtils.getField(mvc, "asyncRequestTimeout")).isEqualTo(Duration.ofMinutes(10).toMillis());
     }
 
     @Test
