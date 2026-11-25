@@ -497,6 +497,13 @@ public class ItemRepository {
         return jdbc.sql("select " + DTO_COLS + " from item i where i.id = any(?)").param(longs(ids)).query(this::dto).list();
     }
 
+    /** The live children of {@code parentIds}, each parent's in list order. */
+    List<ItemDto> children(Collection<Long> parentIds) {
+        if (parentIds.isEmpty()) return List.of();
+        return jdbc.sql("select " + DTO_COLS + " from item i where i.parent_id = any(?) and i.deleted_at is null order by i.parent_id, i.sort_key, i.id")
+                .param(longs(parentIds)).query(this::dto).list();
+    }
+
     /** The live items of the project among {@code ids} (a child's parent live too), in no particular order. */
     List<ItemLabel> labels(long projectId, Collection<Long> ids) {
         if (ids.isEmpty()) return List.of();

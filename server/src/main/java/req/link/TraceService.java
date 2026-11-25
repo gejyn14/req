@@ -2,8 +2,10 @@ package req.link;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -11,6 +13,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import req.common.ApiException;
 import req.link.LinkRepository.TraceRow;
+import req.link.Reach.Hop;
+import req.meta.ItemType;
 import req.meta.LinkType;
 
 /**
@@ -38,7 +42,7 @@ public class TraceService {
     /** {@code maxDepth} 0 means unlimited. */
     public Trace trace(long itemId, int maxDepth) {
         if (maxDepth < 0) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "깊이는 0 이상이어야 합니다.");
-        ItemRef root = repo.liveRef(itemId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "항목을 찾을 수 없습니다."));
+        ItemRef root = live(itemId);
         int[] budget = {MAX_NODES};
         boolean[] truncated = {false};
         List<TraceNode> up = walk(root, maxDepth, false, budget, truncated);
@@ -48,6 +52,52 @@ public class TraceService {
         collect(up, ids);
         collect(down, ids);
         return new Trace(root, up, down, truncated[0], repo.reqItemTargets(ids));
+    }
+
+    /**
+     * 개발 명세's reach: every link of the item or of its {@code childIds} one hop each way (lateral ones of the item
+     * itself), then the requirements above every requirement met going up, to the top. A child counts as its parent, so a
+     * 테이블 has the BA 요구사항 of its 컬럼. Live items only; 404 when the item is not live.
+     */
+    public Reach reach(long itemId, Collection<Long> childIds) {
+        ItemRef root = live(itemId);
+        Set<Long> anchors = new LinkedHashSet<>(childIds);
+        anchors.add(itemId);
+        List<Hop> hops = new ArrayList<>();
+        List<TraceRow> up = repo.level(anchors, DIRECTED, false);
+        for (TraceRow r : up) hops.add(hop(r, true));
+        for (TraceRow r : repo.level(anchors, DIRECTED, true)) hops.add(hop(r, false));
+        for (TraceRow r : repo.lateral(itemId, LATERAL)) hops.add(hop(r, false));
+        Set<Long> met = new HashSet<>(anchors);
+        Set<Long> frontier = requirements(up, met);
+        while (!frontier.isEmpty()) {
+            List<TraceRow> above = repo.level(frontier, DIRECTED, false);
+            for (TraceRow r : above) hops.add(hop(r, true));
+            frontier = requirements(above, met);
+        }
+        return new Reach(root, hops);
+    }
+
+    /** The requirements among the rows' new ends not met before, now met. */
+    private static Set<Long> requirements(List<TraceRow> rows, Set<Long> met) {
+        Set<Long> out = new LinkedHashSet<>();
+        for (TraceRow r : rows) {
+            if (r.other().type().kind() == ItemType.Kind.REQUIREMENT && met.add(r.other().id())) out.add(r.other().id());
+        }
+        return out;
+    }
+
+    private static Hop hop(TraceRow r, boolean up) {
+        return new Hop(r.anchorId(), r.other(), r.type(), up, r.attrs());
+    }
+
+    private ItemRef live(long itemId) {
+        return repo.liveRef(itemId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "항목을 찾을 수 없습니다."));
+    }
+
+    /** Those of {@code ids} that a live BA 요구사항 links to (REQ_ITEM): a 현행 one shows 변경. */
+    public Set<Long> reqLinked(Collection<Long> ids) {
+        return repo.reqItemTargets(ids);
     }
 
     private static void collect(List<TraceNode> nodes, Set<Long> out) {

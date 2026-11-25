@@ -3,6 +3,7 @@ package req.comment;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -219,6 +220,11 @@ public class CommentService {
      */
     public Map<Long, Map<String, Integer>> openCounts(long projectId, ItemType type, Long parentId) {
         return repo.openCounts(projectId, type, parentId);
+    }
+
+    /** The open threads of each live item among {@code itemIds}, by item, then field; an item without any is left out. */
+    public Map<Long, Map<String, Integer>> openCounts(Collection<Long> itemIds) {
+        return repo.countsFor(itemIds);
     }
 
     /** One item's open threads by field; 404 for no such item. */

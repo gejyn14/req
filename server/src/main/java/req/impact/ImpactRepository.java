@@ -4,9 +4,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -145,16 +147,25 @@ class ImpactRepository {
 
     /** The item's open flags, the newest first. */
     List<ImpactView.Reason> reasons(long itemId) {
-        return jdbc.sql("""
-                select s.id, s.item_type, s.code, s.name, s.origin, s.status, s.biz_id, f.actor_id, u.display_name, f.at
+        return reasons(List.of(itemId)).getOrDefault(itemId, List.of());
+    }
+
+    /** The open flags of each of the items, the newest first, by item; an item without any is left out. */
+    Map<Long, List<ImpactView.Reason>> reasons(Collection<Long> itemIds) {
+        Map<Long, List<ImpactView.Reason>> out = new LinkedHashMap<>();
+        if (itemIds.isEmpty()) return out;
+        jdbc.sql("""
+                select f.item_id, s.id, s.item_type, s.code, s.name, s.origin, s.status, s.biz_id, f.actor_id, u.display_name, f.at
                 from impact_flag f join item s on s.id = f.source_id join app_user u on u.id = f.actor_id
-                where f.item_id = ? order by f.at desc, f.source_id""")
-                .param(itemId)
-                .query((rs, n) -> new ImpactView.Reason(
-                        new ItemRef(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),
-                                rs.getString("origin"), rs.getString("status"), rs.getObject("biz_id", Long.class)),
-                        new ImpactView.Person(rs.getLong("actor_id"), rs.getString("display_name")), instant(rs, "at")))
-                .list();
+                where f.item_id = any(?) order by f.item_id, f.at desc, f.source_id""")
+                .param(itemIds.toArray(Long[]::new))
+                .query(rs -> {
+                    out.computeIfAbsent(rs.getLong("item_id"), k -> new ArrayList<>()).add(new ImpactView.Reason(
+                            new ItemRef(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),
+                                    rs.getString("origin"), rs.getString("status"), rs.getObject("biz_id", Long.class)),
+                            new ImpactView.Person(rs.getLong("actor_id"), rs.getString("display_name")), instant(rs, "at")));
+                });
+        return out;
     }
 
     /** A source whose flag 확인 cleared. */

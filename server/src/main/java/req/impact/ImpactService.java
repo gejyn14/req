@@ -1,6 +1,7 @@
 package req.impact;
 
 import java.time.Clock;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +54,11 @@ public class ImpactService {
     /** The item's open flags, for a store of one item. */
     public int count(long itemId) {
         return repo.count(itemId);
+    }
+
+    /** The open flags of each of the items, the newest first, by item; an item without any is left out. */
+    public Map<Long, List<ImpactView.Reason>> reasons(Collection<Long> itemIds) {
+        return repo.reasons(itemIds);
     }
 
     /** The drawer's reasons and whether the user may clear them; none for an item that does not exist. */

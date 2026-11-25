@@ -268,16 +268,22 @@ class CommentRepository {
 
     /** One item's open threads by field; empty when none, or when the item (or its parent) is deleted. */
     Map<String, Integer> countsFor(long itemId) {
-        Map<String, Integer> out = new LinkedHashMap<>();
+        return countsFor(List.of(itemId)).getOrDefault(itemId, new LinkedHashMap<>());
+    }
+
+    /** The open threads of each of the items by field, by item; an item without any, or deleted (or its parent), is left out. */
+    Map<Long, Map<String, Integer>> countsFor(Collection<Long> itemIds) {
+        Map<Long, Map<String, Integer>> out = new LinkedHashMap<>();
+        if (itemIds.isEmpty()) return out;
         jdbc.sql("""
-                select coalesce(t.field, '_row') as addr, count(*) as n
+                select i.id as item_id, coalesce(t.field, '_row') as addr, count(*) as n
                 from item i
                 join comment_thread t on t.item_id = i.id and t.resolved_at is null
                 left join item p on p.id = i.parent_id
-                where i.id = ? and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null) and\s""" + HAS_LIVE + """
+                where i.id = any(?) and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null) and\s""" + HAS_LIVE + """
 
-                group by addr order by addr""").param(itemId).query(rs -> {
-            addCount(out, rs);
+                group by i.id, addr order by i.id, addr""").param(itemIds.toArray(Long[]::new)).query(rs -> {
+            addCount(out.computeIfAbsent(rs.getLong("item_id"), k -> new LinkedHashMap<>()), rs);
         });
         return out;
     }

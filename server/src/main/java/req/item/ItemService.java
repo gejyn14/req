@@ -5,7 +5,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -259,6 +261,23 @@ public class ItemService {
     /** Live or deleted; 404 when there is no such item. */
     public ItemDto get(long id) {
         return repo.get(id).orElseThrow(ItemService::notFound);
+    }
+
+    /** The project of the item, live or deleted; 404 when there is no such item. */
+    public long projectOf(long id) {
+        return repo.projectOf(id).orElseThrow(ItemService::notFound);
+    }
+
+    /** Those of {@code ids} that exist, live or deleted, in no particular order. */
+    public List<ItemDto> get(Collection<Long> ids) {
+        return repo.byIds(ids);
+    }
+
+    /** The live children of each of {@code parentIds} in list order, by parent; a parent without any is left out. */
+    public Map<Long, List<ItemDto>> children(Collection<Long> parentIds) {
+        Map<Long, List<ItemDto>> out = new LinkedHashMap<>();
+        for (ItemDto c : repo.children(parentIds)) out.computeIfAbsent(c.parentId(), k -> new ArrayList<>()).add(c);
+        return out;
     }
 
     static ApiException notFound() {
