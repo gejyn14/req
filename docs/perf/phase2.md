@@ -438,3 +438,45 @@ IMPORT_TIMING_50K=1 ./gradlew :server:test --tests req.spec.DevSpecTimingTest -i
 # The browser's part, on those files. Needs the e2e server.
 cd web && npm run build && PERF=1 E2E_PORT=18180 npx playwright test e2e/perf.spec.ts -g "개발 명세"
 ```
+
+## 내 할 일 (UA)
+
+`HomeTimingTest`, on the 50,050-item seed: a new DEV in all 10 업무 takes 2,000 top-level 산출물 from the seed's
+owners (spread by a hash of the id). Five 테이블 flag 60 of them each (300 `impact_flag` rows). 200 have an ASSIGNED
+note, the newest 50 unread. The DEV opens 20 items and pins 5. 1-minute load average 5.0 to 7.4: other agents' builds
+and suites ran beside it.
+
+The DEV's home has four sections: 영향확인 대기 300, 내 담당 항목 2,000, 문서화 미완료 614 and 최근 본 항목 25.
+After 3 warm-up reads, `GET /api/projects/{p}/home` was timed 20 times over HTTP with a signed-in session. The answer
+is 31,853 bytes of JSON.
+
+| run | p50 | p95 | max |
+|---|---|---|---|
+| 1 | 17 ms | 26 ms | 27 ms |
+| 2 | 17 ms | 29 ms | 39 ms |
+
+Bound: p95 under 300 ms. **Met.**
+
+Where the time goes: each read the home makes was then run alone, 20 times after 3 warm-ups. The p50s were nearly the
+same in both runs:
+
+| read | p50 |
+|---|---|
+| `TodoService.todo` (확인 대기 and 영향확인 대기 by source) | 2.1 ms |
+| owned items, the first 10 with the newest assignment first | 1.8 ms |
+| owned items by type | 0.9 ms |
+| 문서화 미완료 by type (`LiveItems.undocumented`) | 2.5 to 2.6 ms |
+| 문서화 미완료, the first 10 | 2.6 ms |
+| 최근 본 항목 and 고정 | 0.7 to 0.8 ms |
+| the project's required fields (`TemplateService.required`) | 1.4 to 1.5 ms |
+
+Together that is about 12 ms of the 17 ms p50. The other 5 ms or so is HTTP, the session and the JSON. This split is
+inferred from the separate runs, not measured inside one request. Most of the JSON is 영향확인 대기's items, 50 per
+source by five sources.
+
+### How to run it
+
+```bash
+# About 30 s with the seed. Prints HOME_TIMING lines (in the test's XML report under server/build/test-results/test/).
+IMPORT_TIMING_50K=1 ./gradlew :server:test --tests req.home.HomeTimingTest
+```
