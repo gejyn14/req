@@ -1,6 +1,6 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { createRef, useEffect, useReducer, useRef, type RefObject } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/http'
 import type { ItemDto } from '../api/types'
 import type { ListRights } from '../permissions'
@@ -519,6 +519,77 @@ describe('Grid', () => {
       expect(sink.className).toContain('on')
       key('Enter')
       expect(store.applied).toEqual([...before, { edits: [{ itemId: 3, field: 'name', value: 'y', local: 'y' }] }])
+    })
+  })
+
+  describe('a rich text body', () => {
+    const RICH: ColumnDef = { key: 'fields.content', label: '요구 내용', kind: 'field', fieldType: 'RICH_TEXT', readOnly: false, required: false, width: 260 }
+    const heading = { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '증거금 한도' }] }
+    const body = { doc: { type: 'doc', content: [heading] }, text: '증거금 한도' }
+    const toBody = (key: (k: string) => void) => {
+      for (let i = 0; i < GRID_COLS.length; i++) key('ArrowRight')
+    }
+    beforeAll(() => {
+      Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList
+      Range.prototype.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }) as DOMRect
+      document.elementFromPoint = () => null
+    })
+
+    it('Enter opens it in a dialog; a typed key opens it too and goes nowhere; Esc closes it and sends nothing', async () => {
+      const { store, sink, key } = renderWith([gridItem(1, { fields: { content: body } })], { columns: [...COLUMNS, RICH] })
+      toBody(key)
+      key('Enter')
+      const dialog = await screen.findByRole('dialog', { name: '요구 내용' })
+      expect(await within(dialog).findByRole('heading', { level: 2, name: '증거금 한도' })).toBeTruthy()
+      expect(within(dialog).getByRole('toolbar', { name: '서식' })).toBeTruthy()
+      fireEvent.keyDown(within(dialog).getByRole('textbox', { name: '요구 내용' }), { key: 'Escape' })
+      expect(screen.queryByRole('dialog')).toBeNull()
+
+      fireEvent.input(sink, { target: { value: 'x' } })
+      expect(await screen.findByRole('dialog', { name: '요구 내용' })).toBeTruthy()
+      expect(sink.value).toBe('')
+      expect(sink.className).not.toContain('on')
+      fireEvent.click(screen.getByRole('button', { name: '취소' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(store.applied).toEqual([])
+    })
+
+    it('저장 sends what was written as {doc, text}; unchanged, it sends nothing', async () => {
+      const { store, key } = renderWith([gridItem(1, { fields: { content: body } })], { columns: [...COLUMNS, RICH] })
+      toBody(key)
+      key('F2')
+      const dialog = await screen.findByRole('dialog', { name: '요구 내용' })
+      await within(dialog).findByRole('heading', { name: '증거금 한도' })
+      fireEvent.click(within(dialog).getByRole('button', { name: '저장' }))
+      expect(store.applied).toEqual([])
+
+      key('F2')
+      const again = await screen.findByRole('dialog', { name: '요구 내용' })
+      const box = await within(again).findByRole('textbox', { name: '요구 내용' })
+      const paste = new Event('paste', { bubbles: true, cancelable: true })
+      Object.defineProperty(paste, 'clipboardData', {
+        value: { getData: (t: string) => (t === 'text/html' ? '<p>1회 1억 원</p>' : t === 'text/plain' ? '1회 1억 원' : ''), items: [], files: [], types: ['text/html', 'text/plain'] },
+      })
+      act(() => {
+        box.dispatchEvent(paste)
+      })
+      fireEvent.click(within(again).getByRole('button', { name: '저장' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(store.applied).toHaveLength(1)
+      const [edit] = store.applied[0].edits!
+      expect(edit.itemId).toBe(1)
+      expect(edit.field).toBe('fields.content')
+      // pasted at the end of the heading, the paragraph's text joins it
+      expect(edit.value).toEqual({ doc: { type: 'doc', content: [{ ...heading, content: [{ type: 'text', text: '증거금 한도1회 1억 원' }] }] },
+        text: '증거금 한도1회 1억 원' })
+    })
+
+    it('a cell the user may not change opens no dialog', () => {
+      const rights: ListRights = { cell: () => false, create: () => false, remove: () => false, restore: () => false }
+      const { key } = renderWith([gridItem(1, { fields: { content: body } })], { columns: [...COLUMNS, RICH], rights })
+      toBody(key)
+      key('Enter')
+      expect(screen.queryByRole('dialog')).toBeNull()
     })
   })
 

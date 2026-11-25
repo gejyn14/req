@@ -1,0 +1,181 @@
+.rt {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.rt.ro {
+  border-color: transparent;
+  background: transparent;
+}
+.rt:focus-within:not(.ro) {
+  border-color: var(--accent);
+}
+.rttools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  border-radius: var(--r) var(--r) 0 0;
+}
+.rtb {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.rtb:hover {
+  border-color: var(--line-strong);
+}
+.rtb.on {
+  background: var(--accent-weak);
+  border-color: var(--accent);
+}
+.rtsep {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--line);
+}
+.rtlink {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex-basis: 100%;
+  padding-top: 4px;
+}
+.rtlink .inp {
+  flex: 1;
+  min-width: 160px;
+}
+.rtbody {
+  min-height: 96px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 8px 10px;
+  outline: none;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.rt.ro .rtbody {
+  min-height: 0;
+  max-height: none;
+  padding: 2px 0;
+}
+.rtbody > :first-child {
+  margin-top: 0;
+}
+.rtbody > :last-child {
+  margin-bottom: 0;
+}
+.rtbody p {
+  margin: 0 0 6px;
+}
+.rtbody h1 {
+  font-size: 20px;
+  margin: 14px 0 8px;
+}
+.rtbody h2 {
+  font-size: 17px;
+  margin: 12px 0 6px;
+}
+.rtbody h3 {
+  font-size: 15px;
+  margin: 10px 0 6px;
+}
+.rtbody ul,
+.rtbody ol {
+  margin: 0 0 6px;
+  padding-left: 22px;
+}
+.rtbody li > p {
+  margin: 0;
+}
+.rtbody blockquote {
+  margin: 0 0 6px;
+  padding: 2px 10px;
+  border-left: 3px solid var(--line-strong);
+  color: var(--muted);
+}
+.rtbody code {
+  font-family: var(--font-code);
+  font-size: 12px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+.rtbody pre {
+  margin: 0 0 6px;
+  padding: 8px 10px;
+  border-radius: var(--r);
+  background: var(--surface-2);
+  overflow-x: auto;
+}
+.rtbody pre code {
+  padding: 0;
+  background: none;
+}
+.rtbody hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 10px 0;
+}
+.rtbody a {
+  color: var(--accent);
+}
+.rtbody img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 4px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.rtbody img.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+}
+.rtbody table {
+  border-collapse: collapse;
+  margin: 0 0 8px;
+  table-layout: fixed;
+  width: 100%;
+}
+.rtbody th,
+.rtbody td {
+  border: 1px solid var(--line-strong);
+  padding: 4px 6px;
+  vertical-align: top;
+  min-width: 48px;
+}
+.rtbody th {
+  background: var(--surface-2);
+  font-weight: 600;
+  text-align: left;
+}
+.rtbody td p,
+.rtbody th p {
+  margin: 0;
+}
+.rtbody .selectedCell {
+  background: var(--accent-weak);
+}
+.rtbody p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--muted);
+  pointer-events: none;
+}
+.rtdialog .rtbody {
+  min-height: 240px;
+  max-height: 60vh;
+}

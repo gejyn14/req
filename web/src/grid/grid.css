@@ -547,6 +547,16 @@
 .dialog .meta {
   margin: -6px 0 0;
 }
+/* A rich text cell's editor (its own styles come with the editor's code). */
+.dialog.card.rtdialog {
+  width: min(860px, 100%);
+}
+.rtwait {
+  min-height: 60px;
+  padding: 8px 10px;
+  white-space: pre-line;
+  color: var(--muted);
+}
 
 /* A link chip the list handles: a button that opens 연결 보기 at its item. */
 .gcell button.chip {

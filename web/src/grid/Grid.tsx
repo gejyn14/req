@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import type { ItemDto } from '../api/types'
+import { attachmentApi } from '../attachments/api'
 import { isImeKey, keymap, matches } from '../keymap'
 import type { ListRights } from '../permissions'
 import { platform } from '../platform'
+import { projectText, richValue, type RichNode } from '../richtext/value'
 import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
 import { GridActions, type GridList, type GridStore } from './actions'
 import { anchorSel, followIds, gridIndex, rowIndexOf, sameAnchor, toSel, type SelAnchor } from './anchor'
@@ -19,6 +21,7 @@ import { displayRows, scrollLeftFor, useGridLayout } from './layout'
 import { attachPastedImage, pastedImage } from './pasteImage'
 import type { CreatedRow } from './pins'
 import { PresenceLayer, type PresenceMark } from './PresenceLayer'
+import { RichCellDialog } from './RichCellDialog'
 import { move, moveTo, range, selectAll, single, type Bounds, type Cell, type Range, type Sel } from './selection'
 import { useRowDrag } from './useRowDrag'
 import type { GroupHeader } from './viewModel'
@@ -138,6 +141,8 @@ export function Grid({
   const ix = useMemo(() => gridIndex(rows.map((r) => r.id), dataCols.map((c) => c.key)), [rows, dataCols])
   const [pos, setPosState] = useState<SelAnchor>(() => anchorSel(single(0, 0), ix))
   const [editing, setEditingState] = useState<Editing | null>(null)
+  /** A rich text cell open in its dialog: the row and column as they were when it opened. */
+  const [rich, setRich] = useState<{ item: ItemDto; col: ColumnDef } | null>(null)
   const posRef = useRef(pos)
   const editRef = useRef(editing)
   const setPos = useCallback((p: SelAnchor) => {
@@ -285,6 +290,12 @@ export function Grid({
     const sink = sinkRef.current
     if (!item || !col || !editable(item, col) || !sink) return false
     const kind = editorKind(col)
+    if (kind === 'rich') { // a typed key opens the dialog and goes nowhere: a body is not a line of text
+      clearSink()
+      setSel(single(f.r, f.c))
+      setRich({ item, col })
+      return true
+    }
     const initial = initialText(col, item, cx)
     if (!fromSink) sink.value = isChoiceKind(kind) ? '' : initial
     const filter = isChoiceKind(kind) ? sink.value : ''
@@ -330,6 +341,28 @@ export function Grid({
     }
     endEdit()
     if (edit) actions.commit([edit])
+  }
+
+  /** The dialog's body as one edit of the row it opened on, wherever that row is now; a deleted row's text is kept to copy. */
+  const saveRich = (doc: RichNode) => {
+    const r = rich
+    setRich(null)
+    if (!r) return
+    const idx = rowIndexOf(r.item.id, latest.current.ix, realIdOf)
+    const item = idx === undefined ? undefined : latest.current.rows[idx]
+    if (item && editable(item, r.col)) actions.commit([{ itemId: item.id, field: r.col.key, value: richValue(doc) }])
+    else lostEdit.keep(projectText(doc))
+    focusSink()
+  }
+
+  const closeRich = () => {
+    setRich(null)
+    focusSink()
+  }
+
+  const richUpload = (item: ItemDto) => {
+    const id = item.id > 0 ? item.id : realIdOf(item.id)
+    return id === null ? undefined : (file: File) => attachmentApi.toItem(id, file).then((a) => a.id)
   }
 
   const toggle = (choice: string | undefined) => {
@@ -642,6 +675,7 @@ export function Grid({
   return (
     <div className="gridbox">
       {find.bar}
+      {rich && <RichCellDialog col={rich.col} item={rich.item} upload={richUpload(rich.item)} onSave={saveRich} onClose={closeRich} />}
       {lost && (
         <LostEdit text={lost.text} onClose={() => {
           lostEdit.close()

@@ -1,21 +1,21 @@
 import { useEffect, useRef } from 'react'
 import type { ItemDto } from '../api/types'
-import { textOf } from '../richtext/value'
 import type { CellEdit } from '../sync/ListStore'
 import { cellText, rawValue, type CellContext } from './cells'
 import type { ColumnDef } from './columns'
 
 /**
  * How a cell is edited. Text kinds edit inside the grid's sink textarea; choice kinds use the sink as the filter of a
- * dropdown, so Korean IME input filters choices too.
+ * dropdown, so Korean IME input filters choices too; a rich text body opens the editor in a dialog.
  */
-export type EditorKind = 'text' | 'longtext' | 'choice' | 'multi'
+export type EditorKind = 'text' | 'longtext' | 'choice' | 'multi' | 'rich'
 
 export function editorKind(col: ColumnDef): EditorKind {
   switch (col.fieldType) {
     case 'LONG_TEXT':
-    case 'RICH_TEXT':
       return 'longtext'
+    case 'RICH_TEXT':
+      return 'rich'
     case 'SELECT':
     case 'BOOLEAN':
       return 'choice'
@@ -44,7 +44,6 @@ export function filterChoices(choices: string[], text: string): string[] {
 /** The text a text editor starts from (F2, Enter, double-click); typing over a cell starts from the typed key instead. */
 export function editText(col: ColumnDef, item: ItemDto): string {
   const v = rawValue(col, item)
-  if (col.fieldType === 'RICH_TEXT') return textOf(v)
   return v === null || v === undefined ? '' : String(v)
 }
 

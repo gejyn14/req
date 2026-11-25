@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ItemDto, SessionUser } from '../api/types'
-import { cellText, type CellContext } from '../grid/cells'
+import { attachmentApi } from '../attachments/api'
+import { cellText, rawValue, type CellContext } from '../grid/cells'
 import { isImeKey } from '../keymap'
 import { choicesFor, currentChoices, editorKind, initialText, toEdit } from '../grid/CellEditor'
 import { ROW_NUM, type ColumnDef } from '../grid/columns'
 import { canEditCell } from '../permissions'
+import { RichBody } from '../richtext/RichBody'
+import { docOf, richValue } from '../richtext/value'
 import { cellKey, type CellEdit, type CellError } from '../sync/ListStore'
 
 export interface InfoTabProps {
@@ -48,6 +51,7 @@ interface FieldProps {
 function Field(p: FieldProps) {
   const { col, pending, error, editable } = p
   const kind = editorKind(col)
+  if (kind === 'rich') return <RichField {...p} />
   const shown = cellText(col, p.item, p.ctx)
   const control = !editable
     ? kind === 'longtext'
@@ -67,6 +71,30 @@ function Field(p: FieldProps) {
         </label>
       )}
       {error && <span className="ierr" role="alert">{error}</span>}
+    </div>
+  )
+}
+
+/**
+ * A rich text body, saved as long text is: when it loses focus or on Mod+Enter, Esc putting it back; others' edits show
+ * unless the user has changes of their own. Pictures go up as the item's files, so only those who may change what the
+ * item says (canRewrite, which is what makes this cell editable) add them, and a row not yet saved takes none.
+ */
+function RichField({ col, item, ctx, pending, error, editable, onEdit }: FieldProps) {
+  const value = rawValue(col, item)
+  const doc = useMemo(() => docOf(value), [value])
+  const [note, setNote] = useState<string | null>(null)
+  const upload = editable && item.id > 0 ? (file: File) => attachmentApi.toItem(item.id, file).then((a) => a.id) : undefined
+  return (
+    <div className={`ifield wide${pending ? ' pending' : ''}${error ? ' rejected' : ''}`}>
+      <span className="ilabel">{col.label}{col.required && <span className="req" aria-hidden="true"> *</span>}</span>
+      <RichBody key={item.id} doc={doc} text={cellText(col, item, ctx)} label={col.label} editable={editable} hold={!!error} upload={upload}
+        onError={setNote} onCommit={(d) => {
+          setNote(null)
+          onEdit({ itemId: item.id, field: col.key, value: richValue(d) })
+        }} />
+      {error && <span className="ierr" role="alert">{error}</span>}
+      {note && <span className="ierr" role="status">{note}</span>}
     </div>
   )
 }

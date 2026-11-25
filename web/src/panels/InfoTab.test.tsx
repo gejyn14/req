@@ -60,4 +60,34 @@ describe('InfoTab', () => {
     const { form } = setup(null)
     expect(changeable(form)).toEqual([])
   })
+
+  describe('a rich text body', () => {
+    const RICH_COLS: ColumnDef[] = [...GRID_COLS, { ...COLS[COLS.length - 1], fieldType: 'RICH_TEXT' }]
+    const doc = {
+      type: 'doc', content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '증거금 한도' }] },
+        { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: '1회 1억 원' }] }] }] },
+      ],
+    }
+    const RICH_REQ: ItemDto = { ...REQ, fields: { content: { doc, text: '증거금 한도\n1회 1억 원' } } }
+    const show = (me: SessionUser) =>
+      render(<InfoTab item={RICH_REQ} columns={RICH_COLS} ctx={gridContext()} pending={new Map()} rejected={new Map()} me={me} onEdit={() => {}} />)
+
+    it('a VIEWER reads it rendered, with no toolbar and nothing to type into', async () => {
+      show(testUser(20, 'VIEWER'))
+      expect(await screen.findByRole('heading', { level: 2, name: '증거금 한도' })).toBeTruthy()
+      expect(screen.getByRole('listitem').textContent).toBe('1회 1억 원')
+      expect(screen.queryByRole('toolbar')).toBeNull()
+      expect(screen.getByRole('textbox', { name: '요구사항 내용' }).getAttribute('contenteditable')).toBe('false')
+    })
+
+    it('the 현업 who wrote it gets the editor and its toolbar, the whole width of the form', async () => {
+      show(testUser(8, 'BUSINESS'))
+      expect(await screen.findByRole('toolbar', { name: '서식' })).toBeTruthy()
+      const box = screen.getByRole('textbox', { name: '요구사항 내용' })
+      expect(box.getAttribute('contenteditable')).toBe('true')
+      expect(box.closest('.ifield')?.classList.contains('wide')).toBe(true)
+      expect(screen.getByRole('button', { name: '그림 넣기' })).toBeTruthy()
+    })
+  })
 })
