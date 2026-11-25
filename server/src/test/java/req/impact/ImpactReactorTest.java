@@ -350,6 +350,34 @@ class ImpactReactorTest extends IntegrationTest {
         assertThat(row(program, table)).isEqualTo(new Row(dev.id(), second));
     }
 
+    /** The 주간 보고's 영향확인 발생: (actor, at) of each time a flag opened, oldest first. */
+    private List<Row> raises(long itemId, long sourceId) {
+        return jdbc.sql("select actor_id, at from impact_raise where item_id = ? and source_id = ? order by at")
+                .param(itemId).param(sourceId)
+                .query((rs, n) -> new Row(rs.getLong(1), rs.getObject(2, java.time.OffsetDateTime.class).toInstant())).list();
+    }
+
+    @Test
+    void aFlagIsRecordedAsRaisedWhenItOpens_notWhenARepeatRefreshesIt_andAgainAfterItIsCleared() {
+        long table = fresh(ItemType.TABLE, "테이블");
+        long program = current(ItemType.PROGRAM, "프로그램");
+        link(LinkType.USES, program, table);
+        drain();
+
+        rename(admin, table, "처음");
+        Instant first = clock.instant();
+        drain();
+        rename(dev, table, "다시");
+        drain();
+        assertThat(raises(program, table)).as("raised once while open").containsExactly(new Row(admin.id(), first));
+
+        clearFlags();
+        rename(dev, table, "또");
+        Instant again = clock.instant();
+        drain();
+        assertThat(raises(program, table)).containsExactly(new Row(admin.id(), first), new Row(dev.id(), again));
+    }
+
     @Test
     void passesInEitherOrderKeepTheNewest() {
         long table = fresh(ItemType.TABLE, "테이블");

@@ -41,7 +41,8 @@ class ImpactRepository {
      * is live) per hop, at most {@code hops} hops; UNION's dedupe cuts cycles. O3: a child reached is flagged and the walk
      * goes on from its parent at the same depth, which is not flagged for it. Never flagged: the source and its children.
      * The upsert keeps the newest (actor, at) per (item, source), so two passes in either order end the same; rows go in
-     * key order, as {@link #clear} locks them, so the two never deadlock.
+     * key order, as {@link #clear} locks them, so the two never deadlock. A flag that was not open before the statement
+     * is recorded in impact_raise, the 주간 보고's 영향확인 발생.
      */
     private static final String PROPAGATE = """
             with recursive src(source, actor, at) as (
@@ -66,6 +67,11 @@ class ImpactRepository {
             flagged as (
                 select distinct r.id, r.source from reach r join item i on i.id = r.id
                 where r.flagged and r.id <> r.source and i.parent_id is distinct from r.source),
+            raised as (
+                insert into impact_raise (project_id, item_id, source_id, actor_id, at)
+                select i.project_id, f.id, f.source, s.actor, s.at
+                from flagged f join item i on i.id = f.id join src s on s.source = f.source
+                where not exists (select 1 from impact_flag x where x.item_id = f.id and x.source_id = f.source)),
             ins as (
                 insert into impact_flag (item_id, source_id, project_id, item_type, actor_id, at)
                 select f.id, f.source, ?, i.item_type, s.actor, s.at
