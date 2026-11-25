@@ -1411,9 +1411,11 @@ main > .meta {
   margin-top: 0;
   border: 0;
 }
+/* Separate borders: a sticky cell keeps its own borders while the others scroll under it. */
 .matrixbox .tbl.matrix {
   width: max-content;
-  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .matrixbox thead {
   position: sticky;
@@ -1441,7 +1443,45 @@ main > .meta {
 }
 .tbl.matrix th,
 .tbl.matrix td {
+  padding-inline: 6px;
   border-right: 1px solid var(--line);
+}
+.tbl.matrix .mentry {
+  gap: 3px;
+}
+.tbl.matrix .pill {
+  padding: 0 5px;
+}
+.tbl.matrix .stick {
+  position: sticky;
+  background: var(--surface);
+}
+.tbl.matrix th.stick {
+  background: var(--surface-2);
+}
+.tbl.matrix .edge {
+  border-right-color: var(--line-strong);
+}
+/* Only the sizing row widens a column; a drawn cell takes the width it is given. */
+.tbl.matrix tbody td > div {
+  contain: inline-size;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tbl.matrix tr.sizing td {
+  height: 0;
+  padding-block: 0;
+  border-bottom: 0;
+}
+.tbl.matrix tr.sizing td > div {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.tbl.matrix td.mname > div {
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .matrixbox td.mname {
   max-width: 240px;

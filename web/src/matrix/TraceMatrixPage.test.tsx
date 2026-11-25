@@ -155,6 +155,22 @@ describe('TraceMatrixPage', () => {
     expect(screen.getByLabelText('행 수').textContent).toBe('5,000')
   })
 
+  it('sizes each column by its widest entry in every row, drawn or not, so scrolling never moves the columns', async () => {
+    const long = item(12, 'SCREEN', 'SCR-WITH-A-MUCH-LONGER-CODE', { origin: '변경' })
+    const longName = item(13, 'BA_REQ', 'REQ-B-9', { name: '아주 긴 BA 요구사항 이름' })
+    const rows: MatrixRow[] = Array.from({ length: 5000 }, () => ({ goal: null, biz: h1.id, ba: b1.id, cells: { SCREEN: [s1.id] }, tests: [] }))
+    rows[4999] = { goal: null, biz: null, ba: longName.id, cells: { SCREEN: [long.id] }, tests: [] }
+    matrix = view({ rows, items: { ...view().items, [long.id]: long, [longName.id]: longName } })
+    open()
+    const table = await screen.findByRole('table', { name: '요구사항추적표' })
+    expect(table.textContent).not.toContain('REQ-B-9')
+
+    const sizing = table.querySelector<HTMLElement>('thead tr[aria-hidden="true"]')!
+    const cells = [...sizing.querySelectorAll('td')].map((td) => td.textContent)
+    expect(cells[5]).toBe('아주 긴 BA 요구사항 이름')
+    expect(cells[8]).toContain('SCR-WITH-A-MUCH-LONGER-CODE')
+  })
+
   it('엑셀 내보내기 posts exactly the rows and gap items the filters leave, in their order, with the filters', async () => {
     const post = vi.spyOn(api, 'postFile').mockResolvedValue({
       blob: new Blob(['xlsx']), disposition: "attachment; filename*=UTF-8''%EC%B6%94%EC%A0%81%ED%91%9C.xlsx",

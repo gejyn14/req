@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { GapList, MatrixItem, MatrixRow, TraceMatrixView } from '../api/types'
 import { OriginPill } from '../panels/TraceTree'
@@ -30,10 +30,14 @@ function useWindow(count: number, height: (i: number) => number) {
   return { box, drawn, top: drawn[0]?.start ?? 0, bottom: drawn.length ? total - drawn[drawn.length - 1].end : 0 }
 }
 
+function codeOf(item: MatrixItem, items: Items): string {
+  const parent = item.parentId === null ? undefined : items[item.parentId]
+  return parent ? `${parent.code} › ${item.code}` : item.code
+}
+
 /** The code (a child as "parent › code") opening the item, its 구분, and 연결 보기. */
 function ItemLinks({ item, items }: { item: MatrixItem; items: Items }) {
-  const parent = item.parentId === null ? undefined : items[item.parentId]
-  const code = parent ? `${parent.code} › ${item.code}` : item.code
+  const code = codeOf(item, items)
   return (
     <span className="mentry">
       <Link className="mono" to={`/items/${item.id}`} title={item.name}>{code}</Link>
@@ -49,24 +53,69 @@ function lines(r: MatrixRow): number {
   return n
 }
 
-function Requirement({ id, items, details }: { id: number | null; items: Items; details?: boolean }) {
-  const it = id === null ? undefined : items[id]
-  return (
-    <>
-      <td>{it && <ItemLinks item={it} items={items} />}</td>
-      {details && <td className="mname" title={it?.name}>{it?.name}</td>}
-      {details && <td className="nowrap">{it?.status}</td>}
-    </>
-  )
+/** One column of the 추적표: the items it holds in a row, and what it shows of each. */
+interface Column {
+  ids: (r: MatrixRow) => number[]
+  shows: 'code' | 'name' | 'status'
 }
 
-function Cell({ ids, items }: { ids: number[] | undefined; items: Items }) {
-  return <td>{ids?.map((id) => items[id] && <div key={id}><ItemLinks item={items[id]} items={items} /></div>)}</td>
+/** 원장 목표 and the 현업 and BA 요구사항 columns: they stay in view while the 산출물 scroll under them. */
+const STICKY = 7
+
+function columnsOf(view: TraceMatrixView): Column[] {
+  const one = (id: number | null) => (id === null ? [] : [id])
+  const requirement = (side: (r: MatrixRow) => number | null) =>
+    (['code', 'name', 'status'] as const).map((shows): Column => ({ ids: (r) => one(side(r)), shows }))
+  return [
+    { ids: (r) => one(r.goal), shows: 'code' },
+    ...requirement((r) => r.biz),
+    ...requirement((r) => r.ba),
+    ...view.columns.map((c): Column => ({ ids: (r) => r.cells[c.type] ?? [], shows: 'code' })),
+    { ids: (r) => r.tests, shows: 'code' },
+  ]
+}
+
+function shown(item: MatrixItem, shows: Column['shows'], items: Items): string {
+  if (shows === 'code') return codeOf(item, items)
+  return (shows === 'name' ? item.name : item.status) ?? ''
+}
+
+/** How wide a text reads, in narrow characters: Hangul and the other wide scripts count two. */
+function span(s: string): number {
+  let n = 0
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!
+    n += c >= 0x2e80 || (c >= 0x1100 && c <= 0x11ff) ? 2 : 1
+  }
+  return n
+}
+
+/** Per column, the item any row shows widest there; null when the column is empty in every row. */
+function widest(columns: Column[], rows: MatrixRow[], items: Items): (number | null)[] {
+  return columns.map((c) => {
+    let best: number | null = null
+    let width = -1
+    for (const r of rows) {
+      for (const id of c.ids(r)) {
+        const w = items[id] ? span(shown(items[id], c.shows, items)) : -1
+        if (w > width) [best, width] = [id, w]
+      }
+    }
+    return best
+  })
+}
+
+function Entry({ item, shows, items }: { item: MatrixItem; shows: Column['shows']; items: Items }) {
+  if (shows === 'code') return <div><ItemLinks item={item} items={items} /></div>
+  const text = shown(item, shows, items)
+  return <div title={shows === 'name' ? text : undefined}>{text}</div>
 }
 
 /**
  * 추적표: a row per (현업, BA) pair, as high as its longest cell list; only the rows in view are drawn (the row half of
- * grid/layout.ts's approach). `onDrawn` runs once rows are on screen.
+ * grid/layout.ts's approach). A hidden row under the header holds each column's widest entry of all the rows and alone
+ * sizes the columns (app.css keeps drawn cells from widening them). So the columns hold still while rows come and go,
+ * and the offsets of the sticky requirement columns are measured once. `onDrawn` runs once rows are on screen.
  */
 export function MatrixTable({ view, rows, onDrawn }: { view: TraceMatrixView; rows: MatrixRow[]; onDrawn?: () => void }) {
   const w = useWindow(rows.length, (i) => ROW_PAD + LINE * lines(rows[i]))
@@ -76,21 +125,38 @@ export function MatrixTable({ view, rows, onDrawn }: { view: TraceMatrixView; ro
   }, [drew, onDrawn])
 
   const items = view.items
+  const columns = useMemo(() => columnsOf(view), [view])
+  const sizes = useMemo(() => widest(columns, rows, items), [columns, rows, items])
+  const sizing = useRef<HTMLTableRowElement>(null)
+  const [lefts, setLefts] = useState<number[]>([])
+  useLayoutEffect(() => {
+    const cells = sizing.current?.children
+    if (cells) setLefts([...cells].slice(0, STICKY).map((c) => (c as HTMLElement).offsetLeft))
+  }, [sizes])
+  /** A requirement column's cell sticks at its column's left edge; the last one draws the edge the 산출물 pass under. */
+  const stick = (i: number, edge = i === STICKY - 1) => (i < STICKY ? { className: edge ? 'stick edge' : 'stick', style: { left: lefts[i] } } : {})
+  const named = (c: Column) => (c.shows === 'name' ? 'mname' : undefined)
+
   if (rows.length === 0) return <p className="meta">표시할 행이 없습니다.</p>
   return (
     <div ref={w.box} className="matrixbox">
       <table className="tbl matrix" aria-label="요구사항추적표" aria-rowcount={rows.length + 2}>
         <thead>
           <tr>
-            <th rowSpan={2}>원장 목표</th>
-            <th colSpan={3}>현업 요구사항</th>
-            <th colSpan={3}>BA 요구사항</th>
+            <th rowSpan={2} {...stick(0)}>원장 목표</th>
+            <th colSpan={3} {...stick(1)}>현업 요구사항</th>
+            <th colSpan={3} {...stick(4, true)}>BA 요구사항</th>
             {view.columns.map((c) => <th key={c.type} rowSpan={2}>{c.label}</th>)}
             <th rowSpan={2}>단위테스트</th>
           </tr>
           <tr>
-            <th>코드</th><th>이름</th><th>상태</th>
-            <th>코드</th><th>이름</th><th>상태</th>
+            {['코드', '이름', '상태', '코드', '이름', '상태'].map((label, k) => <th key={k} {...stick(k + 1)}>{label}</th>)}
+          </tr>
+          <tr ref={sizing} className="sizing" aria-hidden="true">
+            {columns.map((c, i) => {
+              const id = sizes[i]
+              return <td key={i} className={named(c)}>{id !== null && <Entry item={items[id]} shows={c.shows} items={items} />}</td>
+            })}
           </tr>
         </thead>
         <tbody>
@@ -99,11 +165,14 @@ export function MatrixTable({ view, rows, onDrawn }: { view: TraceMatrixView; ro
             const r = rows[index]
             return (
               <tr key={`${r.biz ?? ''}:${r.ba ?? ''}`} style={{ height: size }} aria-rowindex={index + 3}>
-                <Requirement id={r.goal} items={items} />
-                <Requirement id={r.biz} items={items} details />
-                <Requirement id={r.ba} items={items} details />
-                {view.columns.map((c) => <Cell key={c.type} ids={r.cells[c.type]} items={items} />)}
-                <Cell ids={r.tests} items={items} />
+                {columns.map((c, i) => {
+                  const { className, style } = stick(i)
+                  return (
+                    <td key={i} className={[className, named(c)].filter(Boolean).join(' ') || undefined} style={style}>
+                      {c.ids(r).map((id) => items[id] && <Entry key={id} item={items[id]} shows={c.shows} items={items} />)}
+                    </td>
+                  )
+                })}
               </tr>
             )
           })}
