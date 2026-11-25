@@ -2,6 +2,7 @@ package req.inbox;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -36,8 +37,9 @@ public class Inbox {
     static final int PAGE = 50;
     static final Duration KEEP_READ = Duration.ofDays(90);
     private static final Logger log = LoggerFactory.getLogger(Inbox.class);
-    private static final Comparator<Note> ROW_ORDER = Comparator.comparingLong(Note::userId).thenComparingLong(Note::itemId)
-            .thenComparing(Note::kind);
+    /** The order of notification_coalesce's key: two writers lock the rows they share in one order. */
+    private static final Comparator<Note> ROW_ORDER = Comparator.comparingLong(Note::userId).thenComparing(Note::kind)
+            .thenComparingLong(Note::about).thenComparingLong(Note::itemId);
 
     private final InboxRepository repo;
     private final ApplicationEventPublisher events;
@@ -53,7 +55,7 @@ public class Inbox {
 
     /**
      * In the caller's transaction (IllegalStateException without one). Drops notes to their own actor and to deactivated
-     * users; writes the rest in (user, item, kind) order, so two writers lock the rows they share in one order; after the
+     * users; writes the rest in {@link #ROW_ORDER}; after the
      * commit tells each touched user's sockets the unread count then, and their newest unread note.
      */
     public void write(Collection<Note> notes) {
@@ -61,33 +63,36 @@ public class Inbox {
         List<Note> addressed = notes.stream().filter(n -> n.userId() != n.actorId()).toList();
         if (addressed.isEmpty()) return;
         Set<Long> active = repo.active(addressed.stream().map(Note::userId).distinct().toList());
-        List<Note> rows = merged(addressed.stream().filter(n -> active.contains(n.userId())).toList());
+        List<InboxRepository.Write> rows = merged(addressed.stream().filter(n -> active.contains(n.userId())).toList());
         Map<Long, Set<Long>> touched = new HashMap<>();
         for (InboxRepository.Touched t : repo.upsert(rows)) touched.computeIfAbsent(t.projectId(), k -> new TreeSet<>()).add(t.userId());
         publishAfterCommit(touched, true);
     }
 
     /**
-     * One note per coalescing (user, item, kind), since one statement may not update a row twice: counts add, or the
-     * newest replaces them for REPLACE_COUNT; the newest gives the actor and the time; details are joined, the newest's
-     * keys winning.
+     * One note per coalescing (user, kind, {@link Note#about}), since one statement may not update a row twice: counts
+     * add, or the newest replaces them for REPLACE_COUNT; the newest gives the item, the actor and the time; details are
+     * joined, the newest's keys winning. A new row starts at the oldest note it counts.
      */
-    private static List<Note> merged(List<Note> notes) {
+    private static List<InboxRepository.Write> merged(List<Note> notes) {
         Map<List<Object>, Note> byKey = new LinkedHashMap<>();
-        List<Note> out = new ArrayList<>();
+        Map<List<Object>, Instant> since = new HashMap<>();
+        List<InboxRepository.Write> out = new ArrayList<>();
         for (Note n : notes) {
             if (!n.kind().coalesces()) {
-                out.add(n);
+                out.add(new InboxRepository.Write(n, n.at()));
                 continue;
             }
-            byKey.merge(List.of(n.userId(), n.itemId(), n.kind()), n, Inbox::combine);
+            List<Object> key = List.of(n.userId(), n.kind(), n.about());
+            byKey.merge(key, n, Inbox::combine);
+            since.merge(key, n.at(), (a, b) -> a.isBefore(b) ? a : b);
         }
-        out.addAll(byKey.values());
-        out.sort(ROW_ORDER);
+        byKey.forEach((key, n) -> out.add(new InboxRepository.Write(n, since.get(key))));
+        out.sort(Comparator.comparing(InboxRepository.Write::note, ROW_ORDER));
         return out;
     }
 
-    /** Two notes of one (user, item, kind). */
+    /** Two notes of one unread row. */
     private static Note combine(Note a, Note b) {
         Note newer = b.at().isBefore(a.at()) ? a : b;
         Note older = newer == a ? b : a;

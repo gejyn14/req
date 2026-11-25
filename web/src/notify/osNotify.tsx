@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../api/http'
 import type { NotificationView } from '../api/types'
+import { sectionAnchor } from '../home/api'
 import type { InboxSocket } from '../inbox/useUnread'
 import { platform, type NotifyPermission } from '../platform'
 
@@ -27,8 +28,16 @@ export function setOsNotifyOn(on: boolean): void {
 
 /** Where a note leads, as the bell opens it. */
 export function noteLink(n: NotificationView): string {
-  if (n.opens === 'recheck') return '/?inbox=recheck'
-  return n.opens === 'comments' ? `/items/${n.item.id}?tab=comments` : `/items/${n.item.id}`
+  switch (n.opens) {
+    case 'recheck':
+      return '/?inbox=recheck'
+    case 'my-items':
+      return `/#${sectionAnchor('MY_ITEMS')}`
+    case 'comments':
+      return `/items/${n.item.id}?tab=comments`
+    case 'item':
+      return `/items/${n.item.id}`
+  }
 }
 
 /**

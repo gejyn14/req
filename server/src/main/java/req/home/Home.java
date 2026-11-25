@@ -27,9 +27,10 @@ public record Home(Role role, List<Section> sections) {
     /** Each role's sections, in the order its home shows them. ADMIN reads the new 의견, then what a BA reads. */
     static final Map<Role, List<Key>> LAYOUT = new EnumMap<>(Map.of(
             Role.BUSINESS, List.of(Key.CONFIRM, Key.REJECTED, Key.MY_REQS, Key.RECHECK, Key.RECENT),
-            Role.BA, List.of(Key.TO_ANALYZE, Key.REVISION, Key.MY_REQUESTS, Key.RECHECK, Key.UNDOCUMENTED, Key.RECENT),
+            Role.BA, List.of(Key.TO_ANALYZE, Key.REVISION, Key.MY_REQUESTS, Key.RECHECK, Key.MY_ITEMS, Key.UNDOCUMENTED, Key.RECENT),
             Role.DEV, List.of(Key.RECHECK, Key.MY_ITEMS, Key.UNDOCUMENTED, Key.RECENT),
-            Role.ADMIN, List.of(Key.FEEDBACK, Key.TO_ANALYZE, Key.REVISION, Key.MY_REQUESTS, Key.RECHECK, Key.UNDOCUMENTED, Key.RECENT),
+            Role.ADMIN, List.of(Key.FEEDBACK, Key.TO_ANALYZE, Key.REVISION, Key.MY_REQUESTS, Key.RECHECK, Key.MY_ITEMS, Key.UNDOCUMENTED,
+                    Key.RECENT),
             Role.VIEWER, List.of(Key.RECENT, Key.REQ_TOTALS)));
 
     /**

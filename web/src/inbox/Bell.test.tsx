@@ -44,7 +44,7 @@ const TODO: Todo = {
 
 function Where() {
   const l = useLocation()
-  return <p data-testid="at">{l.pathname + l.search}</p>
+  return <p data-testid="at">{l.pathname + l.search + l.hash}</p>
 }
 
 function mount(pages: Record<string, InboxPage>, opts: { unread?: number; todo?: Todo; at?: string } = {}) {
@@ -119,6 +119,19 @@ describe('Bell', () => {
     const again = await openPanel()
     fireEvent.click(await within(again).findByText(/SCR-2 내용을 바꿨습니다/))
     await vi.waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/items/102'))
+  })
+
+  it('an ASSIGNED note that counts several items opens 내 담당 항목 on the home; one that counts one opens its item', async () => {
+    const many = note(6, { kind: 'ASSIGNED', opens: 'my-items', count: 300, summary: '김민준님이 담당자로 지정한 항목 300개' })
+    const one = note(7, { kind: 'ASSIGNED', summary: 'SCR-7 담당자로 지정됨 · 김민준' })
+    const { post } = mount({ [FIRST]: { items: [many, one], next: null, unread: 2 } })
+    const panel = await openPanel()
+    fireEvent.click(await within(panel).findByText('김민준님이 담당자로 지정한 항목 300개'))
+    await vi.waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/#my-items'))
+    expect(post).toHaveBeenCalledWith('/api/notifications/6/read')
+
+    fireEvent.click(await within(await openPanel()).findByText('SCR-7 담당자로 지정됨 · 김민준'))
+    await vi.waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/items/107'))
   })
 
   it('모두 읽음 marks every notification read', async () => {

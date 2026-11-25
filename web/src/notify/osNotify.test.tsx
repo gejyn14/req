@@ -5,7 +5,7 @@ import { api } from '../api/http'
 import type { NotificationView } from '../api/types'
 import { platform, type NotifyPermission } from '../platform'
 import type { MsgOf } from '../sync/SyncSocket'
-import { OsNotifyToggle, setOsNotifyOn, useOsNotify } from './osNotify'
+import { noteLink, OsNotifyToggle, setOsNotifyOn, useOsNotify } from './osNotify'
 
 const P = 1
 const NOTE: NotificationView = {
@@ -51,6 +51,15 @@ function mount(opts: { hidden: boolean; permission: NotifyPermission; wanted: bo
   )
   return { notify, socket }
 }
+
+describe('noteLink', () => {
+  it('leads where the bell leads: the item, its 댓글, 영향확인 대기, or the home 내 담당 항목 for several assignments', () => {
+    expect(noteLink({ ...NOTE, opens: 'item' })).toBe('/items/7')
+    expect(noteLink(NOTE)).toBe('/items/7?tab=comments')
+    expect(noteLink({ ...NOTE, opens: 'recheck' })).toBe('/?inbox=recheck')
+    expect(noteLink({ ...NOTE, kind: 'ASSIGNED', count: 3, opens: 'my-items' })).toBe('/#my-items')
+  })
+})
 
 describe('useOsNotify', () => {
   afterEach(() => {

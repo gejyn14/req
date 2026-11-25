@@ -13,4 +13,9 @@ public record Note(long userId, long projectId, NoteKind kind, long itemId, long
     public Note {
         detail = Map.copyOf(detail);
     }
+
+    /** With the user and the kind, what the note's unread row is one of while its kind coalesces: its item, or its actor. */
+    public long about() {
+        return kind.per() == NoteKind.Per.ACTOR ? actorId : itemId;
+    }
 }

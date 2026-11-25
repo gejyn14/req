@@ -6,6 +6,9 @@ export type SectionKey =
   | 'FEEDBACK' | 'CONFIRM' | 'REJECTED' | 'MY_REQS' | 'TO_ANALYZE' | 'REVISION' | 'MY_REQUESTS' | 'RECHECK' | 'MY_ITEMS' | 'UNDOCUMENTED'
   | 'RECENT' | 'REQ_TOTALS'
 
+/** The id of a section on `/`, which `/#<id>` brings into view: `my-items` for MY_ITEMS. */
+export const sectionAnchor = (key: SectionKey): string => key.toLowerCase().replaceAll('_', '-')
+
 /** One item of a section: `by` and `at` who did what put it there and when, `note` a reason or who still waits. */
 export interface HomeRow {
   item: ItemLabel

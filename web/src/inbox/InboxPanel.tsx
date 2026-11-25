@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { InboxPage, ItemLabel, NotificationView, Todo } from '../api/types'
+import { noteLink } from '../notify/osNotify'
 import { seoulText } from '../time'
 import { RecheckGroups } from './RecheckGroups'
 
@@ -46,9 +47,9 @@ export function InboxPanel({ projectId, initial = 'notes', onClose, onRead }: {
     }, (e) => setError(failed(e, '알림')))
   }
 
-  const go = (item: ItemLabel, comments = false) => {
+  const go = (item: ItemLabel) => {
     onClose()
-    navigate(comments ? `/items/${item.id}?tab=comments` : `/items/${item.id}`)
+    navigate(`/items/${item.id}`)
   }
 
   const openNote = (n: NotificationView) => {
@@ -56,8 +57,12 @@ export function InboxPanel({ projectId, initial = 'notes', onClose, onRead }: {
       setNotes((all) => all?.map((x) => (x.id === n.id ? { ...x, read: true } : x)) ?? null)
       api.post(`/api/notifications/${n.id}/read`).then(onRead, () => {})
     }
-    if (n.opens === 'recheck') setView('recheck')
-    else go(n.item, n.opens === 'comments')
+    if (n.opens === 'recheck') {
+      setView('recheck')
+    } else {
+      onClose()
+      navigate(noteLink(n))
+    }
   }
 
   const readAll = () => {

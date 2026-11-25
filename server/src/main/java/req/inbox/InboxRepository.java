@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -24,6 +25,9 @@ import tools.jackson.databind.json.JsonMapper;
 @Repository
 class InboxRepository {
 
+    /** A note to upsert; a new row starts at {@code since}, the oldest note it counts. */
+    record Write(Note note, Instant since) {}
+
     /** One user's rows in a project that an upsert wrote or updated. */
     record Touched(long userId, long projectId) {}
 
@@ -34,28 +38,30 @@ class InboxRepository {
     private static final TypeReference<Map<String, Object>> DETAIL = new TypeReference<>() {};
 
     /** The predicate of the partial unique index notification_coalesce, from the kinds that coalesce. */
-    private static final String COALESCING = Arrays.stream(NoteKind.values()).filter(NoteKind::coalesces)
-            .map(k -> "'" + k.name() + "'").collect(Collectors.joining(",", "kind in (", ")"));
+    private static final String COALESCING = kinds(NoteKind::coalesces);
+    /** The last column of notification_coalesce, Note#about, written as V23 writes it: otherwise no index matches the upsert. */
+    private static final String ABOUT = "case when " + kinds(k -> k.per() == NoteKind.Per.ACTOR) + " then actor_id else item_id end";
     private static final String[] REPLACING = Arrays.stream(NoteKind.values()).filter(k -> k.repeat() == NoteKind.Repeat.REPLACE_COUNT)
             .map(Enum::name).toArray(String[]::new);
 
     /**
-     * Rows go in the order given (the caller sorts by user, item, kind, so two writers lock existing rows in one order).
-     * While a row is unread a coalescing note updates it: its count is added, or replaced for REPLACE_COUNT kinds; the
-     * newest note by time gives the actor and the detail.
+     * Rows go in the order given (the caller sorts them by notification_coalesce's key, so two writers lock existing rows
+     * in one order). While a row is unread a coalescing note updates it: its count is added, or replaced for REPLACE_COUNT
+     * kinds; the newest note by time gives the item, the actor and the detail.
      */
     private static final String UPSERT = """
             insert into notification (user_id, project_id, kind, item_id, actor_id, count, detail, created_at, updated_at)
-            select u.user_id, u.project_id, u.kind, u.item_id, u.actor_id, u.count, u.detail::jsonb, u.at, u.at
-            from unnest(?::bigint[], ?::bigint[], ?::text[], ?::bigint[], ?::bigint[], ?::int[], ?::text[], ?::timestamptz[])
-              with ordinality u(user_id, project_id, kind, item_id, actor_id, count, detail, at, n)
+            select u.user_id, u.project_id, u.kind, u.item_id, u.actor_id, u.count, u.detail::jsonb, u.since, u.at
+            from unnest(?::bigint[], ?::bigint[], ?::text[], ?::bigint[], ?::bigint[], ?::int[], ?::text[], ?::timestamptz[], ?::timestamptz[])
+              with ordinality u(user_id, project_id, kind, item_id, actor_id, count, detail, since, at, n)
             order by u.n
-            on conflict (user_id, item_id, kind) where read_at is null and %s do update set
+            on conflict (user_id, kind, (%s)) where read_at is null and %s do update set
               count = case when excluded.kind = any(?::text[]) then excluded.count else notification.count + excluded.count end,
+              item_id = case when excluded.updated_at >= notification.updated_at then excluded.item_id else notification.item_id end,
               actor_id = case when excluded.updated_at >= notification.updated_at then excluded.actor_id else notification.actor_id end,
               detail = case when excluded.updated_at >= notification.updated_at then excluded.detail else notification.detail end,
               updated_at = greatest(excluded.updated_at, notification.updated_at)
-            returning user_id, project_id""".formatted(COALESCING);
+            returning user_id, project_id""".formatted(ABOUT, COALESCING);
 
     private static final String ROW_COLS = """
             n.id, n.kind, n.item_id, i.item_type, i.code, i.name, n.actor_id, u.display_name, n.count, n.detail, n.updated_at,
@@ -69,8 +75,13 @@ class InboxRepository {
         this.json = json;
     }
 
-    List<Touched> upsert(List<Note> notes) {
-        if (notes.isEmpty()) return List.of();
+    private static String kinds(Predicate<NoteKind> which) {
+        return Arrays.stream(NoteKind.values()).filter(which).map(k -> "'" + k.name() + "'").collect(Collectors.joining(",", "kind in (", ")"));
+    }
+
+    List<Touched> upsert(List<Write> writes) {
+        if (writes.isEmpty()) return List.of();
+        List<Note> notes = writes.stream().map(Write::note).toList();
         return jdbc.sql(UPSERT)
                 .param(notes.stream().map(Note::userId).toArray(Long[]::new))
                 .param(notes.stream().map(Note::projectId).toArray(Long[]::new))
@@ -79,6 +90,7 @@ class InboxRepository {
                 .param(notes.stream().map(Note::actorId).toArray(Long[]::new))
                 .param(notes.stream().map(Note::count).toArray(Integer[]::new))
                 .param(notes.stream().map(n -> json.writeValueAsString(n.detail())).toArray(String[]::new))
+                .param(writes.stream().map(w -> w.since().toString()).toArray(String[]::new))
                 .param(notes.stream().map(n -> n.at().toString()).toArray(String[]::new))
                 .param(REPLACING)
                 .query((rs, n) -> new Touched(rs.getLong(1), rs.getLong(2)))

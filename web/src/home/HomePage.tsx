@@ -4,13 +4,14 @@ import { api, ApiError } from '../api/http'
 import type { ItemLabel } from '../api/types'
 import { useBiz } from '../biz/BizContext'
 import { listLink } from '../grid/listLink'
+import { useHashTarget } from '../hashTarget'
 import { RecheckGroups } from '../inbox/RecheckGroups'
 import type { InboxSocket } from '../inbox/useUnread'
 import { loadMeta, type Meta } from '../meta'
 import { OsNotifyToggle } from '../notify/osNotify'
 import { useSync } from '../sync/SyncContext'
 import { seoulText } from '../time'
-import { homeApi, type Home, type HomeGroup, type HomeRow, type HomeSection, type SectionKey } from './api'
+import { homeApi, sectionAnchor, type Home, type HomeGroup, type HomeRow, type HomeSection, type SectionKey } from './api'
 
 /**
  * How each section reads: its title, the one line it collapses to when empty, where 더 보기 leads, where a count by
@@ -78,6 +79,8 @@ export function HomeView({ projectId, socket }: { projectId: number | undefined;
     return () => document.removeEventListener('visibilitychange', onShow)
   }, [load])
 
+  useHashTarget(home !== null)
+
   const ack = (sourceId: number) => {
     api.post(`/api/impact/sources/${sourceId}/ack`).then(load, (e) => setError(e instanceof ApiError ? e.message : '확인하지 못했습니다.'))
   }
@@ -111,18 +114,18 @@ function Section({ s, typeLabel, onOpen, onAck }: {
   const spec = SECTIONS[s.key]
   if (s.key === 'FEEDBACK') {
     return (
-      <section className="hsec hline" aria-label={spec.title}>
+      <section id={sectionAnchor(s.key)} className="hsec hline" aria-label={spec.title}>
         <p>새 의견 <b>{s.count}</b>건 · <Link to="/admin/feedback">의견</Link> · <Link to="/admin/usage">사용 현황</Link></p>
       </section>
     )
   }
   if (s.count === 0) {
-    return <section className="hsec hline" aria-label={spec.title}><p className="meta">{spec.empty}</p></section>
+    return <section id={sectionAnchor(s.key)} className="hsec hline" aria-label={spec.title}><p className="meta">{spec.empty}</p></section>
   }
   const types = new Set(s.groups.map((g) => g.type)).size
   const groupText = (g: HomeGroup) => (g.status === null ? typeLabel(g.type) : types > 1 ? `${typeLabel(g.type)} ${g.status}` : g.status)
   return (
-    <section className="hsec" aria-label={spec.title}>
+    <section id={sectionAnchor(s.key)} className="hsec" aria-label={spec.title}>
       <header className="hsechead">
         <h3>{spec.title} <span className="hcount">{s.count}</span></h3>
         <div className="grow" />

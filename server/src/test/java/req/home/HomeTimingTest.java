@@ -130,15 +130,22 @@ class HomeTimingTest extends IntegrationTest {
         }
     }
 
-    /** 200 assignments with their ASSIGNED note, the newest 50 unread. */
+    /**
+     * 200 owner edits by the actor, a minute apart, each its own history row; the actor's ASSIGNED note that counted the
+     * older 150 is read, the one counting the newest 50 is not.
+     */
     private void assigned(long p, long dev, long actor, List<Long> mine) {
         for (int k = 0; k < 200; k++) {
             jdbc.sql("""
-                    insert into notification (user_id, project_id, kind, item_id, actor_id, created_at, updated_at, read_at)
-                    values (?, ?, 'ASSIGNED', ?, ?, now() - make_interval(mins => ?), now() - make_interval(mins => ?),
-                      case when ? < 50 then null else now() end)""")
-                    .param(dev).param(p).param(mine.get(k)).param(actor).param(k).param(k).param(k).update();
+                    insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value)
+                    values (?, ?, ?, now() - make_interval(mins => ?), 'UPDATE', 'owner', 'null', to_jsonb(?::bigint))""")
+                    .param(mine.get(k)).param(UUID.randomUUID()).param(actor).param(k).param(dev).update();
         }
+        jdbc.sql("""
+                insert into notification (user_id, project_id, kind, item_id, actor_id, count, created_at, updated_at, read_at) values
+                  (?, ?, 'ASSIGNED', ?, ?, 150, now() - make_interval(mins => 199), now() - make_interval(mins => 50), now()),
+                  (?, ?, 'ASSIGNED', ?, ?, 50, now() - make_interval(mins => 49), now(), null)""")
+                .param(dev).param(p).param(mine.get(50)).param(actor).param(dev).param(p).param(mine.get(0)).param(actor).update();
     }
 
     private static double median(Supplier<Object> read) {

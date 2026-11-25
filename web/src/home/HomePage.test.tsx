@@ -84,11 +84,11 @@ function Where() {
   return <p data-testid="at">{l.pathname + l.search}</p>
 }
 
-function mount(home: Home) {
+function mount(home: Home, at = '/') {
   const get = vi.spyOn(homeApi, 'home').mockResolvedValue(home)
   const socket = new FakeSocket()
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[at]}>
       <HomeView projectId={P} socket={socket} />
       <Routes><Route path="*" element={<Where />} /></Routes>
     </MemoryRouter>,
@@ -163,6 +163,17 @@ describe('HomeView', () => {
     const mine = region('내 담당 항목')
     expect(within(mine).getByRole('link', { name: '프로그램 3' }).getAttribute('href')).toBe('/lists/PROGRAM?owner=me')
     expect(within(within(mine).getAllByRole('listitem').find((li) => li.textContent?.includes('PGM-30'))!).getByText('새로 지정')).toBeTruthy()
+  })
+
+  it('/#my-items, where an ASSIGNED note of several items leads, brings 내 담당 항목 into view once the home is drawn', async () => {
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    mount(DEV, '/#my-items')
+    const mine = await screen.findByRole('region', { name: '내 담당 항목' })
+    expect(mine.id).toBe('my-items')
+    await vi.waitFor(() => expect(scrolled).toEqual([mine]))
   })
 
   it('an admin reads the new 의견 count with links to 의견 and 사용 현황 above the BA sections', async () => {

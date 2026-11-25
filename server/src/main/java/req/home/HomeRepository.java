@@ -122,21 +122,27 @@ class HomeRepository {
     }
 
     /**
-     * The live items the user owns: the ones assigned to them first, the newest assignment first (NEW while its note is
-     * unread), then the rest by their last change.
+     * The live items the user owns: the ones someone else assigned to them first, the newest assignment first, then the
+     * rest by their last change. An assignment is the item's last history row that set its owner (its create, or an owner
+     * edit), by someone else and not by an import. It is NEW while the user's ASSIGNED note from that person, which counts
+     * every assignment since it started, is unread.
      */
     Rows owned(long userId, long projectId, int limit) {
         return rows(jdbc.sql("""
-                with assigned as (
-                  select n.item_id, max(n.created_at) as at, bool_or(n.read_at is null) as unread,
-                    (array_agg(n.actor_id order by n.created_at desc, n.id desc))[1] as by_id
-                  from notification n where n.user_id = ? and n.project_id = ? and n.kind = 'ASSIGNED' group by n.item_id)
-                select i.id, i.item_type, i.code, i.name, i.status, a.by_id, u.display_name as by_name, a.at, null as note,
-                  case when a.unread then 'NEW' end as mark, count(*) over () as total
-                from item i left join item p on p.id = i.parent_id left join assigned a on a.item_id = i.id left join app_user u on u.id = a.by_id
-                where i.owner_id = ? and %s
-                order by a.at desc nulls last, i.updated_at desc, i.id desc limit ?""".formatted(LiveItems.WHERE))
-                .param(userId).param(projectId).param(userId).param(projectId).param(limit), null);
+                with mine as (
+                  select i.id, i.item_type, i.code, i.name, i.status, i.updated_at from %s where i.owner_id = ? and %s),
+                assigned as (
+                  select m.id, h.changed_by as by_id, h.changed_at as at from mine m
+                    cross join lateral (select h.changed_by, h.changed_at, h.batch_id from item_history h
+                      where h.item_id = m.id and (h.op = 'CREATE' or h.op = 'UPDATE' and h.field = 'owner') order by h.id desc limit 1) h
+                  where h.changed_by <> ? and not exists (select 1 from import_batch b where b.batch_id = h.batch_id))
+                select m.id, m.item_type, m.code, m.name, m.status, a.by_id, u.display_name as by_name, a.at, null as note,
+                  case when exists (select 1 from notification n where n.user_id = ? and n.project_id = ? and n.kind = 'ASSIGNED'
+                    and n.read_at is null and n.actor_id = a.by_id and n.created_at <= a.at) then 'NEW' end as mark,
+                  count(*) over () as total
+                from mine m left join assigned a on a.id = m.id left join app_user u on u.id = a.by_id
+                order by a.at desc nulls last, m.updated_at desc, m.id desc limit ?""".formatted(LiveItems.FROM, LiveItems.WHERE))
+                .param(userId).param(projectId).param(userId).param(userId).param(projectId).param(limit), null);
     }
 
     /** The live items the user owns, by type. */

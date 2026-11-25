@@ -167,9 +167,10 @@ class HomeTest extends IntegrationTest {
     @Test
     void everyRoleReadsItsOwnSectionsInItsOwnOrder_andANewProjectsSectionsAreEmpty() {
         assertThat(keys(home(biz))).containsExactly("CONFIRM", "REJECTED", "MY_REQS", "RECHECK", "RECENT");
-        assertThat(keys(home(ba))).containsExactly("TO_ANALYZE", "REVISION", "MY_REQUESTS", "RECHECK", "UNDOCUMENTED", "RECENT");
+        assertThat(keys(home(ba))).containsExactly("TO_ANALYZE", "REVISION", "MY_REQUESTS", "RECHECK", "MY_ITEMS", "UNDOCUMENTED", "RECENT");
         assertThat(keys(home(dev))).containsExactly("RECHECK", "MY_ITEMS", "UNDOCUMENTED", "RECENT");
-        assertThat(keys(home(admin))).containsExactly("FEEDBACK", "TO_ANALYZE", "REVISION", "MY_REQUESTS", "RECHECK", "UNDOCUMENTED", "RECENT");
+        assertThat(keys(home(admin))).containsExactly("FEEDBACK", "TO_ANALYZE", "REVISION", "MY_REQUESTS", "RECHECK", "MY_ITEMS", "UNDOCUMENTED",
+                "RECENT");
         assertThat(keys(home(viewer))).containsExactly("RECENT", "REQ_TOTALS");
         for (UserPrincipal u : List.of(biz, ba, dev, viewer)) {
             home(u).path("sections").forEach(s -> {
@@ -301,6 +302,8 @@ class HomeTest extends IntegrationTest {
         assertThat(rowItems(mine)).containsExactly(later, first, screen, own);
         assertThat(mine.path("rows").get(0).path("mark").asString()).isEqualTo("NEW");
         assertThat(mine.path("rows").get(0).path("by").path("id").asLong()).isEqualTo(ba.id());
+        assertThat(mine.path("rows").get(1).path("mark").asString()).as("both counted in ba's one note").isEqualTo("NEW");
+        assertThat(mine.path("rows").get(1).path("by").path("id").asLong()).isEqualTo(ba.id());
         assertThat(mine.path("rows").get(2).path("mark").isNull()).as("not assigned by someone else").isTrue();
 
         session(dev).post("/api/projects/" + p + "/notifications/read-all", Map.of());

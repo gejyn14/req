@@ -341,8 +341,9 @@ export interface GapList {
 export type NoteKind = 'MENTION' | 'REPLY' | 'CONFIRM_REQUEST' | 'CONFIRM_RESULT' | 'ASSIGNED' | 'IMPACT' | 'STATUS' | 'CHANGE'
 
 /**
- * One notification of the bell (req.inbox.NotificationView). `opens`: the item, its 댓글 tab, or the bell's 영향확인
- * 대기 (an IMPACT note's item is the changed source, not the user's item). `at`: the newest event it counts.
+ * One notification of the bell (req.inbox.NotificationView). `opens`: the item, its 댓글 tab, the bell's 영향확인 대기
+ * (an IMPACT note's item is the changed source, not the user's item), or the home's 내 담당 항목 (an ASSIGNED note
+ * counting several items, which names only the newest). `at`: the newest event it counts.
  */
 export interface NotificationView {
   id: number
@@ -352,7 +353,7 @@ export interface NotificationView {
   count: number
   at: string
   read: boolean
-  opens: 'item' | 'comments' | 'recheck'
+  opens: 'item' | 'comments' | 'recheck' | 'my-items'
 }
 
 /** GET /api/projects/{p}/notifications: newest first, 50 a page; `next` is the next page's `before`, null on the last. */
