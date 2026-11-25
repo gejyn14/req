@@ -119,24 +119,30 @@ class RichTextBodyTest extends IntegrationTest {
     }
 
     @Test
-    void anImageShowsAFileOfAnItemInTheProject() {
+    void anImageShowsAFileOfTheSameItem() {
         long id = screen(p, "그림");
         long own = attach(id);
         assertThat(edit(id, sent(p("위"), image(own), p("아래"))).rejected()).isEmpty();
         assertThat(((Map<?, ?>) stored(id)).get("text")).isEqualTo("위\n아래");
 
-        long other = screen(p, "다른 화면");
-        assertThat(edit(id, sent(image(attach(other)))).rejected()).isEmpty();
-
+        long ofOther = attach(screen(p, "다른 화면"));
         long elsewhere = attach(screen(newProject(), "다른 프로젝트"));
         TestResponse c = admin().post("/api/items/" + id + "/comments", Map.of("body", "댓글"));
         long comment = c.json().path("comments").get(0).path("id").asLong();
         long onComment = admin().upload("/api/comments/" + comment + "/attachments", "file", "댓글.png", PNG).json().path("id").asLong();
-        for (long refused : List.of(elsewhere, onComment, 999_999_999L)) {
+        for (long refused : List.of(ofOther, elsewhere, onComment, 999_999_999L)) {
             BatchResult r = edit(id, sent(image(own), image(refused)));
-            assertThat(r.rejected()).as("attachment " + refused).singleElement()
-                    .satisfies(x -> assertThat(x.code()).isEqualTo("RICH_TEXT_IMAGE"));
+            assertThat(r.rejected()).as("attachment " + refused).singleElement().satisfies(x -> {
+                assertThat(x.code()).isEqualTo("RICH_TEXT_IMAGE");
+                assertThat(x.message()).isEqualTo("본문 이미지는 이 항목에 첨부된 파일이어야 합니다.");
+            });
         }
+        assertThat(((Map<?, ?>) stored(id)).get("text")).isEqualTo("위\n아래");
+
+        BatchResult created = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.SCREEN, null, null,
+                Map.of("name", "새 화면", field, sent(image(own))))), List.of(), List.of(), List.of(), List.of()));
+        assertThat(created.rejected()).as("a new row has no files yet").singleElement()
+                .satisfies(x -> assertThat(x.code()).isEqualTo("RICH_TEXT_IMAGE"));
     }
 
     @Test

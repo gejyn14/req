@@ -302,7 +302,7 @@ final class BatchRun {
             r.bizId = parent.bizId;
         } else if (Cells.text(values.get(Core.BIZ.address)) != null) {
             try {
-                r.bizId = (Long) cells.value(type, null, FieldAddress.BIZ, Core.BIZ.address, values.get(Core.BIZ.address));
+                r.bizId = (Long) cells.value(type, null, null, FieldAddress.BIZ, Core.BIZ.address, values.get(Core.BIZ.address));
             } catch (FieldValueException e) {
                 reject(index, null, Core.BIZ.address, e.code(), e.getMessage());
                 return;
@@ -323,7 +323,7 @@ final class BatchRun {
         LiveCodes taken = liveCodes(type, r.parentId);
         if (Cells.text(values.get(Core.CODE.address)) != null) {
             try {
-                code = (String) cells.value(type, r.bizId, FieldAddress.CODE, Core.CODE.address, values.get(Core.CODE.address));
+                code = (String) cells.value(type, r.bizId, null, FieldAddress.CODE, Core.CODE.address, values.get(Core.CODE.address));
             } catch (FieldValueException e) {
                 reject(index, null, Core.CODE.address, e.code(), e.getMessage());
                 return;
@@ -340,7 +340,7 @@ final class BatchRun {
             if (Core.CODE.address.equals(field) || Core.BIZ.address.equals(field)) continue;
             FieldAddress a = FieldAddress.parse(field);
             try {
-                Object value = cells.value(type, r.bizId, a, field, v.getValue());
+                Object value = cells.value(type, r.bizId, null, a, field, v.getValue());
                 if (a.core() == Core.STATUS && type.hasWorkflow() && !cells.same(r.status, value)) {
                     cellErrors.add(new Rejection(index, null, field, ItemService.STATUS_READ_ONLY, ItemService.STATUS_BY_FLOW)); // created at 작성중 all the same
                 } else {
@@ -406,7 +406,7 @@ final class BatchRun {
         }
         Object v;
         try {
-            v = cells.value(r.type, r.bizId, a, e.field(), e.value());
+            v = cells.value(r.type, r.bizId, r.id, a, e.field(), e.value());
         } catch (FieldValueException ex) {
             reject(null, r.id, e.field(), ex.code(), ex.getMessage());
             return;

@@ -54,10 +54,10 @@ final class Cells {
     }
 
     /**
-     * The canonical value of {@code raw} at the address for an item of the type in the 업무. Throws
-     * FieldValueException, with UNKNOWN_FIELD for an address the item does not have.
+     * The canonical value of {@code raw} at the address for an item of the type in the 업무; {@code itemId} is the item's,
+     * null for a row being created. Throws FieldValueException, with UNKNOWN_FIELD for an address the item does not have.
      */
-    Object value(ItemType type, Long bizId, FieldAddress a, String field, Object raw) {
+    Object value(ItemType type, Long bizId, Long itemId, FieldAddress a, String field, Object raw) {
         if (a == null || !a.allowedFor(type)) throw unknownField(field);
         Long id = id(raw);
         if (a.isField()) {
@@ -66,7 +66,7 @@ final class Cells {
             if (id != null && def.type() == FieldType.USER) return user(id);
             if (id != null && def.type() == FieldType.ITEM_REF) return item(def, id);
             Object v = FieldCoercer.coerce(def, raw, context(type));
-            return def.type() == FieldType.RICH_TEXT ? withFiles(v) : v;
+            return def.type() == FieldType.RICH_TEXT ? withFiles(v, itemId) : v;
         }
         if (id != null) {
             switch (a.core()) {
@@ -129,11 +129,14 @@ final class Cells {
         return id;
     }
 
-    /** A body's pictures are files of items in this project (the editor uploads them to the item first). */
-    private Object withFiles(Object richValue) {
+    /**
+     * A body's pictures are files of the same item (the editor uploads them to the item first); a row being created has
+     * none yet.
+     */
+    private Object withFiles(Object richValue, Long itemId) {
         Set<Long> files = RichText.attachmentIds(richValue);
-        if (!files.isEmpty() && !repo.itemFiles(projectId, files)) {
-            throw new FieldValueException("RICH_TEXT_IMAGE", "본문 이미지는 항목에 첨부된 파일이어야 합니다.");
+        if (!files.isEmpty() && (itemId == null || !repo.itemFiles(itemId, files))) {
+            throw new FieldValueException("RICH_TEXT_IMAGE", "본문 이미지는 이 항목에 첨부된 파일이어야 합니다.");
         }
         return richValue;
     }
