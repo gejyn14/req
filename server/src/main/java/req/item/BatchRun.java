@@ -7,6 +7,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -37,12 +38,16 @@ import req.template.TemplateService;
  * One batch inside its transaction (see {@link ItemService} for the rules and the lock order). Steps run in a fixed
  * order: restores, creates, edits, moves, deletes. Cell validation is in {@link Cells}.
  *
- * <p>Creates cost the same per row however large the batch: each list's live codes and last sort key are read once
- * (the batch holds the list's lock, so they stay right), codes and keys are worked out here, and the new rows are written
- * in multi-row statements. A create waits in {@link #pending} until then; anything that reads the list from the database
- * (a position after a given item, a lookup by code) writes the waiting creates first, and so does the end of the step.
- * The unique code indexes still have the last word: a row they refuse is rejected as DUPLICATE_CODE. Every other write
- * goes to the database at once, so the rows held here match it.
+ * <p>Creates cost the same per row however large the batch: each list's last sort key, each anchor's key and the key
+ * after it, and the codes the creates could take (a few of them probed, or with many creates every live code of the
+ * scope) are read once (the batch holds the list's lock, so they stay right); codes and keys are worked out here, and
+ * the new rows are written in multi-row statements. A create waits in {@link #pending} until then; a lookup by code and
+ * an anchor not found write the waiting creates first, and so does the end of the step. The unique code indexes still
+ * have the last word: a row they refuse is rejected as DUPLICATE_CODE.
+ *
+ * <p>Edits write their cells in multi-row statements too: each changed row waits in {@link #updates} with its changed
+ * columns and keys until the end of the step, or until something reads or writes it in the database first (a code
+ * change, a parent's children). Every other write goes to the database at once, so the rows held here match it.
  */
 final class BatchRun {
 
@@ -51,13 +56,39 @@ final class BatchRun {
             ApplicationEventPublisher events) {}
 
     /** Where a batch's time goes; logged at DEBUG after each batch. */
-    enum Phase { LOCK, RESTORES, CREATES, LIST_READS, INSERTS, EDITS, MOVES, DELETES, HISTORY, READ_BACK }
+    enum Phase { LOCK, RESTORES, CREATES, LIST_READS, INSERTS, EDITS, UPDATES, MOVES, DELETES, HISTORY, READ_BACK }
 
     /** A create whose row waits to be written, or a rejection queued behind such creates so the order stays as they ran. */
     private record Pending(int index, ItemRow row, String searchText, List<Rejection> cellErrors, Rejection rejection) {}
 
+    /** An item creates go after: its key, and the list's next key after it when first read (null: it was last). */
+    private record Anchor(String key, String next) {}
+
+    /** A row's cell writes waiting for {@link #writeUpdates}: the columns and template keys, how many cells, the last search text. */
+    private static final class Update {
+        final ItemRow row;
+        final Set<Core> columns = EnumSet.noneOf(Core.class);
+        final Set<String> keys = new LinkedHashSet<>();
+        int cells;
+        String searchText;
+
+        Update(ItemRow row) {
+            this.row = row;
+        }
+    }
+
     /** Waiting creates are written once there are this many. */
     static final int INSERT_ROWS = 1_000;
+
+    /**
+     * Up to this many creates in one code scope, only the codes they could take are looked up; more, and the scope's live
+     * codes are read at once. Measured on a 50,000-item list: probing 1,000 codes takes 3.9 ms, reading the list's codes
+     * 13.7 ms (probes cost about 4 µs a code, the read about 0.3 µs a row).
+     */
+    static final int PROBE_CREATES = 1_000;
+
+    /** Automatic codes looked up beyond a scope's own count of them, in case some were typed in by hand. */
+    static final int PROBE_AHEAD = 8;
 
     private static final Logger log = LoggerFactory.getLogger(BatchRun.class);
     static final String NOT_FOUND = "항목을 찾을 수 없습니다.";
@@ -81,9 +112,15 @@ final class BatchRun {
     private final Set<Long> deleted = new LinkedHashSet<>();
     private final List<HistoryRow> history = new ArrayList<>();
     private final List<Long> created = new ArrayList<>();
-    private final Map<String, Set<String>> liveCodes = new HashMap<>(); // per code scope, this batch's creates included
+    private final Map<String, LiveCodes> liveCodes = new HashMap<>(); // per code scope, this batch's creates included
+    private final Map<String, Integer> createsIn = new HashMap<>(); // per code scope
+    private final Map<String, Integer> automaticIn = new HashMap<>(); // creates with an automatic code, per code scope
+    private final Map<String, List<String>> typedIn = new HashMap<>(); // the codes creates bring, per code scope
     private final Map<String, String> lastKeys = new HashMap<>(); // per list (null when empty), this batch's creates included
+    private final Map<String, TreeSet<String>> batchKeys = new HashMap<>(); // per list, the keys this batch's creates got
+    private final Map<String, Anchor> anchors = new HashMap<>(); // per list and anchor id (null: no such live item)
     private final List<Pending> pending = new ArrayList<>();
+    private final Map<Long, Update> updates = new LinkedHashMap<>(); // by row id, in the order first written
     private CodeGenerator.Numbering numbering;
     private Optional<Long> defaultBiz;
     private final long[] spent = new long[Phase.values().length];
@@ -109,12 +146,14 @@ final class BatchRun {
         enter(Phase.RESTORES);
         b.restores().forEach(this::restore);
         enter(Phase.CREATES);
+        count(b.creates());
         created.addAll(Collections.nCopies(b.creates().size(), null));
         for (int i = 0; i < b.creates().size(); i++) create(i, b.creates().get(i));
         flush();
         numbering.save();
         enter(Phase.EDITS);
         b.edits().forEach(this::edit);
+        writeUpdates();
         enter(Phase.MOVES);
         b.moves().forEach(this::move);
         enter(Phase.DELETES);
@@ -189,6 +228,11 @@ final class BatchRun {
     }
 
     private String listKey(ItemType type, Long parentId) {
+        return listKey(projectId, type, parentId);
+    }
+
+    /** The advisory lock key of a list (project, type, parent). */
+    static String listKey(long projectId, ItemType type, Long parentId) {
         return "item-list:" + projectId + ":" + type.name() + ":" + (parentId == null ? "" : parentId);
     }
 
@@ -207,6 +251,7 @@ final class BatchRun {
         }
         Optional<UUID> deletedIn = repo.lastDeleteBatch(id);
         if (!undelete(r) || deletedIn.isEmpty() || !PARENT_TYPES.contains(r.type)) return;
+        writeUpdates(); // the rows read again below must be as they are here
         for (ItemRow c : repo.lockChildrenDeletedIn(id, deletedIn.get())) { // the children that went with it
             rows.put(c.id, c);
             undelete(c);
@@ -261,7 +306,7 @@ final class BatchRun {
         ResolvedTemplate t = cells.template(type, r.bizId);
         if (!t.statuses().isEmpty()) r.status = t.statuses().get(0);
         String code = null;
-        Set<String> taken = liveCodes(type, r.parentId);
+        LiveCodes taken = liveCodes(type, r.parentId);
         if (Cells.text(values.get(Core.CODE.address)) != null) {
             try {
                 code = (String) cells.value(type, r.bizId, FieldAddress.CODE, Core.CODE.address, values.get(Core.CODE.address));
@@ -269,7 +314,8 @@ final class BatchRun {
                 reject(index, null, Core.CODE.address, e.code(), e.getMessage());
                 return;
             }
-            if (taken.contains(code)) {
+            if (!taken.knows(code)) ask(taken, type, r.parentId, List.of(code));
+            if (taken.taken(code)) {
                 reject(index, null, Core.CODE.address, "DUPLICATE_CODE", duplicate(code));
                 return;
             }
@@ -285,7 +331,8 @@ final class BatchRun {
                 cellErrors.add(new Rejection(index, null, field, e.code(), e.getMessage()));
             }
         }
-        r.code = code != null ? code : numbering.next(type, taken::contains);
+        Long parentId = r.parentId;
+        r.code = code != null ? code : numbering.next(type, c -> automaticTaken(taken, type, parentId, c));
         r.sortKey = newSortKey(type, r.parentId, n.afterId());
         taken.add(r.code);
         pending.add(new Pending(index, r, SearchText.of(r.dto(), t), cellErrors, null));
@@ -357,7 +404,7 @@ final class BatchRun {
             return;
         }
         if (a.core() == Core.BIZ && PARENT_TYPES.contains(r.type)) {
-            for (ItemRow c : repo.lockChildren(r.id)) {
+            for (ItemRow c : lockChildren(r.id)) {
                 rows.put(c.id, c);
                 if (!Objects.equals(c.bizId, v)) write(c, FieldAddress.BIZ, v);
             }
@@ -393,7 +440,7 @@ final class BatchRun {
         if (r == null || r.deleted()) return;
         markDeleted(r);
         if (!PARENT_TYPES.contains(r.type)) return;
-        for (ItemRow c : repo.lockChildren(id)) {
+        for (ItemRow c : lockChildren(id)) {
             rows.put(c.id, c);
             if (!c.deleted()) markDeleted(c);
         }
@@ -401,20 +448,26 @@ final class BatchRun {
 
     // ---- writes
 
-    /** One cell to the database (a code change inside a savepoint); false when the code turned out to be taken. */
+    /**
+     * One cell: a code change to the database at once, inside a savepoint (the unique index may refuse it: then false);
+     * any other cell waits in {@link #updates}.
+     */
     private boolean write(ItemRow r, FieldAddress a, Object v) {
         Object old = r.get(a);
+        if (a.core() == Core.CODE) writeUpdates(); // so the search text written here is not overwritten by an older one
         r.set(a, v);
         String search = SearchText.of(r.dto(), cells.template(r.type, r.bizId));
-        Runnable sql = a.isField() ? () -> repo.setField(r.id, a.key(), v, search, u.id(), now)
-                : () -> repo.setCore(r.id, a.core(), r.column(a.core()), search, u.id(), now);
         if (a.core() == Core.CODE) {
-            if (!inSavepoint(sql)) {
+            if (!inSavepoint(() -> repo.setCore(r.id, Core.CODE, r.code, search, u.id(), now))) {
                 r.set(a, old);
                 return false;
             }
         } else {
-            sql.run();
+            Update w = updates.computeIfAbsent(r.id, id -> new Update(r));
+            if (a.isField()) w.keys.add(a.key());
+            else w.columns.add(a.core());
+            w.cells++;
+            w.searchText = search;
         }
         touch(r);
         record(r.id, "UPDATE", a.text(), old, r.get(a));
@@ -452,6 +505,23 @@ final class BatchRun {
         deleted.add(r.id);
     }
 
+    /** Writes the waiting cells, a few statements for any number of rows (see {@link ItemRepository#updateCells}). */
+    private void writeUpdates() {
+        if (updates.isEmpty()) return;
+        Phase was = enter(Phase.UPDATES);
+        List<ItemRepository.CellWrites> writes = new ArrayList<>(updates.size());
+        for (Update w : updates.values()) writes.add(new ItemRepository.CellWrites(w.row, w.columns, w.keys, w.cells, w.searchText));
+        updates.clear();
+        repo.updateCells(writes, u.id(), now);
+        enter(was);
+    }
+
+    /** The children of the item, locked, as the database has them: cells still waiting are written first. */
+    private List<ItemRow> lockChildren(long parentId) {
+        writeUpdates();
+        return repo.lockChildren(parentId);
+    }
+
     /** Runs a write that a unique index may refuse; the savepoint keeps the rest of the batch alive. */
     private boolean inSavepoint(Runnable write) {
         Object sp = status.createSavepoint();
@@ -486,27 +556,51 @@ final class BatchRun {
     }
 
     /**
-     * After {@code afterId} (creates sharing it follow each other in batch order), else after the list's last key. A
-     * position after an item is found in the database, with the waiting creates written first.
+     * After {@code afterId} (creates sharing it follow each other in batch order), else after the list's last key. The
+     * key goes before whichever comes first after the place: the row the list had there (read once per anchor), or a key
+     * this batch gave. The batch holds the list's lock, so nothing else lands between an anchor and that row.
      */
     private String newSortKey(ItemType type, Long parentId, Long afterId) {
         String list = listKey(type, parentId);
         String last = lastKey(list, type, parentId);
+        TreeSet<String> given = batchKeys.computeIfAbsent(list, k -> new TreeSet<>());
         String key = null;
         if (afterId != null) {
-            flush();
-            Phase was = enter(Phase.LIST_READS);
-            Optional<String> anchor = repo.liveSortKey(projectId, type, parentId, afterId);
-            if (anchor.isPresent()) {
-                String lo = lastAfter.getOrDefault(afterId, anchor.get());
-                key = SortKeys.between(lo, repo.nextSortKey(projectId, type, parentId, lo, 0));
+            Anchor anchor = anchor(list, type, parentId, afterId);
+            if (anchor != null) {
+                String lo = lastAfter.getOrDefault(afterId, anchor.key());
+                key = SortKeys.between(lo, first(anchor.next(), given.higher(lo)));
                 lastAfter.put(afterId, key);
             }
-            enter(was);
         }
         if (key == null) key = SortKeys.between(last, null);
         if (last == null || key.compareTo(last) > 0) lastKeys.put(list, key);
+        given.add(key);
         return key;
+    }
+
+    /** The smaller key; null is the open end. */
+    private static String first(String a, String b) {
+        return a == null ? b : b == null || a.compareTo(b) < 0 ? a : b;
+    }
+
+    /**
+     * A live item's key in the list and the list's next key after it, read once; null when the list has no such live item.
+     * An item not found may be a create still waiting, so those are written and it is looked for again.
+     */
+    private Anchor anchor(String list, ItemType type, Long parentId, long afterId) {
+        String at = list + "@" + afterId;
+        if (!anchors.containsKey(at)) {
+            Phase was = enter(Phase.LIST_READS);
+            Optional<String> key = repo.liveSortKey(projectId, type, parentId, afterId);
+            if (key.isEmpty() && !pending.isEmpty()) {
+                flush();
+                key = repo.liveSortKey(projectId, type, parentId, afterId);
+            }
+            anchors.put(at, key.map(k -> new Anchor(k, repo.nextSortKey(projectId, type, parentId, k, 0))).orElse(null));
+            enter(was);
+        }
+        return anchors.get(at);
     }
 
     /** The list's last live sort key, read once; this batch's creates move it on. */
@@ -519,17 +613,65 @@ final class BatchRun {
         return lastKeys.get(list);
     }
 
-    /** The live codes a create's code must not repeat (see {@link ItemRepository#codeTaken}), read once; creates add theirs. */
-    private Set<String> liveCodes(ItemType type, Long parentId) {
-        String scope = parentId == null ? type.name() : "#" + parentId;
-        Set<String> codes = liveCodes.get(scope);
+    /** A code's uniqueness scope (see {@link ItemRepository#codeTaken}): the type for top-level items, the parent for children. */
+    private static String scope(ItemType type, Long parentId) {
+        return parentId == null ? type.name() : "#" + parentId;
+    }
+
+    /** How many creates each code scope gets, how many of them with an automatic code, and the codes the others bring. */
+    private void count(List<NewItem> creates) {
+        for (NewItem n : creates) {
+            if (n.type() == null) continue;
+            String scope = scope(n.type(), n.type().kind() == ItemType.Kind.CHILD ? n.parentId() : null);
+            createsIn.merge(scope, 1, Integer::sum);
+            String code = Cells.text(n.values().get(Core.CODE.address));
+            if (code == null) automaticIn.merge(scope, 1, Integer::sum);
+            else typedIn.computeIfAbsent(scope, k -> new ArrayList<>()).add(code);
+        }
+    }
+
+    /**
+     * The live codes a create's code must not repeat. With up to {@link #PROBE_CREATES} creates in the scope, the codes
+     * they bring and the automatic codes they would get next are looked up in one probe; with more, every live code of the
+     * scope is read. Either way once per scope; creates add theirs.
+     */
+    private LiveCodes liveCodes(ItemType type, Long parentId) {
+        String scope = scope(type, parentId);
+        LiveCodes codes = liveCodes.get(scope);
         if (codes == null) {
             Phase was = enter(Phase.LIST_READS);
-            codes = repo.liveCodes(projectId, type, parentId);
+            if (createsIn.getOrDefault(scope, 0) > PROBE_CREATES) {
+                codes = LiveCodes.all(repo.liveCodes(projectId, type, parentId));
+            } else {
+                int automatic = automaticIn.getOrDefault(scope, 0);
+                codes = LiveCodes.probed(automatic + PROBE_AHEAD);
+                List<String> ask = new ArrayList<>(typedIn.getOrDefault(scope, List.of()));
+                if (automatic > 0) ask.addAll(automaticCodes(type, numbering.peek(type), codes.widen()));
+                ask(codes, type, parentId, ask);
+            }
             liveCodes.put(scope, codes);
             enter(was);
         }
         return codes;
+    }
+
+    /** Whether an automatic code is taken; one not looked up yet is, with the ones after it (twice as many each time). */
+    private boolean automaticTaken(LiveCodes codes, ItemType type, Long parentId, String code) {
+        if (!codes.knows(code)) ask(codes, type, parentId, automaticCodes(type, CodeGenerator.value(type, code), codes.widen()));
+        return codes.taken(code);
+    }
+
+    private static List<String> automaticCodes(ItemType type, long from, int n) {
+        List<String> out = new ArrayList<>(n);
+        for (long v = from; v < from + n; v++) out.add(CodeGenerator.code(type, v));
+        return out;
+    }
+
+    private void ask(LiveCodes codes, ItemType type, Long parentId, List<String> ask) {
+        if (ask.isEmpty()) return;
+        Phase was = enter(Phase.LIST_READS);
+        codes.answered(ask, repo.liveCodesAmong(projectId, type, parentId, ask));
+        enter(was);
     }
 
     private Long defaultBiz() {

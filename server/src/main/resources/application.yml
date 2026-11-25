@@ -52,6 +52,11 @@ req:
       minutes: 15
     password:
       min-length: 10
+  batch:
+    # A client batch waits this long at a time for a lock another transaction (an import) holds, then gives its
+    # connection back, waits and tries again, until lock-deadline has passed: then 503 BUSY.
+    lock-timeout: 2s
+    lock-deadline: 30s
   sync:
     send-time-limit-ms: 5000
     queue-limit: 1000

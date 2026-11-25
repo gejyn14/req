@@ -3,6 +3,7 @@ package req.sync;
 import jakarta.servlet.http.HttpSession;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -216,14 +217,37 @@ public class SyncHandler extends TextWebSocketHandler {
             return;
         }
         long project = m.project();
-        c.out.send(dedup.once(u.id(), op, () -> apply(u, project, op, b)));
+        TextMessage answer;
+        try {
+            answer = dedup.once(u.id(), op, () -> apply(u, project, op, b));
+        } catch (NotKept e) {
+            answer = e.answer;
+        } catch (CompletionException e) { // the same op, running on another socket, was not kept either
+            if (!(e.getCause() instanceof NotKept n)) throw e;
+            answer = n.answer;
+        }
+        c.out.send(answer);
     }
 
-    /** The answer to a batch: an ack, or the error that refused it. Either is kept by {@link OpDedup}. */
+    /** An answer {@link OpDedup} must not keep: the op did not run, and sent again it should. */
+    private static final class NotKept extends RuntimeException {
+        final transient TextMessage answer;
+
+        NotKept(TextMessage answer) {
+            super(null, null, false, false);
+            this.answer = answer;
+        }
+    }
+
+    /**
+     * The answer to a batch: an ack, or the error that refused it. Either is kept by {@link OpDedup}, except BUSY: the
+     * batch did not run, so the same op sent again runs.
+     */
     private TextMessage apply(UserPrincipal u, long project, String op, Batch b) {
         try {
             return messages.ack(op, items.apply(u, project, b));
         } catch (ApiException e) {
+            if (ItemService.BUSY.equals(e.code())) throw new NotKept(messages.error(op, e.code(), e.getMessage()));
             return messages.error(op, e.code(), e.getMessage());
         } catch (RuntimeException e) {
             log.error("Batch {} of user {} failed", op, u.id(), e);

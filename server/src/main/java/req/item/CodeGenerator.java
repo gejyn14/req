@@ -17,6 +17,16 @@ class CodeGenerator {
         this.repo = repo;
     }
 
+    /** The automatic code of counter value {@code v}. */
+    static String code(ItemType type, long v) {
+        return type.autoPrefix() + "%04d".formatted(v);
+    }
+
+    /** The counter value of an automatic code of the type. */
+    static long value(ItemType type, String code) {
+        return Long.parseLong(code.substring(type.autoPrefix().length()));
+    }
+
     /**
      * Locks the counters of the types in name order, so two batches numbering several types never deadlock, and gives the
      * batch's numbering of them.
@@ -45,10 +55,15 @@ class CodeGenerator {
             long v = counter(type);
             String code;
             do {
-                code = type.autoPrefix() + "%04d".formatted(v++);
+                code = code(type, v++);
             } while (taken.test(code));
             next.put(type, v);
             return code;
+        }
+
+        /** The counter value {@link #next} tries first for the type. */
+        long peek(ItemType type) {
+            return counter(type);
         }
 
         /** Writes back the counters this batch moved on. */

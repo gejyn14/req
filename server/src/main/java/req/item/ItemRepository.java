@@ -3,6 +3,7 @@ package req.item;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -154,6 +156,16 @@ public class ItemRepository {
                 ? jdbc.sql("select code from item where project_id = ? and item_type = ? and parent_id is null and deleted_at is null")
                         .param(projectId).param(type.name())
                 : jdbc.sql("select code from item where parent_id = ? and deleted_at is null").param(parentId);
+        return new HashSet<>(spec.query(String.class).list());
+    }
+
+    /** Those of {@code codes} that a live item of the scope has, as {@link #liveCodes} would: one probe of the unique index. */
+    Set<String> liveCodesAmong(long projectId, ItemType type, Long parentId, Collection<String> codes) {
+        String[] among = codes.toArray(String[]::new);
+        var spec = parentId == null
+                ? jdbc.sql("select code from item where project_id = ? and item_type = ? and parent_id is null and deleted_at is null "
+                        + "and code = any(?)").param(projectId).param(type.name()).param(among)
+                : jdbc.sql("select code from item where parent_id = ? and deleted_at is null and code = any(?)").param(parentId).param(among);
         return new HashSet<>(spec.query(String.class).list());
     }
 
@@ -336,6 +348,100 @@ public class ItemRepository {
                 : jdbc.sql("update item set fields = jsonb_set(fields, array[?::text], ?::jsonb), search_text = ?, version = version + 1, "
                         + "updated_by = ?, updated_at = ? where id = ?").param(key).param(toJson(value));
         spec.param(searchText).param(userId).param(utc(now)).param(id).update();
+    }
+
+    /**
+     * One row's cell writes not yet in the database: the core columns and template keys they changed (written with the
+     * row's values; a key the row no longer has is removed), how many cells that was, and the row's search text after them.
+     */
+    record CellWrites(ItemRow row, Set<FieldAddress.Core> columns, Set<String> keys, int cells, String searchText) {}
+
+    /** Rows per statement of {@link #updateCells}. */
+    static final int UPDATE_ROWS = 1_000;
+
+    /**
+     * Writes the rows' cells as {@link #setCore} and {@link #setField} would one at a time: only those columns and keys,
+     * {@code version} up by one per cell. One statement per set of columns written, per {@link #UPDATE_ROWS} rows; each
+     * column's values go as one array, so the number of bind parameters does not grow with the rows.
+     */
+    void updateCells(Collection<CellWrites> writes, long userId, Instant now) {
+        Map<String, List<CellWrites>> byShape = new LinkedHashMap<>();
+        for (CellWrites w : writes) byShape.computeIfAbsent(w.columns() + (w.keys().isEmpty() ? "" : "+fields"), k -> new ArrayList<>()).add(w);
+        for (List<CellWrites> same : byShape.values()) {
+            for (int from = 0; from < same.size(); from += UPDATE_ROWS) {
+                updateRun(same.subList(from, Math.min(from + UPDATE_ROWS, same.size())), userId, now);
+            }
+        }
+    }
+
+    /** Rows that write the same columns. */
+    private void updateRun(List<CellWrites> run, long userId, Instant now) {
+        int n = run.size();
+        StringBuilder set = new StringBuilder();
+        StringBuilder arrays = new StringBuilder("?::bigint[]");
+        StringBuilder names = new StringBuilder("id");
+        List<Object> values = new ArrayList<>();
+        Long[] ids = new Long[n];
+        for (int i = 0; i < n; i++) ids[i] = run.get(i).row().id;
+        values.add(ids);
+        for (FieldAddress.Core c : run.get(0).columns()) {
+            boolean ref = c == FieldAddress.Core.BIZ || c == FieldAddress.Core.SYSTEM || c == FieldAddress.Core.OWNER;
+            Object[] column = ref ? new Long[n] : new String[n];
+            for (int i = 0; i < n; i++) column[i] = run.get(i).row().column(c);
+            set.append(c.column).append(" = v.").append(c.column).append(", ");
+            arrays.append(ref ? ", ?::bigint[]" : ", ?::text[]");
+            names.append(", ").append(c.column);
+            values.add(column);
+        }
+        if (!run.get(0).keys().isEmpty()) {
+            String[] patches = new String[n];
+            String[] removed = new String[n];
+            for (int i = 0; i < n; i++) {
+                CellWrites w = run.get(i);
+                Map<String, Object> patch = new LinkedHashMap<>();
+                List<String> gone = new ArrayList<>();
+                for (String key : w.keys()) {
+                    Object v = w.row().fields.get(key);
+                    if (v == null) gone.add(key);
+                    else patch.put(key, v);
+                }
+                patches[i] = toJson(patch);
+                removed[i] = textArray(gone);
+            }
+            set.append("fields = (item.fields - v.removed::text[]) || v.patch::jsonb, ");
+            arrays.append(", ?::text[], ?::text[]");
+            names.append(", patch, removed");
+            values.add(patches);
+            values.add(removed);
+        }
+        String[] searchTexts = new String[n];
+        Integer[] cells = new Integer[n];
+        for (int i = 0; i < n; i++) {
+            searchTexts[i] = run.get(i).searchText();
+            cells[i] = run.get(i).cells();
+        }
+        values.add(searchTexts);
+        values.add(cells);
+        var spec = jdbc.sql("update item set " + set + "search_text = v.search_text, version = item.version + v.cells, updated_by = ?, "
+                + "updated_at = ? from unnest(" + arrays + ", ?::text[], ?::int[]) as v(" + names + ", search_text, cells) where item.id = v.id")
+                .param(userId).param(utc(now));
+        for (Object v : values) spec = spec.param(v);
+        spec.update();
+    }
+
+    /** A text[] literal of the strings. */
+    private static String textArray(List<String> s) {
+        StringBuilder b = new StringBuilder("{");
+        for (String x : s) {
+            if (b.length() > 1) b.append(',');
+            b.append('"').append(x.replace("\\", "\\\\").replace("\"", "\\\"")).append('"');
+        }
+        return b.append('}').toString();
+    }
+
+    /** Until the transaction ends, a wait for any one lock longer than this fails with 55P03 (lock_not_available). */
+    void lockTimeout(Duration wait) {
+        jdbc.sql("select set_config('lock_timeout', ?, true)").param(Math.max(1, wait.toMillis()) + "ms").query(String.class).single();
     }
 
     void setSortKey(long id, String sortKey, long userId, Instant now) {

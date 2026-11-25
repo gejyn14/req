@@ -1055,3 +1055,61 @@ function link(id: number, type: string, from: number, to: number, fromType = 'BA
   if (type === 'USES' && fromType === 'BA_REQ') return { id, type, from: ref(from, 'SCREEN'), to: ref(to, 'PROGRAM'), attrs: {} }
   return { id, type, from: ref(from, fromType), to: ref(to, toType), attrs: {} }
 }
+
+describe('ListStore: BUSY', () => {
+  afterEach(() => vi.useRealTimers())
+  const BUSY_MSG = '다른 작업이 끝나기를 기다리는 중입니다. 잠시 후 다시 시도하세요.'
+
+  it('a BUSY answer keeps the batch: still shown and pending, and sent again with the same op after a pause', async () => {
+    vi.useFakeTimers()
+    const { socket, store } = await setup([item({ id: 1, name: 'a' })])
+    const op = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }], creates: [{ values: { name: '새' } }] })
+    const [temp] = store.tempIdsOf(op)
+    socket.emit({ t: 'error', op, code: 'BUSY', message: BUSY_MSG })
+    const s = store.getSnapshot()
+    expect(s.items.map((i) => [i.id, i.name])).toEqual([[1, 'x'], [temp, '새']])
+    expect([...s.pending.keys()]).toContain('1|name')
+    expect(s.rejected.size).toBe(0)
+    expect(s.notice).toMatchObject({ code: 'BUSY', message: BUSY_MSG })
+    expect(socket.tracked.has(op)).toBe(true)
+    expect(socket.batches()).toHaveLength(1)
+
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(socket.batches().map((b) => b.op)).toEqual([op, op])
+    expect(socket.batches()[1].batch).toEqual(socket.batches()[0].batch)
+    socket.emit(itemsMsg([item({ id: 1, name: 'x', version: 2 }), item({ id: 50, name: '새', sortKey: 'a2' })]))
+    socket.emit(ack(op, { createdIds: [50] }))
+    expect(store.getSnapshot().pending.size).toBe(0)
+    expect(socket.tracked.has(op)).toBe(false)
+    store.dispose()
+  })
+
+  it('sent again after a later batch, a BUSY batch leaves out the cells, moves and rows the later one changes', async () => {
+    vi.useFakeTimers()
+    const { socket, store } = await setup([item({ id: 1, name: 'a' }), item({ id: 2 }), item({ id: 3 })])
+    const first = store.applyBatch({
+      edits: [{ itemId: 1, field: 'name', value: 'old' }, { itemId: 1, field: 'status', value: '검토중' }, { itemId: 3, field: 'name', value: '곧 삭제' }],
+      moves: [{ itemId: 2, afterId: null }],
+    })
+    const later = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'new' }], moves: [{ itemId: 2, afterId: 1 }], deletes: [3] })
+    socket.emit({ t: 'error', op: first, code: 'BUSY', message: BUSY_MSG })
+    socket.emit(itemsMsg([item({ id: 1, name: 'new', version: 2 }), item({ id: 2, sortKey: 'a1x', version: 2 })], [3]))
+    socket.emit(ack(later))
+    expect(store.getSnapshot().byId.get(1)?.name).toBe('new')
+    await vi.advanceTimersByTimeAsync(5_000)
+    const resent = socket.batches().slice(2)
+    expect(resent.map((b) => [b.op, b.batch])).toEqual([[first, { edits: [{ itemId: 1, field: 'status', value: '검토중' }] }]])
+    store.dispose()
+  })
+
+  it('a BUSY answer to a batch the store no longer has, or to none, changes nothing but the notice', async () => {
+    vi.useFakeTimers()
+    const { socket, store } = await setup([item({ id: 1, name: 'a' })])
+    const op = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }] })
+    socket.emit(ack(op))
+    socket.emit({ t: 'error', op, code: 'BUSY', message: BUSY_MSG })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(socket.batches()).toHaveLength(1)
+    store.dispose()
+  })
+})

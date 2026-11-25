@@ -9,14 +9,18 @@ import req.meta.ItemType;
 
 /**
  * Substring search over live items (code, name and text fields, through {@code item.search_text}) and live comments.
- * Everyone who is signed in may search (spec 6.13). Three or more characters use the pg_trgm GIN indexes; one or two
- * characters cannot, and scan the live items.
+ * Everyone who is signed in may search (spec 6.13). Items order by exact code, then code prefix, then (three or more
+ * characters) closeness of the text, then code. Three or more characters use the pg_trgm GIN indexes; one or two
+ * characters cannot, and scan the live items, so they skip closeness, which would be worked out for every match. Each
+ * query is planned for the text at hand every time it runs (see {@code SearchRepository.query}).
  */
 @Service
 public class SearchService {
 
     public static final int DEFAULT_LIMIT = 50;
     public static final int MAX_LIMIT = 200;
+    /** Queries shorter than this (in characters) order by code alone. */
+    static final int SHORT = 3;
 
     private final SearchRepository repo;
 
@@ -38,7 +42,8 @@ public class SearchService {
         String like = "%" + escaped + "%";
 
         List<ItemHit> items = new ArrayList<>();
-        for (SearchRepository.ItemRow r : repo.items(projectId, like, text, escaped + "%", only, n)) {
+        String closeTo = text.codePointCount(0, text.length()) < SHORT ? null : text;
+        for (SearchRepository.ItemRow r : repo.items(projectId, like, text, escaped + "%", closeTo, only, n)) {
             items.add(new ItemHit(r.item(), r.parentCode(), itemSnippet(r, text)));
         }
         List<CommentHit> comments = new ArrayList<>();

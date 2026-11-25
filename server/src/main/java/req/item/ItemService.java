@@ -1,11 +1,16 @@
 package req.item;
 
+import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
@@ -43,25 +48,88 @@ public class ItemService {
     private final Clock clock;
     private final TransactionTemplate tx;
 
+    private volatile Duration lockTimeout;
+    private volatile Duration lockDeadline;
+
     public ItemService(ItemRepository repo, TemplateService templates, TemplateContexts lookups, Permissions permissions, CodeGenerator codes,
-            ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager) {
+            ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager,
+            @Value("${req.batch.lock-timeout:2s}") Duration lockTimeout, @Value("${req.batch.lock-deadline:30s}") Duration lockDeadline) {
         this.repo = repo;
         this.deps = new BatchRun.Deps(repo, templates, lookups, permissions, codes, events);
         this.clock = clock;
         this.tx = new TransactionTemplate(txManager);
+        lockWaits(lockTimeout, lockDeadline);
     }
 
-    /** A client batch: more than {@link #MAX_CELLS} creates plus edits is refused with 413 BATCH_TOO_LARGE. */
+    /** {@code req.batch.lock-timeout} and {@code req.batch.lock-deadline}; tests shorten them. */
+    void lockWaits(Duration timeout, Duration deadline) {
+        this.lockTimeout = timeout;
+        this.lockDeadline = deadline;
+    }
+
+    /** The answer to a client batch that could not get its locks before {@code req.batch.lock-deadline}. */
+    public static final String BUSY = "BUSY";
+
+    /**
+     * A client batch: more than {@link #MAX_CELLS} creates plus edits is refused with 413 BATCH_TOO_LARGE.
+     *
+     * <p>It waits at most {@code req.batch.lock-timeout} at a time for a lock another transaction holds (an import holds
+     * its lists for as long as it runs). Then its transaction rolls back, so the connection goes back to the pool, and it
+     * waits and runs again from the start, until {@code req.batch.lock-deadline} has passed: then 503 {@value #BUSY}.
+     * Inside a caller's transaction it joins that and waits as long as it takes, like {@link #applySystem}.
+     */
     public BatchResult apply(UserPrincipal u, long projectId, Batch b) {
         if (b.creates().size() + b.edits().size() > MAX_CELLS) {
             throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "BATCH_TOO_LARGE", "한 번에 10,000칸까지 바꿀 수 있습니다.");
         }
-        return applySystem(u, projectId, b);
+        if (TransactionSynchronizationManager.isActualTransactionActive()) return applySystem(u, projectId, b);
+        Duration timeout = lockTimeout;
+        long deadline = System.nanoTime() + lockDeadline.toNanos();
+        long pause = FIRST_PAUSE_MS;
+        while (true) {
+            long left = deadline - System.nanoTime();
+            Duration wait = left < timeout.toNanos() ? Duration.ofNanos(Math.max(left, Duration.ofMillis(1).toNanos())) : timeout;
+            try {
+                return tx.execute(status -> {
+                    repo.lockTimeout(wait);
+                    return new BatchRun(deps, u, projectId, clock.instant(), status).run(b);
+                });
+            } catch (RuntimeException e) {
+                if (!lockTimedOut(e)) throw e;
+            }
+            left = deadline - System.nanoTime();
+            if (left <= 0) throw busy();
+            long ms = Math.min(pause + ThreadLocalRandom.current().nextLong(pause / 2 + 1), Duration.ofNanos(left).toMillis() + 1);
+            pause = Math.min(pause * 2, MAX_PAUSE_MS);
+            try {
+                Thread.sleep(ms); // a virtual thread: no connection and no carrier thread held meanwhile
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw busy();
+            }
+        }
+    }
+
+    /** Pauses between tries start here (plus up to half again), double each time, and stop growing here. */
+    static final long FIRST_PAUSE_MS = 50;
+    static final long MAX_PAUSE_MS = 1_000;
+
+    private static ApiException busy() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, BUSY, "다른 작업이 끝나기를 기다리는 중입니다. 잠시 후 다시 시도하세요.");
+    }
+
+    /** PostgreSQL's lock_not_available (55P03): a lock wait ran past {@code lock_timeout}. */
+    private static boolean lockTimedOut(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof SQLException sql && "55P03".equals(sql.getSQLState())) return true;
+        }
+        return false;
     }
 
     /**
      * The same rules as {@link #apply} without the size limit, for server-side callers such as the Excel import. Joins
-     * the caller's transaction when there is one. After commit an {@link ItemsChangedEvent} is published.
+     * the caller's transaction when there is one, and waits for its locks as long as it takes. After commit an
+     * {@link ItemsChangedEvent} is published.
      */
     public BatchResult applySystem(UserPrincipal u, long projectId, Batch b) {
         return tx.execute(status -> new BatchRun(deps, u, projectId, clock.instant(), status).run(b));

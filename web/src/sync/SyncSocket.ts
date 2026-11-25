@@ -96,6 +96,13 @@ export interface SyncSocketOptions {
   onSessionEnd?: () => void
 }
 
+/**
+ * The answer to a batch the server did not run because another job (an import) held its lists past the server's wait:
+ * not final, the same op is sent again after {@link BUSY_RETRY_MS}.
+ */
+export const BUSY = 'BUSY'
+export const BUSY_RETRY_MS = 3000
+
 /** Close codes that mean the HTTP session ended: ours (4401) and Tomcat's own for a closed session (1008). */
 const SESSION_ENDED = new Set([4401, 1008])
 const BACKOFF_MS = [500, 1000, 2000, 4000]
@@ -132,6 +139,20 @@ function dropTemp(b: Batch, temp: number, anchor: number | null): boolean {
   return isEmptyBatch(b)
 }
 
+/** Leaves out of a batch what later ones change again: their cells, their moves' rows, the rows they delete. */
+function supersede(b: Batch, later: Batch[]): void {
+  const cells = new Set<string>()
+  const moved = new Set<number>()
+  const deleted = new Set<number>()
+  for (const l of later) {
+    for (const e of l.edits ?? []) cells.add(`${e.itemId}|${e.field}`)
+    for (const m of l.moves ?? []) moved.add(m.itemId)
+    for (const id of l.deletes ?? []) deleted.add(id)
+  }
+  if (b.edits) b.edits = b.edits.filter((e) => !cells.has(`${e.itemId}|${e.field}`) && !deleted.has(e.itemId))
+  if (b.moves) b.moves = b.moves.filter((m) => !moved.has(m.itemId) && !deleted.has(m.itemId))
+}
+
 function isEmptyBatch(b: Batch): boolean {
   return !b.creates?.length && !b.edits?.length && !b.deletes?.length && !b.restores?.length && !b.moves?.length
 }
@@ -149,8 +170,9 @@ function defaultUrl(): string {
  *
  * <p>The outbox: a ListStore that goes away (the user navigates off the list) hands its unanswered batches over, and
  * they go out after each server hello with their op ids until answered (the server dedups by op). Their answers are
- * dropped quietly: the server applied them and the lists get the `items` echo. `unsaved` counts these and every batch a
- * live store still owes, so a reload can wait and an unload can warn.
+ * dropped quietly: the server applied them and the lists get the `items` echo; a {@link BUSY} answer is not an answer,
+ * and the op goes out again later. `unsaved` counts these and every batch a live store still owes, so a reload can
+ * wait and an unload can warn.
  */
 export class SyncSocket implements SocketLike {
   state: SocketState = 'closed'
@@ -168,6 +190,7 @@ export class SyncSocket implements SocketLike {
   private barriers: { resolve: () => void; reject: (e: Error) => void }[] = []
   private attempt = 0
   private retryTimer: ReturnType<typeof setTimeout> | null = null
+  private busyTimer: ReturnType<typeof setTimeout> | null = null
   private keepAliveTimer: ReturnType<typeof setInterval> | null = null
   private lastActivity = Date.now()
   private stopped = true
@@ -199,7 +222,8 @@ export class SyncSocket implements SocketLike {
     this.stopped = true
     if (this.retryTimer) clearTimeout(this.retryTimer)
     if (this.keepAliveTimer) clearInterval(this.keepAliveTimer)
-    this.retryTimer = this.keepAliveTimer = null
+    if (this.busyTimer) clearTimeout(this.busyTimer)
+    this.retryTimer = this.keepAliveTimer = this.busyTimer = null
     for (const t of ACTIVITY_EVENTS) window.removeEventListener(t, this.markActive, { capture: true })
     const ws = this.ws
     this.ws = null
@@ -340,6 +364,8 @@ export class SyncSocket implements SocketLike {
       this.flushOutbox()
     } else if (m.t === 'pong') {
       this.barriers.shift()?.resolve()
+    } else if (m.t === 'error' && m.code === BUSY && m.op && this.outbox.has(m.op)) {
+      this.busy(m.op)
     } else if ((m.t === 'ack' || m.t === 'error') && m.op && this.outbox.has(m.op)) {
       this.settle(m.op, m.t === 'ack' ? m.createdIds ?? [] : [])
     }
@@ -359,6 +385,26 @@ export class SyncSocket implements SocketLike {
       if (e.sentOn === this.conn) continue
       if (namesTemp(e.batch) || !this.send({ t: 'batch', op: e.op, project: e.project, batch: e.batch })) return
       e.sentOn = this.conn
+    }
+  }
+
+  /** The server did not run an outbox op (BUSY): it stays, less what later entries change again, and goes out again later. */
+  private busy(op: string): void {
+    const entries = [...this.outbox.values()]
+    const at = entries.findIndex((e) => e.op === op)
+    const e = entries[at]
+    e.sentOn = 0
+    supersede(e.batch, entries.slice(at + 1).map((x) => x.batch))
+    if (isEmptyBatch(e.batch) && !e.tempIds.length) {
+      this.outbox.delete(op)
+      this.unsavedChanged()
+      return
+    }
+    if (this.busyTimer === null) {
+      this.busyTimer = setTimeout(() => {
+        this.busyTimer = null
+        this.flushOutbox()
+      }, BUSY_RETRY_MS)
     }
   }
 

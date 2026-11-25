@@ -1,7 +1,7 @@
 import { ApiError } from '../api/http'
 import type { Batch, FieldEdit, ItemDto, LinkView, ListPayload, Move, NewItem } from '../api/types'
 import { fieldValue, withField } from './fields'
-import type { ListKeyMsg, MsgOf, OutboxEntry, ServerMsg, SocketLike, SocketState } from './SyncSocket'
+import { BUSY, BUSY_RETRY_MS, type ListKeyMsg, type MsgOf, type OutboxEntry, type ServerMsg, type SocketLike, type SocketState } from './SyncSocket'
 
 /** `${itemId}|${field}`, where field is an address such as `name` or `fields.content`. */
 export type CellKey = `${number}|${string}`
@@ -116,6 +116,20 @@ const REJECTED_MS = 8000
 const OPEN_WAIT_MS = 2000
 const NOTIFY_FALLBACK_MS = 50
 
+/** Leaves out of a batch what later ones change again: their cells, their moves' rows, the rows they delete. */
+function supersede(pb: PendingBatch, later: PendingBatch[]): void {
+  const cells = new Set<string>()
+  const moved = new Set<number>()
+  const deleted = new Set<number>()
+  for (const b of later) {
+    for (const e of b.edits) cells.add(cellKey(e.itemId, e.field))
+    for (const mv of b.moves) moved.add(mv.itemId)
+    for (const id of b.deletes) deleted.add(id)
+  }
+  pb.edits = pb.edits.filter((e) => !cells.has(cellKey(e.itemId, e.field)) && !deleted.has(e.itemId))
+  pb.moves = pb.moves.filter((mv) => !moved.has(mv.itemId) && !deleted.has(mv.itemId))
+}
+
 /** Temp ids are unique per page, not per store: batches handed to the socket outbox may name them. */
 let nextTempId = -1
 
@@ -178,6 +192,8 @@ export class ListStore {
   private loaded = false
   private error: string | null = null
   private notice: Notice | null = null
+  /** Sends the batches answered BUSY again. */
+  private busyTimer: ReturnType<typeof setTimeout> | null = null
   private commentCounts: ReadonlyMap<number, Readonly<Record<string, number>>> = new Map()
   private attachmentCounts: ReadonlyMap<number, number> = new Map()
 
@@ -415,6 +431,8 @@ export class ListStore {
     if (open) this.socket.send({ t: 'unsub', ...this.key() })
     this.rejectTimers.forEach((t) => clearTimeout(t))
     this.rejectTimers.clear()
+    if (this.busyTimer !== null) clearTimeout(this.busyTimer)
+    this.busyTimer = null
     if (this.notifyTimer) clearTimeout(this.notifyTimer)
     if (this.notifyFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.notifyFrame)
     this.listeners.clear()
@@ -733,7 +751,8 @@ export class ListStore {
         else this.ackBatch(m)
         break
       case 'error':
-        if (m.op && this.foreign.has(m.op)) this.foreignAnswered(m.op, [])
+        if (m.code === BUSY) this.busy(m)
+        else if (m.op && this.foreign.has(m.op)) this.foreignAnswered(m.op, [])
         else this.failBatch(m)
         break
     }
@@ -888,6 +907,31 @@ export class ListStore {
     for (const id of pb.deletes) if (!refusedRows.has(id)) this.removeItem(id) // normally the echo already did
     this.flush() // those that waited for these ids
     this.settled(m.op, refusedCells)
+  }
+
+  /**
+   * The server could not get the batch's lists in time (an import holds them) and did not run it: it stays, shown and
+   * pending, and goes out again with the same op after a pause (a handed-over one, the socket resends). Later batches
+   * were sent after it, so what they change again is left out of it: an older value must not land last.
+   */
+  private busy(m: MsgOf<'error'>): void {
+    this.setNotice(m)
+    const pb = m.op ? this.batches.get(m.op) : undefined
+    if (!pb) return
+    pb.sentOn = 0
+    const later = [...this.batches.values()].slice([...this.batches.keys()].indexOf(pb.op) + 1)
+    supersede(pb, later)
+    if (isEmpty(pb)) {
+      this.forget(pb.op)
+      this.settled(pb.op, 0)
+      return
+    }
+    if (this.busyTimer === null) {
+      this.busyTimer = setTimeout(() => {
+        this.busyTimer = null
+        this.flush()
+      }, BUSY_RETRY_MS)
+    }
   }
 
   /** An `error` answering an op is final: the server's op dedup would give the same error again. */

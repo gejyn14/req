@@ -343,3 +343,30 @@ describe('SyncSocket', () => {
     expect(checkSession).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('SyncSocket: BUSY', () => {
+  beforeEach(() => {
+    FakeWs.all = []
+    vi.useFakeTimers()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('a handed-over batch answered BUSY stays unsaved and is sent again after a pause, leaving out what later ones change', async () => {
+    const { socket, store } = await liveStore()
+    const first = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'old' }, { itemId: 1, field: 'status', value: '검토중' }] })
+    const later = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'new' }] })
+    store.dispose()
+    expect(batchesOf(last())).toHaveLength(2)
+    last().receive({ t: 'error', op: first, code: 'BUSY', message: '다른 작업이 끝나기를 기다리는 중입니다. 잠시 후 다시 시도하세요.' })
+    expect(socket.getStatus().unsaved).toBe(2)
+    expect(socket.pendingFor({ project: 1, type: 'SCREEN', parent: null }).map((e) => e.op)).toEqual([first, later])
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(batchesOf(last()).slice(2)).toEqual([
+      { t: 'batch', op: first, project: 1, batch: { edits: [{ itemId: 1, field: 'status', value: '검토중' }] } },
+    ])
+    last().receive({ t: 'ack', op: later, batchId: 'b', rejected: [], createdIds: [] })
+    last().receive({ t: 'ack', op: first, batchId: 'b', rejected: [], createdIds: [] })
+    expect(socket.getStatus().unsaved).toBe(0)
+    socket.close()
+  })
+})
