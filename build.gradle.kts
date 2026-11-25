@@ -140,6 +140,8 @@ val checkNoExternalUrls = tasks.register<CheckNoExternalUrls>("checkNoExternalUr
         "https://reactrouter.com/en/main/routers/picking-a-router",
         // react-router: the text of its "browser does not support the URLSearchParams API" error
         "https://github.com/ungap/url-search-params",
+        // prosemirror-model: the text of its "Only non-generatable nodes … in a required position" schema error
+        "https://prosemirror.net/docs/guide/#generatable",
     )
 }
 

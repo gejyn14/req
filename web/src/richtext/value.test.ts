@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attachmentIdOf, docOf, EMPTY_DOC, fromPlain, replaceInDoc, richValue, sameDoc, textOf, type RichNode } from './value'
+import { allowedHref, allowedSchemeless, attachmentIdOf, docOf, EMPTY_DOC, fromPlain, replaceInDoc, richValue, sameDoc, textOf, type RichNode } from './value'
 
 const t = (text: string, marks?: RichNode['marks']): RichNode => (marks ? { type: 'text', text, marks } : { type: 'text', text })
 const p = (...content: RichNode[]): RichNode => ({ type: 'paragraph', content })
@@ -42,5 +42,12 @@ describe('rich values', () => {
     expect(attachmentIdOf('attachment:42')).toBe(42)
     expect(attachmentIdOf('/api/attachments/42')).toBeNull()
     expect(attachmentIdOf('attachment:0')).toBeNull()
+  })
+
+  it('an address without a scheme links when https:// in front of it would', () => {
+    const samples = ['example.com', 'intra.local/a?b=1', '', 'ftp://x', 'file:/etc', 'mailto:a@b', 'a\u2028b', 'a\u0007b', 'x'.repeat(2040), 'x'.repeat(2041)]
+    for (const s of samples) {
+      expect(allowedSchemeless(s), JSON.stringify(s).slice(0, 20)).toBe(!/^[a-z][a-z0-9+.-]*:/i.test(s) && allowedHref(`https://${s}`))
+    }
   })
 })

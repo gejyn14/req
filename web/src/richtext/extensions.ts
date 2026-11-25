@@ -4,7 +4,7 @@ import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import StarterKit from '@tiptap/starter-kit'
 import { fileUrl } from '../attachments/api'
-import { allowedHref, attachmentIdOf, attachmentSrc } from './value'
+import { allowedHref, allowedSchemeless, attachmentIdOf, attachmentSrc } from './value'
 
 /** The id of the file an <img> shows when it is one of this app's attachments (pasted from another body), else null. */
 function attachmentIdOfHtml(src: string | null): number | null {
@@ -95,7 +95,7 @@ export function richExtensions(placeholder?: string, pictureGone?: string): Exte
         defaultProtocol: 'https',
         isAllowedUri: (url) => allowedHref(url),
         // a pasted address without a scheme gets https; one with another scheme (ftp:, file:) stays text
-        shouldAutoLink: (url) => allowedHref(url) || (!/^[a-z][a-z0-9+.-]*:/i.test(url) && allowedHref(`https://${url}`)),
+        shouldAutoLink: (url) => allowedHref(url) || allowedSchemeless(url),
       },
     }),
     pictureGone ? pictureOr(pictureGone) : AttachmentImage,

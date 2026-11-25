@@ -244,7 +244,7 @@ function Toolbar({ editor, uploading, onPick }: ToolbarProps) {
       {uploading > 0 && <span className="meta" role="status">그림 올리는 중… {uploading}</span>}
       {href !== null && (
         <span className="rtlink">
-          <input className="inp" aria-label="링크 주소" placeholder="https://… 또는 /items/…" value={href} autoFocus
+          <input className="inp" aria-label="링크 주소" placeholder="https 주소나 /items/… 경로" value={href} autoFocus
             aria-invalid={linkError ? true : undefined}
             onChange={(e) => setHref(e.target.value)}
             onKeyDown={(e) => {

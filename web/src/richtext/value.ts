@@ -134,6 +134,14 @@ export function allowedHref(href: string): boolean {
     && (/^(https?:\/\/|mailto:)[^\u0085\u2028\u2029]+$/i.test(href) || (href.startsWith('/') && !href.startsWith('//') && !href.startsWith('/\\')))
 }
 
+/**
+ * A pasted address with no scheme, which autolink turns into an https link: allowed when allowedHref would allow it with
+ * https:// in front. Written without that prefix because the bundle must name no external URL (checkNoExternalUrls).
+ */
+export function allowedSchemeless(addr: string): boolean {
+  return addr.length > 0 && addr.length <= 2040 && !/^[a-z][a-z0-9+.-]*:/i.test(addr) && !/[\u0000-\u001F\u007F\u0085\u2028\u2029]/.test(addr)
+}
+
 const ATTACHMENT_SRC = /^attachment:([1-9][0-9]{0,17})$/
 
 /** An image's stored source names one of the item's files. */
