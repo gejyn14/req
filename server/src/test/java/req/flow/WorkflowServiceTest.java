@@ -25,6 +25,7 @@ import req.comment.ThreadView;
 import req.common.ApiException;
 import req.item.Batch;
 import req.item.BatchResult;
+import req.item.FieldEdit;
 import req.item.HistoryEntry;
 import req.item.HistoryService;
 import req.item.ItemService;
@@ -103,7 +104,7 @@ class WorkflowServiceTest extends IntegrationTest {
     /** One action as the drawer sends it: on the status the user sees now. */
     private FlowView act(UserPrincipal u, long id, Action a, String text) {
         clock.advance(Duration.ofSeconds(1));
-        return workflow.act(u, id, a, text, status(id));
+        return workflow.act(u, id, a, text, status(id), items.get(id).version());
     }
 
     private FlowView act(UserPrincipal u, long id, Action a) {
@@ -319,7 +320,7 @@ class WorkflowServiceTest extends IntegrationTest {
         assertThat(act(ba, req, Action.REQUEST_CONFIRM).round().seq()).isEqualTo(1);
         long h = create(biz1, ItemType.BIZ_REQ, "제출할 것");
         act(biz1, h, Action.SUBMIT);
-        assertThat(workflow.act(biz1, h, Action.SUBMIT, null, "작성중").status()).as("a second click on a stale screen").isEqualTo("제출");
+        assertThat(workflow.act(biz1, h, Action.SUBMIT, null, "작성중", null).status()).as("a second click on a stale screen").isEqualTo("제출");
         assertThat(history.list(req)).hasSize(rows);
         assertThat(statusCauses(h)).containsExactly("제출 SUBMIT");
         assertThat(queued("NOTIFY", "Answered")).hasSize(1);
@@ -355,6 +356,35 @@ class WorkflowServiceTest extends IntegrationTest {
         assertThat(view.path("actions").get(0).path("action").asString()).isEqualTo("WITHDRAW");
     }
 
+    /** A 확인 refers to the text the 현업 saw: an answer sent on an older version of the item is 409 STALE, and nothing is answered. */
+    @Test
+    void anAnswerOnATextChangedSinceIs409WithTheCurrentView() {
+        long h = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
+        long req = create(ba, ItemType.BA_REQ, "BA 요구사항");
+        refines(h, req);
+        act(ba, req, Action.REQUEST_CONFIRM);
+        long seen = items.get(req).version();
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(items.apply(ba, p, new Batch(List.of(), List.of(new FieldEdit(req, "name", "고친 BA 요구사항")), List.of(), List.of(),
+                List.of())).rejected()).isEmpty();
+
+        TestSession s = session(biz1);
+        for (String action : List.of("CONFIRM", "ASK_REVISION")) {
+            TestResponse r = s.post("/api/items/" + req + "/flow", Map.of("action", action, "text", "보완", "seenStatus", "확인요청",
+                    "seenVersion", seen));
+            assertThat(r.status()).as(action).isEqualTo(409);
+            assertThat(r.json().path("code").asString()).isEqualTo("STALE");
+            assertThat(r.json().path("message").asString()).isEqualTo("그 사이에 내용이 바뀌었습니다. 바뀐 내용을 읽고 다시 답해 주세요.");
+            assertThat(r.json().path("view").path("status").asString()).isEqualTo("확인요청");
+        }
+        assertThat(workflow.view(biz1, req).round().recipients()).extracting(FlowView.RecipientView::answer).containsOnlyNulls();
+
+        TestResponse ok = s.post("/api/items/" + req + "/flow", Map.of("action", "CONFIRM", "seenStatus", "확인요청",
+                "seenVersion", items.get(req).version()));
+        assertThat(ok.status()).isEqualTo(200);
+        assertThat(ok.json().path("status").asString()).isEqualTo("확인완료");
+    }
+
     @Test
     void twoRecipientsAnsweringAtOnceAreBothCounted() throws Exception {
         long h1 = create(biz1, ItemType.BIZ_REQ, "하나"), h2 = create(biz2, ItemType.BIZ_REQ, "둘");
@@ -364,8 +394,8 @@ class WorkflowServiceTest extends IntegrationTest {
             refines(h2, req);
             act(ba, req, Action.REQUEST_CONFIRM);
             CountDownLatch go = new CountDownLatch(1);
-            CompletableFuture<FlowView> a = CompletableFuture.supplyAsync(() -> await(go, () -> workflow.act(biz1, req, Action.CONFIRM, null, "확인요청")));
-            CompletableFuture<FlowView> b = CompletableFuture.supplyAsync(() -> await(go, () -> workflow.act(biz2, req, Action.CONFIRM, null, "확인요청")));
+            CompletableFuture<FlowView> a = CompletableFuture.supplyAsync(() -> await(go, () -> workflow.act(biz1, req, Action.CONFIRM, null, "확인요청", null)));
+            CompletableFuture<FlowView> b = CompletableFuture.supplyAsync(() -> await(go, () -> workflow.act(biz2, req, Action.CONFIRM, null, "확인요청", null)));
             go.countDown();
             a.get(20, TimeUnit.SECONDS);
             b.get(20, TimeUnit.SECONDS);
@@ -431,7 +461,7 @@ class WorkflowServiceTest extends IntegrationTest {
     void aDeletedItemIsRefused() {
         long req = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
         items.apply(admin, p, new Batch(List.of(), List.of(), List.of(req), List.of(), List.of()));
-        refused(() -> workflow.act(biz1, req, Action.SUBMIT, null, "작성중"), "REFUSED", "삭제된 항목입니다.");
+        refused(() -> workflow.act(biz1, req, Action.SUBMIT, null, "작성중", null), "REFUSED", "삭제된 항목입니다.");
         assertThat(workflow.view(biz1, req).actions()).extracting(FlowView.ActionView::refusal).containsOnly("삭제된 항목입니다.");
     }
 

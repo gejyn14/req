@@ -50,6 +50,7 @@ import req.project.Permissions;
 public class WorkflowService {
 
     static final String NOT_FOUND = "항목을 찾을 수 없습니다.";
+    static final String TEXT_CHANGED = "그 사이에 내용이 바뀌었습니다. 바뀐 내용을 읽고 다시 답해 주세요.";
     private static final Logger log = LoggerFactory.getLogger(WorkflowService.class);
 
     private final FlowRepository repo;
@@ -81,10 +82,11 @@ public class WorkflowService {
     /**
      * One action in one transaction, under the item's row lock, retried as {@link ItemService#apply} is while that lock is
      * busy (503 BUSY past the deadline). O2: when what the action brings about already holds it writes nothing and
-     * answers the view; otherwise 409 STALE (with the view) when the status is no longer {@code seenStatus} (null: not
-     * checked), 409 REFUSED with {@link Flow#refusal}'s reason, 400 TEXT_REQUIRED.
+     * answers the view; otherwise 409 STALE (with the view) when the status is no longer {@code seenStatus}, or when an
+     * answer's item is no longer at {@code seenVersion} (a 확인 refers to the text the 현업 saw), 409 REFUSED with
+     * {@link Flow#refusal}'s reason, 400 TEXT_REQUIRED. A null {@code seenStatus} or {@code seenVersion} is not checked.
      */
-    public FlowView act(UserPrincipal u, long itemId, Action action, String text, String seenStatus) {
+    public FlowView act(UserPrincipal u, long itemId, Action action, String text, String seenStatus, Long seenVersion) {
         String body = text == null ? "" : text.strip();
         if (action.needsText() && body.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "TEXT_REQUIRED", action == Action.REJECT ? "반려 사유를 적어 주세요." : "보완할 내용을 적어 주세요.");
@@ -96,6 +98,9 @@ public class WorkflowService {
             if (seenStatus != null && !seenStatus.equals(it.label())) {
                 throw new ApiException(HttpStatus.CONFLICT, "STALE", "그 사이에 상태가 바뀌었습니다(" + display(it.label()) + ").",
                         Map.of("view", s.view()));
+            }
+            if (seenVersion != null && Flow.answers(action) && seenVersion != it.version()) {
+                throw new ApiException(HttpStatus.CONFLICT, "STALE", TEXT_CHANGED, Map.of("view", s.view()));
             }
             Flow.refusal(action, s.facts).ifPresent(why -> {
                 throw new ApiException(HttpStatus.CONFLICT, "REFUSED", why);

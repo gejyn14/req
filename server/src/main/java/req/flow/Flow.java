@@ -116,6 +116,12 @@ final class Flow {
         return out;
     }
 
+    /** A recipient's answer (확인, 보완요청): it refers to the text the recipient read, so it is refused on a newer one. */
+    static boolean answers(Action a) {
+        Who who = RULES.get(a).who();
+        return who == Who.WAITING_RECIPIENT || who == Who.RECIPIENT;
+    }
+
     /** Why the action is refused now; empty when it is allowed. */
     static Optional<String> refusal(Action a, Facts f) {
         Rule r = RULES.get(a);

@@ -87,7 +87,7 @@ class FlowReactorTest extends IntegrationTest {
 
     private void act(UserPrincipal u, long id, Action a) {
         clock.advance(Duration.ofSeconds(1));
-        workflow.act(u, id, a, a.needsText() ? "이유" : null, status(id));
+        workflow.act(u, id, a, a.needsText() ? "이유" : null, status(id), null);
     }
 
     private void rename(UserPrincipal u, long id, String name) {

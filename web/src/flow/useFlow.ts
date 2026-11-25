@@ -18,7 +18,8 @@ const isView = (v: unknown): v is FlowView => v !== null && typeof v === 'object
 /**
  * One item's FlowView (GET /api/items/{id}/flow), loaded again whenever the item changes (`version`: a status moves in an
  * `items` message), its round changes (`watch`: ListStore.watchFlow) or `again` does (what decides who a 확인요청 asks).
- * An action sends the status it was offered on: one that moved in between answers 409 STALE with the view now.
+ * An action sends the status it was offered on and the version of the item shown: a status that moved in between, or for
+ * an answer a text that changed, answers 409 STALE with the view now.
  */
 export function useFlow(itemId: number, version: number, watch: ((cb: (itemId: number) => void) => () => void) | undefined, again: string): Flow {
   const [view, setView] = useState<FlowView | null>(null)
@@ -44,7 +45,7 @@ export function useFlow(itemId: number, version: number, watch: ((cb: (itemId: n
     setBusy(action)
     setError(null)
     try {
-      setView(await api.post<FlowView>(`/api/items/${itemId}/flow`, { action, text: text ?? null, seenStatus: seen }))
+      setView(await api.post<FlowView>(`/api/items/${itemId}/flow`, { action, text: text ?? null, seenStatus: seen, seenVersion: version }))
       return null
     } catch (e) {
       if (e instanceof ApiError && e.code === 'STALE' && isView(e.extra.view)) setView(e.extra.view)
@@ -54,7 +55,7 @@ export function useFlow(itemId: number, version: number, watch: ((cb: (itemId: n
     } finally {
       setBusy(null)
     }
-  }, [itemId, seen])
+  }, [itemId, seen, version])
 
   return { view, error, busy, act }
 }

@@ -267,7 +267,7 @@ class LockWaitTest extends IntegrationTest {
 
         Holder holder = holdRow(req, Duration.ofSeconds(3));
         long t0 = System.nanoTime();
-        assertThatThrownBy(() -> workflow.act(admin, req, Action.SUBMIT, null, "작성중")).isInstanceOfSatisfying(ApiException.class, e -> {
+        assertThatThrownBy(() -> workflow.act(admin, req, Action.SUBMIT, null, "작성중", null)).isInstanceOfSatisfying(ApiException.class, e -> {
             assertThat(e.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
             assertThat(e.code()).isEqualTo("BUSY");
         });
@@ -277,7 +277,7 @@ class LockWaitTest extends IntegrationTest {
 
         items.lockWaits(Duration.ofMillis(100), Duration.ofSeconds(20));
         holder = holdRow(req, Duration.ofMillis(800));
-        assertThat(workflow.act(admin, req, Action.SUBMIT, null, "작성중").status()).as("tried again once the row was free").isEqualTo("제출");
+        assertThat(workflow.act(admin, req, Action.SUBMIT, null, "작성중", null).status()).as("tried again once the row was free").isEqualTo("제출");
         holder.done.get(10, TimeUnit.SECONDS);
     }
 

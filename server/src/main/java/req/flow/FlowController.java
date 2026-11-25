@@ -13,8 +13,11 @@ import req.common.ApiException;
 @RestController
 public class FlowController {
 
-    /** {@code seenStatus}: the status the user acted on, so a change in between answers 409 STALE. */
-    record Act(String action, String text, String seenStatus) {}
+    /**
+     * {@code seenStatus}: the status the user acted on; {@code seenVersion}: the item version they read. A change in between
+     * answers 409 STALE (the version only for an answer, which must refer to the text the 현업 saw).
+     */
+    record Act(String action, String text, String seenStatus, Long seenVersion) {}
 
     private final WorkflowService workflow;
 
@@ -29,7 +32,7 @@ public class FlowController {
 
     @PostMapping("/api/items/{id}/flow")
     FlowView act(UserPrincipal u, @PathVariable long id, @RequestBody Act b) {
-        return workflow.act(u, id, action(b.action()), b.text(), b.seenStatus());
+        return workflow.act(u, id, action(b.action()), b.text(), b.seenStatus(), b.seenVersion());
     }
 
     private static Action action(String name) {

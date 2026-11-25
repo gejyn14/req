@@ -25,7 +25,7 @@ const requested: FlowView = {
 
 const confirmed: FlowView = { ...requested, status: '확인완료', actions: [], round: { ...requested.round!, open: false, outcomeLabel: '확인완료' } }
 
-const item = gridItem(1, { type: 'BA_REQ', status: '확인요청' })
+const item = gridItem(1, { type: 'BA_REQ', status: '확인요청', version: 4 })
 
 describe('FlowStrip', () => {
   afterEach(() => {
@@ -60,7 +60,7 @@ describe('FlowStrip', () => {
     render(<FlowStrip item={item} again="" />)
     fireEvent.click(await screen.findByRole('button', { name: '확인' }))
     expect(await screen.findByText(/확인완료$/, { selector: '.meta' })).toBeTruthy()
-    expect(post).toHaveBeenCalledWith('/api/items/1/flow', { action: 'CONFIRM', text: null, seenStatus: '확인요청' })
+    expect(post).toHaveBeenCalledWith('/api/items/1/flow', { action: 'CONFIRM', text: null, seenStatus: '확인요청', seenVersion: 4 })
     expect(screen.queryByRole('button', { name: '확인' })).toBeNull()
   })
 
@@ -72,6 +72,19 @@ describe('FlowStrip', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('그 사이에 상태가 바뀌었습니다(확인완료).')
     expect(screen.getByLabelText('상태').textContent).toBe('확인완료')
     expect(screen.queryByRole('button', { name: '확인' })).toBeNull()
+  })
+
+  it('an answer refers to the text shown: one changed in between shows why, and the next answer sends the new version', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(requested)
+    const why = '그 사이에 내용이 바뀌었습니다. 바뀐 내용을 읽고 다시 답해 주세요.'
+    const post = vi.spyOn(api, 'post').mockRejectedValueOnce(new ApiError(409, 'STALE', why, { view: requested })).mockResolvedValue(confirmed)
+    const { rerender } = render(<FlowStrip item={item} again="" />)
+    fireEvent.click(await screen.findByRole('button', { name: '확인' }))
+    expect((await screen.findByRole('alert')).textContent).toBe(why)
+    rerender(<FlowStrip item={{ ...item, name: '고친 BA 요구사항', version: 5 }} again="" />)
+    fireEvent.click(await screen.findByRole('button', { name: '확인' }))
+    expect(await screen.findByText(/확인완료$/, { selector: '.meta' })).toBeTruthy()
+    expect(post.mock.calls.map((c) => (c[1] as { seenVersion: number }).seenVersion)).toEqual([4, 5])
   })
 
   it('보완요청 asks for the text first and sends it with the action', async () => {
@@ -87,7 +100,7 @@ describe('FlowStrip', () => {
     fireEvent.change(within(dialog).getByLabelText('보완할 내용'), { target: { value: '  금액 단위를 적어 주세요 ' } })
     fireEvent.click(within(dialog).getByRole('button', { name: '보완요청' }))
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(post).toHaveBeenCalledWith('/api/items/1/flow', { action: 'ASK_REVISION', text: '금액 단위를 적어 주세요', seenStatus: '확인요청' })
+    expect(post).toHaveBeenCalledWith('/api/items/1/flow', { action: 'ASK_REVISION', text: '금액 단위를 적어 주세요', seenStatus: '확인요청', seenVersion: 4 })
   })
 
   it('loads again on a flow message for the item, not for another', async () => {
