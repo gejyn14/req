@@ -59,6 +59,8 @@ function SideNav({ admin }: { admin: boolean }) {
             <li><NavLink to="/admin/project">프로젝트 관리</NavLink></li>
             <li><NavLink to="/admin/templates">템플릿 관리</NavLink></li>
             <li><NavLink to="/admin/users">사용자 관리</NavLink></li>
+            <li><NavLink to="/admin/usage">사용 현황</NavLink></li>
+            <li><NavLink to="/admin/feedback">의견</NavLink></li>
           </ul>
         </section>
       )}

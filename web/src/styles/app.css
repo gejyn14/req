@@ -1602,3 +1602,106 @@ dialog.feedbackdialog .count {
   text-align: right;
   font-size: 12px;
 }
+
+/* 의견 and 사용 현황 (관리) */
+.segmented {
+  display: flex;
+  gap: 4px;
+  margin: 10px 0 4px;
+}
+.segmented .btn[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.feedbackpage .fbody {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-inline-size: 16em;
+}
+.usage h3 {
+  margin: 22px 0 0;
+  font-size: 14px;
+}
+.usum {
+  font-weight: 600;
+}
+.ushare {
+  margin-top: 12px;
+  inline-size: 260px;
+}
+.ushare h4,
+.tbl.utbl caption {
+  margin: 0 0 4px;
+  caption-side: top;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.ushare p {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.ugrid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 20px;
+}
+.tbl.utbl {
+  width: auto;
+  font-size: 12.5px;
+}
+.tbl.utbl th,
+.tbl.utbl td {
+  padding: 3px 8px;
+}
+.tbl.utbl td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tbl.utbl tbody th {
+  background: none;
+  color: var(--fg);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.tbl.utbl td.zero {
+  color: var(--muted);
+}
+.tbl.utbl td.utotal {
+  font-weight: 600;
+}
+.ubar {
+  display: inline-block;
+  inline-size: 40px;
+  block-size: 6px;
+  margin-inline-start: 8px;
+  border-radius: 3px;
+  background: var(--grey-weak);
+  vertical-align: middle;
+  overflow: hidden;
+}
+.ubar > span {
+  display: block;
+  block-size: 100%;
+  background: var(--accent);
+}
+.ubar.warn > span {
+  background: var(--warn);
+}
+.ustack {
+  display: flex;
+  inline-size: min(420px, 100%);
+  block-size: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--grey-weak);
+}
+.ustack .written {
+  background: var(--accent);
+}
+.ustack .imported {
+  background: var(--line-strong);
+}

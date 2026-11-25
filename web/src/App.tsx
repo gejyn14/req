@@ -7,8 +7,10 @@ import { ListPage } from './pages/ListPage'
 import { LoginPage } from './pages/LoginPage'
 import { PasswordPage } from './pages/PasswordPage'
 import { TracePage } from './pages/TracePage'
+import { FeedbackPage } from './pages/admin/FeedbackPage'
 import { ProjectPage } from './pages/admin/ProjectPage'
 import { TemplatesPage } from './pages/admin/TemplatesPage'
+import { UsagePage } from './pages/admin/UsagePage'
 import { UsersPage } from './pages/admin/UsersPage'
 import { lazyChunk, StaleChunkBoundary } from './staleChunk'
 
@@ -36,6 +38,8 @@ export function App() {
           <Route path="/admin/project" element={<ProjectPage />} />
           <Route path="/admin/templates" element={<TemplatesPage />} />
           <Route path="/admin/users" element={<UsersPage />} />
+          <Route path="/admin/usage" element={<UsagePage />} />
+          <Route path="/admin/feedback" element={<FeedbackPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
