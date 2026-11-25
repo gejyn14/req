@@ -12,7 +12,8 @@ generator ran on this one machine, so the generator's own work is in every numbe
 | date | server spec | users | rows | first render | filter | p50 | p95 | p99 | pass |
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-11-25 (before the fixes below) | M1 Max, 32 GB, PG 16.14 | 500 | 20,000 | 483–567 ms | 3.5–4.2 ms | 13.4 ms | 47.8 ms | 60.4 ms | yes, but presence sent 187 MB/s |
-| 2026-11-25 (final) | M1 Max, 32 GB, PG 16.14 | 500 | 20,000 | 445–496 ms | 3.8–4.7 ms | 18.4 ms | 36.2 ms | 43.8 ms | **yes** |
+| 2026-11-25 (carries fixed) | M1 Max, 32 GB, PG 16.14 | 500 | 20,000 | 445–496 ms | 3.8–4.7 ms | 18.4 ms | 36.2 ms | 43.8 ms | yes |
+| 2026-11-25 (final: hashing bounded too) | M1 Max, 32 GB, PG 16.14 | 500 | 20,000 | 428–521 ms | 3.6–3.9 ms | 19.1 ms | 38.0 ms | 45.1 ms | **yes** |
 
 - p50/p95/p99: propagation of an edit, from the editor's send to each other socket's receipt (1,500,000 receipts:
   50 editors, one edit every 2s each for 120s, 500 sockets). 500 of 500 sockets stayed connected; 0 disconnects,
@@ -42,17 +43,51 @@ cd web && PERF=1 npx playwright test --grep @perf
 The final run printed:
 
 ```
+[13:21:34] signed in 500 users in 38,187 ms
+[13:21:34] opened 500 sockets (hello, sub, focus) in 432 ms
 connected        500 of 500
 disconnects      0
 errors           0
 edits sent       3000 (acked 3000, busy answers 0, resent 0, lost 0)
-propagation      p50 18.4 ms  p95 36.2 ms  p99 43.8 ms  max 189.7 ms  (1,500,000 receipts)
-edit ack wait    p50 19.8 ms  p95 37.5 ms  max 189.0 ms
-ws received      8.84 MB/s in all over 120s: ack 0.003 MB/s, items 7.907 MB/s, presence 0.930 MB/s
+propagation      p50 19.1 ms  p95 38.0 ms  p99 45.1 ms  max 75.7 ms  (1,500,000 receipts)
+edit ack wait    p50 20.6 ms  p95 39.1 ms  max 75.4 ms
+ws received      8.84 MB/s in all over 120s: ack 0.003 MB/s, items 7.906 MB/s, presence 0.931 MB/s
 PASS
 ```
 
-Signing 500 users in takes about 23s (bcrypt at strength 12, 50 at a time); opening the 500 sockets takes 0.3–0.4s.
+Signing 500 users in took 23s with every core hashing passwords, and takes 38–40s with hashing bounded to half the
+cores (below); opening the 500 sockets takes 0.3–0.4s.
+
+### The morning sign-in
+
+500 users signing in at once is the normal start of a day, and the users already in must keep their first screen
+under 1s while it happens. Measured with 20 signed-in users loading the 20,000-row list every second while 500 others
+sign in, 50 at a time (`--watchers`, below):
+
+| | every core hashing | hashing bounded to 5 of 10 cores |
+|---|---|---|
+| list loads of the signed-in users | p50 3,544 ms, p95 4,847 ms, max 4,945 ms (160) | p50 267 ms, p95 376 ms, max 514 ms (806) |
+| signing the 500 in | 24.7s | 40.3s |
+| server CPU | 780–920% of 1,000% | about 550% |
+| connection pool | 20 active, 20 waiting | at most 2 active, none waiting |
+
+The cause, from two thread dumps 8s and 14s into the burst: all 10 carrier threads of the virtual threads were inside
+`BCrypt.encipher`. A bcrypt hash at strength 12 keeps a core busy for about a quarter second, and a virtual thread keeps
+its carrier while it computes. 19 virtual threads inside the JDBC driver had their answer back and were ready to run,
+the list's reads among them, but no carrier was free, so they kept their connections; 11 to 14 more waited for a
+connection. Signing in holds no connection while it hashes: the pool filled with requests that could not run.
+
+`BoundedPasswordEncoder` lets at most half the cores hash at once (`req.security.password.hash-concurrency`, 0 for half
+the cores); a caller beyond that waits parked, off any carrier. Every hash goes through it: sign-in, password change,
+user creation. The dumps of the bounded run show 5 carriers hashing and the others free; signing in takes longer, as
+the bound allows.
+
+```bash
+# --setup with --watchers creates the watchers too (load501..load520 here).
+./gradlew :loadtest:run --args="--base http://127.0.0.1:18080 --admin admin:<admin password> --setup --users 500 --watchers 20 --seed 20000 --duration 0s"
+./gradlew :loadtest:run --args="--base http://127.0.0.1:18080 --users 500 --watchers 20 --editors 0 --duration 1s"
+```
+
 
 ## Carries
 
@@ -61,7 +96,7 @@ Measured follow-ups from earlier tasks. A missed bound was fixed test-first, and
 | item | setup | measured | bound | verdict |
 |---|---|---|---|---|
 | 1. Presence bandwidth | the plan run: 500 sockets on one list, 50 editors moving their focus to each cell they edit | before: 187.4 MB/s of presence (every flush sent the whole 500-user array to all 500 sockets), propagation p95 47.8 ms. After: 0.93 MB/s, p95 36.2 ms | ≤ 2 MB/s, p95 < 300 ms | **fixed**: a flush sends who joined, moved and left; a socket that has just subscribed gets the whole list |
-| 2. Hikari pool | the plan run, active and pending sampled every 50 ms | pool 10: once signed in, 2 active at most (one second at 7 active, 3 waiting, as the 500 sockets opened); the sign-in burst 10 active, 31 waiting. Pool 20: once signed in, 2 at most, none waiting; the burst 20 active, 21 waiting. Signing in took 23.1–23.5s at either size (bcrypt bound) | record, choose | `maximum-pool-size: 20` in both application.yml; INSTALL.md notes PostgreSQL's default `max_connections` 100 covers it |
+| 2. Hikari pool | the plan run, active and pending sampled every 50 ms | pool 10: once signed in, 2 active at most (one second at 7 active, 3 waiting, as the 500 sockets opened); the sign-in burst 10 active, 31 waiting. Pool 20: once signed in, 2 at most, none waiting; the burst 20 active, 21 waiting. Signing in took 23.1–23.5s at either size (bcrypt bound). With hashing bounded (the morning sign-in, above): at most 1 active while signing in, 6 as the sockets open, none waiting | record, choose | `maximum-pool-size: 20` in both application.yml; INSTALL.md notes PostgreSQL's default `max_connections` 100 covers it |
 | 3. 50,000-row import beside editors | 50,000 screens, 20,000 programs; 250 users on screens (20 editing), 250 on programs (30 editing); the import UPDATEs every screen's name 110s into a 150s run; a reader GETs both lists every 500 ms | before: the import's `reload` made all 250 screen viewers load the 50,000 rows at once: the reloads took 16.9s (p50) to 28.7s, program edits p95 13.3s, reads up to 18.2s. After: reloads 836–857 ms, program edits p95 28.6 ms, reads during and after the commit ≤ 554 ms; screen edits 0 BUSY, 0 lost, worst wait 6.0s (below) | other lists p95 < 300 ms; GET < 1s; BUSY or a wait, never a lost edit | **fixed**: overlapping loads of one list share one read and one gzip |
 | 4. Ack of a 2,000-row paste | 20,000-row store, 2,000 creates acked (Vitest, `performance.now()`, median of 7) | the store alone 13.4 ms; with the grid's undo listener 54.5 ms (`UndoStack.remap` walked the stack once per row). After: 13.0 ms | < 50 ms | **fixed**: undo puts all acked ids into its groups in one pass when next read |
 | 5. ITEM_REF ids and 연결 count per remote edit | 20,000 rows with an ITEM_REF column, 2,000 labels cached, 2,000 links; one row changed per step | median 0.85 ms, p95 1.33 ms (refIds 0.43, label refresh 0.04, the drawer's link filter 0.03) | < 4 ms | met |
@@ -94,8 +129,8 @@ asked while no read was running, and once more for those who asked during that r
 400 ms each) in a row.
 
 Before the commit, the driver's reads peaked at 4.7s (screens) and 2.4s (programs), before the fix as well (3.1s,
-1.8s). They fall in the first 25s, while 500 users sign in at once; that is the only time the pool queued (68
-waiting at the peak, at 20 connections; bcrypt fills every core then).
+1.8s). They fell in the first 25s, while 500 users signed in at once; that was the only time the pool queued (68
+waiting at the peak, at 20 connections). That is the morning sign-in above, since fixed by bounding password hashing.
 
 Method: two load-test processes (`--users 250 --editors 20` on SCREEN; `--first-user 251 --users 250 --editors 30
 --type PROGRAM --field fields.source_path`) and a driver that uploads and previews a 50,000-row workbook (code and a

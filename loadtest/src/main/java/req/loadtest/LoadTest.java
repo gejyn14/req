@@ -22,6 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
@@ -46,6 +47,10 @@ import tools.jackson.databind.json.JsonMapper;
  *       as the web client does, and the time each load took is printed.</li>
  *   <li>At the end it prints connected, disconnects, errors, edits sent and the propagation p50, p95 and p99, and exits
  *       1 when fewer sockets than users are open, any error happened, or p95 is 300ms or more.</li>
+ *   <li>{@code --watchers N} (the morning's sign-in rush): N more users (numbered after the others; {@code --setup}
+ *       creates them too) sign in first, then each loads the list every {@value #WATCH_EVERY_MS}ms while the others
+ *       sign in, 50 at a time. It prints the sign-in time and those loads' p50, p95 and max, and fails when p95 is
+ *       {@value #BURST_P95_LIMIT_MS}ms or more. With {@code --editors 0} the program stops there.</li>
  * </ul>
  * Errors are failed requests, sockets that would not open, error answers other than BUSY, refused cells, edits never
  * answered, an acknowledged value missing from the list at the end (a lost edit), and broadcasts a socket never got.
@@ -58,14 +63,17 @@ public final class LoadTest {
     static final long EDIT_EVERY_MS = 2_000;
     static final long BUSY_RETRY_MS = 3_000;
     static final long P95_LIMIT_MS = 300;
+    static final long WATCH_EVERY_MS = 1_000;
+    static final long BURST_P95_LIMIT_MS = 1_000;
     /** How long the end of a run waits for the answers to edits still out (a BUSY answer alone takes 30s). */
     static final Duration DRAIN = Duration.ofSeconds(90);
     static final String USAGE = """
             usage: LoadTest --base http://host:8080 [--admin login:password] [--setup] [--users 500] [--first-user 1]
-                            [--seed 0] [--editors 50] [--duration 120s] [--type SCREEN] [--field fields.menu_path]""";
+                            [--seed 0] [--editors 50] [--duration 120s] [--type SCREEN] [--field fields.menu_path]
+                            [--watchers 0]""";
 
     record Options(URI base, String adminLogin, String adminPassword, boolean setup, int users, int firstUser, int seed,
-            int editors, Duration duration, String type, String field) {
+            int editors, Duration duration, String type, String field, int watchers) {
 
         static Options parse(String[] args) {
             Map<String, String> a = new HashMap<>();
@@ -91,7 +99,7 @@ public final class LoadTest {
             var o = new Options(URI.create(base.replaceAll("/+$", "")), up[0], up.length > 1 ? up[1] : null, setup,
                     intOf(a.remove("--users"), 500), intOf(a.remove("--first-user"), 1), seed, intOf(a.remove("--editors"), 50),
                     durationOf(orElse(a.remove("--duration"), "120s")), orElse(a.remove("--type"), "SCREEN"),
-                    orElse(a.remove("--field"), "fields.menu_path"));
+                    orElse(a.remove("--field"), "fields.menu_path"), intOf(a.remove("--watchers"), 0));
             if (!a.isEmpty()) throw new IllegalArgumentException("unknown option: " + a.keySet().iterator().next());
             if (o.editors() > o.users()) throw new IllegalArgumentException("--editors cannot exceed --users");
             return o;
@@ -177,8 +185,17 @@ public final class LoadTest {
     }
 
     private List<String> logins() {
+        return logins(o.firstUser(), o.users());
+    }
+
+    /** The users who sign in before the others and load the list while they do (after the others' numbers). */
+    private List<String> watcherLogins() {
+        return logins(o.firstUser() + o.users(), o.watchers());
+    }
+
+    private static List<String> logins(int first, int n) {
         List<String> out = new ArrayList<>();
-        for (int i = 0; i < o.users(); i++) out.add(login(o.firstUser() + i));
+        for (int i = 0; i < n; i++) out.add(login(first + i));
         return out;
     }
 
@@ -190,7 +207,9 @@ public final class LoadTest {
     private void setup(Session admin, long biz) {
         Map<String, Long> existing = new HashMap<>();
         for (JsonNode u : admin.get("/api/admin/users").ok()) existing.put(u.get("login").asString(), u.get("id").asLong());
-        parallel(logins(), 32, login -> {
+        List<String> all = new ArrayList<>(logins());
+        all.addAll(watcherLogins());
+        parallel(all, 32, login -> {
             Long id = existing.get(login);
             String temp;
             if (id == null) {
@@ -207,7 +226,7 @@ public final class LoadTest {
             s.post("/api/auth/password", Map.of("current", temp, "next", PASSWORD)).ok();
             return null;
         });
-        log("setup: %d users ready", o.users());
+        log("setup: %d users ready", all.size());
     }
 
     private void seed(Session s, long project) {
@@ -238,13 +257,25 @@ public final class LoadTest {
     }
 
     private boolean measure(long project, long biz) {
+        List<Session> watchers = parallel(watcherLogins(), 50, this::signIn);
+        AtomicBoolean signingIn = new AtomicBoolean(true);
+        LongList loads = new LongList();
+        List<CompletableFuture<Void>> watching = new ArrayList<>();
+        for (int k = 0; k < watchers.size(); k++) {
+            Session w = watchers.get(k);
+            long offset = WATCH_EVERY_MS * k / watchers.size();
+            watching.add(CompletableFuture.runAsync(() -> watch(w, project, offset, signingIn, loads), threads));
+        }
         long t0 = System.nanoTime();
-        List<Client> clients = parallel(logins(), 50, login -> {
-            Session s = new Session(login);
-            s.post("/api/auth/login", Map.of("login", login, "password", PASSWORD)).ok();
-            return new Client(s, project);
-        });
+        List<Client> clients = parallel(logins(), 50, login -> new Client(signIn(login), project));
+        signingIn.set(false);
         log("signed in %d users in %,d ms", clients.size(), ms(t0));
+        watching.forEach(CompletableFuture::join);
+        boolean burst = watchers.isEmpty() || burstReport(watchers.size(), loads);
+        if (o.editors() == 0) {
+            System.out.println(burst ? "PASS" : "FAIL: list loads while signing in: p95 >= " + BURST_P95_LIMIT_MS + " ms");
+            return burst && stats.errors.get() == 0;
+        }
         long t1 = System.nanoTime();
         parallel(clients, 100, c -> {
             c.open();
@@ -276,7 +307,37 @@ public final class LoadTest {
         int lost = lostEdits(clients.getFirst().session, project, editors);
         boolean pass = report(clients, editors, lost);
         clients.forEach(Client::close);
-        return pass;
+        if (!burst) System.out.println("FAIL: list loads while signing in: p95 >= " + BURST_P95_LIMIT_MS + " ms");
+        return pass && burst;
+    }
+
+    private Session signIn(String login) {
+        Session s = new Session(login);
+        s.post("/api/auth/login", Map.of("login", login, "password", PASSWORD)).ok();
+        return s;
+    }
+
+    /** One signed-in user loading the list every {@link #WATCH_EVERY_MS} while the others sign in. */
+    private void watch(Session w, long project, long offsetMs, AtomicBoolean signingIn, LongList loads) {
+        String path = "/api/projects/" + project + "/items?type=" + o.type();
+        sleep(offsetMs);
+        long next = System.nanoTime();
+        while (signingIn.get()) {
+            long t = System.nanoTime();
+            w.fetch(path);
+            loads.add((System.nanoTime() - t) / 1_000);
+            next += TimeUnit.MILLISECONDS.toNanos(WATCH_EVERY_MS);
+            long wait = (next - System.nanoTime()) / 1_000_000;
+            if (wait > 0) sleep(wait);
+        }
+    }
+
+    /** The watchers' list loads while the others signed in; false when their p95 reached the bound. */
+    private boolean burstReport(int watchers, LongList loads) {
+        long[] l = LongList.sorted(List.of(loads));
+        System.out.printf("list loads while signing in: %d by %d signed-in users: p50 %.1f ms  p95 %.1f ms  max %.1f ms%n", l.length, watchers,
+                pct(l, 50), pct(l, 95), pct(l, 100));
+        return l.length > 0 && pct(l, 95) < BURST_P95_LIMIT_MS;
     }
 
     /** Waits until every edit is answered, or {@link #DRAIN} has passed. */

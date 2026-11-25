@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -21,6 +22,7 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.filter.OncePerRequestFilter;
+import req.auth.BoundedPasswordEncoder;
 import req.auth.SessionUserFilter;
 import req.auth.UserDirectory;
 import req.common.ApiErrorHandler;
@@ -34,9 +36,14 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableWebSecurity
 public class SecurityConfig {
 
+    /**
+     * bcrypt at strength 12, at most {@code req.security.password.hash-concurrency} hashes at once (0, the default: half
+     * the cores), so a crowd of sign-ins cannot take every carrier of the virtual threads ({@link BoundedPasswordEncoder}).
+     */
     @Bean
-    static PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder(12);
+    public static PasswordEncoder passwordEncoder(@Value("${req.security.password.hash-concurrency:0}") int concurrency) {
+        int limit = concurrency > 0 ? concurrency : BoundedPasswordEncoder.defaultLimit(Runtime.getRuntime().availableProcessors());
+        return new BoundedPasswordEncoder(new BCryptPasswordEncoder(12), limit);
     }
 
     @Bean
