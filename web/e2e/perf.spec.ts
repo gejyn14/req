@@ -1,5 +1,29 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { loginAs } from './support'
+
+/** The 50,050-item project's 추적표 as the server answered it (TraceMatrixTimingTest writes it, docs/perf/phase2.md). */
+const MATRIX_50K = process.env.MATRIX_JSON ?? '../server/build/trace-matrix-50k.json'
+
+/**
+ * P6: the 추적표 of a 50,050-item project in under 2 s. The server's part (the GET, p95 about 0.2 s) is timed by
+ * TraceMatrixTimingTest; this is the browser's part on that same answer, served from the file: navigation start to the
+ * first rows on screen (TraceMatrixPage). The two add up to the page's time.
+ */
+test('a 50,050-item 추적표 draws its first rows in under 2s @perf', async ({ page }) => {
+  test.skip(!existsSync(MATRIX_50K), `needs ${MATRIX_50K}: IMPORT_TIMING_50K=1 ./gradlew :server:test --tests req.matrix.TraceMatrixTimingTest`)
+  const body = readFileSync(MATRIX_50K)
+  await page.route('**/api/projects/*/trace-matrix', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }))
+  await loginAs(page, 'ba1')
+
+  await page.goto('/trace-matrix')
+  await page.waitForFunction(() => performance.getEntriesByName('matrix:first-rows').length > 0, null, { timeout: 30_000 })
+  const firstRows = await page.evaluate(() => performance.getEntriesByName('matrix:first-rows')[0].startTime)
+  const rows = await page.getByLabel('행 수').textContent()
+  console.log(`matrix:first-rows ${firstRows.toFixed(0)} ms (${rows} rows, ${(body.length / 1e6).toFixed(1)} MB of JSON)`)
+  expect(Number((rows ?? '').replace(/\D/g, ''))).toBeGreaterThanOrEqual(1_000)
+  expect(firstRows).toBeLessThan(2_000)
+})
 
 /**
  * Spec 6.14 on a 20,000-row list: its first screen in under 1s, a filter in under 200ms. Needs a server seeded with
