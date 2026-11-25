@@ -1,0 +1,361 @@
+package req.flow;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
+import java.time.Duration;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import req.auth.Role;
+import req.auth.UserDirectory;
+import req.auth.UserPrincipal;
+import req.change.Change;
+import req.change.Lane;
+import req.change.LaneHandler;
+import req.change.Queued;
+import req.change.RecordingLanes;
+import req.item.Batch;
+import req.item.BatchResult;
+import req.item.FieldEdit;
+import req.item.HistoryEntry;
+import req.item.HistoryService;
+import req.item.ItemService;
+import req.item.NewItem;
+import req.link.LinkService;
+import req.link.LinkView;
+import req.meta.ItemType;
+import req.meta.LinkType;
+import req.project.ProjectService;
+import req.support.IntegrationTest;
+
+/** The automatic transitions (P2, P3, P3a, O5), drained the way the FLOW lane runs them. */
+class FlowReactorTest extends IntegrationTest {
+
+    @Autowired FlowReactor reactor;
+    @Autowired WorkflowService workflow;
+    @Autowired ItemService items;
+    @Autowired HistoryService history;
+    @Autowired LinkService links;
+    @Autowired ProjectService projects;
+    @Autowired UserDirectory directory;
+    @Autowired ApplicationContext context;
+
+    private UserPrincipal admin;
+    private UserPrincipal ba;
+    private UserPrincipal biz1;
+    private UserPrincipal biz2;
+    private long p;
+
+    @BeforeEach
+    void setUp() {
+        clock.set(clock.instant().truncatedTo(ChronoUnit.MILLIS));
+        admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
+        p = projects.createProject("R" + UUID.randomUUID().toString().substring(0, 8), "반응", null);
+        long mg = projects.createBiz(p, "MG", "증거금").id();
+        ba = person(Role.BA, mg);
+        biz1 = person(Role.BUSINESS);
+        biz2 = person(Role.BUSINESS);
+        drain();
+    }
+
+    private UserPrincipal person(Role role, Long... biz) {
+        String login = uniqueLogin();
+        createUser(login, role);
+        long id = jdbc.sql("select id from app_user where login = ?").param(login).query(Long.class).single();
+        if (biz.length > 0) projects.assignBiz(id, Set.of(biz));
+        directory.invalidate(id);
+        return directory.principal(id);
+    }
+
+    private long create(UserPrincipal u, ItemType type, String name) {
+        BatchResult r = items.apply(u, p, new Batch(List.of(new NewItem(type, null, null, Map.of("name", name, "biz", "MG"))), List.of(),
+                List.of(), List.of(), List.of()));
+        assertThat(r.rejected()).isEmpty();
+        return r.createdIds().getFirst();
+    }
+
+    private LinkView refines(long bizReq, long baReq) {
+        return links.add(admin, LinkType.REFINES, bizReq, baReq, Map.of());
+    }
+
+    private void act(UserPrincipal u, long id, Action a) {
+        clock.advance(Duration.ofSeconds(1));
+        workflow.act(u, id, a, a.needsText() ? "이유" : null, status(id));
+    }
+
+    private void rename(UserPrincipal u, long id, String name) {
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(items.apply(u, p, new Batch(List.of(), List.of(new FieldEdit(id, "name", name)), List.of(), List.of(), List.of())).rejected())
+                .isEmpty();
+    }
+
+    private void delete(long id) {
+        items.apply(admin, p, new Batch(List.of(), List.of(), List.of(id), List.of(), List.of()));
+    }
+
+    private void restore(long id) {
+        items.apply(admin, p, new Batch(List.of(), List.of(), List.of(), List.of(id), List.of()));
+    }
+
+    private String status(long id) {
+        return jdbc.sql("select status from item where id = ?").param(id).query(String.class).single();
+    }
+
+    /** Drains the whole queue with the real FLOW reaction; what NOTIFY took for this test's project. */
+    private List<Change> drain() {
+        return drain(reactor);
+    }
+
+    private List<Change> drain(LaneHandler flow) {
+        clock.advance(Duration.ofSeconds(1));
+        RecordingLanes lanes = RecordingLanes.withFlow(flow, context);
+        lanes.drainNow();
+        return lanes.notifies().changesOf(p);
+    }
+
+    private List<String> statusCauses(long id) {
+        return history.list(id).stream().filter(h -> "status".equals(h.field())).map(h -> h.newValue() + " " + h.cause()).toList();
+    }
+
+    private int rounds(long id) {
+        return jdbc.sql("select count(*) from confirm_round where item_id = ?").param(id).query(Integer.class).single();
+    }
+
+    /** A BA 요구사항 linked to the 현업 요구사항, confirmed by their authors. */
+    private long confirmedBa(String name, long... bizReqs) {
+        long req = create(ba, ItemType.BA_REQ, name);
+        for (long h : bizReqs) refines(h, req);
+        act(ba, req, Action.REQUEST_CONFIRM);
+        for (FlowView.RecipientView r : workflow.view(ba, req).round().recipients()) {
+            act(directory.principal(r.user().id()), req, Action.CONFIRM);
+        }
+        assertThat(status(req)).isEqualTo("확인완료");
+        return req;
+    }
+
+    // ---- P2
+
+    @Test
+    void aRefinesLinkToASubmittedBizReqStartsItsAnalysis() {
+        long submitted = create(biz1, ItemType.BIZ_REQ, "제출한 것"), draft = create(biz1, ItemType.BIZ_REQ, "쓰는 중"),
+                undone = create(biz1, ItemType.BIZ_REQ, "링크를 되돌림");
+        act(biz1, submitted, Action.SUBMIT);
+        act(biz1, undone, Action.SUBMIT);
+        long req = create(ba, ItemType.BA_REQ, "BA 요구사항");
+        refines(submitted, req);
+        refines(draft, req);
+        links.remove(admin, refines(undone, req).id());
+
+        drain();
+        assertThat(status(submitted)).isEqualTo("분석중");
+        assertThat(statusCauses(submitted)).containsExactly("제출 SUBMIT", "분석중 AUTO:REFINES_ADDED");
+        assertThat(history.list(submitted).getLast().changedBy()).as("as the one who linked it").isEqualTo(admin.id());
+        assertThat(status(draft)).isEqualTo("작성중");
+        assertThat(status(undone)).as("the link was gone when the pass ran").isEqualTo("제출");
+    }
+
+    @Test
+    void theBizReqIsReflectedOnceEveryLiveBaReqIsConfirmedAndGoesBackOtherwise() {
+        long h = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
+        act(biz1, h, Action.SUBMIT);
+        long one = create(ba, ItemType.BA_REQ, "하나");
+        long two = create(ba, ItemType.BA_REQ, "둘");
+        refines(h, one);
+        refines(h, two);
+        drain();
+        assertThat(status(h)).isEqualTo("분석중");
+
+        act(ba, one, Action.REQUEST_CONFIRM);
+        act(biz1, one, Action.CONFIRM);
+        drain();
+        assertThat(status(h)).as("둘 is not confirmed yet").isEqualTo("분석중");
+        act(ba, two, Action.REQUEST_CONFIRM);
+        act(biz1, two, Action.CONFIRM);
+        drain();
+        assertThat(status(h)).isEqualTo("반영완료");
+
+        long three = create(ba, ItemType.BA_REQ, "셋");
+        LinkView link = refines(h, three);
+        drain();
+        assertThat(status(h)).as("a new BA 요구사항 to confirm").isEqualTo("분석중");
+        delete(three);
+        drain();
+        assertThat(status(h)).as("셋 deleted").isEqualTo("반영완료");
+        restore(three);
+        drain();
+        assertThat(status(h)).as("셋 restored").isEqualTo("분석중");
+        links.remove(admin, link.id());
+        drain();
+        assertThat(status(h)).as("셋 unlinked").isEqualTo("반영완료");
+        assertThat(statusCauses(h)).containsExactly("제출 SUBMIT", "분석중 AUTO:REFINES_ADDED", "반영완료 AUTO:ROLLUP", "분석중 AUTO:ROLLUP",
+                "반영완료 AUTO:ROLLUP", "분석중 AUTO:ROLLUP", "반영완료 AUTO:ROLLUP");
+
+        delete(one);
+        delete(two);
+        drain();
+        assertThat(status(h)).as("no live BA 요구사항 left").isEqualTo("분석중");
+    }
+
+    @Test
+    void startingTheAnalysisOfAnAlreadyConfirmedBizReqReflectsIt() {
+        long h = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
+        confirmedBa("BA 요구사항", h);
+        drain();
+        assertThat(status(h)).as("작성중 does not settle").isEqualTo("작성중");
+        act(biz1, h, Action.SUBMIT);
+        act(ba, h, Action.START_ANALYSIS);
+        drain();
+        assertThat(status(h)).isEqualTo("반영완료");
+    }
+
+    // ---- P3, P3a
+
+    @Test
+    void aContentChangeReopensAConfirmedBaReqWithTheRecipientsRecomputed() {
+        long h1 = create(biz1, ItemType.BIZ_REQ, "하나");
+        act(biz1, h1, Action.SUBMIT);
+        long req = confirmedBa("BA 요구사항", h1);
+        drain();
+        assertThat(status(h1)).isEqualTo("반영완료");
+        long h2 = create(biz2, ItemType.BIZ_REQ, "둘");
+        refines(h2, req);
+        drain();
+
+        rename(ba, req, "BA 요구사항 고침");
+        List<Change> notified = drain();
+        assertThat(status(req)).isEqualTo("확인요청");
+        assertThat(status(h1)).as("settled in the same pass").isEqualTo("분석중");
+        FlowView.RoundView round = workflow.view(ba, req).round();
+        assertThat(round.seq()).isEqualTo(2);
+        assertThat(round.reasonLabel()).isEqualTo("내용 변경");
+        assertThat(round.requestedBy().id()).as("as the one who changed it").isEqualTo(ba.id());
+        assertThat(round.recipients()).extracting(r -> r.user().id()).containsExactlyInAnyOrder(biz1.id(), biz2.id());
+        assertThat(statusCauses(req)).endsWith("확인요청 AUTO:CONTENT_CHANGED");
+        assertThat(notified).filteredOn(c -> c instanceof Change.RoundOpened).singleElement()
+                .satisfies(c -> assertThat(((Change.RoundOpened) c).itemId()).isEqualTo(req));
+        assertThat(history.list(req).stream().filter(e -> "EVENT".equals(e.op())).toList().getLast())
+                .extracting(HistoryEntry::field, HistoryEntry::cause).containsExactly("round", "AUTO:CONTENT_CHANGED");
+    }
+
+    @Test
+    void aContentChangeWithNobodyToAskGoesBackToDraft() {
+        long h1 = create(biz1, ItemType.BIZ_REQ, "하나");
+        long req = confirmedBa("BA 요구사항", h1);
+        drain();
+        assertThat(admin().patch("/api/admin/users/" + biz1.id(), Map.of("active", false)).status()).isEqualTo(200);
+
+        rename(ba, req, "BA 요구사항 고침");
+        List<Change> notified = drain();
+        assertThat(status(req)).isEqualTo("작성중");
+        assertThat(rounds(req)).isEqualTo(1);
+        assertThat(statusCauses(req)).endsWith("작성중 AUTO:CONTENT_CHANGED");
+        assertThat(notified).noneMatch(c -> c instanceof Change.RoundOpened);
+    }
+
+    @Test
+    void anImportsReopenNotifiesNobody() {
+        long h1 = create(biz1, ItemType.BIZ_REQ, "하나");
+        act(biz1, h1, Action.SUBMIT);
+        long req = confirmedBa("BA 요구사항", h1);
+        drain();
+        assertThat(status(h1)).isEqualTo("반영완료");
+
+        items.applyImport(ba, p, new Batch(List.of(), List.of(new FieldEdit(req, "name", "가져와 고침")), List.of(), List.of(), List.of()));
+        List<Change> notified = drain();
+        assertThat(status(req)).isEqualTo("확인요청");
+        assertThat(rounds(req)).isEqualTo(2);
+        assertThat(status(h1)).isEqualTo("분석중");
+        assertThat(notified).as("no round, no status, no content note for an import").isEmpty();
+    }
+
+    @Test
+    void aContentChangeDuringARequestClearsTheAnswersGiven() {
+        long h1 = create(biz1, ItemType.BIZ_REQ, "하나"), h2 = create(biz2, ItemType.BIZ_REQ, "둘");
+        long req = create(ba, ItemType.BA_REQ, "BA 요구사항");
+        refines(h1, req);
+        refines(h2, req);
+        act(ba, req, Action.REQUEST_CONFIRM);
+        rename(ba, req, "아직 아무도 답하지 않음");
+        assertThat(drain()).as("nothing to clear").noneMatch(c -> c instanceof Change.AnswersReset);
+
+        act(biz1, req, Action.CONFIRM);
+        rename(ba, req, "BA 요구사항 고침");
+        List<Change> notified = drain();
+
+        assertThat(status(req)).isEqualTo("확인요청");
+        FlowView.RoundView round = workflow.view(ba, req).round();
+        assertThat(round.seq()).as("the same round").isEqualTo(1);
+        assertThat(round.recipients()).extracting(r -> r.user().id(), FlowView.RecipientView::answer)
+                .containsExactlyInAnyOrder(tuple(biz1.id(), null), tuple(biz2.id(), null));
+        assertThat(notified).filteredOn(c -> c instanceof Change.AnswersReset).singleElement()
+                .isEqualTo(new Change.AnswersReset(req, round.id(), List.of(biz1.id())));
+        HistoryEntry reset = history.list(req).stream().filter(e -> "EVENT".equals(e.op())).toList().getLast();
+        assertThat(reset.field()).isEqualTo("answer");
+        assertThat(reset.cause()).isEqualTo("AUTO:CONTENT_CHANGED");
+        assertThat(reset.newValue()).isNull();
+
+        act(biz2, req, Action.CONFIRM);
+        assertThat(status(req)).as("biz1 has to confirm the new text").isEqualTo("확인요청");
+        act(biz1, req, Action.CONFIRM);
+        assertThat(status(req)).isEqualTo("확인완료");
+    }
+
+    /** O5: the round waited only for a recipient who was then deactivated: it completes, and the 현업 요구사항 settles. */
+    @Test
+    void aDeactivatedRecipientNoLongerHoldsTheRoundUp() {
+        long h1 = create(biz1, ItemType.BIZ_REQ, "하나"), h2 = create(biz2, ItemType.BIZ_REQ, "둘");
+        act(biz1, h1, Action.SUBMIT);
+        long req = create(ba, ItemType.BA_REQ, "BA 요구사항");
+        refines(h1, req);
+        refines(h2, req);
+        act(ba, req, Action.REQUEST_CONFIRM);
+        act(biz1, req, Action.CONFIRM);
+        drain();
+        assertThat(status(h1)).isEqualTo("분석중");
+
+        assertThat(admin().patch("/api/admin/users/" + biz2.id(), Map.of("active", false)).status()).isEqualTo(200);
+        drain();
+        assertThat(status(req)).isEqualTo("확인완료");
+        assertThat(statusCauses(req)).endsWith("확인완료 AUTO:ALL_CONFIRMED");
+        assertThat(workflow.view(ba, req).round().open()).isFalse();
+        assertThat(status(h1)).isEqualTo("반영완료");
+    }
+
+    /** At-least-once: the same rows handled twice reach the state once would. */
+    @Test
+    void aPassRunTwiceLeavesTheSameState() {
+        long h1 = create(biz1, ItemType.BIZ_REQ, "하나");
+        act(biz1, h1, Action.SUBMIT);
+        long req = confirmedBa("BA 요구사항", h1);
+        drain();
+        rename(ba, req, "BA 요구사항 고침");
+        long other = create(ba, ItemType.BA_REQ, "다른 것");
+        refines(h1, other);
+
+        LaneHandler twice = new LaneHandler() {
+            @Override
+            public Lane lane() {
+                return Lane.FLOW;
+            }
+
+            @Override
+            public void handle(List<Queued> rows) {
+                reactor.handle(rows);
+                reactor.handle(rows);
+            }
+        };
+        drain(twice);
+        assertThat(status(req)).isEqualTo("확인요청");
+        assertThat(rounds(req)).isEqualTo(2);
+        assertThat(status(h1)).isEqualTo("분석중");
+        assertThat(statusCauses(req)).containsExactly("확인요청 REQUEST_CONFIRM", "확인완료 AUTO:ALL_CONFIRMED", "확인요청 AUTO:CONTENT_CHANGED");
+        assertThat(statusCauses(h1)).containsExactly("제출 SUBMIT", "분석중 AUTO:REFINES_ADDED", "반영완료 AUTO:ROLLUP", "분석중 AUTO:ROLLUP");
+    }
+}

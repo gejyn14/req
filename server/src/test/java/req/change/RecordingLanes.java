@@ -5,15 +5,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import org.springframework.context.ApplicationContext;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** A reactor on the test database whose lanes keep the rows they took once their transaction commits. */
-final class RecordingLanes {
+public final class RecordingLanes {
 
     /** One lane's handler; {@code inside} runs in the lane's transaction before the rows count as taken. */
-    static final class Recorder implements LaneHandler {
+    public static final class Recorder implements LaneHandler {
         final Lane lane;
         final List<Queued> taken = new CopyOnWriteArrayList<>();
         volatile Consumer<List<Queued>> inside = rows -> {};
@@ -42,7 +43,7 @@ final class RecordingLanes {
             return taken.stream().filter(q -> q.projectId() == projectId).toList();
         }
 
-        List<Change> changesOf(long projectId) {
+        public List<Change> changesOf(long projectId) {
             return of(projectId).stream().flatMap(q -> q.changes().stream()).toList();
         }
     }
@@ -53,7 +54,29 @@ final class RecordingLanes {
     final ChangeReactor reactor;
 
     RecordingLanes(ChangeQueueRepository queue, ChangeLog changeLog, PlatformTransactionManager txManager, Clock clock, boolean background) {
-        reactor = new ChangeReactor(List.of(flow, impact, notifies), queue, changeLog, txManager, clock, background);
+        this(null, queue, changeLog, txManager, clock, background);
+    }
+
+    private RecordingLanes(LaneHandler flowHandler, ChangeQueueRepository queue, ChangeLog changeLog, PlatformTransactionManager txManager,
+            Clock clock, boolean background) {
+        reactor = new ChangeReactor(List.of(flowHandler == null ? flow : flowHandler, impact, notifies), queue, changeLog, txManager, clock,
+                background);
+    }
+
+    /** Lanes on the context's database whose FLOW is {@code flowHandler}, a real reaction; IMPACT and NOTIFY record. */
+    public static RecordingLanes withFlow(LaneHandler flowHandler, ApplicationContext ctx) {
+        return new RecordingLanes(flowHandler, ctx.getBean(ChangeQueueRepository.class), ctx.getBean(ChangeLog.class),
+                ctx.getBean(PlatformTransactionManager.class), ctx.getBean(Clock.class), false);
+    }
+
+    /** Runs every lane until none has a due row, the whole database's queue. */
+    public void drainNow() {
+        reactor.drainNow();
+    }
+
+    /** What NOTIFY took. */
+    public Recorder notifies() {
+        return notifies;
     }
 
     /** What each lane took for the project. */
