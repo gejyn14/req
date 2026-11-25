@@ -68,7 +68,8 @@ public final class LoadTest {
     /** How long the end of a run waits for the answers to edits still out (a BUSY answer alone takes 30s). */
     static final Duration DRAIN = Duration.ofSeconds(90);
     static final String USAGE = """
-            usage: LoadTest --base http://host:8080 [--admin login:password] [--setup] [--users 500] [--first-user 1]
+            usage: LoadTest day1 … (the launch rehearsal: see DayOne), or
+                   LoadTest --base http://host:8080 [--admin login:password] [--setup] [--users 500] [--first-user 1]
                             [--seed 0] [--editors 50] [--duration 120s] [--type SCREEN] [--field fields.menu_path]
                             [--watchers 0]""";
 
@@ -126,6 +127,10 @@ public final class LoadTest {
     }
 
     public static void main(String[] args) {
+        if (args.length > 0 && args[0].equals("day1")) {
+            DayOne.main(Arrays.copyOfRange(args, 1, args.length));
+            return;
+        }
         Options o;
         try {
             o = Options.parse(args);
