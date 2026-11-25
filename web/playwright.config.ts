@@ -5,6 +5,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: 'list',
+  // @perf (perf.spec.ts) needs a server seeded with 20,000 screens: only `PERF=1 npx playwright test --grep @perf` runs it.
+  grepInvert: process.env.PERF ? undefined : /@perf/,
   use: { baseURL: 'http://127.0.0.1:18080', trace: 'retain-on-failure' },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
   webServer: {

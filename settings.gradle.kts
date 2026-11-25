@@ -10,4 +10,4 @@ plugins {
 }
 
 rootProject.name = "req"
-include("server")
+include("server", "loadtest")

@@ -1,0 +1,137 @@
+# Phase 1 performance
+
+Spec 6.14 asks for 500 concurrent users, a 20,000-row list drawn in under 1s and filtered in under 200ms, and edits
+reaching every viewer quickly. This page records the runs that check it (Task 18b) and the measured follow-ups from
+earlier tasks.
+
+**Machine:** Apple M1 Max (10 cores), 32 GB, macOS 26.6.2, PostgreSQL 16.14. The server, PostgreSQL and the load
+generator ran on this one machine, so the generator's own work is in every number.
+
+## Plan
+
+| date | server spec | users | rows | first render | filter | p50 | p95 | p99 | pass |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026-11-25 (before the fixes below) | M1 Max, 32 GB, PG 16.14 | 500 | 20,000 | 483–567 ms | 3.5–4.2 ms | 13.4 ms | 47.8 ms | 60.4 ms | yes, but presence sent 187 MB/s |
+| 2026-11-25 (final) | M1 Max, 32 GB, PG 16.14 | 500 | 20,000 | 445–496 ms | 3.8–4.7 ms | 18.4 ms | 36.2 ms | 43.8 ms | **yes** |
+
+- p50/p95/p99: propagation of an edit, from the editor's send to each other socket's receipt (1,500,000 receipts:
+  50 editors, one edit every 2s each for 120s, 500 sockets). 500 of 500 sockets stayed connected; 0 disconnects,
+  0 errors, 3,000 edits sent and acked, none lost. First render and filter: three runs of the perf spec each.
+- Bounds: every socket connected, no error, propagation p95 under 300 ms; first render under 1,000 ms; filter under
+  200 ms.
+
+### How to run it
+
+Every server command needs the podman variables of [DEVELOPMENT.md](../DEVELOPMENT.md).
+
+```bash
+# 1. A server on a fresh database, with the pool gauges exposed (the load test does not need them; the pool numbers do).
+./gradlew :server:bootTestRun --args="--spring.profiles.active=e2e --management.endpoints.web.exposure.include=health,metrics"
+
+# 2. Once per database: users load001..load500 (BA in 증거금, password changed) and 20,000 screens.
+#    --duration 0s stops after setup and seed.
+./gradlew :loadtest:run --args="--base http://127.0.0.1:18080 --admin admin:<admin password> --setup --users 500 --seed 20000 --duration 0s"
+
+# 3. The run: everyone signs in and opens the list's socket, 50 of them edit for 120s. Exits 1 on a failed bound.
+./gradlew :loadtest:run --args="--base http://127.0.0.1:18080 --users 500 --editors 50 --duration 120s"
+
+# 4. First render and filter of the 20,000 rows in Chromium (left out of the default e2e run).
+cd web && PERF=1 npx playwright test --grep @perf
+```
+
+The final run printed:
+
+```
+connected        500 of 500
+disconnects      0
+errors           0
+edits sent       3000 (acked 3000, busy answers 0, resent 0, lost 0)
+propagation      p50 18.4 ms  p95 36.2 ms  p99 43.8 ms  max 189.7 ms  (1,500,000 receipts)
+edit ack wait    p50 19.8 ms  p95 37.5 ms  max 189.0 ms
+ws received      8.84 MB/s in all over 120s: ack 0.003 MB/s, items 7.907 MB/s, presence 0.930 MB/s
+PASS
+```
+
+Signing 500 users in takes about 23s (bcrypt at strength 12, 50 at a time); opening the 500 sockets takes 0.3–0.4s.
+
+## Carries
+
+Measured follow-ups from earlier tasks. A missed bound was fixed test-first, and the fix measured again.
+
+| item | setup | measured | bound | verdict |
+|---|---|---|---|---|
+| 1. Presence bandwidth | the plan run: 500 sockets on one list, 50 editors moving their focus to each cell they edit | before: 187.4 MB/s of presence (every flush sent the whole 500-user array to all 500 sockets), propagation p95 47.8 ms. After: 0.93 MB/s, p95 36.2 ms | ≤ 2 MB/s, p95 < 300 ms | **fixed**: a flush sends who joined, moved and left; a socket that has just subscribed gets the whole list |
+| 2. Hikari pool | the plan run, active and pending sampled every 50 ms | pool 10: once signed in, 2 active at most (one second at 7 active, 3 waiting, as the 500 sockets opened); the sign-in burst 10 active, 31 waiting. Pool 20: once signed in, 2 at most, none waiting; the burst 20 active, 21 waiting. Signing in took 23.1–23.5s at either size (bcrypt bound) | record, choose | `maximum-pool-size: 20` in both application.yml; INSTALL.md notes PostgreSQL's default `max_connections` 100 covers it |
+| 3. 50,000-row import beside editors | 50,000 screens, 20,000 programs; 250 users on screens (20 editing), 250 on programs (30 editing); the import UPDATEs every screen's name 110s into a 150s run; a reader GETs both lists every 500 ms | before: the import's `reload` made all 250 screen viewers load the 50,000 rows at once: the reloads took 16.9s (p50) to 28.7s, program edits p95 13.3s, reads up to 18.2s. After: reloads 836–857 ms, program edits p95 28.6 ms, reads during and after the commit ≤ 554 ms; screen edits 0 BUSY, 0 lost, worst wait 6.0s (below) | other lists p95 < 300 ms; GET < 1s; BUSY or a wait, never a lost edit | **fixed**: overlapping loads of one list share one read and one gzip |
+| 4. Ack of a 2,000-row paste | 20,000-row store, 2,000 creates acked (Vitest, `performance.now()`, median of 7) | the store alone 13.4 ms; with the grid's undo listener 54.5 ms (`UndoStack.remap` walked the stack once per row). After: 13.0 ms | < 50 ms | **fixed**: undo puts all acked ids into its groups in one pass when next read |
+| 5. ITEM_REF ids and 연결 count per remote edit | 20,000 rows with an ITEM_REF column, 2,000 labels cached, 2,000 links; one row changed per step | median 0.85 ms, p95 1.33 ms (refIds 0.43, label refresh 0.04, the drawer's link filter 0.03) | < 4 ms | met |
+| 6. Comment queries | 10,000 open threads (one comment each) on a project's 50,000 screens, 10,000 on another project's | open-thread counts: 21.8 ms (EXPLAIN ANALYZE), 24.6 ms median of 21 through psql; seq scans of item and comment_thread with the project as a filter. Comment search (2 characters, all match): 13.2 ms, a backward walk of comment_pkey that checks each thread's project. With 8 more such projects: 52.7 ms and 109 ms | an index condition on the project, < 20 ms | **missed, not fixed**: see below |
+| 7. Counts of a child list | 20,000 화면 IO 항목 under 2,000 screens, 10,000 with an open thread, 5,000 with a file; the list of one screen's 10 | before: 255 KB of counts (the whole type's), the two count queries 25–60 ms + 8 ms. After: 127 B, 0.08–0.24 ms + 0.03–0.09 ms, the GET 4.7 ms median (37.1 before) | count part < 50 ms and < 100 KB | **fixed**: a parent-scoped list counts its own parent's children |
+| 8. `liveSortKey` plan, refs by code | 7 runs of the statement in one transaction; 2,000 edits that set an ITEM_REF field by code, five times | the plan after the switch to a generic one: an item_pkey probe (`id = $3`), the same as the custom plan; `itemByCode`'s generic plan uses item_code_top on all three columns. 2,000 refs by code: 567–707 ms | < 1s | met |
+| 9. Cancelled export | 20,000 rows exported; the client reads 64 KB and closes | before: one WARN line (`export aborted … AsyncRequestNotUsableException … Broken pipe`), no stack trace, nothing from Spring or Tomcat. After: one INFO line | no ERROR stack trace, at most one DEBUG or INFO line | **fixed**: a disconnected client is logged at INFO |
+| 10. Test suite connections | the full `:server:test` (377 tests), client connections on its PostgreSQL counted every 0.5s | peak 77 of its 100: 9 contexts × 4, 2 × 20, the counter itself | report | `IntegrationTest` sets `maximum-pool-size` 4 |
+| 11. 2-character search | 50,000 items every one of which matches, beside a project of 50,000 (ShortSearchWalkTest; one connection, median of 21 after 12 warm-up runs) | before: 105 ms (the server's API on a larger project: 164–189 ms). After: 2.8 ms | < 100 ms | **fixed**: the exact code, the code prefix and the rest are three statements, each in code order and cut at what the limit still needs (V12: `item_project_lower_code`, `item_project_code`) |
+
+### 3. The import beside editors
+
+The import UPDATEd 50,000 screens in one transaction of 5.9s (6.0s before the fix). Each load-test process printed
+its own summary; the driver timed its reads before, during and after that transaction.
+
+| | before the fix | after |
+|---|---|---|
+| screen viewers' reloads (250, all at once) | p50 16.9s, p95 27.0s, max 28.7s | p50 836 ms, p95 854 ms, max 857 ms |
+| program edits (the other list): propagation | p50 10.6 ms, p95 13,283 ms, max 25.2s | p50 8.2 ms, p95 28.6 ms, p99 38.9 ms, max 108.5 ms |
+| screen edits: propagation | p50 11.0 ms, p95 17,443 ms, max 29.7s | p50 8.2 ms, p95 36.6 ms, p99 3,876 ms, max 6,038 ms |
+| screen edits: BUSY, lost | 0, 0 (1,500 acked) | 0, 0 (1,500 acked) |
+| GET screens (50,000) during / after the commit, max | 586 ms / 6,908 ms | 464 ms / 554 ms |
+| GET programs (20,000) during / after the commit, max | 208 ms / 18,153 ms | 226 ms / 238 ms |
+| pool after the sign-in | 275 waiting for about 30s | at most 8 active, none waiting |
+
+The editors on the screens wait for the import's transaction: an edit of a row it holds is answered once it commits.
+The worst wait was 6.0s, the length of that transaction; no edit was answered BUSY (that comes after 30s of retries, and a
+client resends it after 3s with the same op id) and none was lost. A reload now reads the 50,000 rows once for everyone who
+asked while no read was running, and once more for those who asked during that read: two reads and gzips (about
+400 ms each) in a row.
+
+Before the commit, the driver's reads peaked at 4.7s (screens) and 2.4s (programs), before the fix as well (3.1s,
+1.8s). They fall in the first 25s, while 500 users sign in at once; that is the only time the pool queued (68
+waiting at the peak, at 20 connections; bcrypt fills every core then).
+
+Method: two load-test processes (`--users 250 --editors 20` on SCREEN; `--first-user 251 --users 250 --editors 30
+--type PROGRAM --field fields.source_path`) and a driver that uploads and previews a 50,000-row workbook (code and a
+new name) through `/api/projects/{p}/imports`, commits it at a set time and GETs both lists every 500 ms. The load
+test loads a list again whenever its socket is told `reload`, as the web client does.
+
+### 6. Comment queries
+
+At this size the planner is right that scanning is cheaper than the indexes it has: the list holds 42% of all items,
+and the open threads of half the database are this project's. What does not hold is the scoping: both plans read every
+project's rows, so they grow with the database, not the project (52.7 ms and 109 ms with ten projects).
+
+Neither can be fixed with an index alone:
+
+- `comment_thread` has no project-and-type key, and the item side is cheapest as a hash of the whole table. Trying an
+  index on `comment_thread (project_id, item_id) where resolved_at is null` changed nothing: the planner still scans
+  item.
+- A comment knows its project only through its thread, so a search ordered by comment id walks every project's
+  comments. Even with `project_id` copied onto `comment` and indexed (`(project_id, id)`), the planner kept the
+  `comment_pkey` walk for an all-matching 2-character query (60 ms with ten projects), because it assumes a project's
+  comments are spread evenly through the ids.
+
+Both need a schema decision: `item_type` on `comment_thread` (an item never changes type), `project_id` on `comment`,
+and probably a query shaped like the short item search (a project-scoped walk cut at the limit).
+
+### 10. Test suite connections
+
+The full suite (377 tests in 57 classes, 8 minutes) peaked at 77 client connections on the suite's PostgreSQL, whose
+`max_connections` is 100. It starts 11 Spring contexts and keeps every one open to the end (the test context cache),
+and each pool opens all its connections:
+
+- 9 contexts extend `IntegrationTest` and hold 4 each: 36.
+- `SpaFallbackTest` and `StartupChecksTest` import `TestcontainersConfig` without `IntegrationTest` and keep the
+  application's 20 each: 40.
+- The counter's own `psql`: 1.
+
+A new `IntegrationTest` context adds 4; a new standalone `@SpringBootTest` adds 20. The pool is set in
+`IntegrationTest`, not in `TestcontainersConfig`, because `bootTestRun` (the e2e and load-test server) starts with
+`TestcontainersConfig` too and must keep the production pool.
