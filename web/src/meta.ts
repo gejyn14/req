@@ -10,6 +10,8 @@ export interface ItemTypeMeta {
   parent: string | null
   kind: ItemKind
   defaultStatuses: string[]
+  /** The status moves only through the item's 진행 actions (현업 and BA 요구사항); its cell is read-only. */
+  workflow: boolean
 }
 
 export interface LinkTypeMeta {

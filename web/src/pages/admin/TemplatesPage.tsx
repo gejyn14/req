@@ -239,6 +239,8 @@ export function TemplatesPage() {
       <h3>상태</h3>
       {isChild ? (
         <p className="meta">하위 항목은 상태를 갖지 않습니다.</p>
+      ) : typeMeta?.workflow ? (
+        <p className="meta">상태는 진행 절차가 정합니다: {tpl?.statuses.join(' · ')}</p>
       ) : (
         <div>
           <label className="field">

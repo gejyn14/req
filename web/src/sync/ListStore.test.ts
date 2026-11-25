@@ -934,6 +934,29 @@ describe('ListStore', () => {
     expect(heard).toEqual([1, 2, 2, 1])
   })
 
+  it('a flow message tells the watchers of its list which item\'s round changed, and leaves the snapshot alone', async () => {
+    const socket = new FakeSocket()
+    const store = new ListStore({ project: P, type: 'BA_REQ', socket, api: new FakeApi([item({ id: 1, type: 'BA_REQ' })]) })
+    await store.load()
+    await new Promise((r) => setTimeout(r, 120))
+    const heard: number[] = []
+    const off = store.watchFlow((id) => heard.push(id))
+    const notified = vi.fn()
+    store.subscribe(notified)
+    const s0 = store.getSnapshot()
+
+    socket.emit({ t: 'flow', project: P, type: 'BA_REQ', item: 1 })
+    socket.emit({ t: 'flow', project: P, type: 'BIZ_REQ', item: 1 }) // not this list's
+    socket.emit({ t: 'flow', project: 2, type: 'BA_REQ', item: 1 })
+    await new Promise((r) => setTimeout(r, 120))
+    expect(heard).toEqual([1])
+    expect(store.getSnapshot()).toBe(s0)
+    expect(notified).not.toHaveBeenCalled()
+    off()
+    socket.emit({ t: 'flow', project: P, type: 'BA_REQ', item: 1 })
+    expect(heard).toEqual([1])
+  })
+
   it('an attachments message arriving while the list loads is applied over the payload', async () => {
     const socket = new FakeSocket()
     const api = new FakeApi([item({ id: 1 })])

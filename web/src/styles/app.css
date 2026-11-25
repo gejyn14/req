@@ -471,6 +471,56 @@ main > .meta {
   border-radius: 4px;
   padding: 0 6px;
 }
+/* 진행: a requirement's status, its actions and its latest confirmation round, under the detail header. */
+.flowstrip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.flowrow,
+.flowround {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.flowstrip .tstatus {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-weak);
+}
+.flowrecips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.recip {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+}
+.recip b {
+  font-weight: 600;
+}
+.recip.confirmed {
+  color: var(--ok);
+  background: var(--ok-weak);
+}
+.recip.revision {
+  color: var(--warn);
+  background: var(--warn-weak);
+}
+.recip.gone {
+  color: var(--muted);
+  text-decoration: line-through;
+}
 /* 댓글: the list's panel beside the grid, threads in the drawer's tab, the composer with its @-picker. */
 .cpanel {
   flex: none;

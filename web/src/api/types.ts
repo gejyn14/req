@@ -170,7 +170,10 @@ export interface Trace {
   reqLinked: number[]
 }
 
-/** One history row (req.item.HistoryEntry); `field` is set on UPDATE rows. */
+/**
+ * One history row (req.item.HistoryEntry); `field` is set on UPDATE rows and on EVENT rows (`round`, `answer`, `impact`:
+ * what the workflow did besides a status, which 되돌리기 never applies to).
+ */
 export interface HistoryEntry {
   id: number
   itemId: number
@@ -178,10 +181,47 @@ export interface HistoryEntry {
   changedBy: number
   changedByName: string
   changedAt: string
-  op: 'CREATE' | 'UPDATE' | 'DELETE' | 'RESTORE' | 'MOVE'
+  op: 'CREATE' | 'UPDATE' | 'DELETE' | 'RESTORE' | 'MOVE' | 'EVENT'
   field: string | null
   oldValue: unknown
   newValue: unknown
+  /** What moved a workflow status or wrote an EVENT row: the action (`CONFIRM`) or `AUTO:<rule>`; null otherwise. */
+  cause?: string | null
+}
+
+export type FlowAction =
+  | 'SUBMIT' | 'WITHDRAW' | 'START_ANALYSIS' | 'REJECT' | 'RESUBMIT'
+  | 'REQUEST_CONFIRM' | 'CANCEL_REQUEST' | 'CONFIRM' | 'ASK_REVISION'
+
+/** What one item asks of the user now (req.flow.FlowView): the client shows it as it comes and holds no copy of the rules. */
+export interface FlowView {
+  itemId: number
+  status: string | null
+  /** The user's actions now, in order; `refusal`: why one cannot be taken (null: it can). */
+  actions: { action: FlowAction; label: string; needsText: boolean; refusal: string | null }[]
+  /** A BA 요구사항's latest confirmation round; null for a 현업 요구사항 or before the first 확인요청. */
+  round: FlowRound | null
+}
+
+export interface FlowRound {
+  id: number
+  seq: number
+  requestedBy: { id: number; name: string }
+  requestedAt: string
+  reasonLabel: string
+  open: boolean
+  outcomeLabel: string | null
+  recipients: FlowRecipient[]
+}
+
+export interface FlowRecipient {
+  user: { id: number; name: string }
+  /** null while waiting. */
+  answer: 'CONFIRMED' | 'REVISION' | null
+  answerLabel: string
+  answeredAt: string | null
+  /** false once the user was deactivated: the round no longer waits for them. */
+  active: boolean
 }
 
 /** What a batch did (req.item.BatchResult). */

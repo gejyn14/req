@@ -191,6 +191,7 @@ export class ListStore {
   private readonly settleListeners = new Set<(op: string, rejectedCells: number) => void>()
   private readonly commentWatchers = new Set<(itemId: number) => void>()
   private readonly attachmentWatchers = new Set<(itemId: number) => void>()
+  private readonly flowWatchers = new Set<(itemId: number) => void>()
   private templateVersion = 0
   private loaded = false
   private error: string | null = null
@@ -234,6 +235,7 @@ export class ListStore {
       s.on('template', (m) => this.onList(m)),
       s.on('comments', (m) => this.onList(m)),
       s.on('attachments', (m) => this.onList(m)),
+      s.on('flow', (m) => this.onList(m)),
       s.on('ack', (m) => this.onOp(m)),
       s.on('error', (m) => this.onOp(m)),
       s.onState((st) => this.onSocketState(st)),
@@ -400,6 +402,12 @@ export class ListStore {
     return () => void this.attachmentWatchers.delete(cb)
   }
 
+  /** Called on every `flow` message of the list (of the item, in single-item mode): that item's round changed. */
+  watchFlow = (cb: (itemId: number) => void): (() => void) => {
+    this.flowWatchers.add(cb)
+    return () => void this.flowWatchers.delete(cb)
+  }
+
   /** The temp ids given to a pending batch's creates, in order. */
   tempIdsOf(op: string): number[] {
     return this.batches.get(op)?.creates.map((c) => c.tempId) ?? []
@@ -449,6 +457,7 @@ export class ListStore {
     this.settleListeners.clear()
     this.commentWatchers.clear()
     this.attachmentWatchers.clear()
+    this.flowWatchers.clear()
     this.firstLoad?.()
   }
 
@@ -688,6 +697,7 @@ export class ListStore {
         return m.project === this.project && m.type === this.type
       case 'comments':
       case 'attachments':
+      case 'flow':
         return m.project === this.project && m.type === this.type && (this.itemId === null || m.item === this.itemId)
       default:
         return m.t === 'links'
@@ -755,6 +765,9 @@ export class ListStore {
         this.attachmentWatchers.forEach((cb) => cb(m.item))
         return changed
       }
+      case 'flow':
+        this.flowWatchers.forEach((cb) => cb(m.item))
+        return false
       case 'ack':
         if (this.foreign.has(m.op)) this.foreignAnswered(m.op, m.createdIds ?? [])
         else this.ackBatch(m)

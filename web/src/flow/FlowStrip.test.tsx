@@ -1,0 +1,109 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api, ApiError } from '../api/http'
+import type { FlowView } from '../api/types'
+import { gridItem } from '../grid/testing'
+import { FlowStrip } from './FlowStrip'
+
+const requested: FlowView = {
+  itemId: 1,
+  status: '확인요청',
+  actions: [
+    { action: 'CONFIRM', label: '확인', needsText: false, refusal: null },
+    { action: 'ASK_REVISION', label: '보완요청', needsText: true, refusal: null },
+  ],
+  round: {
+    id: 4, seq: 2, requestedBy: { id: 3, name: '박BA' }, requestedAt: '2026-11-25T00:00:00Z', reasonLabel: '내용 변경', open: true,
+    outcomeLabel: null,
+    recipients: [
+      { user: { id: 7, name: '김현업' }, answer: 'CONFIRMED', answerLabel: '확인', answeredAt: '2026-11-25T00:01:00Z', active: true },
+      { user: { id: 8, name: '이현업' }, answer: null, answerLabel: '대기', answeredAt: null, active: true },
+      { user: { id: 9, name: '최현업' }, answer: null, answerLabel: '대기', answeredAt: null, active: false },
+    ],
+  },
+}
+
+const confirmed: FlowView = { ...requested, status: '확인완료', actions: [], round: { ...requested.round!, open: false, outcomeLabel: '확인완료' } }
+
+const item = gridItem(1, { type: 'BA_REQ', status: '확인요청' })
+
+describe('FlowStrip', () => {
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('shows the status, the actions and the round with each recipient\'s answer', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(requested)
+    render(<FlowStrip item={item} again="" />)
+    const strip = await screen.findByRole('region', { name: '진행' })
+    expect(await within(strip).findByRole('button', { name: '확인' })).toBeTruthy()
+    expect(within(strip).getByLabelText('상태').textContent).toBe('확인요청')
+    const round = within(strip).getByLabelText('확인 회차')
+    expect(round.textContent).toContain('2차 내용 변경 · 박BA · 진행 중')
+    expect(within(round).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['김현업 확인', '이현업 대기', '최현업 대기 (비활성)'])
+    expect(api.get).toHaveBeenCalledWith('/api/items/1/flow')
+  })
+
+  it('a refused action is disabled with the reason as its title', async () => {
+    const why = '확인할 현업 요구사항 작성자가 없습니다.'
+    vi.spyOn(api, 'get').mockResolvedValue({ itemId: 1, status: '작성중', actions: [{ action: 'REQUEST_CONFIRM', label: '확인요청', needsText: false, refusal: why }], round: null })
+    render(<FlowStrip item={gridItem(1, { type: 'BA_REQ', status: '작성중' })} again="" />)
+    const b = await screen.findByRole('button', { name: '확인요청' }) as HTMLButtonElement
+    expect(b.disabled).toBe(true)
+    expect(b.title).toBe(why)
+  })
+
+  it('an action sends the status it was offered on and shows the view that comes back', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(requested)
+    const post = vi.spyOn(api, 'post').mockResolvedValue(confirmed)
+    render(<FlowStrip item={item} again="" />)
+    fireEvent.click(await screen.findByRole('button', { name: '확인' }))
+    expect(await screen.findByText(/확인완료$/, { selector: '.meta' })).toBeTruthy()
+    expect(post).toHaveBeenCalledWith('/api/items/1/flow', { action: 'CONFIRM', text: null, seenStatus: '확인요청' })
+    expect(screen.queryByRole('button', { name: '확인' })).toBeNull()
+  })
+
+  it('a status that moved in between shows why and the actions now (409 STALE)', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(requested)
+    vi.spyOn(api, 'post').mockRejectedValue(new ApiError(409, 'STALE', '그 사이에 상태가 바뀌었습니다(확인완료).', { view: confirmed }))
+    render(<FlowStrip item={item} again="" />)
+    fireEvent.click(await screen.findByRole('button', { name: '확인' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('그 사이에 상태가 바뀌었습니다(확인완료).')
+    expect(screen.getByLabelText('상태').textContent).toBe('확인완료')
+    expect(screen.queryByRole('button', { name: '확인' })).toBeNull()
+  })
+
+  it('보완요청 asks for the text first and sends it with the action', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(requested)
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ ...requested, status: '보완요청', actions: [] })
+    render(<FlowStrip item={item} again="" />)
+    fireEvent.click(await screen.findByRole('button', { name: '보완요청' }))
+    const dialog = screen.getByRole('dialog', { name: '보완요청' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '보완요청' }))
+    expect(within(dialog).getByRole('alert').textContent).toContain('보완할 내용')
+    expect(post).not.toHaveBeenCalled()
+
+    fireEvent.change(within(dialog).getByLabelText('보완할 내용'), { target: { value: '  금액 단위를 적어 주세요 ' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '보완요청' }))
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(post).toHaveBeenCalledWith('/api/items/1/flow', { action: 'ASK_REVISION', text: '금액 단위를 적어 주세요', seenStatus: '확인요청' })
+  })
+
+  it('loads again on a flow message for the item, not for another', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(requested)
+    let heard: ((id: number) => void) | null = null
+    const watch = (cb: (id: number) => void) => {
+      heard = cb
+      return () => void (heard = null)
+    }
+    render(<FlowStrip item={item} watch={watch} again="" />)
+    await screen.findByRole('button', { name: '확인' })
+    expect(get).toHaveBeenCalledTimes(1)
+    get.mockResolvedValue(confirmed)
+    act(() => heard!(2))
+    act(() => heard!(1))
+    expect(await screen.findByText(/확인완료$/, { selector: '.meta' })).toBeTruthy()
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+})

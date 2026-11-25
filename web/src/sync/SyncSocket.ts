@@ -55,6 +55,8 @@ export type ServerMsg =
   | { t: 'template'; project: number; type: string; version: number }
   /** One item's open comment threads by field address (`_row`: the row's), replacing what the client had. */
   | { t: 'comments'; project: number; type: string; item: number; counts: Record<string, number> }
+  /** One item's confirmation round or answers changed (its status comes as an `items` message): its FlowView is stale. */
+  | { t: 'flow'; project: number; type: string; item: number }
   /** One item's attachments not removed, replacing what the client had. */
   | { t: 'attachments'; project: number; type: string; item: number; count: number }
   | { t: 'pong' }

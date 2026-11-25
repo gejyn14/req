@@ -4,16 +4,16 @@ import type { Meta } from '../meta'
 /** /api/meta as the server builds it (req.meta.LinkType, req.meta.ItemType), for panel tests. */
 export const TEST_META: Meta = {
   itemTypes: [
-    { code: 'GOAL', label: '원장 목표', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['진행중', '완료'] },
-    { code: 'BIZ_REQ', label: '현업 요구사항', autoPrefix: 'REQ-H-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'] },
-    { code: 'BA_REQ', label: 'BA 요구사항', autoPrefix: 'REQ-B-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'] },
-    { code: 'ENTITY', label: '엔터티', autoPrefix: 'ENT-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'] },
-    { code: 'SCREEN', label: '화면', autoPrefix: 'TMP-SCR-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중', '검토중'] },
-    { code: 'SCREEN_IO', label: '화면 IO 항목', autoPrefix: 'SIO-', parent: 'SCREEN', kind: 'CHILD', defaultStatuses: [] },
-    { code: 'PROGRAM', label: '프로그램', autoPrefix: 'TMP-PGM-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'] },
-    { code: 'INTERFACE', label: '인터페이스', autoPrefix: 'IF-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'] },
-    { code: 'TABLE', label: '테이블', autoPrefix: 'TMP-TBL-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'] },
-    { code: 'UNIT_TEST', label: '단위테스트 케이스', autoPrefix: 'UT-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'] },
+    { code: 'GOAL', label: '원장 목표', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['진행중', '완료'], workflow: false },
+    { code: 'BIZ_REQ', label: '현업 요구사항', autoPrefix: 'REQ-H-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'], workflow: true },
+    { code: 'BA_REQ', label: 'BA 요구사항', autoPrefix: 'REQ-B-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'], workflow: true },
+    { code: 'ENTITY', label: '엔터티', autoPrefix: 'ENT-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'], workflow: false },
+    { code: 'SCREEN', label: '화면', autoPrefix: 'TMP-SCR-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중', '검토중'], workflow: false },
+    { code: 'SCREEN_IO', label: '화면 IO 항목', autoPrefix: 'SIO-', parent: 'SCREEN', kind: 'CHILD', defaultStatuses: [], workflow: false },
+    { code: 'PROGRAM', label: '프로그램', autoPrefix: 'TMP-PGM-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'], workflow: false },
+    { code: 'INTERFACE', label: '인터페이스', autoPrefix: 'IF-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'], workflow: false },
+    { code: 'TABLE', label: '테이블', autoPrefix: 'TMP-TBL-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'], workflow: false },
+    { code: 'UNIT_TEST', label: '단위테스트 케이스', autoPrefix: 'UT-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'], workflow: false },
   ],
   linkTypes: [
     { code: 'GOAL_REQ', pairs: [['GOAL', 'BIZ_REQ']], forwardLabel: '현업 요구사항', reverseLabel: '원장 목표', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },

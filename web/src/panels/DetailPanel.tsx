@@ -2,6 +2,7 @@ import { useRef, useSyncExternalStore } from 'react'
 import type { ItemRef } from '../api/types'
 import { filesOf } from '../attachments/files'
 import { useAuth } from '../auth/AuthContext'
+import { FlowStrip } from '../flow/FlowStrip'
 import { openOnRow } from '../grid/commentMarks'
 import { originLabel } from '../grid/columns'
 import { keymap, matches } from '../keymap'
@@ -48,7 +49,8 @@ export interface DetailPanelProps {
 }
 
 /**
- * One item in detail: a header (code, name, type, 구분, status) and the tabs 정보, 하위 항목 (types with children),
+ * One item in detail: a header (code, name, type, 구분, status; 진행 under it for a type with a workflow, with the status
+ * and its actions) and the tabs 정보, 하위 항목 (types with children),
  * 연결, 댓글 and 이력. Each tab loads what it shows; every item edit goes through `store.applyBatch`, as in the grid.
  */
 export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, onOpen, onClose }: DetailPanelProps) {
@@ -65,6 +67,8 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
   const files = snap.attachmentCounts.get(itemId) ?? 0
   const current = tabs.includes(tab) ? tab : 'info'
   const reqLinks = snap.links.filter((l) => l.type === 'REQ_ITEM' && l.to.id === itemId).length
+  // The REFINES links of the item decide who a 확인요청 asks, so 진행 loads again when they change.
+  const refines = snap.links.filter((l) => l.type === 'REFINES' && (l.from.id === itemId || l.to.id === itemId)).map((l) => l.id).sort().join(',')
 
   // 첨부: a paste anywhere in the panel attaches (a click leaves the focus on the tab button, or on the panel itself
   // where buttons take none), except one into a text field. The tab handles pastes inside it itself.
@@ -124,7 +128,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
           <div className="dmeta">
             <span className="meta">{typeMeta?.label ?? ''}</span>
             {item && typeMeta && <OriginPill label={originLabel(typeMeta.kind, item.origin, reqLinks)} />}
-            {item?.status && <span className="tstatus">{item.status}</span>}
+            {item?.status && !typeMeta?.workflow && <span className="tstatus">{item.status}</span>}
           </div>
         </div>
         {mode === 'drawer' && (
@@ -132,6 +136,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
         )}
         {onClose && <button type="button" className="btn sm" onClick={onClose}>닫기</button>}
       </header>
+      {item && typeMeta?.workflow && <FlowStrip key={item.id} item={item} watch={store.watchFlow} again={refines} />}
       <div className="dtabs" role="tablist" aria-label="상세 탭">
         {tabs.map((t) => (
           <button key={t} type="button" role="tab" id={`dtab-${t}`} aria-selected={t === current} aria-controls="dtab-panel"

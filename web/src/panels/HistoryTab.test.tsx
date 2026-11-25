@@ -98,4 +98,26 @@ describe('HistoryTab', () => {
     render(<HistoryTab item={req} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={testUser(20, 'VIEWER')} />)
     expect(await fields()).toEqual([])
   })
+
+  it('the workflow\'s rows read as notes: what moved a status, a round, an answer, answers cleared; none has 되돌리기', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue([
+      entry(1, { op: 'EVENT', field: 'round', newValue: { round: 1, reason: 'REQUEST', recipients: [5, 6] }, cause: 'REQUEST_CONFIRM' }),
+      entry(2, { field: 'status', oldValue: '작성중', newValue: '확인요청', cause: 'REQUEST_CONFIRM' }),
+      entry(3, { op: 'EVENT', field: 'answer', newValue: { round: 1, user: 5, answer: 'CONFIRMED' }, cause: 'CONFIRM' }),
+      entry(4, { op: 'EVENT', field: 'answer', oldValue: { round: 1, users: [5] }, newValue: null, cause: 'AUTO:CONTENT_CHANGED' }),
+      entry(5, { field: 'status', oldValue: '확인요청', newValue: '확인완료', cause: 'AUTO:ALL_CONFIRMED' }),
+    ])
+    const columns = GRID_COLS.map((c) => (c.key === 'status' ? { ...c, readOnly: true, choices: ['작성중', '확인요청', '확인완료'] } : c))
+    render(<HistoryTab item={gridItem(1, { type: 'BA_REQ' })} columns={columns} ctx={gridContext()} meta={TEST_META} me={ADMIN} />)
+    const table = await screen.findByRole('table', { name: '변경 이력' })
+    const text = (r: HTMLElement) => within(r).getAllByRole('cell').slice(2, 6).map((c) => c.textContent)
+    expect(within(table).getAllByRole('row').slice(1).map(text)).toEqual([
+      ['자동 · 모두 확인', '상태', '확인요청', '확인완료'],
+      ['답변 초기화', '1차 확인', '', '내용이 바뀌어 다시 확인합니다: 김민준'],
+      ['답변', '1차 확인', '', '김민준 확인'],
+      ['확인요청', '상태', '작성중', '확인요청'],
+      ['확인요청', '1차 확인', '', '확인요청 · 확인할 사람: 김민준, 이서연'],
+    ])
+    expect(within(table).queryByRole('button', { name: '되돌리기' })).toBeNull()
+  })
 })

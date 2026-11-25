@@ -9,11 +9,11 @@ const CHILDREN = ['ENTITY_ATTR', 'SCREEN_IO', 'PROGRAM_IO', 'TABLE_COLUMN']
 /** The parts of GET /api/meta these tests touch, as req.meta.MetaController writes them. */
 const meta: Meta = {
   itemTypes: [
-    { code: 'GOAL', label: '원장 목표', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['진행중', '완료'] },
-    { code: 'BA_REQ', label: 'BA 요구사항', autoPrefix: 'REQ-B-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'] },
-    { code: 'SCREEN', label: '화면', autoPrefix: 'TMP-SCR-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중', '검토중', '작성완료'] },
-    { code: 'SCREEN_IO', label: '화면 IO 항목', autoPrefix: 'SIO-', parent: 'SCREEN', kind: 'CHILD', defaultStatuses: [] },
-    { code: 'ENTITY', label: '엔터티', autoPrefix: 'ENT-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'] },
+    { code: 'GOAL', label: '원장 목표', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['진행중', '완료'], workflow: false },
+    { code: 'BA_REQ', label: 'BA 요구사항', autoPrefix: 'REQ-B-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'], workflow: true },
+    { code: 'SCREEN', label: '화면', autoPrefix: 'TMP-SCR-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중', '검토중', '작성완료'], workflow: false },
+    { code: 'SCREEN_IO', label: '화면 IO 항목', autoPrefix: 'SIO-', parent: 'SCREEN', kind: 'CHILD', defaultStatuses: [], workflow: false },
+    { code: 'ENTITY', label: '엔터티', autoPrefix: 'ENT-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'], workflow: false },
   ],
   linkTypes: [
     { code: 'GOAL_REQ', pairs: [['GOAL', 'BIZ_REQ']], forwardLabel: '현업 요구사항', reverseLabel: '원장 목표', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
@@ -74,6 +74,12 @@ describe('buildColumns', () => {
     expect(cols.find((c) => c.key === 'fields.content')?.bizId).toBeNull()
     expect(keys(buildColumns(meta, screenTemplate, 'SCREEN', 7))).toContain('fields.mg_only')
     expect(keys(buildColumns(meta, screenTemplate, 'SCREEN', 8))).not.toContain('fields.mg_only')
+  })
+
+  it('a type with a workflow shows its status read-only; the others keep it editable (P1)', () => {
+    const ba = buildColumns(meta, { type: 'BA_REQ', version: 1, statuses: ['작성중', '확인요청'], fields: [] }, 'BA_REQ', null)
+    expect(ba.find((c) => c.key === 'status')).toMatchObject({ readOnly: true, choices: ['작성중', '확인요청'] })
+    expect(buildColumns(meta, screenTemplate, 'SCREEN', null).find((c) => c.key === 'status')?.readOnly).toBe(false)
   })
 
   it('status column absent for SCREEN_IO', () => {

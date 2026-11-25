@@ -6,10 +6,11 @@ import { ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { Meta } from '../meta'
 import { isRichValue } from '../richtext/value'
 import { canEditCell } from '../permissions'
+import { causeLabel, eventNote } from '../flow/notes'
 import { withField } from '../sync/ListStore'
 import { fromSeoulLocal, seoulText, toSeoulLocal } from '../time'
 
-const OPS: Record<HistoryEntry['op'], string> = { CREATE: '생성', UPDATE: '수정', DELETE: '삭제', RESTORE: '복원', MOVE: '이동' }
+const OPS: Record<HistoryEntry['op'], string> = { CREATE: '생성', UPDATE: '수정', DELETE: '삭제', RESTORE: '복원', MOVE: '이동', EVENT: '진행' }
 const CORE = new Set(['code', 'name', 'biz', 'system', 'origin', 'owner', 'status'])
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
 
@@ -143,21 +144,24 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
             <tr><th>일시</th><th>사용자</th><th>작업</th><th>항목</th><th>이전 값</th><th>새 값</th><th><span className="sr">되돌리기</span></th></tr>
           </thead>
           <tbody>
-            {rows.map((h) => (
-              <tr key={h.id}>
-                <td className="nowrap">{seoulText(h.changedAt)}</td>
-                <td>{h.changedByName}</td>
-                <td>{fileOps.get(h.id) ?? opLabel(h)}</td>
-                <td>{fieldLabel(h)}</td>
-                <td className="hval">{valueText(h, h.oldValue)}</td>
-                <td className="hval">{valueText(h, h.newValue)}</td>
-                <td>
-                  {restorable(h) && me !== null && canEditCell(me, item, h.field) && (
-                    <button type="button" className="btn ghost sm" onClick={() => void restore(h)}>되돌리기</button>
-                  )}
-                </td>
-              </tr>
-            ))}
+            {rows.map((h) => {
+              const note = eventNote(h, ctx.users)
+              return (
+                <tr key={h.id}>
+                  <td className="nowrap">{seoulText(h.changedAt)}</td>
+                  <td>{h.changedByName}</td>
+                  <td>{note?.op ?? causeLabel(h.cause) ?? fileOps.get(h.id) ?? opLabel(h)}</td>
+                  <td>{note?.field ?? fieldLabel(h)}</td>
+                  <td className="hval">{note ? '' : valueText(h, h.oldValue)}</td>
+                  <td className="hval">{note ? note.text : valueText(h, h.newValue)}</td>
+                  <td>
+                    {restorable(h) && !colOf(h.field)?.readOnly && me !== null && canEditCell(me, item, h.field) && (
+                      <button type="button" className="btn ghost sm" onClick={() => void restore(h)}>되돌리기</button>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       )}

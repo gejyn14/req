@@ -55,7 +55,8 @@ function choicesOf(options: Record<string, unknown>): string[] | undefined {
 }
 
 /**
- * The columns of a list, in order: row number; code and name; a child's parent code; 업무, 현행 시스템, 구분, 담당자, 상태; the template fields
+ * The columns of a list, in order: row number; code and name; a child's parent code; 업무, 현행 시스템, 구분, 담당자, 상태 (read-only
+ * for a type with a workflow: its 진행 actions move it); the template fields
  * visible under the selected 업무 (null = 전체: project-wide fields only); one read-only column per link direction the
  * type takes part in; the 첨부 and 댓글 counts.
  */
@@ -79,7 +80,9 @@ export function buildColumns(meta: Meta, template: ResolvedTemplate, type: strin
   )
   if (kind !== 'REQUIREMENT') cols.push(core('originLabel', '구분', 64, { readOnly: true }))
   cols.push(core('owner', '담당자', 90, { fieldType: 'USER' }))
-  if (template.statuses.length > 0) cols.push(core('status', '상태', 90, { fieldType: 'SELECT', choices: [...template.statuses] }))
+  if (template.statuses.length > 0) {
+    cols.push(core('status', '상태', 90, { fieldType: 'SELECT', choices: [...template.statuses], readOnly: t?.workflow === true }))
+  }
 
   for (const f of template.fields) {
     if (f.bizId !== null && f.bizId !== bizSelected) continue
