@@ -19,25 +19,27 @@ class Recipients {
     }
 
     /**
-     * P5's "linked to an item", by item id: its owner and creator, and the owners and creators of the live items at the
-     * other end of its REFINES links. Only requirements have REFINES links, so a deliverable gets its owner and creator.
+     * P5's "linked to an item", by item id: its owner and author, and the owners and authors of the live items at the
+     * other end of its REFINES links. Only requirements have REFINES links, so a deliverable gets its owner and author.
+     * The author is the creator of an item typed in req. An imported item has none, or whoever loaded the 현행 lists
+     * would hear of every edit to thousands of items.
      */
     Map<Long, Set<Long>> linked(Collection<Long> itemIds) {
         Map<Long, Set<Long>> out = new HashMap<>();
         if (itemIds.isEmpty()) return out;
         jdbc.sql("""
-                select i.id, i.owner_id as user_id from item i where i.id = any(?) and i.owner_id is not null
-                union
-                select i.id, i.created_by from item i where i.id = any(?)
+                select i.id, x.user_id from item i cross join lateral (values (i.owner_id), (%s)) x(user_id)
+                where i.id = any(?) and x.user_id is not null
                 union
                 select l.from_id, x.user_id from link l join item o on o.id = l.to_id
-                  cross join lateral (values (o.owner_id), (o.created_by)) x(user_id)
+                  cross join lateral (values (o.owner_id), (%s)) x(user_id)
                 where l.link_type = 'REFINES' and l.from_id = any(?) and o.deleted_at is null and x.user_id is not null
                 union
                 select l.to_id, x.user_id from link l join item o on o.id = l.from_id
-                  cross join lateral (values (o.owner_id), (o.created_by)) x(user_id)
-                where l.link_type = 'REFINES' and l.to_id = any(?) and o.deleted_at is null and x.user_id is not null""")
-                .param(ids(itemIds)).param(ids(itemIds)).param(ids(itemIds)).param(ids(itemIds))
+                  cross join lateral (values (o.owner_id), (%s)) x(user_id)
+                where l.link_type = 'REFINES' and l.to_id = any(?) and o.deleted_at is null and x.user_id is not null"""
+                .formatted(author("i"), author("o"), author("o")))
+                .param(ids(itemIds)).param(ids(itemIds)).param(ids(itemIds))
                 .query(rs -> {
                     out.computeIfAbsent(rs.getLong(1), k -> new TreeSet<>()).add(rs.getLong(2));
                 });
@@ -57,6 +59,13 @@ class Recipients {
                     out.computeIfAbsent(rs.getLong(1), k -> new TreeSet<>()).add(rs.getLong(2));
                 });
         return out;
+    }
+
+    /** The item's creator, or null when its CREATE row came from an import batch (V18's import_batch). */
+    private static String author(String alias) {
+        return """
+                case when exists (select 1 from item_history h join import_batch b on b.batch_id = h.batch_id
+                  where h.item_id = %1$s.id and h.op = 'CREATE') then null else %1$s.created_by end""".formatted(alias);
     }
 
     private static Long[] ids(Collection<Long> ids) {
