@@ -125,7 +125,7 @@ describe('HomeView', () => {
     expect(within(confirm).getByRole('link', { name: '더 보기' }).getAttribute('href')).toBe('/?inbox=confirm')
 
     const mine = region('내 요구사항 진행')
-    expect(within(mine).getByRole('link', { name: '작성중 2' }).getAttribute('href')).toBe('/lists/BIZ_REQ?status=%EC%9E%91%EC%84%B1%EC%A4%91')
+    expect(within(mine).getByRole('link', { name: '작성중 2' }).getAttribute('href')).toBe('/lists/BIZ_REQ?mine=1&status=%EC%9E%91%EC%84%B1%EC%A4%91')
     expect(within(mine).getByRole('link', { name: '반려 1' })).toBeTruthy()
 
     const recent = within(region('최근 본 항목')).getAllByRole('listitem')
@@ -142,8 +142,10 @@ describe('HomeView', () => {
     expect(region('보완요청 받음').textContent).toContain('금액 단위를 원으로')
     expect(region('내 확인요청').textContent).toContain('확인 대기: 최현업')
     const undocumented = region('문서화 미완료')
-    expect(within(undocumented).getByRole('link', { name: '화면 2' }).getAttribute('href')).toBe('/lists/SCREEN?owner=me')
-    expect(within(undocumented).getByRole('link', { name: '프로그램 1' }).getAttribute('href')).toBe('/lists/PROGRAM?owner=me')
+    expect(within(undocumented).getByRole('link', { name: '화면 2' }).getAttribute('href')).toBe('/lists/SCREEN?mine=1')
+    expect(within(undocumented).getByRole('link', { name: '프로그램 1' }).getAttribute('href')).toBe('/lists/PROGRAM?mine=1')
+    expect(within(region('보완요청 받음')).getByRole('link', { name: '더 보기' }).getAttribute('href')).toBe('/lists/BA_REQ?mine=1&status=%EB%B3%B4%EC%99%84%EC%9A%94%EC%B2%AD')
+    expect(within(region('분석 대기')).getByRole('link', { name: '더 보기' }).getAttribute('href')).toBe('/lists/BIZ_REQ?status=%EC%A0%9C%EC%B6%9C')
     expect(region('최근 본 항목').textContent).toBe('최근 본 항목 없음')
   })
 
@@ -161,7 +163,7 @@ describe('HomeView', () => {
     expect(await screen.findByText('영향확인 대기 없음')).toBeTruthy()
 
     const mine = region('내 담당 항목')
-    expect(within(mine).getByRole('link', { name: '프로그램 3' }).getAttribute('href')).toBe('/lists/PROGRAM?owner=me')
+    expect(within(mine).getByRole('link', { name: '프로그램 3' }).getAttribute('href')).toBe('/lists/PROGRAM?mine=1')
     expect(within(within(mine).getAllByRole('listitem').find((li) => li.textContent?.includes('PGM-30'))!).getByText('새로 지정')).toBeTruthy()
   })
 

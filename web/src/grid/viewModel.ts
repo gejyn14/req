@@ -56,6 +56,8 @@ export interface RowsContext {
   cells: CellContext
   /** The top-bar 업무 (null = 전체): an implicit `biz in [id]` filter. */
   bizId: number | null
+  /** 내 것만 of this user: an implicit filter on the rows they own or created. */
+  mine?: number | null
   /**
    * Rows this client created while the view stayed as it is, each with the row it was created after (null: first).
    * They pass every filter, and a sorted or grouped view shows them right after that row instead of where the sort
@@ -465,6 +467,8 @@ function plan(items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsCon
     const p = col && predicate(f, col, ctx.cells)
     if (p) tests.push(p)
   }
+  const mine = ctx.mine
+  if (mine != null) tests.push((it) => it.ownerId === mine || it.createdBy === mine)
   const pinned = ctx.pinned?.size ? ctx.pinned : null
   const reorders = view.sort.length > 0 || !!view.groupBy
   const idx: number[] = []
@@ -593,7 +597,7 @@ function measure(start: number): void {
 }
 
 /**
- * The rows of the view: the top-bar 업무 and the view's filters (all must hold), then its sort keys (Korean collation
+ * The rows of the view: the top-bar 업무, 내 것만 and the view's filters (all must hold), then its sort keys (Korean collation
  * with numbers in text compared as numbers, numbers and dates by value, empty last either way, ties in list order),
  * then its group headers. Keys naming no column in `cols` are ignored. Pinned rows (see RowsContext) pass the filters
  * and, sorted or grouped, follow the row they were created after.
@@ -643,25 +647,26 @@ function sameCells(a: CellContext, b: CellContext, view: ViewState, ctx: RowsCon
 export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsContext) => Row[] {
   let last: {
     items: ItemDto[]; sort: SortKey[]; filters: Filter[]; groupBy: string | null; cols: ColumnDef[]; cells: CellContext
-    bizId: number | null; pinned: RowsContext['pinned']; plan: Plan; rows: Row[]
+    bizId: number | null; mine: number | null; pinned: RowsContext['pinned']; plan: Plan; rows: Row[]
   } | null = null
   return (items, view, cols, ctx) => {
     const t0 = performance.now()
     const l = last
     const same = l !== null && l.sort === view.sort && l.filters === view.filters && l.groupBy === view.groupBy && l.cols === cols
-      && sameCells(l.cells, ctx.cells, view, ctx) && l.bizId === ctx.bizId && l.pinned === ctx.pinned
+      && sameCells(l.cells, ctx.cells, view, ctx) && l.bizId === ctx.bizId && l.mine === (ctx.mine ?? null) && l.pinned === ctx.pinned
     if (same && l.items === items) {
       if (l.cells !== ctx.cells) last = { ...l, cells: ctx.cells }
       return l.rows
     }
-    if (same && l.items.length === items.length && (view.sort.length || view.filters.length || view.groupBy || ctx.bizId !== null)) {
+    const mine = ctx.mine ?? null
+    if (same && l.items.length === items.length && (view.sort.length || view.filters.length || view.groupBy || ctx.bizId !== null || mine !== null)) {
       const byKey = new Map(cols.map((c) => [c.key, c]))
       const deciding = decidingKeys(view, ctx).flatMap((k) => byKey.get(k) ?? [])
       let reuse = true
       for (let i = 0; i < items.length && reuse; i++) {
         const a = l.items[i]
         const b = items[i]
-        if (a !== b && (a.id !== b.id || decidingChange(a, b, deciding))) reuse = false
+        if (a !== b && (a.id !== b.id || decidingChange(a, b, deciding) || (mine !== null && a.ownerId !== b.ownerId))) reuse = false
       }
       if (reuse) {
         const rows = toRows(l.plan, items)
@@ -673,8 +678,8 @@ export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: Colu
     const p = plan(items, view, cols, ctx)
     const rows = toRows(p, items)
     last = {
-      items, sort: view.sort, filters: view.filters, groupBy: view.groupBy, cols, cells: ctx.cells, bizId: ctx.bizId, pinned: ctx.pinned,
-      plan: p, rows,
+      items, sort: view.sort, filters: view.filters, groupBy: view.groupBy, cols, cells: ctx.cells, bizId: ctx.bizId, mine: ctx.mine ?? null,
+      pinned: ctx.pinned, plan: p, rows,
     }
     measure(t0)
     return rows

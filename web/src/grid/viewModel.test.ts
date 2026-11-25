@@ -86,6 +86,18 @@ describe('computeRows', () => {
     expect(items(filtered(tagged, { key: 'fields.gone', op: 'notEmpty' }))).toHaveLength(3)
   })
 
+  it('내 것만 keeps the rows the user owns or created; a row created here stays though another owns it', () => {
+    const list = [
+      gridItem(1, { ownerId: 8, createdBy: 1 }), gridItem(2, { ownerId: 5, createdBy: 8 }), gridItem(3, { ownerId: 5, createdBy: 5 }),
+      gridItem(4, { ownerId: null, createdBy: 5 }),
+    ]
+    const ids = (c: typeof ctx & { mine?: number | null; pinned?: Map<number, number | null> }) =>
+      items(computeRows(list, DEFAULT_VIEW, COLS, c)).map((i) => i.id)
+    expect(ids({ ...ctx, mine: 8 })).toEqual([1, 2])
+    expect(ids({ ...ctx, mine: 8, pinned: new Map([[3, null]]) })).toEqual([1, 2, 3])
+    expect(ids({ ...ctx, mine: null })).toEqual([1, 2, 3, 4])
+  })
+
   it('filters and sorts 20,000 rows in under 200ms', () => {
     const syllables = '가나다라마바사아자차카타파하전표회계증거금화면'
     const list: ItemDto[] = Array.from({ length: 20_000 }, (_, i) => gridItem(i + 1, {
@@ -156,6 +168,18 @@ describe('createRowsMemo', () => {
     const renamed = [list[0], { ...list[1], name: 'c' }]
     expect(items(memo(renamed, v, COLS, ctx)).map((i) => i.id)).toEqual([1, 2])
     expect(memo(renamed, v, COLS, ctx)).toBe(memo(renamed, v, COLS, ctx))
+  })
+
+  it('under 내 것만, a row whose owner changes shows or goes, and turning it on or off plans again', () => {
+    const memo = createRowsMemo()
+    const v = view({ sort: [{ key: 'name', dir: 'asc' }] })
+    const list = [gridItem(1, { name: 'b', ownerId: 8 }), gridItem(2, { name: 'a', ownerId: 5, createdBy: 5 })]
+    const mine = { ...ctx, mine: 8 }
+    expect(items(memo(list, v, COLS, mine)).map((i) => i.id)).toEqual([1])
+    const given = [list[0], { ...list[1], ownerId: 8 }]
+    expect(items(memo(given, v, COLS, mine)).map((i) => i.id)).toEqual([2, 1])
+    expect(items(memo(list, v, COLS, mine)).map((i) => i.id)).toEqual([1])
+    expect(items(memo(list, v, COLS, ctx)).map((i) => i.id)).toEqual([2, 1])
   })
 })
 

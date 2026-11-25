@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { api } from '../api/http'
 import type { ItemLabel, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
@@ -13,7 +13,8 @@ import { Grid, type GridCursor, type GridHandle } from '../grid/Grid'
 import type { HeaderControls } from '../grid/HeaderRow'
 import { usePins } from '../grid/pins'
 import type { PresenceMark } from '../grid/PresenceLayer'
-import { viewFromLink } from '../grid/listLink'
+import { ownView, scopedView } from '../grid/listLink'
+import { ScopeButtons, useListScope } from '../grid/ListScope'
 import { useListView } from '../grid/useListView'
 import { ViewPicker } from '../grid/ViewPicker'
 import {
@@ -179,24 +180,17 @@ export function ListPage() {
   // edited here stay where they were, whatever the filters and sort now say, until the view or the 업무 changes
   // (pins.ts): the cursor never ends up on another row by itself.
   const lv = useListView(type)
-  const { view, setView } = lv
-  // A link from 내 할 일 (?status=, ?owner=me) sets the filters once; the address then drops them, so a reload or a
-  // later change of filters is not undone.
-  const [params, setParams] = useSearchParams()
-  useEffect(() => {
-    if (!user || !params.has('status') && !params.has('owner')) return
-    setView((v) => viewFromLink(v, params, user.id) ?? v)
-    setParams((p) => {
-      p.delete('status')
-      p.delete('owner')
-      return p
-    }, { replace: true })
-  }, [params, setParams, setView, user])
+  const { view: ownedView, setView } = lv
+  // 내 것만 and a 내 할 일 link's status live in the address (?mine=1&status=…): the list shows them over its view and
+  // never saves them into it.
+  const [scope, setScope] = useListScope()
+  const view = useMemo(() => scopedView(ownedView, scope.status), [ownedView, scope.status])
+  const mine = scope.mine && user ? user.id : null
   const shown = useMemo(() => (columns ? applyView(columns, view) : null), [columns, view])
   const impactOnly = view.filters.some((f) => f.key === IMPACT && f.op === 'gt' && f.value === 0)
-  const { pins, pin, hold } = usePins(store, [view.sort, view.filters, view.groupBy, bizId, type])
+  const { pins, pin, hold } = usePins(store, [view.sort, view.filters, view.groupBy, bizId, mine, type])
   const rowsMemo = useState(createRowsMemo)[0]
-  const rctx = useMemo(() => (ctx ? { cells: ctx, bizId, pinned: pins } : null), [ctx, bizId, pins])
+  const rctx = useMemo(() => (ctx ? { cells: ctx, bizId, mine, pinned: pins } : null), [ctx, bizId, mine, pins])
   const viewRows = columns && rctx ? rowsMemo(snap.items, view, columns, rctx) : null
   const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
   const active = useRef<number | null>(null)
@@ -281,7 +275,7 @@ export function ListPage() {
         )}
         {projectId !== undefined && user && (
           <ViewPicker key={typeMeta.code} projectId={projectId} type={typeMeta.code} user={user} biz={biz} bizList={bizList} viewId={lv.viewId}
-            view={view} onPick={lv.pick} notify={notify} />
+            view={ownedView} onPick={lv.pick} notify={notify} />
         )}
         <div className="grow" />
         {others.length > 0 && (
@@ -289,6 +283,7 @@ export function ListPage() {
             {others.map((u) => <li key={u.id} title={u.name} style={{ background: u.color }}>{u.name.slice(0, 1)}</li>)}
           </ul>
         )}
+        <ScopeButtons scope={scope} onScope={setScope} />
         <button type="button" className="btn" aria-pressed={impactOnly} title="다른 항목이 바뀌어 다시 확인할 행만 (필터 영향 > 0)"
           onClick={() => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED))}>영향확인 필요</button>
         <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="한 줄 / 세 줄"
@@ -351,7 +346,11 @@ export function ListPage() {
       </div>
       {menu && columns && shown && ctx && (
         <OpenColumnMenu menu={menu} columns={columns} shown={shown.columns} frozen={shown.frozen} view={view} items={snap.items}
-          ctx={ctx} user={user} bizId={bizId} onView={(v) => setView(() => v)} onClose={closeMenu}
+          ctx={ctx} user={user} bizId={bizId} onView={(v) => {
+            const own = ownView(v, ownedView, scope.status)
+            setView(() => own.view)
+            if (!own.keepStatus) setScope({ status: null })
+          }} onClose={closeMenu}
           onAdd={() => setDialog({ fieldKey: null })} onEdit={(key) => setDialog({ fieldKey: key })} />
       )}
       {dialog && biz && projectId !== undefined && (

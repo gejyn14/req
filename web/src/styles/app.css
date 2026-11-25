@@ -1957,3 +1957,21 @@ dialog.feedbackdialog .count {
   font-weight: 600;
 }
 
+
+/* 내 것만, and the status a 내 할 일 link set (grid/ListScope.tsx) */
+.scopebtn[aria-pressed='true'] {
+  background: var(--accent-weak);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.scopechip {
+  border: 1px solid var(--accent);
+  background: var(--accent-weak);
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
