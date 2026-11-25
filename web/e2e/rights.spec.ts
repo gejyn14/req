@@ -23,7 +23,8 @@ async function topItem(api: ApiClient, type: string, name: string): Promise<numb
   const r = await batch(api, { creates: [{ type, values: { name: `${name} 처음`, biz: mgId } }] })
   expect(r.rejected).toEqual([])
   const id = r.createdIds[0]!
-  expect((await batch(api, { moves: [{ itemId: id, afterId: null }], edits: [{ itemId: id, field: 'name', value: name }] })).rejected).toEqual([])
+  const renamed = await batch(api, { moves: [{ itemId: id, afterId: null }], edits: [{ itemId: id, field: 'name', value: name }] })
+  expect(renamed.rejected).toEqual([])
   return id
 }
 

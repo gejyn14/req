@@ -40,7 +40,8 @@ export function LinksTab({ item, links, meta, projectId, me, traceRoot, onOpen }
   const t = useTrace(traceRoot ?? item.id, [], signature)
   return (
     <div className="linkstab">
-      <LinkEditor item={item} meta={meta} projectId={projectId} mine={mine} editable={me !== null && canEdit(me, item.type, item.bizId, item.createdBy)} />
+      <LinkEditor item={item} meta={meta} projectId={projectId} mine={mine}
+        editable={me !== null && canEdit(me, item.type, item.bizId, item.createdBy)} />
       <TraceTree trace={t.trace} meta={meta} trail={t.nav.trail} depth={t.depth} onDepth={t.setDepth} onReroot={t.reroot} onOpen={onOpen}
         onBack={t.back} error={t.error}
         actions={<Link className="btn ghost sm" to={`/items/${t.nav.root}/trace`} state={{ trail: t.nav.trail satisfies TrailStep[] }}>전체 화면</Link>} />
@@ -48,7 +49,14 @@ export function LinksTab({ item, links, meta, projectId, me, traceRoot, onOpen }
   )
 }
 
-function LinkEditor({ item, meta, projectId, mine, editable }: { item: ItemDto; meta: Meta; projectId: number; mine: ItemLink[]; editable: boolean }) {
+function LinkEditor({ item, meta, projectId, mine, editable }: {
+  item: ItemDto
+  meta: Meta
+  projectId: number
+  mine: ItemLink[]
+  /** May add and remove the item's links and set their attributes. */
+  editable: boolean
+}) {
   const options = useMemo(() => linkOptions(meta, item.type), [meta, item.type])
   const [key, setKey] = useState(options[0]?.key ?? '')
   const option = options.find((o) => o.key === key) ?? options[0]
