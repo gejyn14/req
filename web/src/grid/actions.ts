@@ -70,6 +70,7 @@ const replacedText = (done: number, refused: number) =>
 const NO_RIGHT_CELLS = (n: number) => `권한이 없는 ${count(n)}칸은 건너뛰었습니다`
 const NO_RIGHT_ROWS = (n: number) => `행을 추가할 권한이 없어 ${count(n)}행은 붙여넣지 않았습니다`
 const NO_RIGHT_ROW = '이 목록에 행을 추가할 권한이 없습니다'
+const NO_RIGHT_DELETE = (n: number) => `삭제할 권한이 없는 ${count(n)}행은 건너뛰었습니다`
 
 /** The last copy made in this app (any grid): its text, and the stored values of id and list columns behind it. */
 let lastCopy: { text: string; raw: (RawCell | null)[][] } | null = null
@@ -337,11 +338,13 @@ export class GridActions {
     this.d.setAnchor({ anchor: at, focus: { ...at } })
   }
 
-  /** Mod+-: the selected rows go to the 휴지통 (children with their parents). */
+  /** Mod+-: the selected rows the user may delete go to the 휴지통 (children with their parents); the rest are counted. */
   deleteRows(): void {
-    const { rows, sel } = this.d.view()
+    const { rows, sel, rights } = this.d.view()
     const g = range(sel)
-    const ids = rows.slice(g.r1, g.r2 + 1).map((r) => r.id)
+    const picked = rows.slice(g.r1, g.r2 + 1)
+    const ids = picked.filter((r) => !rights || rights.remove(r)).map((r) => r.id)
+    if (ids.length < picked.length) this.d.notify(NO_RIGHT_DELETE(picked.length - ids.length))
     this.apply({ deletes: ids }, { edits: [], deletedIds: ids })
   }
 

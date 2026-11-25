@@ -62,11 +62,17 @@ export interface ListRights {
   cell(item: ItemDto, field: string): boolean
   /** May add a row of the list's type in the 업무 (null: none named). */
   create(bizId: number | null): boolean
+  /** May send the row to the 휴지통 (canRewrite; a row still being created is the user's own). */
+  remove(item: ItemDto): boolean
+  /** May bring a deleted row back (canEdit). */
+  restore(item: ItemDto): boolean
 }
 
 export function listRights(user: SessionUser, type: string): ListRights {
   return {
     cell: (item, field) => canEditCell(user, item, field),
     create: (bizId) => canCreate(user, type, bizId),
+    remove: (item) => item.id < 0 ? canCreate(user, item.type, item.bizId) : canRewrite(user, item.type, item.bizId, item.createdBy),
+    restore: (item) => canEdit(user, item.type, item.bizId, item.createdBy),
   }
 }

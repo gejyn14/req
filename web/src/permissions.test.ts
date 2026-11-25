@@ -127,4 +127,13 @@ describe('listRights', () => {
     expect(rights.create(555)).toBe(false)
     expect(listRights(user('VIEWER'), 'BIZ_REQ').create(null)).toBe(false)
   })
+
+  it('a BA deletes no 현업 요구사항 someone else wrote, yet restores one; a row still being created is the user\'s to delete', () => {
+    const rights = listRights(user('BA'), 'BIZ_REQ')
+    expect(rights.remove(item('BIZ_REQ', false))).toBe(false)
+    expect(rights.remove(item('BIZ_REQ', true))).toBe(true)
+    expect(rights.restore(item('BIZ_REQ', false))).toBe(true)
+    expect(rights.remove(item('BIZ_REQ', false, { id: -100, bizId: null, createdBy: 0 }))).toBe(true)
+    expect(listRights(user('VIEWER'), 'BIZ_REQ').restore(item('BIZ_REQ', true))).toBe(false)
+  })
 })

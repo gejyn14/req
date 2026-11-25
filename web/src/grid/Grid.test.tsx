@@ -120,7 +120,9 @@ describe('Grid', () => {
   })
 
   describe('what the user may do', () => {
-    const rights: ListRights = { cell: (item, field) => item.id !== 2 || field === 'status', create: () => false }
+    const rights: ListRights = {
+      cell: (item, field) => item.id !== 2 || field === 'status', create: () => false, remove: () => true, restore: () => true,
+    }
 
     it('a cell the user may not change looks read-only and opens no editor; the cells they may change edit as before', () => {
       sizeGrids(1200, 400)
