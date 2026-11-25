@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
-import type { HistoryEntry } from '../api/types'
+import type { HistoryEntry, Role, SessionUser } from '../api/types'
 import { GRID_COLS, gridContext, gridItem } from '../grid/testing'
 import { HistoryTab } from './HistoryTab'
 import { TEST_META } from './testing'
@@ -12,6 +12,10 @@ function entry(id: number, over: Partial<HistoryEntry>): HistoryEntry {
     oldValue: null, newValue: null, ...over,
   } as HistoryEntry
 }
+
+const user = (id: number, role: Role): SessionUser =>
+  ({ id, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds: [3], mustChangePassword: false })
+const ADMIN = user(1, 'ADMIN')
 
 describe('HistoryTab', () => {
   afterEach(() => {
@@ -27,7 +31,7 @@ describe('HistoryTab', () => {
       entry(3, { field: 'attachments', newValue: file }),
       entry(4, { field: 'name', oldValue: 'a', newValue: 'b' }),
     ])
-    render(<HistoryTab item={gridItem(1)} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} />)
+    render(<HistoryTab item={gridItem(1)} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={ADMIN} />)
     const table = await screen.findByRole('table', { name: '변경 이력' })
     const rows = within(table).getAllByRole('row').slice(1) // newest first
     const text = (r: HTMLElement) => within(r).getAllByRole('cell').slice(2, 6).map((c) => c.textContent)
@@ -45,7 +49,7 @@ describe('HistoryTab', () => {
       entry(2, { field: 'attachments', oldValue: file }),
       entry(3, { field: 'attachments', newValue: file }),
     ])
-    render(<HistoryTab item={gridItem(1)} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} />)
+    render(<HistoryTab item={gridItem(1)} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={ADMIN} />)
     const table = await screen.findByRole('table', { name: '변경 이력' })
     const rows = within(table).getAllByRole('row').slice(1)
     const text = (r: HTMLElement) => within(r).getAllByRole('cell').slice(2, 6).map((c) => c.textContent)
@@ -55,5 +59,29 @@ describe('HistoryTab', () => {
       ['댓글 첨부 추가', '댓글 첨부', '', '캡처.png'],
     ])
     expect(within(table).queryByRole('button', { name: '되돌리기' })).toBeNull()
+  })
+
+  it('되돌리기 only on the changes the user may make now: a BA on a 현업 요구사항 someone else wrote, its triage cells', async () => {
+    const rows = [
+      entry(1, { field: 'name', oldValue: 'a', newValue: 'b' }),
+      entry(2, { field: 'status', oldValue: '작성중', newValue: '검토중' }),
+      entry(3, { field: 'fields.menu_path', oldValue: 'x', newValue: 'y' }),
+    ]
+    vi.spyOn(api, 'get').mockImplementation(async () => structuredClone(rows))
+    const req = gridItem(1, { type: 'BIZ_REQ', bizId: 3, createdBy: 8 })
+    const fields = async () => {
+      const table = await screen.findByRole('table', { name: '변경 이력' })
+      return within(table).getAllByRole('row').slice(1)
+        .filter((r) => within(r).queryByRole('button', { name: '되돌리기' }))
+        .map((r) => within(r).getAllByRole('cell')[3].textContent)
+    }
+    const { unmount } = render(<HistoryTab item={req} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={user(3, 'BA')} />)
+    expect(await fields()).toEqual(['상태'])
+    unmount()
+    const author = render(<HistoryTab item={req} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={user(8, 'BUSINESS')} />)
+    expect(await fields()).toEqual(['메뉴 경로', '상태', '화면명'])
+    author.unmount()
+    render(<HistoryTab item={req} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={user(20, 'VIEWER')} />)
+    expect(await fields()).toEqual([])
   })
 })

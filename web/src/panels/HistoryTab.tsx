@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError } from '../api/http'
-import type { BatchResult, HistoryEntry, ItemDto } from '../api/types'
+import type { BatchResult, HistoryEntry, ItemDto, SessionUser } from '../api/types'
 import { cellText, type CellContext } from '../grid/cells'
 import { ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { Meta } from '../meta'
+import { canEditCell } from '../permissions'
 import { withField } from '../sync/ListStore'
 import { fromSeoulLocal, seoulText, toSeoulLocal } from '../time'
 
@@ -56,7 +57,7 @@ function opLabel(h: HistoryEntry): string {
 }
 
 /** Whether 되돌리기 applies: a value change of the item itself (not a link or an attachment). */
-export function restorable(h: HistoryEntry): boolean {
+export function restorable(h: HistoryEntry): h is HistoryEntry & { field: string } {
   return h.op === 'UPDATE' && h.field !== null && (CORE.has(h.field) || h.field.startsWith('fields.'))
 }
 
@@ -65,6 +66,8 @@ export interface HistoryTabProps {
   columns: ColumnDef[]
   ctx: CellContext
   meta: Meta
+  /** The signed-in user (null: not known yet): 되돌리기 only on a field they may change now. */
+  me: SessionUser | null
   /** ListStore.watchAttachments: attachment changes leave the item's version as it was, so they load the rows again here. */
   watch?: (cb: (itemId: number) => void) => () => void
 }
@@ -73,7 +76,7 @@ export interface HistoryTabProps {
  * 이력: every change of the item, newest first, each value change with 되돌리기 (POST /api/history/{id}/restore: the
  * old value goes back as a new change, so it shows as a new row); 이 시점 보기 shows the item as it stood at a time.
  */
-export function HistoryTab({ item, columns, ctx, meta, watch }: HistoryTabProps) {
+export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabProps) {
   const [rows, setRows] = useState<HistoryEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
@@ -147,7 +150,11 @@ export function HistoryTab({ item, columns, ctx, meta, watch }: HistoryTabProps)
                 <td>{fieldLabel(h)}</td>
                 <td className="hval">{valueText(h, h.oldValue)}</td>
                 <td className="hval">{valueText(h, h.newValue)}</td>
-                <td>{restorable(h) && <button type="button" className="btn ghost sm" onClick={() => void restore(h)}>되돌리기</button>}</td>
+                <td>
+                  {restorable(h) && me !== null && canEditCell(me, item, h.field) && (
+                    <button type="button" className="btn ghost sm" onClick={() => void restore(h)}>되돌리기</button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

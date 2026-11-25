@@ -107,7 +107,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
           me={user ?? null} />
       case 'history':
         return columns && ctx
-          ? <HistoryTab key={item.id} item={item} columns={columns} ctx={ctx} meta={meta} watch={store.watchAttachments} />
+          ? <HistoryTab key={item.id} item={item} columns={columns} ctx={ctx} meta={meta} me={user ?? null} watch={store.watchAttachments} />
           : <p className="meta">불러오는 중…</p>
     }
   }
