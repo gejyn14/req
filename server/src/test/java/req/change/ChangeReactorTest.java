@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +34,7 @@ import req.item.NewItem;
 import req.meta.ItemType;
 import req.project.ProjectService;
 import req.support.IntegrationTest;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The lanes drain the queue after commit, at startup, one row at a time when a pass fails, and never twice. */
 class ChangeReactorTest extends IntegrationTest {
@@ -43,6 +46,7 @@ class ChangeReactorTest extends IntegrationTest {
     @Autowired UserDirectory directory;
     @Autowired ItemService items;
     @Autowired DataSource dataSource;
+    @Autowired JsonMapper json;
 
     private final List<ChangeReactor> started = new ArrayList<>();
     private UserPrincipal admin;
@@ -114,6 +118,33 @@ class ChangeReactorTest extends IntegrationTest {
         Queued q = lanes.impact.of(p).getFirst();
         assertThat(q.cause()).isEqualTo(new Cause(admin.id(), Origin.USER, start));
         assertThat(queued()).isZero();
+    }
+
+    /** Every edit wakes two lanes, so a wake must cost each lane one query of the queue, not a second one that finds it empty. */
+    @Test
+    void aWakeCostsALaneOneQueryWhenItsRowsFitInOnePass() throws Exception {
+        Map<Lane, AtomicInteger> takes = new EnumMap<>(Lane.class);
+        for (Lane l : Lane.values()) takes.put(l, new AtomicInteger());
+        ChangeQueueRepository counting = new ChangeQueueRepository(jdbc, json) {
+            @Override
+            List<Taken> take(Lane lane, int max, Instant now) {
+                takes.get(lane).incrementAndGet();
+                return super.take(lane, max, now);
+            }
+        };
+        RecordingLanes lanes = new RecordingLanes(counting, changeLog, txManager, clock, true);
+        lanes.reactor.start();
+        started.add(lanes.reactor);
+        await("the startup passes ran", Duration.ofSeconds(1), () -> takes.values().stream().allMatch(n -> n.get() > 0));
+        Thread.sleep(100);
+        takes.values().forEach(n -> n.set(0));
+
+        append(new Change.Content(3, ItemType.SCREEN, null));
+        await("the lanes took the rows", Duration.ofSeconds(1), () -> !lanes.impact.of(p).isEmpty() && !lanes.notifies.of(p).isEmpty());
+        Thread.sleep(300);
+        Map<Lane, Integer> counted = new EnumMap<>(Lane.class);
+        takes.forEach((l, n) -> counted.put(l, n.get()));
+        assertThat(counted).as("queries of the queue per lane after one commit").isEqualTo(Map.of(Lane.FLOW, 0, Lane.IMPACT, 1, Lane.NOTIFY, 1));
     }
 
     @Test

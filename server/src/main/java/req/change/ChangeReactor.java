@@ -121,7 +121,8 @@ public class ChangeReactor implements SmartLifecycle {
             } catch (Throwable e) { // the lane's thread must outlive anything a pass throws
                 log.warn("Lane {} could not drain the change queue", lane, e);
             }
-            if (taken == 0 && running) LockSupport.parkNanos(POLL.toNanos());
+            // A short pass took every due row; a commit during it left a permit, so this park returns at once.
+            if (taken < MAX_ROWS && running) LockSupport.parkNanos(POLL.toNanos());
         }
     }
 
