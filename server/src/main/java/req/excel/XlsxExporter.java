@@ -17,6 +17,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.DisconnectedClientHelper;
 import req.auth.UserPrincipal;
+import req.baseline.BaselineLabels;
+import req.baseline.BaselineLabels.FrozenTemplate;
+import req.baseline.BaselineService;
+import req.baseline.BaselineView;
 import req.common.ApiException;
 import req.meta.FieldType;
 import req.meta.LinkType;
@@ -40,16 +44,21 @@ public class XlsxExporter {
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final String ILLEGAL_FILE_CHARS = "[\\\\/:*?\"<>|\\p{Cntrl}]";
 
-    /** What a request resolves to before any byte is written: the project name, the columns and the sheet. */
-    record Plan(String projectName, String sheetName, List<ExportColumns.Column> columns, List<Long> ids, String fileName) {}
+    /**
+     * What a request resolves to before any byte is written: the project name, the columns, the sheet, and where the rows
+     * are read (the live tables, or a baseline's copy).
+     */
+    record Plan(String projectName, String sheetName, List<ExportColumns.Column> columns, List<Long> ids, String fileName, ExportRows rows) {}
 
     private final ExportRepository repo;
     private final TemplateRepository templates;
+    private final BaselineService baselines;
     private final Clock clock;
 
-    XlsxExporter(ExportRepository repo, TemplateRepository templates, Clock clock) {
+    XlsxExporter(ExportRepository repo, TemplateRepository templates, BaselineService baselines, Clock clock) {
         this.repo = repo;
         this.templates = templates;
+        this.baselines = baselines;
         this.clock = clock;
     }
 
@@ -61,6 +70,7 @@ public class XlsxExporter {
         if (spec.itemIds().size() > MAX_ITEMS) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "BATCH_TOO_LARGE", "한 번에 " + MAX_ITEMS + "건까지 내보낼 수 있습니다.");
         }
+        if (spec.baselineId() != null) return frozenPlan(spec, project);
         List<FieldDef> fields = new ArrayList<>();
         boolean statuses = false;
         var t = templates.template(spec.projectId(), spec.type(), false);
@@ -73,7 +83,25 @@ public class XlsxExporter {
         var columns = ExportColumns.resolve(ExportColumns.available(spec.type(), fields, statuses), spec.columns());
         String label = spec.type().label();
         String file = fileSafe(project) + "_" + fileSafe(label) + "_" + LocalDate.now(clock.withZone(KST)).format(STAMP) + ".xlsx";
-        return new Plan(project, sheetName(label), columns, distinctPositive(spec.itemIds()), file);
+        return new Plan(project, sheetName(label), columns, distinctPositive(spec.itemIds()), file, repo);
+    }
+
+    /**
+     * The list as of a baseline: labelled by the template it was taken with, without the comment and file counts it does
+     * not hold, and named after it. 404 for a baseline of another project.
+     */
+    private Plan frozenPlan(ExportSpec spec, String project) {
+        BaselineView baseline = baselines.find(spec.projectId(), spec.baselineId());
+        BaselineLabels labels = baselines.labels(spec.projectId(), spec.baselineId());
+        FrozenTemplate t = labels.templates().get(spec.type());
+        var available = ExportColumns.available(spec.type(), t == null ? List.of() : t.fields(), t != null && !t.statuses().isEmpty());
+        available.keySet().removeIf(k -> k.startsWith("count:"));
+        var columns = ExportColumns.resolve(available, spec.columns());
+        String label = spec.type().label();
+        String file = fileSafe(project) + "_" + fileSafe(label) + "_" + fileSafe(baseline.name()) + "_"
+                + LocalDate.now(clock.withZone(KST)).format(STAMP) + ".xlsx";
+        return new Plan(project, sheetName(label), columns, distinctPositive(spec.itemIds()), file,
+                repo.frozen(spec.baselineId(), labels.names()));
     }
 
     public void write(OutputStream out, ExportSpec spec, UserPrincipal u) throws IOException {
@@ -123,7 +151,7 @@ public class XlsxExporter {
         int row = 1;
         for (int from = 0; from < plan.ids().size(); from += CHUNK) {
             List<Long> ids = plan.ids().subList(from, Math.min(from + CHUNK, plan.ids().size()));
-            Chunk chunk = load(spec, ids, cols, need, linkTypes);
+            Chunk chunk = load(plan.rows(), spec, ids, cols, need, linkTypes);
             for (long id : ids) {
                 ItemData item = chunk.items.get(id);
                 if (item == null) continue; // not in this project and type, or deleted
@@ -158,16 +186,17 @@ public class XlsxExporter {
         return out;
     }
 
-    private Chunk load(ExportSpec spec, List<Long> ids, List<ExportColumns.Column> cols, boolean[] need, Set<LinkType> linkTypes) {
+    private static Chunk load(ExportRows rows, ExportSpec spec, List<Long> ids, List<ExportColumns.Column> cols, boolean[] need,
+            Set<LinkType> linkTypes) {
         Chunk chunk = new Chunk();
-        repo.items(chunk, spec.projectId(), spec.type(), ids);
+        rows.items(chunk, spec.projectId(), spec.type(), ids);
         if (chunk.items.isEmpty()) return chunk;
         Set<Long> found = new HashSet<>(chunk.items.keySet());
-        if (need[REQ]) repo.reqItemLinks(chunk, found);
-        if (need[COMMENTS]) repo.openThreads(chunk, found);
-        if (need[FILES]) repo.files(chunk, found);
-        if (need[IMPACT]) repo.impactSources(chunk, found);
-        if (!linkTypes.isEmpty()) repo.links(chunk, found, linkTypes);
+        if (need[REQ]) rows.reqItemLinks(chunk, found);
+        if (need[COMMENTS]) rows.openThreads(chunk, found);
+        if (need[FILES]) rows.files(chunk, found);
+        if (need[IMPACT]) rows.impactSources(chunk, found);
+        if (!linkTypes.isEmpty()) rows.links(chunk, found, linkTypes);
         // USER and ITEM_REF cells hold ids: look their names up for the whole chunk at once
         Set<Long> users = new LinkedHashSet<>();
         Set<Long> refs = new LinkedHashSet<>();
@@ -179,8 +208,8 @@ public class XlsxExporter {
                 if (it.fields().get(key) instanceof Number n) (ft == FieldType.USER ? users : refs).add(n.longValue());
             }
         }
-        repo.userNames(chunk, users);
-        repo.itemCodes(chunk, refs);
+        rows.userNames(chunk, users);
+        rows.itemCodes(chunk, refs);
         return chunk;
     }
 

@@ -7,9 +7,11 @@ import req.meta.ItemType;
 /**
  * What to export: the items in this order, and the columns by the keys the client's {@code buildColumns} produces
  * ({@code rowNum}, {@code code}, {@code fields.<key>}, {@code link:<TYPE>:out|in}, {@code count:comments}, ...).
- * {@code widths} are pixel widths by column key; the sheet gets pixels / 7.
+ * {@code widths} are pixel widths by column key; the sheet gets pixels / 7. {@code baselineId}: the list as of that
+ * 기준선, read from its copy with its frozen names and labels; null for the live list.
  */
-public record ExportSpec(long projectId, ItemType type, List<Long> itemIds, List<String> columns, Map<String, Integer> widths) {
+public record ExportSpec(long projectId, ItemType type, List<Long> itemIds, List<String> columns, Map<String, Integer> widths,
+        Long baselineId) {
 
     public ExportSpec {
         itemIds = itemIds == null ? List.of() : itemIds;
@@ -17,7 +19,8 @@ public record ExportSpec(long projectId, ItemType type, List<Long> itemIds, List
         widths = widths == null ? Map.of() : widths;
     }
 
-    ExportSpec inProject(long p) {
-        return new ExportSpec(p, type, itemIds, columns, widths);
+    /** The live list. */
+    public ExportSpec(long projectId, ItemType type, List<Long> itemIds, List<String> columns, Map<String, Integer> widths) {
+        this(projectId, type, itemIds, columns, widths, null);
     }
 }

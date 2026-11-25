@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import req.baseline.BaselineLabels.FrozenNames;
 import req.meta.ItemType;
 import req.meta.LinkType;
 import tools.jackson.databind.DeserializationFeature;
@@ -13,7 +14,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The reads of one export chunk: every query takes the chunk's ids, so memory stays bounded by the chunk. */
 @Repository
-class ExportRepository {
+class ExportRepository implements ExportRows {
 
     /** A live item: not deleted, and for a child neither is its parent. */
     private static final String LIVE = "i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)";
@@ -30,12 +31,18 @@ class ExportRepository {
         return c.toArray(Long[]::new);
     }
 
+    /** The reads of a list as of the baseline, drawn with its frozen names. */
+    ExportRows frozen(long baselineId, FrozenNames names) {
+        return new FrozenExportRows(jdbc, mapReader, baselineId, names);
+    }
+
     Optional<String> projectName(long projectId) {
         return jdbc.sql("select name from project where id = ?").param(projectId).query(String.class).optional();
     }
 
     /** The live items of the project and type among {@code ids}, with 업무, 현행 시스템 and 담당자 as names (a child's 업무 is its parent's). */
-    void items(Chunk out, long projectId, ItemType type, Collection<Long> ids) {
+    @Override
+    public void items(Chunk out, long projectId, ItemType type, Collection<Long> ids) {
         jdbc.sql("""
                 select i.id, i.code, i.name, coalesce(b.name, pb.name) as biz, s.name as sys, u.display_name as owner, i.status, i.origin,
                   p.code as parent_code, i.fields::text as fields
@@ -54,7 +61,8 @@ class ExportRepository {
                 });
     }
 
-    void userNames(Chunk out, Collection<Long> ids) {
+    @Override
+    public void userNames(Chunk out, Collection<Long> ids) {
         if (ids.isEmpty()) return;
         jdbc.sql("select id, display_name from app_user where id = any(?)").param(longs(ids))
                 .query(rs -> {
@@ -62,7 +70,8 @@ class ExportRepository {
                 });
     }
 
-    void itemCodes(Chunk out, Collection<Long> ids) {
+    @Override
+    public void itemCodes(Chunk out, Collection<Long> ids) {
         if (ids.isEmpty()) return;
         jdbc.sql("select id, code from item where id = any(?)").param(longs(ids))
                 .query(rs -> {
@@ -71,7 +80,8 @@ class ExportRepository {
     }
 
     /** The links of the items whose other end is live too, in link order, as codes at the other end. */
-    void links(Chunk out, Collection<Long> ids, Collection<LinkType> types) {
+    @Override
+    public void links(Chunk out, Collection<Long> ids, Collection<LinkType> types) {
         String[] names = types.stream().map(Enum::name).toArray(String[]::new);
         Long[] arr = longs(ids);
         jdbc.sql("""
@@ -93,7 +103,8 @@ class ExportRepository {
     }
 
     /** How many live BA 요구사항 link to each item (REQ_ITEM): the 구분 of a 현행 item reads 변경 then. */
-    void reqItemLinks(Chunk out, Collection<Long> ids) {
+    @Override
+    public void reqItemLinks(Chunk out, Collection<Long> ids) {
         jdbc.sql("""
                 select l.to_id, count(*) as n from link l join item f on f.id = l.from_id
                 where l.link_type = 'REQ_ITEM' and l.to_id = any(?) and f.deleted_at is null group by l.to_id""")
@@ -103,7 +114,8 @@ class ExportRepository {
     }
 
     /** The open threads per item (the rule of CommentRepository: a thread counts while it has a live comment). */
-    void openThreads(Chunk out, Collection<Long> ids) {
+    @Override
+    public void openThreads(Chunk out, Collection<Long> ids) {
         jdbc.sql("""
                 select t.item_id, count(*) as n from comment_thread t
                 where t.item_id = any(?) and t.resolved_at is null
@@ -114,7 +126,8 @@ class ExportRepository {
     }
 
     /** The codes of the items whose change flagged each item for 영향확인, in code order. */
-    void impactSources(Chunk out, Collection<Long> ids) {
+    @Override
+    public void impactSources(Chunk out, Collection<Long> ids) {
         jdbc.sql("select f.item_id, s.code from impact_flag f join item s on s.id = f.source_id where f.item_id = any(?) order by f.item_id, s.code")
                 .param(longs(ids)).query(rs -> {
                     out.impactSources.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(rs.getString(2));
@@ -122,7 +135,8 @@ class ExportRepository {
     }
 
     /** The item's own attachments not removed, oldest first. */
-    void files(Chunk out, Collection<Long> ids) {
+    @Override
+    public void files(Chunk out, Collection<Long> ids) {
         jdbc.sql("select item_id, file_name from attachment where item_id = any(?) and removed_at is null order by id")
                 .param(longs(ids)).query(rs -> {
                     out.files.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(rs.getString(2));
