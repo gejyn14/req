@@ -128,4 +128,22 @@ describe('UndoStack', () => {
     s.settle('u', () => 6) // the server refused to put 5 back: redo has nothing to do there
     expect(s.redo(() => 6)).toEqual({ batch: { edits: [{ itemId: 1, field: 'owner', value: 6 }] }, skipped: 0 })
   })
+
+  it('an ack of a 2,000-row paste follows every temp id at once, not the whole stack once per row', () => {
+    const s = new UndoStack()
+    const temps = Array.from({ length: 2_000 }, (_, i) => -(i + 1))
+    const fields = ['name', 'fields.menu_path', 'fields.content', 'fields.job_no']
+    s.push({ edits: [{ itemId: 7, field: 'name', before: 'a', after: 'b' }], createdIds: [], deletedIds: [] })
+    s.push({ edits: temps.flatMap((t) => fields.map((f) => ({ itemId: t, field: f, before: null, after: `${t}${f}` }))), createdIds: [...temps], deletedIds: [] })
+    const t0 = performance.now()
+    for (const t of temps) s.remap(t, 1_000 - t) // what the store's onTempMapped calls, once per created row
+    const ms = performance.now() - t0
+    expect(ms).toBeLessThan(10)
+    const c = cells({ '7|name': 'b', ...Object.fromEntries(temps.flatMap((t) => fields.map((f) => [`${1_000 - t}|${f}`, `${t}${f}`]))) })
+    const undo = s.undo(c.get)!.batch
+    expect(undo.deletes).toEqual(temps.map((t) => 1_000 - t))
+    expect(undo.edits).toHaveLength(8_000)
+    expect(undo.edits!.every((e) => e.itemId > 1_000)).toBe(true)
+    expect(s.undo(c.get)!.batch).toEqual({ edits: [{ itemId: 7, field: 'name', value: 'a' }] })
+  })
 })

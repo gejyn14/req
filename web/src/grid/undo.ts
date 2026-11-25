@@ -48,6 +48,8 @@ export class UndoStack {
   private undone: UndoGroup[] = []
   /** The group the last undo or redo moved, which {@link tag} names. */
   private moved: UndoGroup | null = null
+  /** Temp ids acked since the groups were last read, and their real ids (see {@link remap}). */
+  private renames = new Map<number, number>()
 
   constructor(private readonly limit = LIMIT) {}
 
@@ -61,6 +63,7 @@ export class UndoStack {
 
   /** A new action: it clears what could be redone. Empty groups are ignored. */
   push(group: UndoGroup): void {
+    this.follow()
     const g = structuredClone(group)
     if (isEmpty(g)) return
     this.done.push(g)
@@ -71,6 +74,7 @@ export class UndoStack {
 
   /** Cells it skips leave the group: a redo puts back only what the undo took. */
   undo(current: CellValue): UndoResult | null {
+    this.follow()
     const g = this.done.pop()
     if (!g) return null
     const { edits, skipped } = revert(g, current, 'after', 'before')
@@ -83,6 +87,7 @@ export class UndoStack {
   }
 
   redo(current: CellValue): UndoResult | null {
+    this.follow()
     const g = this.undone.pop()
     if (!g) return null
     const { edits, skipped } = revert(g, current, 'before', 'after')
@@ -99,10 +104,21 @@ export class UndoStack {
     if (this.moved) this.moved.op = op
   }
 
-  /** A create was acked: its temp id is `real` from now on. */
+  /**
+   * A create was acked: its temp id is `real` from now on. The groups follow it when they are next read, all acked ids
+   * in one pass: an ack of a 2,000-row paste calls this once per row, and a pass each would walk the stack 2,000 times.
+   */
   remap(temp: number, real: number): void {
-    const to = (id: number) => (id === temp ? real : id)
-    const toAnchor = (id: number | null) => (id === temp ? real : id)
+    this.renames.set(temp, real)
+  }
+
+  /** Puts the real ids of the acked creates into every group. */
+  private follow(): void {
+    if (!this.renames.size) return
+    const renames = this.renames
+    this.renames = new Map()
+    const to = (id: number) => renames.get(id) ?? id
+    const toAnchor = (id: number | null) => (id === null ? null : to(id))
     for (const g of this.all()) {
       for (const e of g.edits) e.itemId = to(e.itemId)
       g.createdIds = g.createdIds.map(to)
@@ -117,6 +133,7 @@ export class UndoStack {
 
   /** A create was refused: nothing can be undone on its row. */
   drop(temp: number): void {
+    this.follow()
     for (const g of this.all()) {
       g.edits = g.edits.filter((e) => e.itemId !== temp)
       g.createdIds = g.createdIds.filter((id) => id !== temp)
@@ -134,6 +151,7 @@ export class UndoStack {
    * `before` becomes what the undo stored, which redo then checks against.
    */
   settle(op: string, server: CellValue): void {
+    this.follow()
     const i = this.done.findIndex((g) => g.op === op)
     if (i >= 0) {
       const g = this.done[i]
