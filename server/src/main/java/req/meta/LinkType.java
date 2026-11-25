@@ -6,32 +6,44 @@ import java.util.Set;
 
 /** Typed relations between items, with the item-type pairs each one may join. */
 public enum LinkType {
-    GOAL_REQ(pairs(ItemType.GOAL, ItemType.BIZ_REQ), "현업 요구사항", "원장 목표", false, 1),
-    REFINES(pairs(ItemType.BIZ_REQ, ItemType.BA_REQ), "BA 요구사항", "현업 요구사항", false, null),
-    REQ_ITEM(reqItemPairs(), "반영 항목", "관련 요구사항", false, null),
-    USES(usesPairs(), "사용", "사용처", false, null, "crud"),
-    MAPS(pairs(ItemType.ENTITY, ItemType.TABLE), "물리 테이블", "논리 엔터티", false, null),
-    TESTS(testsPairs(), "단위테스트", "테스트 대상", false, null),
+    GOAL_REQ(pairs(ItemType.GOAL, ItemType.BIZ_REQ), "현업 요구사항", "원장 목표", false, 1, Impact.DOWNSTREAM),
+    REFINES(pairs(ItemType.BIZ_REQ, ItemType.BA_REQ), "BA 요구사항", "현업 요구사항", false, null, Impact.DOWNSTREAM),
+    REQ_ITEM(reqItemPairs(), "반영 항목", "관련 요구사항", false, null, Impact.DOWNSTREAM),
+    USES(usesPairs(), "사용", "사용처", false, null, Impact.UPSTREAM, "crud"),
+    MAPS(pairs(ItemType.ENTITY, ItemType.TABLE), "물리 테이블", "논리 엔터티", false, null, Impact.DOWNSTREAM),
+    TESTS(testsPairs(), "단위테스트", "테스트 대상", false, null, Impact.DOWNSTREAM),
     ERD_REL(List.of(new Pair(ItemType.ENTITY, ItemType.ENTITY), new Pair(ItemType.TABLE, ItemType.TABLE)),
-            "관계", "관계", true, null, "cardinality", "label");
+            "관계", "관계", true, null, Impact.NONE, "cardinality", "label");
 
     public record Pair(ItemType from, ItemType to) {}
+
+    /**
+     * How an 영향확인 flag travels along the link (P4): DOWNSTREAM from → to (a requirement to what realizes it), UPSTREAM
+     * to → from (a 테이블 change reaches the 프로그램 that uses it), NONE not at all.
+     */
+    public enum Impact { DOWNSTREAM, UPSTREAM, NONE }
 
     private final List<Pair> allowedPairs;
     private final String forwardLabel;
     private final String reverseLabel;
     private final boolean lateral;
     private final Integer maxIncomingPerTarget;
+    private final Impact impact;
     private final Set<String> attrKeys;
 
     LinkType(List<Pair> allowedPairs, String forwardLabel, String reverseLabel, boolean lateral,
-            Integer maxIncomingPerTarget, String... attrKeys) {
+            Integer maxIncomingPerTarget, Impact impact, String... attrKeys) {
         this.allowedPairs = allowedPairs;
         this.forwardLabel = forwardLabel;
         this.reverseLabel = reverseLabel;
         this.lateral = lateral;
         this.maxIncomingPerTarget = maxIncomingPerTarget;
+        this.impact = impact;
         this.attrKeys = Set.of(attrKeys);
+    }
+
+    public Impact impact() {
+        return impact;
     }
 
     private static List<Pair> pairs(ItemType from, ItemType to) {

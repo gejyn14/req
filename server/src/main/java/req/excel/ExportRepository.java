@@ -113,6 +113,14 @@ class ExportRepository {
                 });
     }
 
+    /** The codes of the items whose change flagged each item for 영향확인, in code order. */
+    void impactSources(Chunk out, Collection<Long> ids) {
+        jdbc.sql("select f.item_id, s.code from impact_flag f join item s on s.id = f.source_id where f.item_id = any(?) order by f.item_id, s.code")
+                .param(longs(ids)).query(rs -> {
+                    out.impactSources.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(rs.getString(2));
+                });
+    }
+
     /** The item's own attachments not removed, oldest first. */
     void files(Chunk out, Collection<Long> ids) {
         jdbc.sql("select item_id, file_name from attachment where item_id = any(?) and removed_at is null order by id")

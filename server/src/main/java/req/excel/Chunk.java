@@ -19,6 +19,7 @@ final class Chunk {
     final Map<Long, Integer> reqItemLinks = new HashMap<>();
     final Map<Long, Integer> openThreads = new HashMap<>();
     final Map<Long, List<String>> files = new HashMap<>();
+    final Map<Long, List<String>> impactSources = new HashMap<>();
 
     String userName(long id) {
         return userNames.get(id);
@@ -34,6 +35,10 @@ final class Chunk {
 
     int openThreads(long itemId) {
         return openThreads.getOrDefault(itemId, 0);
+    }
+
+    List<String> impactSources(long itemId) {
+        return impactSources.getOrDefault(itemId, List.of());
     }
 
     List<String> files(long itemId) {

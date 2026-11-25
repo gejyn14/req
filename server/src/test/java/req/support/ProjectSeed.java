@@ -293,6 +293,7 @@ public final class ProjectSeed {
 
     /** Removes the project's links and items and the seed's people. */
     public void delete() {
+        jdbc.sql("delete from impact_flag where project_id = ?").param(p).update();
         jdbc.sql("delete from link where project_id = ?").param(p).update();
         jdbc.sql("delete from item where project_id = ? and parent_id is not null").param(p).update();
         jdbc.sql("delete from item where project_id = ?").param(p).update();

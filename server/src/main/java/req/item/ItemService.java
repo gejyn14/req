@@ -3,10 +3,12 @@ package req.item;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
@@ -21,6 +23,7 @@ import req.change.Cause;
 import req.change.ChangeLog;
 import req.change.Origin;
 import req.common.ApiException;
+import req.item.ItemRepository.HistoryRow;
 import req.meta.ItemType;
 import req.project.Permissions;
 import req.template.TemplateContexts;
@@ -189,6 +192,16 @@ public class ItemService {
         Batch b = new Batch(List.of(), edits, List.of(), List.of(), List.of());
         Writer w = new Writer.Flow(cause, causes, List.copyOf(events));
         return tx.execute(status -> new BatchRun(deps, w, projectId, cause.at(), status).run(b));
+    }
+
+    /**
+     * EVENT rows (O4) that go with no write of an item value, as the user at the time: 영향확인 cleared. In the caller's
+     * transaction (IllegalStateException without one).
+     */
+    public void recordEvents(long userId, Instant at, List<HistoryEvent> events) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("recordEvents needs a transaction");
+        repo.insertHistory(UUID.randomUUID(), userId, at, events.stream()
+                .map(e -> new HistoryRow(e.itemId(), "EVENT", e.kind().field(), e.oldValue(), e.newValue(), e.cause())).toList());
     }
 
     /** Live items of one list in sort order; {@code parentId == null} for a child type gives every child, grouped by parent. */

@@ -27,6 +27,7 @@ import req.attachment.AttachmentsChangedEvent;
 import req.comment.CommentsChangedEvent;
 import req.common.ApiException;
 import req.flow.FlowChangedEvent;
+import req.impact.ImpactChangedEvent;
 import req.item.ItemDto;
 import req.item.ItemService;
 import req.item.ItemsChangedEvent;
@@ -204,6 +205,24 @@ public class ListHub {
             publish(keys, messages.flow(e.projectId(), e.type(), e.itemId()));
         } catch (RuntimeException ex) {
             log.error("Could not broadcast the flow of item {} in project {}", e.itemId(), e.projectId(), ex);
+        }
+    }
+
+    /** One impact message per list that holds any of the items, with the counts of those items. */
+    @EventListener
+    public void onImpact(ImpactChangedEvent e) {
+        try {
+            Map<ListKey, Map<Long, Integer>> byList = new LinkedHashMap<>();
+            for (ImpactChangedEvent.ItemCount c : e.counts()) {
+                for (ListKey k : itemLists(e.projectId(), c.type(), c.parentId())) {
+                    byList.computeIfAbsent(k, x -> new LinkedHashMap<>()).put(c.itemId(), c.count());
+                }
+            }
+            byList.forEach((k, counts) -> {
+                if (subscriberCount(k) > 0) publish(List.of(k), messages.impact(e.projectId(), k.type(), counts));
+            });
+        } catch (RuntimeException ex) {
+            log.error("Could not broadcast the 영향확인 counts in project {}", e.projectId(), ex);
         }
     }
 

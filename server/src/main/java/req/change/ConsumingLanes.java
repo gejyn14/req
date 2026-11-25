@@ -3,14 +3,9 @@ package req.change;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** The lanes' handlers until their reactions exist (영향확인, notifications). FLOW is req.flow's FlowReactor. */
+/** NOTIFY's handler until notifications exist. FLOW is req.flow's FlowReactor, IMPACT req.impact's ImpactReactor. */
 @Configuration(proxyBeanMethods = false)
 class ConsumingLanes {
-
-    @Bean
-    ConsumingLane impactLane() {
-        return new ConsumingLane(Lane.IMPACT);
-    }
 
     @Bean
     ConsumingLane notifyLane() {

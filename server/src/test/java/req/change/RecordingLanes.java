@@ -54,18 +54,27 @@ public final class RecordingLanes {
     final ChangeReactor reactor;
 
     RecordingLanes(ChangeQueueRepository queue, ChangeLog changeLog, PlatformTransactionManager txManager, Clock clock, boolean background) {
-        this(null, queue, changeLog, txManager, clock, background);
+        this(null, null, queue, changeLog, txManager, clock, background);
     }
 
-    private RecordingLanes(LaneHandler flowHandler, ChangeQueueRepository queue, ChangeLog changeLog, PlatformTransactionManager txManager,
-            Clock clock, boolean background) {
-        reactor = new ChangeReactor(List.of(flowHandler == null ? flow : flowHandler, impact, notifies), queue, changeLog, txManager, clock,
-                background);
+    private RecordingLanes(LaneHandler flowHandler, LaneHandler impactHandler, ChangeQueueRepository queue, ChangeLog changeLog,
+            PlatformTransactionManager txManager, Clock clock, boolean background) {
+        reactor = new ChangeReactor(List.of(flowHandler == null ? flow : flowHandler, impactHandler == null ? impact : impactHandler, notifies),
+                queue, changeLog, txManager, clock, background);
     }
 
     /** Lanes on the context's database whose FLOW is {@code flowHandler}, a real reaction; IMPACT and NOTIFY record. */
     public static RecordingLanes withFlow(LaneHandler flowHandler, ApplicationContext ctx) {
-        return new RecordingLanes(flowHandler, ctx.getBean(ChangeQueueRepository.class), ctx.getBean(ChangeLog.class),
+        return of(flowHandler, null, ctx);
+    }
+
+    /** Lanes on the context's database whose IMPACT is {@code impactHandler}, a real reaction; FLOW and NOTIFY record. */
+    public static RecordingLanes withImpact(LaneHandler impactHandler, ApplicationContext ctx) {
+        return of(null, impactHandler, ctx);
+    }
+
+    private static RecordingLanes of(LaneHandler flowHandler, LaneHandler impactHandler, ApplicationContext ctx) {
+        return new RecordingLanes(flowHandler, impactHandler, ctx.getBean(ChangeQueueRepository.class), ctx.getBean(ChangeLog.class),
                 ctx.getBean(PlatformTransactionManager.class), ctx.getBean(Clock.class), false);
     }
 

@@ -1,0 +1,173 @@
+package req.impact;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import req.impact.ImpactChangedEvent.ItemCount;
+import req.link.ItemRef;
+import req.meta.ItemType;
+import req.meta.LinkType;
+
+/** The {@code impact_flag} rows: written by the IMPACT lane, cleared by 확인. */
+@Repository
+class ImpactRepository {
+
+    /** One changed item that may raise flags, with the newest change of it in the pass. */
+    record Source(long sourceId, long actorId, Instant at) {}
+
+    /** One flag the pass wrote or refreshed, with what the bell (U5) needs: the flagged item's owner, and the source. */
+    record Flagged(long itemId, ItemType type, Long parentId, Long ownerId, long sourceId, long actorId, Instant at) {}
+
+    /** What deciding who may clear an item's flags, and telling its lists, needs. */
+    record Target(long projectId, ItemType type, Long parentId, Long bizId, long createdBy, Long ownerId) {}
+
+    private static final String[] DOWNSTREAM = linkTypes(LinkType.Impact.DOWNSTREAM);
+    private static final String[] UPSTREAM = linkTypes(LinkType.Impact.UPSTREAM);
+
+    /**
+     * P4a keeps the sources whose change matters: a requirement, or an 산출물 that is 신규 or 변경 (현행 and named by a live BA
+     * 요구사항). The walk takes LinkType.impact() directions from each source, a step to a live item (whose parent, if any,
+     * is live) per hop, at most {@code hops} hops; UNION's dedupe cuts cycles. O3: a child reached is flagged and the walk
+     * goes on from its parent at the same depth, which is not flagged for it. Never flagged: the source and its children.
+     * The upsert keeps the newest (actor, at) per (item, source), so two passes in either order end the same; rows go in
+     * key order, as {@link #clear} locks them, so the two never deadlock.
+     */
+    private static final String PROPAGATE = """
+            with recursive src(source, actor, at) as (
+                select s.id, u.actor, u.at
+                from unnest(?::bigint[], ?::bigint[], ?::timestamptz[]) u(source, actor, at)
+                join item s on s.id = u.source and s.project_id = ?
+                where s.item_type in ('GOAL','BIZ_REQ','BA_REQ') or s.origin = 'NEW'
+                   or exists (select 1 from link l join item b on b.id = l.from_id
+                              where l.link_type = 'REQ_ITEM' and l.to_id = s.id and b.deleted_at is null)),
+            reach(source, id, flagged, depth) as (
+                select source, source, false, 0 from src
+              union
+                select r.source, n.id, n.flagged, r.depth + 1 from reach r
+                cross join lateral (
+                    select l.to_id as next from link l where l.from_id = r.id and l.link_type = any(?::text[])
+                    union all
+                    select l.from_id from link l where l.to_id = r.id and l.link_type = any(?::text[])) x
+                join item i on i.id = x.next and i.deleted_at is null
+                left join item ip on ip.id = i.parent_id
+                cross join lateral (values (i.id, true), (i.parent_id, false)) n(id, flagged)
+                where r.depth < ? and n.id is not null and (ip.id is null or ip.deleted_at is null)),
+            flagged as (
+                select distinct r.id, r.source from reach r join item i on i.id = r.id
+                where r.flagged and r.id <> r.source and i.parent_id is distinct from r.source),
+            ins as (
+                insert into impact_flag (item_id, source_id, project_id, item_type, actor_id, at)
+                select f.id, f.source, ?, i.item_type, s.actor, s.at
+                from flagged f join item i on i.id = f.id join src s on s.source = f.source
+                order by f.id, f.source
+                on conflict (item_id, source_id) do update set
+                  actor_id = case when excluded.at >= impact_flag.at then excluded.actor_id else impact_flag.actor_id end,
+                  at = greatest(excluded.at, impact_flag.at)
+                returning item_id, source_id, actor_id, at)
+            select ins.item_id, ins.source_id, ins.actor_id, ins.at, i.item_type, i.parent_id, i.owner_id
+            from ins join item i on i.id = ins.item_id
+            order by ins.item_id, ins.source_id""";
+
+    private final JdbcClient jdbc;
+
+    ImpactRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    private static String[] linkTypes(LinkType.Impact direction) {
+        return Arrays.stream(LinkType.values()).filter(t -> t.impact() == direction).map(Enum::name).toArray(String[]::new);
+    }
+
+    /** Flags what the sources reach within {@code hops}; the rows written or refreshed. */
+    List<Flagged> propagate(long projectId, List<Source> sources, int hops) {
+        if (sources.isEmpty()) return List.of();
+        Long[] ids = sources.stream().map(Source::sourceId).toArray(Long[]::new);
+        Long[] actors = sources.stream().map(Source::actorId).toArray(Long[]::new);
+        String[] ats = sources.stream().map(s -> s.at().toString()).toArray(String[]::new);
+        return jdbc.sql(PROPAGATE).param(ids).param(actors).param(ats).param(projectId).param(DOWNSTREAM).param(UPSTREAM).param(hops)
+                .param(projectId)
+                .query((rs, n) -> new Flagged(rs.getLong("item_id"), ItemType.valueOf(rs.getString("item_type")),
+                        rs.getObject("parent_id", Long.class), rs.getObject("owner_id", Long.class), rs.getLong("source_id"),
+                        rs.getLong("actor_id"), instant(rs, "at")))
+                .list();
+    }
+
+    /** The open flags of each item now (0 for none), with what its lists are keyed by. */
+    List<ItemCount> counts(Collection<Long> itemIds) {
+        return jdbc.sql("""
+                select i.id, i.item_type, i.parent_id, (select count(*) from impact_flag f where f.item_id = i.id) as n
+                from item i where i.id = any(?) order by i.id""")
+                .param(itemIds.toArray(Long[]::new))
+                .query((rs, n) -> new ItemCount(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")),
+                        rs.getObject("parent_id", Long.class), rs.getInt("n")))
+                .list();
+    }
+
+    /** The live items of one list with open flags, and how many each has. One grouped query. */
+    Map<Long, Integer> counts(long projectId, ItemType type, Long parentId) {
+        Map<Long, Integer> out = new HashMap<>();
+        var q = jdbc.sql("""
+                select f.item_id, count(*) as n
+                from impact_flag f
+                join item i on i.id = f.item_id
+                left join item p on p.id = i.parent_id
+                where f.project_id = ? and f.item_type = ? and i.deleted_at is null and (p.id is null or p.deleted_at is null)"""
+                + (parentId == null ? "" : " and i.parent_id = ?") + """
+
+                group by f.item_id""").param(projectId).param(type.name());
+        if (parentId != null) q = q.param(parentId);
+        q.query(rs -> {
+            out.put(rs.getLong("item_id"), rs.getInt("n"));
+        });
+        return out;
+    }
+
+    int count(long itemId) {
+        return jdbc.sql("select count(*) from impact_flag where item_id = ?").param(itemId).query(Integer.class).single();
+    }
+
+    Optional<Target> target(long itemId) {
+        return jdbc.sql("select project_id, item_type, parent_id, biz_id, created_by, owner_id from item where id = ?").param(itemId)
+                .query((rs, n) -> new Target(rs.getLong("project_id"), ItemType.valueOf(rs.getString("item_type")),
+                        rs.getObject("parent_id", Long.class), rs.getObject("biz_id", Long.class), rs.getLong("created_by"),
+                        rs.getObject("owner_id", Long.class)))
+                .optional();
+    }
+
+    /** The item's open flags, the newest first. */
+    List<ImpactView.Reason> reasons(long itemId) {
+        return jdbc.sql("""
+                select s.id, s.item_type, s.code, s.name, s.origin, s.status, s.biz_id, f.actor_id, u.display_name, f.at
+                from impact_flag f join item s on s.id = f.source_id join app_user u on u.id = f.actor_id
+                where f.item_id = ? order by f.at desc, f.source_id""")
+                .param(itemId)
+                .query((rs, n) -> new ImpactView.Reason(
+                        new ItemRef(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),
+                                rs.getString("origin"), rs.getString("status"), rs.getObject("biz_id", Long.class)),
+                        new ImpactView.Person(rs.getLong("actor_id"), rs.getString("display_name")), instant(rs, "at")))
+                .list();
+    }
+
+    /** Deletes the item's flags, locked first in key order like {@link #propagate} writes them; the codes of their sources. */
+    List<String> clear(long itemId) {
+        jdbc.sql("select 1 from impact_flag where item_id = ? order by source_id for update").param(itemId).query(Integer.class).list();
+        return jdbc.sql("""
+                with d as (delete from impact_flag where item_id = ? returning source_id)
+                select s.code from d join item s on s.id = d.source_id order by s.code""")
+                .param(itemId).query(String.class).list();
+    }
+
+    private static Instant instant(ResultSet rs, String col) throws SQLException {
+        OffsetDateTime t = rs.getObject(col, OffsetDateTime.class);
+        return t == null ? null : t.toInstant();
+    }
+}

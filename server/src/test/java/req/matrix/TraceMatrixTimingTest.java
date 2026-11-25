@@ -123,7 +123,7 @@ class TraceMatrixTimingTest extends IntegrationTest {
         assertThat(links).contains("link_project");
     }
 
-    private static final Pattern PHASE = Pattern.compile("(items|links|undocumented|build|json and gzip) ([\\d.]+) ms");
+    private static final Pattern PHASE = Pattern.compile("(items|links|undocumented|flagged|build|json and gzip) ([\\d.]+) ms");
 
     private void gets() throws Exception {
         TestSession s = admin();
@@ -141,7 +141,8 @@ class TraceMatrixTimingTest extends IntegrationTest {
                 Matcher m = PHASE.matcher(e.getFormattedMessage());
                 while (m.find()) phases.put(m.group(1), Double.parseDouble(m.group(2)));
             }
-            assertThat(phases).as("one build per GET, each phase logged").containsOnlyKeys("items", "links", "undocumented", "build", "json and gzip");
+            assertThat(phases).as("one build per GET, each phase logged").containsOnlyKeys("items", "links", "undocumented", "flagged", "build",
+                    "json and gzip");
             phases.put("HTTP GET", http);
             if (run == 0) {
                 byte[] json;

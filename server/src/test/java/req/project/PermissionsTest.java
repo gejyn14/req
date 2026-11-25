@@ -73,6 +73,25 @@ class PermissionsTest {
         assertThat(permissions.canEditCell(user(role, true), type, BIZ, mine ? ME : 999, field)).isEqualTo(expected);
     }
 
+    @ParameterizedTest(name = "{0} {1} assigned={2} owner={3} -> clear 영향확인 {4}")
+    @CsvSource({
+            "ADMIN,PROGRAM,false,false,true",
+            "DEV,PROGRAM,true,false,true",
+            "DEV,PROGRAM,false,false,false",
+            "DEV,PROGRAM,false,true,true",
+            // the owner clears the flags of what they own, whatever their role
+            "VIEWER,PROGRAM,true,true,true",
+            "VIEWER,PROGRAM,true,false,false",
+            "BUSINESS,BA_REQ,true,false,false",
+            "BUSINESS,BA_REQ,true,true,true",
+            "BA,BIZ_REQ,true,false,true",
+    })
+    void canClearImpact(Role role, ItemType type, boolean assigned, boolean owner, boolean expected) {
+        Long ownerId = owner ? ME : 999L;
+        assertThat(permissions.canClearImpact(user(role, assigned), type, BIZ, 999, ownerId)).isEqualTo(expected);
+        if (!owner) assertThat(permissions.canClearImpact(user(role, assigned), type, BIZ, 999, null)).isEqualTo(expected);
+    }
+
     @ParameterizedTest(name = "{0} {1} mine={2} -> delete, attach {3}")
     @CsvSource({
             "BA,BIZ_REQ,false,false",

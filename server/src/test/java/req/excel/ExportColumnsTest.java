@@ -32,12 +32,12 @@ class ExportColumnsTest {
         // the order of buildColumns: row number, code, name, 업무, 현행 시스템, 구분, 담당자, 상태, fields, links, counts
         assertThat(l.keySet()).containsExactly("rowNum", "code", "name", "biz", "system", "originLabel", "owner", "status",
                 "fields.screen_type", "fields.functions", "fields.extra", "link:REQ_ITEM:in", "link:USES:out", "link:TESTS:out",
-                "count:attachments", "count:comments");
+                "count:attachments", "count:comments", "count:impact");
         assertThat(l).containsEntry("rowNum", "#").containsEntry("code", "화면ID").containsEntry("name", "화면명").containsEntry("biz", "업무")
                 .containsEntry("system", "현행 시스템").containsEntry("originLabel", "구분").containsEntry("owner", "담당자")
                 .containsEntry("status", "상태").containsEntry("fields.screen_type", "화면유형").containsEntry("fields.extra", "추가 열")
                 .containsEntry("link:REQ_ITEM:in", "관련 요구사항").containsEntry("link:USES:out", "사용").containsEntry("link:TESTS:out", "단위테스트")
-                .containsEntry("count:attachments", "첨부").containsEntry("count:comments", "댓글");
+                .containsEntry("count:attachments", "첨부").containsEntry("count:comments", "댓글").containsEntry("count:impact", "영향");
     }
 
     @Test

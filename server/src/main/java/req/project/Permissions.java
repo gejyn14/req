@@ -31,6 +31,11 @@ public class Permissions {
         };
     }
 
+    /** 확인 of an item's 영향확인 flags (P4): its owner, anyone who may edit it, or ADMIN. */
+    public boolean canClearImpact(UserPrincipal u, ItemType type, Long bizId, long createdBy, Long ownerId) {
+        return ownerId != null && ownerId == u.id() || canEdit(u, type, bizId, createdBy);
+    }
+
     /**
      * One cell of the item. The triage cells ({@link #TRIAGE}) need the right to edit the item; every other cell is what
      * the item says, and needs {@link #canRewrite}.

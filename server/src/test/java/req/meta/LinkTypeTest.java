@@ -2,9 +2,19 @@ package req.meta;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class LinkTypeTest {
+
+    @Test
+    void impactTravelsDownRequirementsAndUpUses() {
+        for (LinkType t : List.of(LinkType.GOAL_REQ, LinkType.REFINES, LinkType.REQ_ITEM, LinkType.MAPS, LinkType.TESTS)) {
+            assertThat(t.impact()).as(t.name()).isEqualTo(LinkType.Impact.DOWNSTREAM);
+        }
+        assertThat(LinkType.USES.impact()).isEqualTo(LinkType.Impact.UPSTREAM);
+        assertThat(LinkType.ERD_REL.impact()).isEqualTo(LinkType.Impact.NONE);
+    }
 
     @Test
     void usesAllowsScreenToProgramButNotScreenToTable() {

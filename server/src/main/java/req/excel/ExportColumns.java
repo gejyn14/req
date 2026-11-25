@@ -81,6 +81,7 @@ final class ExportColumns {
             int open = c.openThreads(it.id());
             return open == 0 ? null : (Object) open;
         });
+        add(cols, "count:impact", "영향", (c, it, n) -> String.join(", ", c.impactSources(it.id())));
         return cols;
     }
 

@@ -31,9 +31,9 @@ class MatrixRepository {
     }
 
     /**
-     * Three statements in one read-only REPEATABLE READ transaction: the live items, the traced links of the project
-     * (index-only through link_project; their ends are checked by the builder), and the live items missing a key of
-     * {@code required} for their type and 업무. Flags come with 영향확인 (U4); until then none.
+     * Four statements in one read-only REPEATABLE READ transaction: the live items, the traced links of the project
+     * (index-only through link_project; their ends are checked by the builder), the live items missing a key of
+     * {@code required} for their type and 업무, and the items with open 영향확인 flags (the builder keeps the live ones).
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     MatrixSource load(long projectId, List<Required> required) {
@@ -56,9 +56,12 @@ class MatrixRepository {
             undocumented.add(rs.getLong(1));
         });
         long t3 = System.nanoTime();
-        log.debug("trace-matrix {}: items {} ms ({} rows), links {} ms ({} rows), undocumented {} ms ({} rows)", projectId, ms(t0, t1),
-                items.size(), ms(t1, t2), links.size(), ms(t2, t3), undocumented.size());
-        return new MatrixSource(items, links, undocumented, Set.of());
+        Set<Long> flagged = new HashSet<>(jdbc.sql("select distinct item_id from impact_flag where project_id = ?").param(projectId)
+                .query(Long.class).list());
+        long t4 = System.nanoTime();
+        log.debug("trace-matrix {}: items {} ms ({} rows), links {} ms ({} rows), undocumented {} ms ({} rows), flagged {} ms ({} rows)",
+                projectId, ms(t0, t1), items.size(), ms(t1, t2), links.size(), ms(t2, t3), undocumented.size(), ms(t3, t4), flagged.size());
+        return new MatrixSource(items, links, undocumented, flagged);
     }
 
     static String ms(long from, long to) {

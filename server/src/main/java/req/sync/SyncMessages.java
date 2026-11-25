@@ -158,6 +158,18 @@ public class SyncMessages {
         return message(m);
     }
 
+    /**
+     * The open 영향확인 flags of items of one list now, by item id (0: none), which replace what the client had for those
+     * ids; sent to the lists that hold the items, like their comments.
+     */
+    public TextMessage impact(long projectId, ItemType type, Map<Long, Integer> counts) {
+        var m = typed("impact");
+        m.put("project", projectId);
+        m.put("type", type);
+        m.put("counts", counts);
+        return message(m);
+    }
+
     /** One item's attachment count now, which replaces what the client had; sent to the same lists as its comments. */
     public TextMessage attachments(long projectId, ItemType type, long itemId, int count) {
         var m = typed("attachments");

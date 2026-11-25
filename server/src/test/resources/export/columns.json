@@ -176,6 +176,9 @@
     }, {
       "key" : "count:comments",
       "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
     } ]
   }, {
     "type" : "SCREEN_IO",
@@ -222,6 +225,9 @@
     }, {
       "key" : "count:comments",
       "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
     } ]
   }, {
     "type" : "TABLE_COLUMN",
@@ -268,6 +274,9 @@
     }, {
       "key" : "count:comments",
       "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
     } ]
   }, {
     "type" : "ENTITY_ATTR",
@@ -306,6 +315,9 @@
     }, {
       "key" : "count:comments",
       "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
     } ]
   }, {
     "type" : "ENTITY",
@@ -361,6 +373,9 @@
     }, {
       "key" : "count:comments",
       "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
     } ]
   }, {
     "type" : "TABLE",
@@ -411,6 +426,9 @@
     }, {
       "key" : "count:comments",
       "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
     } ]
   }, {
     "type" : "PROGRAM",
@@ -458,6 +476,9 @@
     }, {
       "key" : "count:comments",
       "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
     } ]
   }, {
     "type" : "UNIT_TEST",
@@ -507,6 +528,9 @@
     }, {
       "key" : "count:comments",
       "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
     } ]
   }, {
     "type" : "GOAL",
@@ -542,6 +566,9 @@
     }, {
       "key" : "count:comments",
       "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
     } ]
   }, {
     "type" : "BIZ_REQ",
@@ -580,6 +607,9 @@
     }, {
       "key" : "count:comments",
       "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
     } ]
   }, {
     "type" : "BA_REQ",
@@ -626,6 +656,9 @@
     }, {
       "key" : "count:comments",
       "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
     } ]
   } ]
 }

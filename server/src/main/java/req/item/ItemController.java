@@ -17,6 +17,7 @@ import req.auth.UserPrincipal;
 import req.comment.CommentService;
 import req.common.GzipJson;
 import req.common.SharedReads;
+import req.impact.ImpactService;
 import req.link.LinkService;
 import req.meta.ItemType;
 import req.template.TemplateService;
@@ -37,19 +38,21 @@ public class ItemController {
     private final LinkService links;
     private final CommentService comments;
     private final AttachmentService attachments;
+    private final ImpactService impact;
     private final JsonMapper json;
     private final SharedReads<ListKey, GzipJson> loads = new SharedReads<>();
 
     private record ListKey(long project, ItemType type, Long parent) {}
 
     public ItemController(ItemService items, HistoryService history, TemplateService templates, LinkService links, CommentService comments,
-            AttachmentService attachments, JsonMapper json) {
+            AttachmentService attachments, ImpactService impact, JsonMapper json) {
         this.items = items;
         this.history = history;
         this.templates = templates;
         this.links = links;
         this.comments = comments;
         this.attachments = attachments;
+        this.impact = impact;
         this.json = json;
     }
 
@@ -59,10 +62,11 @@ public class ItemController {
             @RequestParam(defaultValue = "false") boolean deleted, @RequestHeader(value = HttpHeaders.ACCEPT_ENCODING, required = false) String encodings) {
         if (deleted) {
             return ResponseEntity.ok(new ListPayload(templates.resolve(p, type, null).version(), items.listDeleted(p, type, parent), List.of(),
-                    Map.of(), Map.of()));
+                    Map.of(), Map.of(), Map.of()));
         }
         return loads.get(new ListKey(p, type, parent), () -> GzipJson.of(json, new ListPayload(templates.resolve(p, type, null).version(),
-                items.list(p, type, parent), links.forList(p, type), comments.openCounts(p, type, parent), attachments.counts(p, type, parent))))
+                items.list(p, type, parent), links.forList(p, type), comments.openCounts(p, type, parent), attachments.counts(p, type, parent),
+                impact.counts(p, type, parent))))
                 .response(encodings);
     }
 

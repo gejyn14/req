@@ -137,14 +137,15 @@ public class XlsxExporter {
         out.flush();
     }
 
-    private static final int USERS = 0, ITEMS = 1, REQ = 2, COMMENTS = 3, FILES = 4;
+    private static final int USERS = 0, ITEMS = 1, REQ = 2, COMMENTS = 3, FILES = 4, IMPACT = 5;
 
     private static boolean[] needs(List<ExportColumns.Column> cols) {
-        boolean[] need = new boolean[5];
+        boolean[] need = new boolean[6];
         for (var c : cols) {
             need[REQ] |= c.key().equals("originLabel");
             need[COMMENTS] |= c.key().equals("count:comments");
             need[FILES] |= c.key().equals("count:attachments");
+            need[IMPACT] |= c.key().equals("count:impact");
         }
         return need;
     }
@@ -165,6 +166,7 @@ public class XlsxExporter {
         if (need[REQ]) repo.reqItemLinks(chunk, found);
         if (need[COMMENTS]) repo.openThreads(chunk, found);
         if (need[FILES]) repo.files(chunk, found);
+        if (need[IMPACT]) repo.impactSources(chunk, found);
         if (!linkTypes.isEmpty()) repo.links(chunk, found, linkTypes);
         // USER and ITEM_REF cells hold ids: look their names up for the whole chunk at once
         Set<Long> users = new LinkedHashSet<>();

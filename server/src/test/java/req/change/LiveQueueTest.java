@@ -29,7 +29,6 @@ class LiveQueueTest extends IntegrationTest {
     private static final Duration WAIT = Duration.ofSeconds(10);
 
     @Autowired ProjectService projects;
-    @Autowired ConsumingLane impactLane;
     @Autowired ConsumingLane notifyLane;
     @Autowired ChangeReactor reactor;
 
@@ -73,9 +72,7 @@ class LiveQueueTest extends IntegrationTest {
             System.out.printf("LIVE_QUEUE change_queue of the project empty %d ms after the ack%n", ms);
         }
         Change content = new Change.Content(screen, ItemType.SCREEN, null);
-        for (ConsumingLane lane : List.of(impactLane, notifyLane)) {
-            assertThat(lane.recent().stream().filter(q -> q.projectId() == p).flatMap(q -> q.changes().stream()).toList())
-                    .as("taken by %s", lane.lane()).containsExactly(content);
-        }
+        assertThat(notifyLane.recent().stream().filter(q -> q.projectId() == p).flatMap(q -> q.changes().stream()).toList())
+                .as("taken by NOTIFY").containsExactly(content);
     }
 }

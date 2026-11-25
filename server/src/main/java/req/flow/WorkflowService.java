@@ -37,6 +37,8 @@ import req.item.BatchResult;
 import req.item.HistoryEvent;
 import req.item.ItemService;
 import req.item.StatusWrite;
+import req.impact.ImpactService;
+import req.impact.ImpactView;
 import req.meta.BaReqStatus;
 import req.meta.ItemType;
 import req.project.Permissions;
@@ -56,17 +58,19 @@ public class WorkflowService {
     private final FlowRepository repo;
     private final ItemService items;
     private final CommentService comments;
+    private final ImpactService impact;
     private final Permissions permissions;
     private final ChangeLog changes;
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final TransactionTemplate tx;
 
-    public WorkflowService(FlowRepository repo, ItemService items, CommentService comments, Permissions permissions, ChangeLog changes,
-            ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager) {
+    public WorkflowService(FlowRepository repo, ItemService items, CommentService comments, ImpactService impact, Permissions permissions,
+            ChangeLog changes, ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager) {
         this.repo = repo;
         this.items = items;
         this.comments = comments;
+        this.impact = impact;
         this.permissions = permissions;
         this.changes = changes;
         this.events = events;
@@ -76,7 +80,7 @@ public class WorkflowService {
 
     /** Any item, deleted or not; 404 when there is none. */
     public FlowView view(UserPrincipal u, long itemId) {
-        return tx.execute(s -> snapshot(u, repo.find(itemId).orElseThrow(WorkflowService::notFound)).view());
+        return tx.execute(s -> snapshot(u, repo.find(itemId).orElseThrow(WorkflowService::notFound)).view(impact.view(u, itemId)));
     }
 
     /**
@@ -97,10 +101,10 @@ public class WorkflowService {
             if (Flow.holds(action, s.facts)) return null;
             if (seenStatus != null && !seenStatus.equals(it.label())) {
                 throw new ApiException(HttpStatus.CONFLICT, "STALE", "그 사이에 상태가 바뀌었습니다(" + display(it.label()) + ").",
-                        Map.of("view", s.view()));
+                        Map.of("view", s.view(impact.view(u, itemId))));
             }
             if (seenVersion != null && Flow.answers(action) && seenVersion != it.version()) {
-                throw new ApiException(HttpStatus.CONFLICT, "STALE", TEXT_CHANGED, Map.of("view", s.view()));
+                throw new ApiException(HttpStatus.CONFLICT, "STALE", TEXT_CHANGED, Map.of("view", s.view(impact.view(u, itemId))));
             }
             Flow.refusal(action, s.facts).ifPresent(why -> {
                 throw new ApiException(HttpStatus.CONFLICT, "REFUSED", why);
@@ -213,10 +217,10 @@ public class WorkflowService {
     /** The item as one user sees it: the facts that decide each action, and the latest round. */
     private record Snapshot(FlowItem item, Facts facts, Optional<RoundRow> round, List<RecipientRow> recipients, FlowRepository repo) {
 
-        FlowView view() {
+        FlowView view(ImpactView impact) {
             boolean workflow = item.type().hasWorkflow();
             List<FlowView.ActionView> actions = workflow ? Flow.offered(facts) : List.of();
-            return new FlowView(item.id(), item.status(), actions, round.map(this::roundView).orElse(null));
+            return new FlowView(item.id(), item.status(), actions, round.map(this::roundView).orElse(null), impact);
         }
 
         private FlowView.RoundView roundView(RoundRow r) {

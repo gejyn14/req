@@ -154,6 +154,21 @@ class XlsxExporterTest extends ExportFixture {
     }
 
     @Test
+    void impactIsTheCodesOfTheItemsWhoseChangeFlaggedIt() {
+        long s = item(ItemType.SCREEN, Map.of("name", "화면"));
+        long quiet = item(ItemType.SCREEN, Map.of("name", "조용"));
+        for (String code : List.of("PGM-B", "PGM-A")) {
+            long source = item(ItemType.PROGRAM, Map.of("code", code));
+            jdbc.sql("insert into impact_flag (item_id, source_id, project_id, item_type, actor_id, at) values (?, ?, ?, 'SCREEN', ?, now())")
+                    .param(s).param(source).param(project).param(admin.id()).update();
+        }
+        var rows = read(export(ItemType.SCREEN, List.of(s, quiet), "name", "count:impact"));
+        assertThat(texts(rows.get(0))).containsExactly("화면명", "영향");
+        assertThat(rows.get(1).get(1).getText()).isEqualTo("PGM-A, PGM-B");
+        assertThat(texts(rows.get(2))).containsExactly("조용", "");
+    }
+
+    @Test
     void sheetNameAndFileNamesAreSanitized() {
         assertThat(XlsxExporter.sheetName("a[b]c:d*e?f/g\\h")).isEqualTo("abcdefgh");
         assertThat(XlsxExporter.sheetName("x".repeat(40))).hasSize(31);
