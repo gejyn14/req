@@ -6,6 +6,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -44,5 +46,37 @@ class SpaFallbackTest {
     @Test
     void missingAssetIsNotSpa() throws Exception {
         assertThat(get("/assets/missing.js").statusCode()).isEqualTo(404);
+    }
+
+    private static List<String> cacheControl(HttpResponse<String> r) {
+        return Arrays.stream(r.headers().firstValue("cache-control").orElse("").split(",")).map(String::trim).toList();
+    }
+
+    /** Vite names every file under /assets by its content: a changed file is a new name, so one name never needs asking again. */
+    @Test
+    void hashedAssetsAreKeptAYearWithoutRevalidating() throws Exception {
+        HttpResponse<String> r = get("/assets/app-T3st1234.js");
+        assertThat(r.statusCode()).isEqualTo(200);
+        assertThat(cacheControl(r)).containsExactlyInAnyOrder("public", "max-age=31536000", "immutable");
+        assertThat(r.headers().firstValue("pragma").orElse("")).doesNotContain("no-cache");
+        assertThat(r.headers().firstValue("expires").orElse("")).isNotEqualTo("0");
+    }
+
+    /** index.html names the build's files, so it is fetched again every time: an open tab finds a new version at once. */
+    @Test
+    void indexHtmlIsNotCached() throws Exception {
+        for (String path : List.of("/", "/lists/SCREEN")) {
+            HttpResponse<String> r = get(path);
+            assertThat(r.body()).as(path).contains("<div id=\"root\">");
+            assertThat(cacheControl(r)).as(path).contains("no-cache", "no-store").doesNotContain("immutable");
+        }
+    }
+
+    /** A file the build no longer has (an old tab after a redeploy) must not be remembered as missing. */
+    @Test
+    void aMissingAssetIsNotCached() throws Exception {
+        HttpResponse<String> r = get("/assets/missing-0ld.js");
+        assertThat(r.statusCode()).isEqualTo(404);
+        assertThat(cacheControl(r)).doesNotContain("immutable", "public");
     }
 }

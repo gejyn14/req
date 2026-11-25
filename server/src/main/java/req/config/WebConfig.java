@@ -1,10 +1,15 @@
 package req.config;
 
+import java.time.Duration;
+import java.util.Arrays;
+import org.springframework.boot.autoconfigure.web.WebProperties;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.CacheControl;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -13,6 +18,13 @@ public class WebConfig implements WebMvcConfigurer {
 
     /** Deepest client-side route that the SPA fallback covers. */
     private static final int MAX_SPA_DEPTH = 8;
+
+    /** The assets folder of every static location (the jar's classpath:/static/, the e2e profile's web/dist). */
+    private final String[] assetLocations;
+
+    public WebConfig(WebProperties web) {
+        this.assetLocations = Arrays.stream(web.getResources().getStaticLocations()).map(l -> l + "assets/").toArray(String[]::new);
+    }
 
     /** Identifies the running build to clients (WebSocket hello); "dev" when not built by Gradle. */
     public record BuildId(String value) {}
@@ -24,6 +36,18 @@ public class WebConfig implements WebMvcConfigurer {
         BuildProperties props = build.getIfAvailable();
         String id = props == null ? null : props.get("id");
         return new BuildId(id == null ? "dev" : id);
+    }
+
+    /**
+     * The web build names every file under /assets by its content hash: a changed file gets a new name, so a browser
+     * keeps each one a year without asking again. Everything else, index.html (which names them) first, keeps Spring
+     * Security's no-cache, no-store: an open tab sees a new version at once. A missing file is a 404 with no caching.
+     */
+    @Override
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        registry.addResourceHandler("/assets/**")
+                .addResourceLocations(assetLocations)
+                .setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable());
     }
 
     /**
