@@ -596,8 +596,8 @@ class ItemServiceTest extends IntegrationTest {
         assertThat(r.json().path("code").asString()).isEqualTo("BATCH_TOO_LARGE");
         var edits = new ArrayList<FieldEdit>();
         for (int i = 0; i < 10_001; i++) edits.add(new FieldEdit(-1, "name", "x"));
-        BatchResult system = items.applySystem(adminUser(), p, new Batch(List.of(), edits, List.of(), List.of(), List.of()));
-        assertThat(system.rejected()).hasSize(10_001);
+        BatchResult imported = items.applyImport(adminUser(), p, new Batch(List.of(), edits, List.of(), List.of(), List.of()));
+        assertThat(imported.rejected()).hasSize(10_001);
     }
 
     @Test

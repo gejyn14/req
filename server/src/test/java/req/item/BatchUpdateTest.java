@@ -98,7 +98,7 @@ class BatchUpdateTest extends IntegrationTest {
         for (int i = 0; i < n; i++) {
             c.add(new NewItem(ItemType.SCREEN, null, null, Map.of("code", String.format("U%04d", i), "name", "이름 " + i, "fields.menu_path", "메뉴 " + i)));
         }
-        List<Long> ids = items.applySystem(admin, p, new Batch(c, List.of(), List.of(), List.of(), List.of())).createdIds();
+        List<Long> ids = items.applyImport(admin, p, new Batch(c, List.of(), List.of(), List.of(), List.of())).createdIds();
         List<FieldEdit> e = new ArrayList<>();
         List<Tuple> expected = new ArrayList<>();
         for (int i = 0; i < n; i++) {

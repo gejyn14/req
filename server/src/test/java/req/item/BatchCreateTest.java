@@ -255,7 +255,7 @@ class BatchCreateTest extends IntegrationTest {
         CountStatements.armed = Thread.currentThread();
         BatchResult r;
         try {
-            r = items.applySystem(admin, p, creates(creates));
+            r = items.applyImport(admin, p, creates(creates));
         } finally {
             CountStatements.armed = null;
         }

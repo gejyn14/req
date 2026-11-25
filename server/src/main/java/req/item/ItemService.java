@@ -77,13 +77,13 @@ public class ItemService {
      * its lists for as long as it runs). Then its transaction rolls back, so the connection goes back to the pool, and it
      * pauses (see {@link #MAX_PAUSE_MS}) and runs again from the start, until {@code req.batch.lock-deadline} has passed:
      * then 503 {@value #BUSY}.
-     * Inside a caller's transaction it joins that and waits as long as it takes, like {@link #applySystem}.
+     * Inside a caller's transaction it joins that and waits as long as it takes, like {@link #applyImport}.
      */
     public BatchResult apply(UserPrincipal u, long projectId, Batch b) {
         if (b.creates().size() + b.edits().size() > MAX_CELLS) {
             throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "BATCH_TOO_LARGE", "한 번에 10,000칸까지 바꿀 수 있습니다.");
         }
-        if (TransactionSynchronizationManager.isActualTransactionActive()) return applySystem(u, projectId, b);
+        if (TransactionSynchronizationManager.isActualTransactionActive()) return run(u, projectId, b);
         Duration timeout = lockTimeout;
         long deadline = System.nanoTime() + lockDeadline.toNanos();
         long pause = Math.max(1, 2 * timeout.toMillis());
@@ -132,11 +132,14 @@ public class ItemService {
     }
 
     /**
-     * The same rules as {@link #apply} without the size limit, for server-side callers such as the Excel import. Joins
-     * the caller's transaction when there is one, and waits for its locks as long as it takes. After commit an
-     * {@link ItemsChangedEvent} is published.
+     * An Excel import: the same rules as {@link #apply} without the size limit. Joins the caller's transaction when there
+     * is one, and waits for its locks as long as it takes. After commit an {@link ItemsChangedEvent} is published.
      */
-    public BatchResult applySystem(UserPrincipal u, long projectId, Batch b) {
+    public BatchResult applyImport(UserPrincipal u, long projectId, Batch b) {
+        return run(u, projectId, b);
+    }
+
+    private BatchResult run(UserPrincipal u, long projectId, Batch b) {
         return tx.execute(status -> new BatchRun(deps, u, projectId, clock.instant(), status).run(b));
     }
 

@@ -40,7 +40,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * A client batch that finds its list locked (an import holds it) gives its connection back while it waits, tries
- * again, and after {@code req.batch.lock-deadline} fails with 503 BUSY; a system batch waits as long as it takes.
+ * again, and after {@code req.batch.lock-deadline} fails with 503 BUSY; an import waits as long as it takes.
  */
 class LockWaitTest extends IntegrationTest {
 
@@ -230,13 +230,13 @@ class LockWaitTest extends IntegrationTest {
     }
 
     @Test
-    void aSystemBatchWaitsAsLongAsItTakes() throws Exception {
+    void anImportWaitsAsLongAsItTakes() throws Exception {
         items.lockWaits(Duration.ofMillis(100), Duration.ofSeconds(1));
         UserPrincipal admin = adminUser();
         long p = newProject();
         Holder holder = holdList(p, Duration.ofSeconds(2));
         long t0 = System.nanoTime();
-        BatchResult r = items.applySystem(admin, p, oneScreen("가져오기"));
+        BatchResult r = items.applyImport(admin, p, oneScreen("가져오기"));
         long ms = (System.nanoTime() - t0) / 1_000_000;
         holder.done.get(10, TimeUnit.SECONDS);
         assertThat(r.createdIds()).doesNotContainNull().hasSize(1);

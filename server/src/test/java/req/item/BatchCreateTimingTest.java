@@ -66,10 +66,10 @@ class BatchCreateTimingTest extends IntegrationTest {
         TransactionTemplate tx = new TransactionTemplate(txManager);
         tx.executeWithoutResult(status -> {
             long t0 = System.nanoTime();
-            BatchResult res = items.applySystem(admin, project, batch);
+            BatchResult res = items.applyImport(admin, project, batch);
             long ms = (System.nanoTime() - t0) / 1_000_000;
             assertThat(res.rejected()).isEmpty();
-            out.add("BATCH_TIMING n=%,d: applySystem %,d ms; %s".formatted(n, ms,
+            out.add("BATCH_TIMING n=%,d: applyImport %,d ms; %s".formatted(n, ms,
                     appender.list.stream().map(ILoggingEvent::getFormattedMessage).filter(m -> m.startsWith("batch ")).findFirst()
                             .orElse("(no timing line)")));
             String code = String.format("B%05d", n / 2);

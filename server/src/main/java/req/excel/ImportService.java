@@ -43,7 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The Excel import: upload a workbook, preview what a request would do row by row, then commit it.
  *
- * <p>Rows are written through {@link ItemService#applySystem} with the importer's own rights: one batch in one
+ * <p>Rows are written through {@link ItemService#applyImport} with the importer's own rights: one batch in one
  * transaction (planning included), so a failure anywhere leaves nothing behind, and the list's viewers hear of it as of
  * any batch (above 500 items, a {@code reload}). It is not bound by the client batch limit, but by
  * {@value #MAX_ROWS} data rows per import. A row the importer may not create or change is ERROR FORBIDDEN in the preview
@@ -196,7 +196,7 @@ public class ImportService {
             return tx.execute(status -> {
                 Plan plan = planner(u, s, r).plan(rows);
                 if (nothingToWrite(plan)) return result(plan, plan.rows(), null);
-                BatchResult done = items.applySystem(u, s.projectId(), plan.batch());
+                BatchResult done = items.applyImport(u, s.projectId(), plan.batch());
                 return result(plan, merge(plan, done), done.batchId());
             });
         });
