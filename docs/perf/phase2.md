@@ -304,3 +304,68 @@ IMPORT_TIMING_50K=1 ./gradlew :server:test --tests req.matrix.TraceMatrixTimingT
 ./gradlew :loadtest:run --args="--base http://127.0.0.1:18180 --admin admin:<admin password> --setup --users 500 --seed 20000 --duration 0s"
 cd web && npm run build && PERF=1 E2E_PORT=18180 npx playwright test e2e/perf.spec.ts -g "20,000-row"
 ```
+
+## The bell: notifications to sockets (U5)
+
+Three timings with the lanes running as the e2e server runs them (`req.changes.background=true`), each run twice.
+1-minute load average 5.1 to 6.3: other agents' builds and suites ran beside them.
+
+### A status change to 100 people
+
+`NotifyTimingTest`: a 현업 요구사항 refined by 50 BA 요구사항, each with its own owner and author, so P5 tells 100
+people, each with a socket open. Its author submits it (작성중 → 제출). Timed from the submit's commit to the last of
+the 100 sockets' `inbox` message: the NOTIFY lane wakes on the commit, finds the 100, upserts their rows in one
+statement, and after its commit reads their 100 unread counts in one query and sends each its own. 20 such 현업
+요구사항, submitted one after another:
+
+| run | submits | p50 | p95 | max |
+|---|---|---|---|---|
+| 1 | 20 | 5 ms | 5 ms | 9 ms |
+| 2 | 20 | 6 ms | 7 ms | 7 ms |
+
+Bound: p95 under 500 ms. **Met.** The 100 test users' passwords are hashed at bcrypt cost 4 (the server uses 12) so
+their sign-ins take a moment; sign-in is not timed.
+
+### The hub's rename: one IMPACT note per owner
+
+`ImpactNotesTimingTest`, on the 50,050-item seed: TBL-00002 renamed over the socket five times. Each rename flags the
+2,491 programs that use it (one hop); they belong to all 250 owners, so the IMPACT lane writes 250 notes in the commit
+that writes the flags, one per owner, and pushes each owner's unread count after it. The busiest owner (not the
+table's own, whom NOTIFY tells of the rename too) has 19 of those programs in run 1 and 21 in run 2: owners go by a
+hash of the item id, which differs between runs. Timed from the rename's ack to the 프로그램 list's `impact` message
+and to that owner's `inbox` message, both sent after the same commit:
+
+| run | 1st rename (250 notes inserted): mark / push | renames 2 to 5 (the 250 updated): push |
+|---|---|---|
+| 1 | 97 / 97 ms | 61 to 102 ms |
+| 2 | 146 / 146 ms | 64 to 92 ms |
+
+The owner's unread count stayed 1 through all five: one note, its count replaced (19 or 21), not one per program.
+U4 measured 104 ms from this rename to the mark before notes existed, and `ImpactTimingTest`, which now writes the
+notes too, measured 108 ms for it in run 2. The notes' own share was not isolated; it is within the spread between
+runs. Bound: the 2 s of the mark (P4), **met**.
+
+### The 프로그램 list's load with its impactCounts (U4's open item)
+
+The same test then loads the 프로그램 list 20 times while those 2,491 flags are open: `GET
+/api/projects/{p}/items?type=PROGRAM`, 8,000 rows, 48.9 MB of JSON (no gzip asked), and, beside each GET, the
+impactCounts query alone (`ImpactService.counts`).
+
+| run | GET p50 | GET p95 | GET max | impactCounts p50 | impactCounts p95 |
+|---|---|---|---|---|---|
+| 1 | 1,140 ms | 1,242 ms | 1,251 ms | 15.4 ms | 24.9 ms |
+| 2 | 1,112 ms | 1,303 ms | 1,470 ms | 10.2 ms | 25.6 ms |
+
+The counts are 1 to 2% of the load; the load is the 8,000 rows' JSON. No bound was set for this list; the record is
+for comparison with later work on list size.
+
+### How to run it
+
+```
+IMPORT_TIMING_50K=1 ./gradlew :server:test --tests 'req.inbox.NotifyTimingTest' --tests 'req.impact.ImpactNotesTimingTest'
+# About 1.5 min with the seed. Prints NOTIFY_TIMING, IMPACT_NOTES and LIST_IMPACT lines
+# (in the tests' XML reports under server/build/test-results/test/).
+```
+
+The timing tests of one configuration share a cached Spring context: each starts the lanes before it and stops them
+after, so they can run in one JVM.

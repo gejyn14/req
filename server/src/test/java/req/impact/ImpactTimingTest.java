@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +45,12 @@ class ImpactTimingTest extends IntegrationTest {
     @Autowired TemplateService templates;
     @Autowired UserDirectory directory;
     @Autowired ChangeReactor reactor;
+
+    /** LiveQueueTest and ImpactNotesTimingTest share this context and stop its lanes after them. */
+    @BeforeEach
+    void startTheLanes() {
+        reactor.start();
+    }
 
     /** As in LiveQueueTest: running lanes would take rows that later tests assert on. */
     @AfterEach
