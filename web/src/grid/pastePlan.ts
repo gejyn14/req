@@ -1,4 +1,5 @@
 import type { FieldEdit, NewItem } from '../api/types'
+import { isBlank } from '../sync/fields'
 import type { ColumnDef } from './columns'
 import type { Range } from './selection'
 
@@ -51,8 +52,9 @@ export interface PastePlan {
 
 /**
  * Excel's paste. A 1×1 clip fills the whole selection; a larger clip goes at the selection's top-left at its own size.
- * Read-only columns are skipped and columns past the last are dropped. Rows past the end become creates, all after the
- * last row so they land in clip order (blank cells left out; a create without 업무 gets the selected one). Values are the
+ * Read-only columns are skipped and columns past the last are dropped; a clip row shorter than the others leaves the
+ * cells it does not reach as they are. Rows past the end become creates, all after the last row so they land in clip
+ * order (blank cells left out, blank rows not created; a create without 업무 gets the selected one). Values are the
  * raw text: the server coerces them per field type and refuses cell by cell. Throws {@link PasteTooLarge} above
  * {@link MAX_CELLS} cells. `sel` and the result use data-column indices.
  */
@@ -73,13 +75,14 @@ export function planPaste(sel: Range, clip: string[][], cols: ColumnDef[], rowId
       if (col.readOnly) continue
       const ci = fill ? 0 : i
       const cj = fill ? 0 : j
-      const text = clip[ci]?.[cj] ?? ''
+      const text = clip[ci]?.[cj]
+      if (text === undefined) continue // a short row: Excel leaves the cells it does not reach alone
       const raw = ctx.raw?.[ci]?.[cj]
       const value = raw && raw.domain === domainOf(col) ? raw.value : text
       if (r < rowIds.length) edits.push({ itemId: rowIds[r], field: col.key, value })
       else if (value !== '') values[col.key] = value
     }
-    if (r < rowIds.length) continue
+    if (r < rowIds.length || Object.values(values).every(isBlank)) continue
     if (!ctx.child && ctx.bizId != null && !('biz' in values)) values.biz = ctx.bizId
     const create: NewItem = { type: ctx.type, afterId, values }
     if (ctx.parentId !== undefined) create.parentId = ctx.parentId

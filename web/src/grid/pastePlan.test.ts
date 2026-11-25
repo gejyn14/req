@@ -47,6 +47,24 @@ describe('planPaste', () => {
     expect(p.edits).toEqual([{ itemId: 10, field: 'name', value: '' }, { itemId: 10, field: 'biz', value: 'x' }])
   })
 
+  it('a pasted row shorter than the others leaves the cells it does not reach as they are, as Excel does', () => {
+    const p = planPaste({ r1: 0, r2: 0, c1: 1, c2: 1 }, [['a', 'MG', 'S'], ['b'], ['', 'MG']], COLS, ROWS, CTX)
+    expect(p.edits).toEqual([
+      { itemId: 10, field: 'name', value: 'a' }, { itemId: 10, field: 'biz', value: 'MG' }, { itemId: 10, field: 'system', value: 'S' },
+      { itemId: 20, field: 'name', value: 'b' },
+      { itemId: 30, field: 'name', value: '' }, { itemId: 30, field: 'biz', value: 'MG' },
+    ])
+  })
+
+  it('blank rows past the end create nothing; the others are created in clip order', () => {
+    const p = planPaste({ r1: 2, r2: 2, c1: 1, c2: 1 }, [['a', ''], ['', ''], ['b', ''], [''], ['', '']], COLS, ROWS, CTX)
+    expect(p.edits).toEqual([{ itemId: 30, field: 'name', value: 'a' }, { itemId: 30, field: 'biz', value: '' }])
+    expect(p.creates).toEqual([{ type: 'SCREEN', afterId: 30, values: { name: 'b', biz: 3 } }])
+    const copied = planPaste({ r1: 3, r2: 3, c1: 2, c2: 2 }, [[''], ['']], COLS, ROWS,
+      { ...CTX, raw: [[{ domain: 'biz', value: null }], [null]] })
+    expect(copied.creates).toEqual([])
+  })
+
   it('creates rows beyond the end with selected biz', () => {
     const p = planPaste({ r1: 2, r2: 2, c1: 1, c2: 1 }, [['a', ''], ['b', 'MG'], ['c', '']], COLS, ROWS, CTX)
     expect(p.edits).toEqual([{ itemId: 30, field: 'name', value: 'a' }, { itemId: 30, field: 'biz', value: '' }])
