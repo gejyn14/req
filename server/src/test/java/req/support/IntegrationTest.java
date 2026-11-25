@@ -47,6 +47,17 @@ public abstract class IntegrationTest {
         registry.add("req.storage.dir", () -> TempStorage.dir().toString());
     }
 
+    /**
+     * Connections each test context keeps open on the one test database. Every cached context keeps its pool, and the
+     * suite runs about ten of them against PostgreSQL's 100: the application's own 20 would take it past that.
+     */
+    public static final int TEST_POOL = 4;
+
+    @DynamicPropertySource
+    static void pool(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> TEST_POOL);
+    }
+
     @LocalServerPort protected int port;
     @Autowired protected MutableClock clock;
     @Autowired protected Environment env;

@@ -8,6 +8,11 @@ spring:
     url: ${REQ_DB_URL:jdbc:postgresql://localhost:5432/req}
     username: ${REQ_DB_USER:req}
     password: ${REQ_DB_PASSWORD:req}
+    hikari:
+      # 500 users editing hold 2 connections at most, a 50,000-row import beside them 8; what fills a pool is the
+      # morning's 500 sign-ins at once (10 busy, 31 waiting at the default 10; docs/perf/phase1.md). PostgreSQL's
+      # default max_connections (100) leaves room for backups and psql beside it.
+      maximum-pool-size: 20
   flyway:
     locations: classpath:db/migration
   servlet:

@@ -30,6 +30,10 @@ spring:
     username: req
     # CHANGE_ME 를 데이터베이스 사용자 req 의 실제 비밀번호로 바꾸세요.
     password: CHANGE_ME
+    hikari:
+      # 서버가 데이터베이스에 여는 연결의 최대 개수. 사용자 500명 기준 값입니다(docs/perf/phase1.md).
+      # 늘리면 PostgreSQL 의 max_connections(기본 100)도 함께 확인하세요(docs/INSTALL.md).
+      maximum-pool-size: 20
   servlet:
     multipart:
       # 업로드를 받는 동안 쓰는 임시 폴더. 200MB 업로드로 작은 시스템 임시 폴더가 차지 않게 첨부 파일과

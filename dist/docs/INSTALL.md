@@ -63,6 +63,8 @@ PostgreSQL 의 `postgresql.conf` 와 `pg_hba.conf` 를 고칩니다.
 - `postgresql.conf`: `listen_addresses` 에 DB 서버의 주소를 넣습니다.
 - `pg_hba.conf`: req 서버 주소에서 오는 `req` 사용자를 `scram-sha-256` 으로 허용합니다.
 
+**연결 수**: req 는 데이터베이스 연결을 최대 20개 엽니다(`config/application.yml` 의 `maximum-pool-size`). PostgreSQL 의 `max_connections` 기본값 100 이면 백업과 `psql` 까지 넉넉하니 그대로 두고, 이 값을 늘리거나 req 서버를 여러 대 둘 때만 `max_connections` 가 그 합보다 크도록 올립니다.
+
 ## 3. 데이터베이스 만들기
 
 데이터베이스는 **UTF8 인코딩**과 **UTF-8 로캘**로 만듭니다. 한글 검색(pg_trgm)은 데이터베이스의 LC_CTYPE 이 한글을 글자로 다룰 때만 동작합니다.
