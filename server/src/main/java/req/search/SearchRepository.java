@@ -119,13 +119,17 @@ class SearchRepository {
                 .list();
     }
 
-    /** Parameters in order: project, like pattern (over the mention-free, lower-cased {@code search_body}). */
+    /**
+     * Parameters in order: project, like pattern (over the mention-free, lower-cased {@code search_body}). A comment carries
+     * its project (V13): text few comments hold comes from the trigram index, text most hold (one or two characters) from
+     * the project's live comments newest first ({@code comment_project}), read until the limit, like the short item search.
+     */
     static String commentSql(Set<ItemType> types, int limit) {
         return """
                 select c.id as comment_id, c.thread_id, c.body, i.id, i.item_type, i.code, i.name, i.origin, i.status, i.biz_id, p.code as parent_code
                 from comment c join comment_thread t on t.id = c.thread_id
                 join item i on i.id = t.item_id left join item p on p.id = i.parent_id
-                where t.project_id = ? and c.deleted_at is null and c.search_body ilike ? escape '\\' and\s""" + LIVE + typeFilter(types) + """
+                where c.project_id = ? and c.deleted_at is null and c.search_body ilike ? escape '\\' and\s""" + LIVE + typeFilter(types) + """
                  order by c.id desc limit\s""" + limit;
     }
 

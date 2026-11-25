@@ -65,7 +65,7 @@ Measured follow-ups from earlier tasks. A missed bound was fixed test-first, and
 | 3. 50,000-row import beside editors | 50,000 screens, 20,000 programs; 250 users on screens (20 editing), 250 on programs (30 editing); the import UPDATEs every screen's name 110s into a 150s run; a reader GETs both lists every 500 ms | before: the import's `reload` made all 250 screen viewers load the 50,000 rows at once: the reloads took 16.9s (p50) to 28.7s, program edits p95 13.3s, reads up to 18.2s. After: reloads 836–857 ms, program edits p95 28.6 ms, reads during and after the commit ≤ 554 ms; screen edits 0 BUSY, 0 lost, worst wait 6.0s (below) | other lists p95 < 300 ms; GET < 1s; BUSY or a wait, never a lost edit | **fixed**: overlapping loads of one list share one read and one gzip |
 | 4. Ack of a 2,000-row paste | 20,000-row store, 2,000 creates acked (Vitest, `performance.now()`, median of 7) | the store alone 13.4 ms; with the grid's undo listener 54.5 ms (`UndoStack.remap` walked the stack once per row). After: 13.0 ms | < 50 ms | **fixed**: undo puts all acked ids into its groups in one pass when next read |
 | 5. ITEM_REF ids and 연결 count per remote edit | 20,000 rows with an ITEM_REF column, 2,000 labels cached, 2,000 links; one row changed per step | median 0.85 ms, p95 1.33 ms (refIds 0.43, label refresh 0.04, the drawer's link filter 0.03) | < 4 ms | met |
-| 6. Comment queries | 10,000 open threads (one comment each) on a project's 50,000 screens, 10,000 on another project's | open-thread counts: 21.8 ms (EXPLAIN ANALYZE), 24.6 ms median of 21 through psql; seq scans of item and comment_thread with the project as a filter. Comment search (2 characters, all match): 13.2 ms, a backward walk of comment_pkey that checks each thread's project. With 8 more such projects: 52.7 ms and 109 ms | an index condition on the project, < 20 ms | **missed, not fixed**: see below |
+| 6. Comment queries | 10 projects of 50,000 screens, each with 10,000 open threads holding one comment (520,000 items, 110,000 threads and comments in all); `explain (analyze, timing off)`, median of 20 after one warm-up | before: open-thread counts 66.8 ms (a parallel seq scan of every project's items), 2-character comment search 111 ms (a comment_pkey walk through 90,050 comments of other projects). After: counts 14.3–17.4 ms by `comment_thread_open (project_id, item_type, item_id)`; search 3.9 ms (every comment matches) to 8.6 ms (none does) by `comment_project (project_id, id)`, the trigram index unchanged for rare text (0.6 ms) | an index condition on the project, < 20 ms at ten projects | **fixed**: a thread carries its item's project and type, a comment its thread's project (V13) |
 | 7. Counts of a child list | 20,000 화면 IO 항목 under 2,000 screens, 10,000 with an open thread, 5,000 with a file; the list of one screen's 10 | before: 255 KB of counts (the whole type's), the two count queries 25–60 ms + 8 ms. After: 127 B, 0.08–0.24 ms + 0.03–0.09 ms, the GET 4.7 ms median (37.1 before) | count part < 50 ms and < 100 KB | **fixed**: a parent-scoped list counts its own parent's children |
 | 8. `liveSortKey` plan, refs by code | 7 runs of the statement in one transaction; 2,000 edits that set an ITEM_REF field by code, five times | the plan after the switch to a generic one: an item_pkey probe (`id = $3`), the same as the custom plan; `itemByCode`'s generic plan uses item_code_top on all three columns. 2,000 refs by code: 567–707 ms | < 1s | met |
 | 9. Cancelled export | 20,000 rows exported; the client reads 64 KB and closes | before: one WARN line (`export aborted … AsyncRequestNotUsableException … Broken pipe`), no stack trace, nothing from Spring or Tomcat. After: one INFO line | no ERROR stack trace, at most one DEBUG or INFO line | **fixed**: a disconnected client is logged at INFO |
@@ -104,22 +104,24 @@ test loads a list again whenever its socket is told `reload`, as the web client 
 
 ### 6. Comment queries
 
-At this size the planner is right that scanning is cheaper than the indexes it has: the list holds 42% of all items,
-and the open threads of half the database are this project's. What does not hold is the scoping: both plans read every
-project's rows, so they grow with the database, not the project (52.7 ms and 109 ms with ten projects).
+Before, a thread knew its project but not its list, and a comment neither, so both queries read every project's rows
+and grew with the database, not the project: with two projects the counts took 21.8 ms and the search 13.2 ms, with
+ten 66.8 ms and 111 ms. Indexes alone did not help: the counts still had to find the list's items to know which threads
+were its own, and a comment's project was one join away.
 
-Neither can be fixed with an index alone:
+V13 copies an item's project and type onto its threads, and a thread's project onto its comments, by triggers when a
+row is written (an item never changes project or type, and nothing moves a thread or a comment). Then:
 
-- `comment_thread` has no project-and-type key, and the item side is cheapest as a hash of the whole table. Trying an
-  index on `comment_thread (project_id, item_id) where resolved_at is null` changed nothing: the planner still scans
-  item.
-- A comment knows its project only through its thread, so a search ordered by comment id walks every project's
-  comments. Even with `project_id` copied onto `comment` and indexed (`(project_id, id)`), the planner kept the
-  `comment_pkey` walk for an all-matching 2-character query (60 ms with ten projects), because it assumes a project's
-  comments are spread evenly through the ids.
+- Open-thread counts take the list's open threads from `comment_thread_open (project_id, item_type, item_id) where
+  resolved_at is null` by project and type, each item by its key and each thread's live comment by one probe: 10,000
+  threads in 14.3–17.4 ms at ten projects, as at one. A child list probes the same index on all three columns, once per
+  child (0.25 ms for 10 children).
+- Comment search filters on the comment's own project. Text that most comments hold (one or two characters) walks
+  `comment_project (project_id, id) where deleted_at is null` newest first until the limit, as the short item search
+  walks codes: 3.9 ms when every comment matches; text that none of the project's 20,000 comments holds reads them all,
+  8.6 ms. Rare text still comes from the trigram index (0.6 ms).
 
-Both need a schema decision: `item_type` on `comment_thread` (an item never changes type), `project_id` on `comment`,
-and probably a query shaped like the short item search (a project-scoped walk cut at the limit).
+`CommentScopeTest` and `CommentSearchScopeTest` pin both plans' index conditions on the project.
 
 ### 10. Test suite connections
 

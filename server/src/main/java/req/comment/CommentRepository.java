@@ -48,9 +48,10 @@ class CommentRepository {
     private static final String HAS_LIVE = "exists (select 1 from comment c where c.thread_id = t.id and c.deleted_at is null)";
 
     /**
-     * The open threads of one list (project, type) by item and field, in one grouped query: the open threads come from the
-     * partial index comment_thread_open, each item by its key, and each thread's live comment by one probe of
-     * comment_by_thread; neither comment table is scanned (CommentServiceTest.openCountsUsesThePartialIndex). Parameters:
+     * The open threads of one list (project, type) by item and field, in one grouped query: the list's open threads come
+     * from the partial index comment_thread_open by project and type (a thread carries its item's, V13), each item by its
+     * key, and each thread's live comment by one probe of comment_by_thread; no other project's rows are read and neither
+     * comment table is scanned (CommentServiceTest.openCountsUsesThePartialIndex, CommentScopeTest). Parameters:
      * project, type. {@code addr} is the field, or {@code _row} for a row thread. {@link #OPEN_COUNTS_IN_PARENT_SQL} narrows it to the
      * children of one parent.
      */
@@ -60,7 +61,7 @@ class CommentRepository {
             join comment_thread t on t.item_id = i.id and t.resolved_at is null
             left join item p on p.id = i.parent_id
             where i.project_id = ? and i.item_type = ? and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)
-              and t.project_id = i.project_id and\s""" + HAS_LIVE + """
+              and t.project_id = i.project_id and t.item_type = i.item_type and\s""" + HAS_LIVE + """
 
             group by t.item_id, addr""";
 
