@@ -27,7 +27,10 @@ function TraceBody({ start, trail }: { start: number; trail: TrailStep[] }) {
       <h2>연결 보기</h2>
       <TraceTree trace={t.trace} meta={meta} trail={t.nav.trail} depth={t.depth} onDepth={t.setDepth} onReroot={t.reroot}
         onOpen={(ref) => navigate(`/items/${ref.id}`)} onBack={t.back} error={t.error}
-        actions={<Link className="btn ghost sm" to={`/items/${t.nav.root}`}>상세</Link>} />
+        actions={<>
+          <Link className="btn ghost sm" to={`/items/${t.nav.root}/spec`}>명세</Link>
+          <Link className="btn ghost sm" to={`/items/${t.nav.root}`}>상세</Link>
+        </>} />
     </div>
   )
 }

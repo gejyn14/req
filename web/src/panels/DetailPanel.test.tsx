@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
 import type { ItemDto, SessionUser } from '../api/types'
@@ -50,11 +50,16 @@ function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer', flags = 0) {
         <BizProvider>
           <DetailPanel store={fakeStore(flags)} itemId={5} meta={TEST_META} projectId={1} mode={mode} tab={tab} onTab={() => {}} onOpen={() => {}}
             onClose={() => {}} />
+          <Where />
         </BizProvider>
       </AuthProvider>
     </MemoryRouter>,
   )
   return { upload, panel: screen.getByLabelText('항목 상세') }
+}
+
+function Where() {
+  return <p data-testid="where">{useLocation().pathname}</p>
 }
 
 const shot = () => new File([new Uint8Array(4)], 'image.png', { type: 'image/png' })
@@ -80,6 +85,16 @@ describe('DetailPanel', () => {
     setup('info', 'drawer', 1)
     const strip = await screen.findByRole('region', { name: '진행' })
     expect(within(await within(strip).findByRole('group', { name: '영향확인 필요' })).getByRole('listitem').textContent).toMatch(/^TBL-9 · 김민준 · /)
+  })
+
+  it('명세 in the header opens the item\'s 개발 명세, in the drawer and on the item page', async () => {
+    setup('info')
+    fireEvent.click(within(screen.getByLabelText('항목 상세')).getByRole('link', { name: '명세' }))
+    expect(screen.getByTestId('where').textContent).toBe('/items/5/spec')
+    cleanup()
+    setup('info', 'page')
+    fireEvent.click(within(screen.getByLabelText('항목 상세')).getByRole('link', { name: '명세' }))
+    expect(screen.getByTestId('where').textContent).toBe('/items/5/spec')
   })
 
   it('on 첨부, a paste right after the tab was clicked (the tab button has the focus) attaches the clipboard\'s files', async () => {

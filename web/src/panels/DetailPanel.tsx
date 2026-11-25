@@ -1,4 +1,5 @@
 import { useRef, useSyncExternalStore } from 'react'
+import { Link } from 'react-router'
 import type { ItemRef } from '../api/types'
 import { filesOf } from '../attachments/files'
 import { BaselineCompare } from '../baseline/BaselineCompare'
@@ -141,6 +142,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
             {item?.status && !typeMeta?.workflow && <span className="tstatus">{item.status}</span>}
           </div>
         </div>
+        <Link className="btn ghost sm" to={`/items/${itemId}/spec`} title="개발 명세">명세</Link>
         {mode === 'drawer' && (
           <button type="button" className="btn ghost sm" title="새 창에서 열기" onClick={() => platform.openWindow(`/items/${itemId}`)}>새 창</button>
         )}
