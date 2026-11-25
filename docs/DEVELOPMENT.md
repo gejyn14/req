@@ -45,7 +45,7 @@ Tests and the dev server use the image `postgres:16`. Its default locale is a UT
 `scripts/smoke-linux-bundle.sh` tests the Linux bundle on podman:
 - It starts the bundle in `debian:bookworm-slim` (linux/amd64, emulated on an arm64 Mac) beside `postgres:16`, in a pod with no network, and checks `/actuator/health`.
 - It checks the TLS-proxy headers and an upload. The proxy is 127.0.0.1, the shipped `internal-proxies`; `[::1]` plays another LAN machine whose `X-Forwarded-*`, and a forged `X-Forwarded-For`, must not reach the audit log.
-- It runs `bin/backup.sh` and checks its output, then runs it with `REQ_STORAGE_DIR` at a wrong folder, which must fail and leave the backups as they were.
+- It runs `bin/backup.sh` and checks its output, then runs it with `REQ_STORAGE_DIR` at a wrong folder, which must fail and leave the backups as they were, and last with `data/files` moved behind a symlink, which must back up the folder the symlink names.
 - Checks after the health probe do not stop the run; it fails at the end listing every one that did not hold.
 - It needs a JDK 17+ `javac` for its two small probes, because the bundled JRE has no compiler.
 

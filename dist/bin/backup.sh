@@ -32,7 +32,7 @@ stop() {
 [[ -d "$STORAGE_DIR/imports" ]] || stop "$STORAGE_DIR 는 첨부 파일 폴더가 아닙니다 (req 서버가 만드는 imports 폴더가 없습니다)."
 # 첨부 파일은 <폴더>/<2자>/<2자>/<sha256> 에 있습니다. DB 에 있다는데 폴더에 하나도 없으면 다른 폴더입니다.
 blobs="$("$PSQL" --no-password -XAtq -c 'select count(*) from blob_file')"
-if (( blobs > 0 )) && [[ -z "$(find "$STORAGE_DIR" -mindepth 3 -maxdepth 3 -type f -print -quit)" ]]; then
+if (( blobs > 0 )) && [[ -z "$(find -H "$STORAGE_DIR" -mindepth 3 -maxdepth 3 -type f -print -quit)" ]]; then
   stop "데이터베이스에는 첨부 파일이 ${blobs}개 있는데 $STORAGE_DIR 에는 하나도 없습니다."
 fi
 

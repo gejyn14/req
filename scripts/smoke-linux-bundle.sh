@@ -14,6 +14,8 @@
 #      the dump with pg_restore --list, the stored file in the files archive, and that 14 of each are kept, newest first.
 #   6. Runs bin/backup.sh with REQ_STORAGE_DIR at a missing folder and at a folder with no attachment files: each must
 #      fail and leave the backups exactly as they were.
+#   7. Moves data/files to another folder behind a symlink, as an admin moving it to a bigger disk would, and runs
+#      bin/backup.sh: it must back up the folder the symlink names.
 # Checks after step 3 do not stop the run; it fails at the end listing every one that did not hold.
 # The pod is always removed at the end; no other container is touched.
 set -euo pipefail
@@ -310,6 +312,15 @@ for dir in /req/data/missing /req/data/stale; do
   check "backup.sh says why for REQ_STORAGE_DIR=$dir" grep -q '백업 중단' <<<"$msg"
   check "the 14 backups of each kind are untouched after REQ_STORAGE_DIR=$dir" test "$(snapshot)" == "$before"
 done
+
+echo "== bin/backup.sh with data/files moved to another disk and left behind a symlink"
+mv "$app/data/files" "$app/data/bigdisk"
+ln -s bigdisk "$app/data/files"
+msg="$(backup_sh 2>&1)" && rc=0 || rc=$?
+echo "exit $rc: $msg"
+check "backup.sh backs up a data/files that is a symlink" test "$rc" -eq 0
+listing="$(podman exec "$POD-db" bash -c 'files=(/backup/req-[0-9]*-files.tar.gz); tar -tzf "${files[-1]}"')"
+check "the files archive made through the symlink holds the stored file" grep -qxF "./${blob:0:2}/${blob:2:2}/$blob" <<<"$listing"
 
 if (( ${#failures[@]} )); then
   printf 'NOT OK: %s\n' "${failures[@]}" >&2
