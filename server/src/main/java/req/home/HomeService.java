@@ -1,0 +1,102 @@
+package req.home;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import req.auth.Role;
+import req.auth.UserPrincipal;
+import req.home.Home.Group;
+import req.home.Home.Key;
+import req.home.Home.Mark;
+import req.home.Home.Row;
+import req.home.Home.Section;
+import req.home.HomeRepository.Rows;
+import req.inbox.Todo;
+import req.inbox.TodoService;
+import req.template.TemplateService;
+
+/** Builds the 내 할 일 home: the sections of the user's role ({@link Home#LAYOUT}), each read as it is now. */
+@Service
+public class HomeService {
+
+    /** Rows a section shows; its count says how many there are. */
+    static final int ROWS = 10;
+
+    private final HomeRepository repo;
+    private final TodoService todos;
+    private final Marks marks;
+    private final TemplateService templates;
+
+    public HomeService(HomeRepository repo, TodoService todos, Marks marks, TemplateService templates) {
+        this.repo = repo;
+        this.todos = todos;
+        this.marks = marks;
+        this.templates = templates;
+    }
+
+    /** One snapshot, so the counts of one section agree with another's. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Home home(UserPrincipal u, long projectId) {
+        List<Key> keys = Home.LAYOUT.get(u.role());
+        Todo todo = keys.contains(Key.CONFIRM) || keys.contains(Key.RECHECK) ? todos.todo(u, projectId) : null;
+        return new Home(u.role(), keys.stream().map(k -> section(k, u, projectId, todo)).toList());
+    }
+
+    private Section section(Key k, UserPrincipal u, long p, Todo todo) {
+        return switch (k) {
+            case FEEDBACK -> new Section(k, repo.newFeedback(), List.of(), List.of(), List.of());
+            case CONFIRM -> {
+                List<Row> rows = todo.confirm().stream().map(c -> new Row(c.item(), null, c.requestedBy(), c.requestedAt(), null, null)).toList();
+                yield new Section(k, rows.size(), first(rows), List.of(), List.of());
+            }
+            case REJECTED -> rows(k, repo.rejected(u.id(), p, ROWS));
+            case MY_REQS -> groups(k, repo.myRequirements(u.id(), p), List.of());
+            case TO_ANALYZE -> rows(k, repo.submitted(u.role() == Role.ADMIN && u.bizIds().isEmpty() ? null : u.bizIds(), p, ROWS));
+            case REVISION -> rows(k, repo.revisions(u.id(), p, ROWS));
+            case MY_REQUESTS -> rows(k, repo.openRequests(u.id(), p, ROWS));
+            case RECHECK -> new Section(k, todo.recheck().stream().mapToInt(Todo.Recheck::count).sum(), List.of(), List.of(),
+                    first(todo.recheck()));
+            case MY_ITEMS -> {
+                Rows owned = repo.owned(u.id(), p, ROWS);
+                yield new Section(k, owned.count(), owned.rows(), ordered(repo.ownedTypes(u.id(), p)), List.of());
+            }
+            case UNDOCUMENTED -> {
+                var required = templates.required(p);
+                yield groups(k, repo.undocumentedTypes(u.id(), p, required), repo.undocumented(u.id(), p, required, ROWS));
+            }
+            case RECENT -> {
+                Marks.Listed m = marks.listed(u, p);
+                Stream<Row> pinned = m.pinned().stream().limit(ROWS).map(x -> new Row(x.item(), x.status(), null, x.at(), null, Mark.PINNED));
+                Stream<Row> recent = m.recent().stream().limit(ROWS).map(x -> new Row(x.item(), x.status(), null, x.at(), null, null));
+                yield new Section(k, m.pinned().size() + m.recent().size(), Stream.concat(pinned, recent).toList(), List.of(), List.of());
+            }
+            case REQ_TOTALS -> groups(k, repo.requirementTotals(p), List.of());
+        };
+    }
+
+    private static Section rows(Key k, Rows r) {
+        return new Section(k, r.count(), r.rows(), List.of(), List.of());
+    }
+
+    private static Section groups(Key k, List<Group> groups, List<Row> rows) {
+        List<Group> g = ordered(groups);
+        return new Section(k, g.stream().mapToInt(Group::count).sum(), rows, g, List.of());
+    }
+
+    /** By type in the menu's order, then by status in the type's own order (a label it does not list last). */
+    private static List<Group> ordered(List<Group> groups) {
+        Comparator<Group> byStatus = Comparator.comparingInt(g -> {
+            int at = g.status() == null ? -1 : g.type().defaultStatuses().indexOf(g.status());
+            return at < 0 && g.status() != null ? Integer.MAX_VALUE : at;
+        });
+        return groups.stream().sorted(Comparator.comparing(Group::type).thenComparing(byStatus)
+                .thenComparing(g -> g.status() == null ? "" : g.status())).toList();
+    }
+
+    private static <T> List<T> first(List<T> all) {
+        return all.subList(0, Math.min(ROWS, all.size()));
+    }
+}

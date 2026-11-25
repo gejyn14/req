@@ -145,7 +145,7 @@ public class WorkflowService {
         RoundRow open = s.round.filter(RoundRow::open).orElse(null);
         switch (action) {
             case SUBMIT, WITHDRAW, START_ANALYSIS, RESUBMIT -> { }
-            case REJECT -> comments.create(u, it.id(), null, "반려: " + body);
+            case REJECT -> comments.create(u, it.id(), null, action.comment(body));
             case REQUEST_CONFIRM -> {
                 List<Long> recipients = repo.recipients(it.id(), u.id());
                 long round = repo.openRound(it.projectId(), it.id(), u.id(), now, Reason.REQUEST.name(), recipients);
@@ -158,7 +158,7 @@ public class WorkflowService {
             }
             case CONFIRM, ASK_REVISION -> {
                 boolean confirmed = action == Action.CONFIRM;
-                Long commentId = confirmed ? null : comments.create(u, it.id(), null, "보완요청: " + body).comments().getFirst().id();
+                Long commentId = confirmed ? null : comments.create(u, it.id(), null, action.comment(body)).comments().getFirst().id();
                 repo.answer(open.id(), u.id(), confirmed ? Answer.CONFIRMED : Answer.REVISION, commentId, now);
                 history.add(new HistoryEvent(it.id(), HistoryEvent.Kind.ANSWER, null,
                         answerEvent(open.seq(), u.id(), confirmed ? Answer.CONFIRMED : Answer.REVISION), why));

@@ -36,4 +36,9 @@ public enum Action {
     public boolean needsText() {
         return needsText;
     }
+
+    /** The row comment that carries the text: "반려: …", "보완요청: …". */
+    public String comment(String text) {
+        return label + ": " + text;
+    }
 }
