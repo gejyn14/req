@@ -1,19 +1,23 @@
 package req.excel;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import req.attachment.ContentDisposition;
 import req.auth.UserPrincipal;
 import req.meta.ItemType;
 
-/** Lists and the 요구사항추적표 as xlsx, for every signed-in role. The workbook is written straight to the response. */
+/** Lists, the 요구사항추적표 and the 주간 보고 as xlsx, for every signed-in role. The workbook is written straight to the response. */
 @RestController
 public class ExportController {
 
@@ -24,10 +28,12 @@ public class ExportController {
 
     private final XlsxExporter exporter;
     private final TraceMatrixExporter matrixExporter;
+    private final WeeklyExporter weeklyExporter;
 
-    public ExportController(XlsxExporter exporter, TraceMatrixExporter matrixExporter) {
+    public ExportController(XlsxExporter exporter, TraceMatrixExporter matrixExporter, WeeklyExporter weeklyExporter) {
         this.exporter = exporter;
         this.matrixExporter = matrixExporter;
+        this.weeklyExporter = weeklyExporter;
     }
 
     @PostMapping("/api/projects/{p}/export")
@@ -41,6 +47,15 @@ public class ExportController {
     ResponseEntity<StreamingResponseBody> matrix(@PathVariable long p, @RequestBody TraceMatrixExporter.Request body) {
         TraceMatrixExporter.Plan plan = matrixExporter.plan(p, body); // every 4xx is decided here, before the stream starts
         return file(plan.fileName(), out -> matrixExporter.write(out, plan));
+    }
+
+    /** A GET, so the page can hand the address to the browser's download ({@code week} and {@code biz} as the report reads them). */
+    @GetMapping("/api/projects/{p}/status/weekly/export")
+    ResponseEntity<StreamingResponseBody> weekly(@PathVariable long p,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate week,
+            @RequestParam(required = false) List<Long> biz) {
+        WeeklyExporter.Plan plan = weeklyExporter.plan(p, week, biz); // every 4xx is decided here, before the stream starts
+        return file(plan.fileName(), out -> weeklyExporter.write(out, plan));
     }
 
     private static ResponseEntity<StreamingResponseBody> file(String name, StreamingResponseBody body) {

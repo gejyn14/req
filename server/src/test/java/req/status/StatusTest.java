@@ -1,0 +1,402 @@
+package req.status;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import org.dhatim.fastexcel.reader.ReadableWorkbook;
+import org.dhatim.fastexcel.reader.Row;
+import org.dhatim.fastexcel.reader.Sheet;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import req.auth.Role;
+import req.auth.UserDirectory;
+import req.auth.UserPrincipal;
+import req.change.LaneHandler;
+import req.change.RecordingLanes;
+import req.flow.Action;
+import req.flow.WorkflowService;
+import req.impact.ImpactService;
+import req.item.Batch;
+import req.item.BatchResult;
+import req.item.FieldEdit;
+import req.item.ItemService;
+import req.item.NewItem;
+import req.link.LinkService;
+import req.meta.ItemType;
+import req.meta.LinkType;
+import req.project.ProjectService;
+import req.support.IntegrationTest;
+import req.support.TestResponse;
+import req.support.TestSession;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * The 현황 and the 주간 보고 over REST, against a project whose numbers are known: two 업무, eight requirements moved
+ * through the flow, six links (one across the 업무), five 산출물, two 영향확인 flags of which one is cleared.
+ */
+class StatusTest extends IntegrationTest {
+
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+
+    @Autowired ItemService items;
+    @Autowired LinkService links;
+    @Autowired WorkflowService workflow;
+    @Autowired ImpactService impact;
+    @Autowired ProjectService projects;
+    @Autowired UserDirectory directory;
+    @Autowired List<LaneHandler> lanes;
+    @Autowired ApplicationContext context;
+
+    private Instant before;
+    private LocalDate monday;
+    private long p;
+    private long sa;
+    private long sb;
+    private long system;
+    private UserPrincipal admin;
+    private UserPrincipal biz;
+    private UserPrincipal ba;
+    private UserPrincipal viewer;
+    private final Map<Long, TestSession> sessions = new HashMap<>();
+    private final Map<String, Long> ids = new HashMap<>();
+
+    /**
+     * On a Wednesday after V26 began (so its 영향확인 발생 is on record): 현업 h1 작성중, h2 분석중 (refined by b2 to b4), h3
+     * 반려 in 현황 가 and h4 제출 in 현황 나; BA b1 작성중, b2 확인요청, b3 확인완료, b4 보완요청, all in 현황 가. b3 names
+     * screen1 (현행, so 변경). screen2, screen3 (in the 현행 시스템) and the programs miss required fields; h2 and b3 have
+     * their content. Program2 (가) and program1 (나) use the 신규 table t1, whose rename flags both; program1 is cleared.
+     */
+    @BeforeEach
+    void setUp() {
+        before = clock.instant();
+        LocalDate wednesday = LocalDate.ofInstant(before, SEOUL).plusWeeks(1).with(TemporalAdjusters.nextOrSame(DayOfWeek.WEDNESDAY));
+        monday = wednesday.with(DayOfWeek.MONDAY);
+        clock.set(wednesday.atTime(10, 0).atZone(SEOUL).toInstant());
+        admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
+        p = projects.createProject("S" + UUID.randomUUID().toString().substring(0, 8), "현황", null);
+        sa = projects.createBiz(p, "SA", "현황 가").id();
+        sb = projects.createBiz(p, "SB", "현황 나").id();
+        system = projects.createSystem(p, "현행 가").id();
+        biz = person(Role.BUSINESS);
+        ba = person(Role.BA, sa, sb);
+        viewer = person(Role.VIEWER);
+
+        create(biz, "h1", ItemType.BIZ_REQ, "SA", Map.of());
+        create(biz, "h2", ItemType.BIZ_REQ, "SA", Map.of("fields.content", "한도를 조회한다"));
+        create(biz, "h3", ItemType.BIZ_REQ, "SA", Map.of());
+        create(biz, "h4", ItemType.BIZ_REQ, "SB", Map.of());
+        for (String h : List.of("h2", "h3", "h4")) act(biz, h, Action.SUBMIT, null);
+        act(ba, "h3", Action.REJECT, "근거가 없습니다");
+        create(ba, "b1", ItemType.BA_REQ, "SA", Map.of());
+        create(ba, "b2", ItemType.BA_REQ, "SA", Map.of());
+        create(ba, "b3", ItemType.BA_REQ, "SA", Map.of("fields.content", "등급별 한도"));
+        create(ba, "b4", ItemType.BA_REQ, "SA", Map.of());
+        for (String b : List.of("b2", "b3", "b4")) links.add(admin, LinkType.REFINES, ids.get("h2"), ids.get(b), Map.of());
+        drain();
+        for (String b : List.of("b2", "b3", "b4")) act(ba, b, Action.REQUEST_CONFIRM, null);
+        act(biz, "b3", Action.CONFIRM, null);
+        act(biz, "b4", Action.ASK_REVISION, "단위를 적어 주세요");
+
+        create(ba, "screen1", ItemType.SCREEN, "SA", Map.of("fields.screen_type", "조회", "fields.content", "한도 조회 화면"));
+        create(ba, "screen2", ItemType.SCREEN, "SA", Map.of());
+        create(ba, "screen3", ItemType.SCREEN, "SA", Map.of("system", system));
+        create(ba, "program1", ItemType.PROGRAM, "SB", Map.of());
+        create(ba, "program2", ItemType.PROGRAM, "SA", Map.of());
+        create(ba, "t1", ItemType.TABLE, "SA", Map.of("origin", "NEW"));
+        links.add(admin, LinkType.REQ_ITEM, ids.get("b3"), ids.get("screen1"), Map.of());
+        links.add(admin, LinkType.USES, ids.get("program2"), ids.get("t1"), Map.of("crud", "R"));
+        links.add(admin, LinkType.USES, ids.get("program1"), ids.get("t1"), Map.of("crud", "R"));
+        drain();
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(items.apply(ba, p, new Batch(List.of(), List.of(new FieldEdit(ids.get("t1"), "name", "바뀐 테이블")), List.of(), List.of(),
+                List.of())).rejected()).isEmpty();
+        drain();
+        clock.advance(Duration.ofSeconds(1));
+        impact.acknowledge(admin, ids.get("program1"));
+        drain();
+    }
+
+    @AfterEach
+    void restoreClock() {
+        clock.set(before.plusSeconds(60));
+    }
+
+    private UserPrincipal person(Role role, Long... bizIds) {
+        String login = uniqueLogin();
+        createUser(login, role);
+        long id = jdbc.sql("select id from app_user where login = ?").param(login).query(Long.class).single();
+        if (bizIds.length > 0) projects.assignBiz(id, Set.of(bizIds));
+        directory.invalidate(id);
+        return directory.principal(id);
+    }
+
+    private TestSession session(UserPrincipal u) {
+        return sessions.computeIfAbsent(u.id(), id -> {
+            if (id == admin.id()) return admin();
+            TestSession s = anon();
+            assertThat(s.post("/api/auth/login", Map.of("login", u.login(), "password", PW)).status()).isEqualTo(200);
+            return s;
+        });
+    }
+
+    private long create(UserPrincipal u, String key, ItemType type, String bizCode, Map<String, Object> more) {
+        Map<String, Object> values = new HashMap<>(Map.of("name", key + " " + type.label(), "biz", bizCode));
+        values.putAll(more);
+        clock.advance(Duration.ofSeconds(1));
+        BatchResult r = items.apply(u, p, new Batch(List.of(new NewItem(type, null, null, values)), List.of(), List.of(), List.of(), List.of()));
+        assertThat(r.rejected()).isEmpty();
+        ids.put(key, r.createdIds().getFirst());
+        return r.createdIds().getFirst();
+    }
+
+    private void act(UserPrincipal u, String key, Action a, String text) {
+        clock.advance(Duration.ofSeconds(1));
+        long id = ids.get(key);
+        workflow.act(u, id, a, text, jdbc.sql("select status from item where id = ?").param(id).query(String.class).single(), null);
+        drain();
+    }
+
+    private void drain() {
+        clock.advance(Duration.ofSeconds(1));
+        RecordingLanes.with(context, lanes.toArray(LaneHandler[]::new)).drainNow();
+    }
+
+    private JsonNode get(UserPrincipal u, String path) {
+        TestResponse r = session(u).get(path);
+        assertThat(r.status()).as(path).isEqualTo(200);
+        return r.json();
+    }
+
+    private String bizName(JsonNode id) {
+        return id.isNull() ? "-" : id.asLong() == sa ? "SA" : id.asLong() == sb ? "SB" : "?" + id.asLong();
+    }
+
+    /** "업무 TYPE status count" per status count, sorted. */
+    private List<String> statuses(JsonNode v) {
+        List<String> out = new ArrayList<>();
+        v.path("statuses").forEach(s -> out.add(bizName(s.path("bizId")) + " " + s.path("type").asString() + " " + s.path("status").asString() + " "
+                + s.path("count").asInt()));
+        return out.stream().sorted().toList();
+    }
+
+    /** "GAP 업무 TYPE count" per gap count, sorted. */
+    private List<String> gaps(JsonNode v) {
+        List<String> out = new ArrayList<>();
+        v.path("gaps").forEach(g -> out.add(g.path("gap").asString() + " " + bizName(g.path("bizId")) + " " + g.path("type").asString() + " "
+                + g.path("count").asInt()));
+        return out.stream().sorted().toList();
+    }
+
+    private List<Long> idsOf(String... keys) {
+        return java.util.Arrays.stream(keys).map(ids::get).toList();
+    }
+
+    // ---- 현황
+
+    @Test
+    void theStatusCountsEachRequirementByStatus_andEachGapListItemBy업무AndType() {
+        JsonNode v = get(admin, "/api/projects/" + p + "/status");
+        assertThat(v.path("biz").findValuesAsString("name")).containsExactly("현황 가", "현황 나");
+        assertThat(statuses(v)).containsExactly(
+                "SA BA_REQ 보완요청 1", "SA BA_REQ 작성중 1", "SA BA_REQ 확인완료 1", "SA BA_REQ 확인요청 1",
+                "SA BIZ_REQ 반려 1", "SA BIZ_REQ 분석중 1", "SA BIZ_REQ 작성중 1", "SB BIZ_REQ 제출 1");
+        assertThat(gaps(v)).containsExactly(
+                "BA_WITHOUT_DELIVERABLE SA BA_REQ 3",
+                "BIZ_WITHOUT_BA SA BIZ_REQ 2",
+                "BIZ_WITHOUT_BA SB BIZ_REQ 1",
+                "IMPACT SA PROGRAM 1",
+                "NEW_WITHOUT_REQ SA TABLE 1",
+                "UNDOCUMENTED SA BA_REQ 3",
+                "UNDOCUMENTED SA BIZ_REQ 2",
+                "UNDOCUMENTED SA PROGRAM 1",
+                "UNDOCUMENTED SA SCREEN 2",
+                "UNDOCUMENTED SB BIZ_REQ 1",
+                "UNDOCUMENTED SB PROGRAM 1",
+                "UNTESTED SA SCREEN 1",
+                "UNTESTED SA TABLE 1");
+    }
+
+    @Test
+    void the업무AndSystemFiltersNarrowEveryCount_andAnUnknownOneIsRefused() {
+        JsonNode onlyB = get(admin, "/api/projects/" + p + "/status?biz=" + sb);
+        assertThat(onlyB.path("biz").findValuesAsString("name")).containsExactly("현황 나");
+        assertThat(statuses(onlyB)).containsExactly("SB BIZ_REQ 제출 1");
+        assertThat(gaps(onlyB)).containsExactly("BIZ_WITHOUT_BA SB BIZ_REQ 1", "UNDOCUMENTED SB BIZ_REQ 1", "UNDOCUMENTED SB PROGRAM 1");
+        JsonNode both = get(admin, "/api/projects/" + p + "/status?biz=" + sb + "&biz=" + sa);
+        assertThat(both.path("biz").findValuesAsString("name")).as("in the menu's order").containsExactly("현황 가", "현황 나");
+
+        JsonNode inSystem = get(admin, "/api/projects/" + p + "/status?system=" + system);
+        assertThat(statuses(inSystem)).isEmpty();
+        assertThat(gaps(inSystem)).containsExactly("UNDOCUMENTED SA SCREEN 1");
+
+        long other = projects.createBiz(projects.createProject("S" + UUID.randomUUID().toString().substring(0, 8), "다른", null), "SX", "다른").id();
+        assertThat(session(admin).get("/api/projects/" + p + "/status?biz=" + other).status()).isEqualTo(400);
+        assertThat(session(admin).get("/api/projects/" + p + "/status?weeks=0").status()).isEqualTo(400);
+    }
+
+    @Test
+    void theTrendCountsCreatedSubmittedAndConfirmedPerWeek_thisWeekLast() {
+        JsonNode v = get(admin, "/api/projects/" + p + "/status?weeks=2");
+        List<String> weeks = new ArrayList<>();
+        v.path("trend").forEach(w -> weeks.add(w.path("monday").asString() + " " + w.path("created").asInt() + " " + w.path("submitted").asInt()
+                + " " + w.path("confirmed").asInt()));
+        assertThat(weeks).containsExactly(monday.minusWeeks(1) + " 0 0 0", monday + " 8 3 1");
+
+        JsonNode onlyB = get(admin, "/api/projects/" + p + "/status?weeks=1&biz=" + sb);
+        assertThat(onlyB.path("trend").get(0).path("created").asInt()).isEqualTo(1);
+        assertThat(onlyB.path("trend").get(0).path("submitted").asInt()).isEqualTo(1);
+        assertThat(onlyB.path("trend").get(0).path("confirmed").asInt()).isZero();
+    }
+
+    @Test
+    void aViewerReadsTheSameCounts_andTheListsTheyOpen() {
+        JsonNode mine = get(admin, "/api/projects/" + p + "/status");
+        JsonNode theirs = get(viewer, "/api/projects/" + p + "/status");
+        assertThat(statuses(theirs)).isEqualTo(statuses(mine));
+        assertThat(gaps(theirs)).isEqualTo(gaps(mine));
+
+        JsonNode undocumented = get(viewer, "/api/projects/" + p + "/status/gaps/UNDOCUMENTED?type=SCREEN");
+        assertThat(undocumented.path("ids").valueStream().map(JsonNode::asLong).toList()).containsExactlyInAnyOrderElementsOf(idsOf("screen2", "screen3"));
+        TestResponse list = session(viewer).get("/api/projects/" + p + "/items?type=SCREEN");
+        assertThat(list.status()).isEqualTo(200);
+        assertThat(list.json().path("items").findValuesAsString("code")).hasSize(3);
+        assertThat(session(viewer).get("/api/projects/" + p + "/status/weekly?week=" + monday).status()).isEqualTo(200);
+    }
+
+    // ---- 주간 보고
+
+    /** "KIND 업무 count" per count, sorted. */
+    private List<String> counts(JsonNode r) {
+        List<String> out = new ArrayList<>();
+        r.path("counts").forEach(c -> out.add(c.path("kind").asString() + " " + bizName(c.path("bizId")) + " " + c.path("count").asInt()));
+        return out.stream().sorted().toList();
+    }
+
+    private Map<String, Integer> totals(JsonNode r) {
+        Map<String, Integer> out = new TreeMap<>();
+        r.path("totals").properties().forEach(e -> out.put(e.getKey(), e.getValue().asInt()));
+        return out;
+    }
+
+    @Test
+    void theWeeklyReportCountsWhatChangedThatWeekPer업무_aLinkAcross업무InEach_andTheTotalsOnce() {
+        JsonNode r = get(admin, "/api/projects/" + p + "/status/weekly?week=" + monday.plusDays(4));
+        assertThat(r.path("week").asString()).isEqualTo(monday.toString());
+        assertThat(Instant.parse(r.path("from").asString())).isEqualTo(monday.atStartOfDay(SEOUL).toInstant());
+        assertThat(counts(r)).containsExactly(
+                "CONFIRMED SA 1", "CREATED_BA SA 4", "CREATED_BIZ SA 3", "CREATED_BIZ SB 1", "IMPACT_CLEARED SB 1", "IMPACT_RAISED SA 1",
+                "IMPACT_RAISED SB 1", "LINKED SA 6", "LINKED SB 1", "REJECTED SA 1", "REVISION SA 1", "SUBMITTED SA 2", "SUBMITTED SB 1");
+        assertThat(totals(r)).containsExactlyEntriesOf(new TreeMap<>(Map.of("CREATED_BIZ", 4, "CREATED_BA", 4, "SUBMITTED", 3, "REJECTED", 1,
+                "CONFIRMED", 1, "REVISION", 1, "LINKED", 6, "IMPACT_RAISED", 2, "IMPACT_CLEARED", 1)));
+        assertThat(r.path("unrecorded")).isEmpty();
+
+        List<String> rejected = new ArrayList<>();
+        r.path("changes").forEach(c -> {
+            if (c.path("kind").asString().equals("REJECTED")) rejected.add(c.path("item").path("id").asLong() + " " + c.path("by").path("id").asLong());
+        });
+        assertThat(rejected).containsExactly(ids.get("h3") + " " + ba.id());
+
+        assertThat(r.path("confirmWaiting").findValuesAsString("code")).hasSize(1);
+        assertThat(r.path("confirmWaiting").get(0).path("item").path("id").asLong()).isEqualTo(ids.get("b2"));
+        assertThat(r.path("confirmWaiting").get(0).path("note").asString()).isEqualTo("확인 대기: " + biz.displayName());
+        assertThat(r.path("impactWaiting").get(0).path("item").path("id").asLong()).as("program1 was cleared").isEqualTo(ids.get("program2"));
+        assertThat(r.path("impactWaiting")).hasSize(1);
+
+        JsonNode onlyB = get(admin, "/api/projects/" + p + "/status/weekly?week=" + monday + "&biz=" + sb);
+        assertThat(counts(onlyB)).containsExactly("CREATED_BIZ SB 1", "IMPACT_CLEARED SB 1", "IMPACT_RAISED SB 1", "LINKED SB 1", "SUBMITTED SB 1");
+        assertThat(onlyB.path("confirmWaiting")).isEmpty();
+        assertThat(onlyB.path("impactWaiting")).isEmpty();
+        assertThat(counts(get(admin, "/api/projects/" + p + "/status/weekly?week=" + monday.minusWeeks(1)))).isEmpty();
+    }
+
+    @Test
+    void aChangeAtSunday2359CountsInItsWeek_andOneAtMonday0000InTheNext_inSeoulTime() {
+        LocalDate sunday = monday.minusWeeks(3).plusDays(6);
+        clock.set(LocalDateTime.of(sunday, java.time.LocalTime.of(23, 59)).atZone(SEOUL).toInstant().minusSeconds(1));
+        long late = create(biz, "late", ItemType.BIZ_REQ, "SA", Map.of());
+        clock.set(sunday.plusDays(1).atStartOfDay(SEOUL).toInstant().minusSeconds(1));
+        long early = create(biz, "early", ItemType.BIZ_REQ, "SA", Map.of());
+
+        JsonNode thatWeek = get(admin, "/api/projects/" + p + "/status/weekly?week=" + sunday);
+        JsonNode next = get(admin, "/api/projects/" + p + "/status/weekly?week=" + sunday.plusDays(1));
+        assertThat(changed(thatWeek)).containsExactly(late);
+        assertThat(changed(next)).containsExactly(early);
+        assertThat(Instant.parse(thatWeek.path("to").asString())).isEqualTo(Instant.parse(next.path("from").asString()));
+        assertThat(LocalDateTime.ofInstant(Instant.parse(next.path("from").asString()), SEOUL)).isEqualTo(sunday.plusDays(1).atStartOfDay());
+    }
+
+    private static List<Long> changed(JsonNode r) {
+        List<Long> out = new ArrayList<>();
+        r.path("changes").forEach(c -> out.add(c.path("item").path("id").asLong()));
+        return out;
+    }
+
+    @Test
+    void aWeekBeforeTheRaiseRecordBeganSaysSo_andTheDefaultIsTheLastFullWeek() {
+        LocalDate long_ago = LocalDate.ofInstant(before, SEOUL).minusWeeks(2);
+        JsonNode r = get(admin, "/api/projects/" + p + "/status/weekly?week=" + long_ago);
+        assertThat(r.path("unrecorded").findValuesAsString("kind")).containsExactly("IMPACT_RAISED");
+
+        JsonNode byDefault = get(admin, "/api/projects/" + p + "/status/weekly");
+        assertThat(byDefault.path("week").asString()).isEqualTo(monday.minusWeeks(1).toString());
+    }
+
+    // ---- 엑셀
+
+    @Test
+    void theWorkbookHasASummaryWithTotals_aSheetPer업무_andTheWaitingLists() throws IOException {
+        TestResponse r = session(viewer).get("/api/projects/" + p + "/status/weekly/export?week=" + monday);
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.header("Content-Disposition")).contains(".xlsx");
+        try (ReadableWorkbook wb = new ReadableWorkbook(new ByteArrayInputStream(r.body()))) {
+            assertThat(wb.getSheets().map(Sheet::getName).toList()).containsExactly("요약", "현황 가", "현황 나", "확인요청 대기", "영향확인 대기");
+            List<Row> summary = wb.getSheets().findFirst().orElseThrow().read();
+            List<String> head = cells(summary.get(1));
+            assertThat(head).containsExactly("업무", "새 현업 요구사항", "새 BA 요구사항", "제출", "반려", "확인완료", "보완요청", "연결 추가", "영향확인 발생",
+                    "영향확인 확인");
+            assertThat(cells(summary.get(2))).containsExactly("현황 가", "3", "4", "2", "1", "1", "1", "6", "1", "0");
+            assertThat(cells(summary.get(3))).containsExactly("현황 나", "1", "0", "1", "0", "0", "0", "1", "1", "1");
+            assertThat(cells(summary.get(4))).containsExactly("합계", "4", "4", "3", "1", "1", "1", "6", "2", "1");
+
+            List<Row> inA = wb.getSheets().skip(1).findFirst().orElseThrow().read();
+            assertThat(inA).hasSize(2 + 3 + 4 + 2 + 1 + 1 + 1 + 6 + 1);
+            List<Row> waiting = wb.getSheets().skip(3).findFirst().orElseThrow().read();
+            assertThat(cells(waiting.get(2)).get(0)).isEqualTo(jdbc.sql("select code from item where id = ?").param(ids.get("b2")).query(String.class).single());
+        }
+    }
+
+    private static List<String> cells(Row row) {
+        List<String> out = new ArrayList<>();
+        for (int c = 0; c < row.getCellCount(); c++) out.add(row.getCell(c) == null ? "" : row.getCell(c).getText());
+        return out;
+    }
+
+    @Test
+    void theGapIdsOfOneTypeAreTheItemsTheCountCounts() {
+        JsonNode untested = get(admin, "/api/projects/" + p + "/status/gaps/UNTESTED?type=TABLE");
+        assertThat(untested.path("ids").valueStream().map(JsonNode::asLong).toList()).containsExactlyElementsOf(idsOf("t1"));
+        assertThat(get(admin, "/api/projects/" + p + "/status/gaps/IMPACT?type=PROGRAM").path("ids").valueStream().map(JsonNode::asLong).toList())
+                .containsExactlyElementsOf(idsOf("program2"));
+        assertThat(get(admin, "/api/projects/" + p + "/status/gaps/BIZ_WITHOUT_BA?type=SCREEN").path("ids")).isEmpty();
+        assertThat(ChronoUnit.SECONDS.between(Instant.parse(untested.path("at").asString()), clock.instant())).isLessThan(5);
+    }
+}
