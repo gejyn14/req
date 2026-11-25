@@ -52,6 +52,10 @@ class CommentSearchScopeTest extends IntegrationTest {
                     .query(String.class).list();
             return String.join("\n", lines);
         });
+        // The rolled-back comments stay in the trigram index until a VACUUM and double what the planner expects a
+        // trigram search to cost: SearchServiceTest.commentSearchCanUseTheTrigramIndex, run soon after, then started
+        // from the project's threads instead.
+        jdbc.sql("vacuum (parallel 0) comment").update();
         assertThat(plan).as(plan).containsPattern("Index Scan Backward using comment_project on comment c\\n\\s*Index Cond: \\(project_id = ");
         assertThat(plan).as(plan).doesNotContain("comment_pkey");
     }
