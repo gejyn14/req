@@ -190,3 +190,45 @@ export interface BatchResult {
   createdIds: (number | null)[]
   rejected: Rejection[]
 }
+
+/**
+ * GET /api/projects/{p}/trace-matrix (req.matrix.TraceMatrixView): the whole project's 요구사항추적표 and its gaps, built at
+ * `at`. Rows and gaps name items by id; `items` (keyed by the id as a string) holds each named item and each named child's
+ * parent.
+ */
+export interface TraceMatrixView {
+  at: string
+  /** The 산출물 columns, in order: a row's cells under each type. */
+  columns: { type: string; label: string }[]
+  items: Record<string, MatrixItem>
+  rows: MatrixRow[]
+  gaps: GapList[]
+}
+
+/** `origin` is the 구분 label (신규, 변경, 현행; '' for requirements); `status` is '' for a child. */
+export interface MatrixItem {
+  id: number
+  type: string
+  code: string
+  name: string
+  status: string
+  origin: string
+  bizId: number | null
+  systemId: number | null
+  parentId: number | null
+}
+
+/** One (현업, BA) pair; `cells` by column type, a child under its parent's type; `tests`: the 단위테스트. */
+export interface MatrixRow {
+  goal: number | null
+  biz: number | null
+  ba: number | null
+  cells: Record<string, number[]>
+  tests: number[]
+}
+
+export interface GapList {
+  gap: string
+  label: string
+  ids: number[]
+}
