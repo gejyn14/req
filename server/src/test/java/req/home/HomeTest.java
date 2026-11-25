@@ -411,6 +411,23 @@ class HomeTest extends IntegrationTest {
         assertThat(marks(dev, "recent")).doesNotContain(a);
     }
 
+    // ---- 첫 안내
+
+    @Test
+    void theGuideShowsOnHomeUntilTheUserClosesIt_forThemAlone_andComesBackWhenTheyAskForItAgain() {
+        long other = projects.createProject("G" + UUID.randomUUID().toString().substring(0, 8), "안내", null);
+        assertThat(home(biz).path("guide").asBoolean()).isTrue();
+
+        assertThat(session(biz).put("/api/me/guide/dismissed", Map.of()).status()).isEqualTo(204);
+        assertThat(session(biz).put("/api/me/guide/dismissed", Map.of()).status()).as("twice changes nothing").isEqualTo(204);
+        assertThat(home(biz).path("guide").asBoolean()).isFalse();
+        assertThat(session(biz).get("/api/projects/" + other + "/home").json().path("guide").asBoolean()).as("every project").isFalse();
+        assertThat(home(biz2).path("guide").asBoolean()).as("another user's own").isTrue();
+
+        assertThat(session(biz).delete("/api/me/guide/dismissed", Map.of()).status()).isEqualTo(204);
+        assertThat(home(biz).path("guide").asBoolean()).isTrue();
+    }
+
     // ---- 조회
 
     @Test

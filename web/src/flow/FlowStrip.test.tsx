@@ -1,9 +1,14 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as rtlRender, screen, within } from '@testing-library/react'
+import type { ReactElement } from 'react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/http'
 import type { FlowView } from '../api/types'
 import { gridItem } from '../grid/testing'
 import { FlowStrip } from './FlowStrip'
+
+// The strip's ? links into 도움말.
+const render = (ui: ReactElement) => rtlRender(ui, { wrapper: MemoryRouter })
 
 const NO_FLAGS = { reasons: [], canAck: false }
 

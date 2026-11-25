@@ -11,6 +11,7 @@ import { loadMeta, type Meta } from '../meta'
 import { OsNotifyToggle } from '../notify/osNotify'
 import { useSync } from '../sync/SyncContext'
 import { seoulText } from '../time'
+import { GuideCard } from './GuideCard'
 import { homeApi, sectionAnchor, type Home, type HomeGroup, type HomeRow, type HomeSection, type SectionKey } from './api'
 
 /**
@@ -57,6 +58,8 @@ export function HomeView({ projectId, socket }: { projectId: number | undefined;
   const [home, setHome] = useState<Home | null>(null)
   const [meta, setMeta] = useState<Meta | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Closed here: a reading of the home that started before the server heard of it does not bring it back.
+  const [guideClosed, setGuideClosed] = useState(false)
 
   const load = useCallback(() => {
     if (projectId === undefined) return
@@ -94,6 +97,7 @@ export function HomeView({ projectId, socket }: { projectId: number | undefined;
         <OsNotifyToggle />
       </div>
       {error && <p className="error" role="alert">{error}</p>}
+      {home?.guide && !guideClosed && <GuideCard role={home.role} onClose={() => setGuideClosed(true)} />}
       {home === null ? <p className="meta">불러오는 중…</p> : (
         <div className="hsections">
           {home.sections.map((s) => (

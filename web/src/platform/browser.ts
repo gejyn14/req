@@ -28,6 +28,10 @@ function copyCommand(text: string): boolean {
 export const browserPlatform: Platform = {
   isDesktop: false,
 
+  isMac() {
+    return /Mac|iPhone|iPad/.test(navigator.platform)
+  },
+
   async saveFile(name, data) {
     const url = URL.createObjectURL(data)
     const a = document.createElement('a')

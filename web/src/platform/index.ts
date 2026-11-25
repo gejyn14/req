@@ -6,6 +6,8 @@ export type NotifyPermission = 'insecure' | 'unsupported' | 'default' | 'granted
 /** The only door to downloads, notifications, new windows, clipboard writes, unload guards, reloads and printing (Tauri readiness). */
 export interface Platform {
   isDesktop: boolean
+  /** Mod is ⌘ here, not Ctrl. */
+  isMac(): boolean
   saveFile(name: string, data: Blob): Promise<void>
   /** Downloads what a same-origin URL serves, under `fileName`, without reading it into memory (files up to 200MB). */
   download(url: string, fileName: string): void

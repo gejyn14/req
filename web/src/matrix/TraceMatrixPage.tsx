@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { TraceMatrixView } from '../api/types'
 import { useBiz } from '../biz/BizContext'
+import { HelpMark } from '../help/HelpLink'
 import { loadSystems, type SystemRef } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
 import { fileNameOf } from '../pages/exportList'
@@ -144,6 +145,7 @@ export function TraceMatrixPage() {
               onClick={() => setParam('tab', 'gaps')}>
               누락 점검
             </button>
+            <HelpMark at="matrix-gaps" what="누락 점검" />
           </div>
           {tab === 'matrix' ? (
             <MatrixTable key={`${view.at}|${bizId}|${systemId}|${origin}`} view={view} rows={rows} onDrawn={firstRows} />

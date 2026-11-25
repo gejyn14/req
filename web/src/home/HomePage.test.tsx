@@ -21,6 +21,7 @@ const section = (key: SectionKey, over: Partial<HomeSection> = {}): HomeSection 
 
 const BUSINESS: Home = {
   role: 'BUSINESS',
+  guide: false,
   sections: [
     section('CONFIRM', { count: 12, rows: [row(label(7, 'BA_REQ', 'REQ-B-7', '증거금 계산'), { by: KIM, at: AT })] }),
     section('REJECTED'),
@@ -32,6 +33,7 @@ const BUSINESS: Home = {
 
 const BA: Home = {
   role: 'BA',
+  guide: false,
   sections: [
     section('TO_ANALYZE', { rows: [row(label(3, 'BIZ_REQ', 'REQ-H-3', '한도 관리'), { status: '제출', by: { id: 4, name: '최현업' }, at: AT })] }),
     section('REVISION', { rows: [row(label(5, 'BA_REQ', 'REQ-B-5', '마감 처리'), { by: { id: 4, name: '최현업' }, at: AT, note: '금액 단위를 원으로' })] }),
@@ -44,6 +46,7 @@ const BA: Home = {
 
 const DEV: Home = {
   role: 'DEV',
+  guide: false,
   sections: [
     section('RECHECK', {
       count: 37,
@@ -59,9 +62,10 @@ const DEV: Home = {
   ],
 }
 
-const ADMIN: Home = { role: 'ADMIN', sections: [section('FEEDBACK', { count: 2 }), ...BA.sections] }
+const ADMIN: Home = { role: 'ADMIN', guide: false, sections: [section('FEEDBACK', { count: 2 }), ...BA.sections] }
 const VIEWER: Home = {
   role: 'VIEWER',
+  guide: false,
   sections: [section('RECENT'), section('REQ_TOTALS', { count: 4, groups: [{ type: 'BIZ_REQ', status: '작성중', count: 3 }, { type: 'BA_REQ', status: '작성중', count: 1 }] })],
 }
 
@@ -165,6 +169,22 @@ describe('HomeView', () => {
     const mine = region('내 담당 항목')
     expect(within(mine).getByRole('link', { name: '프로그램 3' }).getAttribute('href')).toBe('/lists/PROGRAM?mine=1')
     expect(within(within(mine).getAllByRole('listitem').find((li) => li.textContent?.includes('PGM-30'))!).getByText('새로 지정')).toBeTruthy()
+  })
+
+  it('shows the first-login guide of the role above the sections until it is closed', async () => {
+    const close = vi.spyOn(homeApi, 'closeGuide').mockResolvedValue(undefined)
+    mount({ ...BUSINESS, guide: true })
+    const card = await screen.findByRole('complementary', { name: '처음 안내' })
+    expect(within(card).getByRole('heading').textContent).toBe('현업 사용 안내')
+    expect(card.compareDocumentPosition(screen.getByRole('region', { name: '확인 대기' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    fireEvent.click(within(card).getByRole('button', { name: '안내 닫기' }))
+    expect(close).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('complementary', { name: '처음 안내' })).toBeNull()
+    cleanup()
+
+    mount(BUSINESS)
+    await screen.findByRole('region', { name: '확인 대기' })
+    expect(screen.queryByRole('complementary', { name: '처음 안내' })).toBeNull()
   })
 
   it('/#my-items, where an ASSIGNED note of several items leads, brings 내 담당 항목 into view once the home is drawn', async () => {

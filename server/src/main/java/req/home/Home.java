@@ -12,8 +12,9 @@ import req.meta.ItemType;
 /**
  * 내 할 일: what the signed-in user has to do in a project, in the order their role reads it ({@link #LAYOUT}). Every
  * section of the role comes, with its count; one with nothing in it has count 0 and the page folds it to one line.
+ * {@code guide}: the first-login guide shows ({@link Guide}).
  */
-public record Home(Role role, List<Section> sections) {
+public record Home(Role role, boolean guide, List<Section> sections) {
 
     /**
      * FEEDBACK: the new 의견 (a count only). CONFIRM: 확인 대기. REJECTED: the user's 반려된 현업 요구사항. MY_REQS: the

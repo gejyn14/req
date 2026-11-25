@@ -28,12 +28,14 @@ public class HomeService {
     private final HomeRepository repo;
     private final TodoService todos;
     private final Marks marks;
+    private final Guide guide;
     private final TemplateService templates;
 
-    public HomeService(HomeRepository repo, TodoService todos, Marks marks, TemplateService templates) {
+    public HomeService(HomeRepository repo, TodoService todos, Marks marks, Guide guide, TemplateService templates) {
         this.repo = repo;
         this.todos = todos;
         this.marks = marks;
+        this.guide = guide;
         this.templates = templates;
     }
 
@@ -42,7 +44,7 @@ public class HomeService {
     public Home home(UserPrincipal u, long projectId) {
         List<Key> keys = Home.LAYOUT.get(u.role());
         Todo todo = keys.contains(Key.CONFIRM) || keys.contains(Key.RECHECK) ? todos.todo(u, projectId) : null;
-        return new Home(u.role(), keys.stream().map(k -> section(k, u, projectId, todo)).toList());
+        return new Home(u.role(), guide.shows(u.id()), keys.stream().map(k -> section(k, u, projectId, todo)).toList());
     }
 
     private Section section(Key k, UserPrincipal u, long p, Todo todo) {

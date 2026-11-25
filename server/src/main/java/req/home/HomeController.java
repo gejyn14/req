@@ -1,23 +1,40 @@
 package req.home;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import req.auth.UserPrincipal;
 
-/** The signed-in user's 내 할 일, 최근 본 항목 and 고정. Every call reads or marks only the caller's own. */
+/** The signed-in user's 내 할 일 and its first-login guide, 최근 본 항목 and 고정. Every call reads or marks only the caller's own. */
 @RestController
 public class HomeController {
 
     private final HomeService home;
     private final Marks marks;
+    private final Guide guide;
 
-    public HomeController(HomeService home, Marks marks) {
+    public HomeController(HomeService home, Marks marks, Guide guide) {
         this.home = home;
         this.marks = marks;
+        this.guide = guide;
+    }
+
+    @PutMapping("/api/me/guide/dismissed")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void closeGuide(UserPrincipal u) {
+        guide.close(u, true);
+    }
+
+    /** 안내 다시 보기 in 도움말. */
+    @DeleteMapping("/api/me/guide/dismissed")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void showGuide(UserPrincipal u) {
+        guide.close(u, false);
     }
 
     @GetMapping("/api/projects/{p}/home")

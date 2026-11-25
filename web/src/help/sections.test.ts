@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import { keymap } from '../keymap'
+import { HELP, helpLink } from './sections'
+
+describe('help sections', () => {
+  it('cover every screen, each with an anchor of its own', () => {
+    expect(HELP.map((s) => s.title)).toEqual([
+      '내 할 일', '목록', '상세', '연결 보기', '요구사항추적표', '개발 명세', '기준선', '엑셀 가져오기·내보내기', '알림', '의견 보내기',
+    ])
+    expect(new Set(HELP.map((s) => s.id)).size).toBe(HELP.length)
+  })
+
+  it('say what the screen is for, then the things people do there: 2 to 4, or the parts of 목록 and 상세', () => {
+    const terms = (id: string) => HELP.find((s) => s.id === id)!.items.map((i) => i.term)
+    expect(terms('list')).toEqual(['편집', '붙여넣기', '채우기', '찾기·바꾸기', '저장된 보기', '내 것만', '휴지통'])
+    expect(terms('detail')).toEqual(['정보', '진행', '연결', '댓글', '첨부', '이력', '기준선 비교'])
+    for (const s of HELP) {
+      expect(s.about, s.id).not.toBe('')
+      if (s.id !== 'list' && s.id !== 'detail') expect(s.items.length, s.id).toBeGreaterThanOrEqual(2)
+      if (s.id !== 'list' && s.id !== 'detail') expect(s.items.length, s.id).toBeLessThanOrEqual(4)
+    }
+  })
+
+  it('every [shortcut] in a text names a keymap entry', () => {
+    const named = HELP.flatMap((s) => [s.about, ...s.items.map((i) => i.text)]).flatMap((t) => [...t.matchAll(/\[(\w+)\]/g)].map((m) => m[1]))
+    expect(named.length).toBeGreaterThan(0)
+    for (const a of named) expect(Object.keys(keymap), a).toContain(a)
+  })
+
+  it('the ? of each page opens the section of that page', () => {
+    expect(helpLink('/')).toBe('/help#home')
+    expect(helpLink('/lists/SCREEN')).toBe('/help#list')
+    expect(helpLink('/items/5')).toBe('/help#detail')
+    expect(helpLink('/items/5/trace')).toBe('/help#trace')
+    expect(helpLink('/items/5/spec')).toBe('/help#spec')
+    expect(helpLink('/trace-matrix')).toBe('/help#matrix')
+    expect(helpLink('/baselines')).toBe('/help#baseline')
+    expect(helpLink('/baselines/3/lists/SCREEN')).toBe('/help#baseline')
+    expect(helpLink('/import')).toBe('/help#excel')
+    expect(helpLink('/admin/users')).toBe('/help')
+    expect(helpLink('/help')).toBe('/help')
+  })
+})

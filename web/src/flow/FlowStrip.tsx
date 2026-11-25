@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { FlowRound, FlowView, ImpactView, ItemDto } from '../api/types'
+import { HelpMark } from '../help/HelpLink'
 import { seoulText } from '../time'
 import { TextDialog } from './TextDialog'
 import { useFlow } from './useFlow'
@@ -37,6 +38,7 @@ export function FlowStrip({ item, workflow, watch, again }: FlowStripProps) {
               {a.label}
             </button>
           ))}
+          <HelpMark at="detail-flow" what="진행" />
         </div>
       )}
       {workflow && view?.round && <RoundLine round={view.round} />}

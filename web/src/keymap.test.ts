@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { keymap, matches } from './keymap'
+import { keyLabel, keymap, matches } from './keymap'
 
 function setPlatform(p: string) {
   vi.spyOn(navigator, 'platform', 'get').mockReturnValue(p)
@@ -21,6 +21,19 @@ describe('keymap', () => {
     setPlatform('MacIntel')
     expect(matches(kd({ key: 'd', metaKey: true }), keymap.fillDown)).toBe(true)
     expect(matches(kd({ key: 'd', ctrlKey: true }), keymap.fillDown)).toBe(false)
+  })
+
+  it('a binding reads as the keys to press: Ctrl on Windows, the Mac symbols on a Mac', () => {
+    setPlatform('Win32')
+    expect(keyLabel('Mod+Shift+Z')).toBe('Ctrl+Shift+Z')
+    expect(keyLabel('Alt+ArrowDown')).toBe('Alt+↓')
+    expect(keyLabel('Escape')).toBe('Esc')
+    expect(keyLabel('Mod+-')).toBe('Ctrl+-')
+    setPlatform('MacIntel')
+    expect(keyLabel('Mod+Shift+Z')).toBe('⌘⇧Z')
+    expect(keyLabel('Alt+ArrowDown')).toBe('⌥↓')
+    expect(keyLabel('Mod+Enter')).toBe('⌘Enter')
+    expect(keyLabel('Shift+F2')).toBe('⇧F2')
   })
 
   it('redo accepts either binding', () => {

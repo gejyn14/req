@@ -38,6 +38,8 @@ export interface HomeSection {
 /** GET /api/projects/{p}/home (req.home.Home). */
 export interface Home {
   role: Role
+  /** The first-login guide shows, until the user closes it. */
+  guide: boolean
   sections: HomeSection[]
 }
 
@@ -61,4 +63,8 @@ export const homeApi = {
   pinned: (itemId: number) => api.get<{ pinned: boolean }>(`/api/items/${itemId}/pin`),
   pin: (itemId: number, on: boolean) =>
     on ? api.put<{ pinned: boolean }>(`/api/items/${itemId}/pin`, {}) : api.del<{ pinned: boolean }>(`/api/items/${itemId}/pin`),
+  /** The first-login guide closed, for this user on every project. */
+  closeGuide: () => api.put<void>('/api/me/guide/dismissed', {}),
+  /** 안내 다시 보기. */
+  showGuide: () => api.del<void>('/api/me/guide/dismissed'),
 }

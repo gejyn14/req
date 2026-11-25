@@ -1,3 +1,5 @@
+import { platform } from './platform'
+
 export type KeyAction =
   | 'undo' | 'redo' | 'fillDown'
   | 'copy' | 'paste' | 'selectAll'
@@ -44,21 +46,22 @@ export const keymap: Record<KeyAction, string | string[]> = {
   closeViewer: 'Escape',
 }
 
-function isMac(): boolean {
-  return /Mac|iPhone|iPad/.test(navigator.platform)
-}
-
 // Shift+= produces '+' on most layouts, so the two are interchangeable under Shift.
 function sameKey(eventKey: string, bindingKey: string, shift: boolean): boolean {
   if (eventKey.toLowerCase() === bindingKey.toLowerCase()) return true
   return shift && bindingKey === '=' && eventKey === '+'
 }
 
-function matchesOne(e: KeyboardEvent, binding: string): boolean {
+/** A binding's modifiers and key: `Mod+Shift+=` is Mod and Shift, then `=`. */
+function parse(binding: string): { mods: string[]; key: string } {
   const parts = binding.split('+')
-  const key = binding.endsWith('+') ? '+' : parts[parts.length - 1]
-  const mods = new Set(binding.endsWith('+') ? parts.slice(0, -2) : parts.slice(0, -1))
-  const mac = isMac()
+  return binding.endsWith('+') ? { mods: parts.slice(0, -2), key: '+' } : { mods: parts.slice(0, -1), key: parts[parts.length - 1] }
+}
+
+function matchesOne(e: KeyboardEvent, binding: string): boolean {
+  const { key, mods: list } = parse(binding)
+  const mods = new Set(list)
+  const mac = platform.isMac()
   const wantMod = mods.has('Mod')
   const wantShift = mods.has('Shift')
   if (e.shiftKey !== wantShift || e.altKey !== mods.has('Alt')) return false
@@ -66,6 +69,17 @@ function matchesOne(e: KeyboardEvent, binding: string): boolean {
   if (wantMod && (mac ? e.ctrlKey : e.metaKey)) return false
   if (!wantMod && (e.ctrlKey || e.metaKey)) return false
   return sameKey(e.key, key, wantShift)
+}
+
+const MAC_MODS: Record<string, string> = { Mod: '⌘', Shift: '⇧', Alt: '⌥' }
+const KEY_NAMES: Record<string, string> = { ArrowDown: '↓', ArrowUp: '↑', ArrowLeft: '←', ArrowRight: '→', Escape: 'Esc' }
+
+/** A binding as the keys to press on this platform: `Ctrl+Shift+Z`, or `⌘⇧Z` on a Mac. */
+export function keyLabel(binding: string, mac = platform.isMac()): string {
+  const { key, mods } = parse(binding)
+  const name = KEY_NAMES[key] ?? key
+  if (mac) return mods.map((m) => MAC_MODS[m] ?? m).join('') + name
+  return [...mods.map((m) => (m === 'Mod' ? 'Ctrl' : m)), name].join('+')
 }
 
 export function matches(e: KeyboardEvent, binding: string | string[]): boolean {
