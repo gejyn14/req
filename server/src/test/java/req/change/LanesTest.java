@@ -1,0 +1,98 @@
+package req.change;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static req.change.Lane.FLOW;
+import static req.change.Lane.IMPACT;
+import static req.change.Lane.NOTIFY;
+
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import req.change.Change.CommentKind;
+import req.change.Change.LinkKind;
+import req.meta.ItemType;
+import req.meta.LinkType;
+
+class LanesTest {
+
+    private record Row(Change change, Set<Lane> byUser) {}
+
+    private static Set<Lane> lanes(Lane... l) {
+        return l.length == 0 ? EnumSet.noneOf(Lane.class) : EnumSet.of(l[0], l);
+    }
+
+    /**
+     * P3: a BA 요구사항's content and its 확인완료 move the flow; P2: a BIZ_REQ entering 분석중, a BA_REQ deleted or restored and
+     * REFINES links settle it. P4: content and deletes raise flags. P5: content, deletes and status notify, and so do a
+     * reply and a comment that mentions someone (for an edit, someone it added). Nothing reacts to link attributes, other
+     * link types, comment deletes or resolving.
+     */
+    private static final List<Row> TABLE = List.of(
+            new Row(new Change.Content(1, ItemType.SCREEN, null), lanes(IMPACT, NOTIFY)),
+            new Row(new Change.Content(2, ItemType.TABLE_COLUMN, 9L), lanes(IMPACT, NOTIFY)),
+            new Row(new Change.Content(3, ItemType.BIZ_REQ, null), lanes(IMPACT, NOTIFY)),
+            new Row(new Change.Content(4, ItemType.BA_REQ, null), lanes(FLOW, IMPACT, NOTIFY)),
+            new Row(new Change.Deleted(5, ItemType.PROGRAM, null), lanes(IMPACT, NOTIFY)),
+            new Row(new Change.Deleted(6, ItemType.BA_REQ, null), lanes(FLOW, IMPACT, NOTIFY)),
+            new Row(new Change.Restored(7, ItemType.SCREEN), lanes()),
+            new Row(new Change.Restored(8, ItemType.BA_REQ), lanes(FLOW)),
+            new Row(new Change.Status(10, ItemType.SCREEN, "작성중", "검토중"), lanes(NOTIFY)),
+            new Row(new Change.Status(11, ItemType.GOAL, "진행중", "완료"), lanes(NOTIFY)),
+            new Row(new Change.Status(12, ItemType.BA_REQ, "확인요청", "확인완료"), lanes(FLOW, NOTIFY)),
+            new Row(new Change.Status(13, ItemType.BA_REQ, "확인완료", "확인요청"), lanes(FLOW, NOTIFY)),
+            new Row(new Change.Status(14, ItemType.BA_REQ, "작성중", "확인요청"), lanes(NOTIFY)),
+            new Row(new Change.Status(15, ItemType.BIZ_REQ, "제출", "분석중"), lanes(FLOW, NOTIFY)),
+            new Row(new Change.Status(16, ItemType.BIZ_REQ, "분석중", "반영완료"), lanes(NOTIFY)),
+            new Row(new Change.Linked(LinkType.REFINES, 20, 21, LinkKind.ADDED), lanes(FLOW)),
+            new Row(new Change.Linked(LinkType.REFINES, 20, 21, LinkKind.REMOVED), lanes(FLOW)),
+            new Row(new Change.Linked(LinkType.REFINES, 20, 21, LinkKind.ATTRS), lanes()),
+            new Row(new Change.Linked(LinkType.USES, 22, 23, LinkKind.ADDED), lanes()),
+            new Row(new Change.Linked(LinkType.REQ_ITEM, 21, 22, LinkKind.REMOVED), lanes()),
+            new Row(new Change.Commented(30, 1, 1, CommentKind.THREAD, List.of(5L)), lanes(NOTIFY)),
+            new Row(new Change.Commented(30, 1, 1, CommentKind.THREAD, List.of()), lanes()),
+            new Row(new Change.Commented(30, 1, 2, CommentKind.REPLY, List.of()), lanes(NOTIFY)),
+            new Row(new Change.Commented(30, 1, 2, CommentKind.REPLY, List.of(5L)), lanes(NOTIFY)),
+            new Row(new Change.Commented(30, 1, 2, CommentKind.EDIT, List.of(6L)), lanes(NOTIFY)),
+            new Row(new Change.Commented(30, 1, 2, CommentKind.EDIT, List.of()), lanes()),
+            new Row(new Change.Commented(30, 1, 2, CommentKind.DELETE, List.of()), lanes()),
+            new Row(new Change.Resolved(30, 1, true), lanes()),
+            new Row(new Change.Resolved(30, 1, false), lanes()));
+
+    @Test
+    void aPersonsChangeGoesToTheLanesThatReactToIt() {
+        for (Row r : TABLE) assertThat(Lanes.of(r.change(), Origin.USER)).as("%s", r.change()).isEqualTo(r.byUser());
+    }
+
+    /** P4 and P5: imports raise no flags and send no notifications; the flow still follows what they changed. */
+    @Test
+    void anImportsChangeGoesOnlyToFlow() {
+        for (Row r : TABLE) {
+            Set<Lane> expected = r.byUser().contains(FLOW) ? lanes(FLOW) : lanes();
+            assertThat(Lanes.of(r.change(), Origin.IMPORT)).as("%s", r.change()).isEqualTo(expected);
+        }
+    }
+
+    /**
+     * Every workflow status pair: FLOW hears a BA 요구사항 leaving or reaching 확인완료 (its 현업 요구사항 settles) and a 현업
+     * 요구사항 reaching 분석중 (it may already be 반영완료). The automatic transitions the flow writes back into the queue are
+     * among these, so the chain stops: 반영완료 and every other target route nowhere further.
+     */
+    @Test
+    void flowHearsOnlyTheStatusMovesItSettles() {
+        List<String> heard = new ArrayList<>();
+        for (ItemType t : List.of(ItemType.BIZ_REQ, ItemType.BA_REQ)) {
+            for (String from : t.defaultStatuses()) {
+                for (String to : t.defaultStatuses()) {
+                    if (from.equals(to)) continue;
+                    if (Lanes.of(new Change.Status(1, t, from, to), Origin.USER).contains(FLOW)) heard.add(t + " " + from + ">" + to);
+                }
+            }
+        }
+        assertThat(heard).containsExactlyInAnyOrder(
+                "BIZ_REQ 작성중>분석중", "BIZ_REQ 제출>분석중", "BIZ_REQ 반영완료>분석중", "BIZ_REQ 반려>분석중",
+                "BA_REQ 작성중>확인완료", "BA_REQ 확인요청>확인완료", "BA_REQ 보완요청>확인완료",
+                "BA_REQ 확인완료>작성중", "BA_REQ 확인완료>확인요청", "BA_REQ 확인완료>보완요청");
+    }
+}

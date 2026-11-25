@@ -16,16 +16,25 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import req.auth.Role;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Base of every integration test: the application on a random port, a singleton PostgreSQL, a settable clock, and
  * helpers that log in through the real HTTP API.
+ *
+ * <p>The change queue's lanes do not drain in the background ({@link #NO_LANES}): every cached context shares the one
+ * database, and a lane running in one would take the rows a test in another is looking at. A test drains with
+ * {@code ChangeReactor.drainNow()}. The contexts that do not extend this class (SpaFallbackTest, StartupChecksTest) set
+ * it too.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import({TestcontainersConfig.class, IntegrationTest.TestClockConfig.class})
+@TestPropertySource(properties = IntegrationTest.NO_LANES)
 public abstract class IntegrationTest {
+
+    public static final String NO_LANES = "req.changes.background=false";
 
     /** Password given to users the helpers create. */
     public static final String PW = "Passw0rd!test1";

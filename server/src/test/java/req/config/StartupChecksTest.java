@@ -15,7 +15,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import req.support.IntegrationTest;
 import req.support.TestcontainersConfig;
 
-@SpringBootTest(properties = "spring.datasource.hikari.maximum-pool-size=" + IntegrationTest.TEST_POOL)
+@SpringBootTest(properties = {"spring.datasource.hikari.maximum-pool-size=" + IntegrationTest.TEST_POOL, IntegrationTest.NO_LANES})
 @Import(TestcontainersConfig.class)
 class StartupChecksTest {
 

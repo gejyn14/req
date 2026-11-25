@@ -1,0 +1,50 @@
+package req.change;
+
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import java.util.List;
+import req.meta.ItemType;
+import req.meta.LinkType;
+
+/**
+ * One committed fact the reactors may act on. Writers append every fact they commit; {@link Lanes} alone decides who
+ * reacts. Stored as JSON in {@code change_queue.changes}; the format is private to this package.
+ */
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "k")
+@JsonSubTypes({
+        @JsonSubTypes.Type(value = Change.Content.class, name = "Content"),
+        @JsonSubTypes.Type(value = Change.Status.class, name = "Status"),
+        @JsonSubTypes.Type(value = Change.Deleted.class, name = "Deleted"),
+        @JsonSubTypes.Type(value = Change.Restored.class, name = "Restored"),
+        @JsonSubTypes.Type(value = Change.Linked.class, name = "Linked"),
+        @JsonSubTypes.Type(value = Change.Commented.class, name = "Commented"),
+        @JsonSubTypes.Type(value = Change.Resolved.class, name = "Resolved")})
+public sealed interface Change {
+
+    /** Code, name or a template field changed. {@code parentId}: a child's parent, else null. */
+    record Content(long itemId, ItemType type, Long parentId) implements Change {}
+
+    record Status(long itemId, ItemType type, String from, String to) implements Change {}
+
+    /** A live item was soft-deleted; children deleted with their parent come as their own Deleted. */
+    record Deleted(long itemId, ItemType type, Long parentId) implements Change {}
+
+    record Restored(long itemId, ItemType type) implements Change {}
+
+    record Linked(LinkType type, long fromId, long toId, LinkKind kind) implements Change {}
+
+    /** {@code mentioned}: the users the comment mentions; for an EDIT only those the edit added. */
+    record Commented(long itemId, long threadId, long commentId, CommentKind kind, List<Long> mentioned) implements Change {
+        public Commented {
+            mentioned = List.copyOf(mentioned);
+        }
+    }
+
+    /** A thread was resolved ({@code resolved}) or reopened. */
+    record Resolved(long itemId, long threadId, boolean resolved) implements Change {}
+
+    enum LinkKind { ADDED, REMOVED, ATTRS }
+
+    /** THREAD: a new thread's first comment. */
+    enum CommentKind { THREAD, REPLY, EDIT, DELETE }
+}
