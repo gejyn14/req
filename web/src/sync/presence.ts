@@ -36,7 +36,8 @@ function applyPresence(users: PresenceUser[], m: PresenceChange): PresenceUser[]
  * Presence in one list (req.sync.PresenceTracker): who is viewing it and on which cell, and `focus` to say where this
  * user is (null: in the list on no cell, as on blur). The socket gets one focus per change, at most one per 100ms
  * with the latest cell sent last, and only while the list is `live` (the server takes focus only from a subscribed
- * socket); it is sent again after each new subscription. Leaving the list needs nothing: the unsub drops it.
+ * socket); it is sent again after each new subscription. Leaving the list needs nothing: the unsub drops it. While the
+ * list is not live it shows nobody; each subscription brings the whole list, empty or not.
  */
 export function usePresence(socket: PresenceSocket | null, key: ListKeyMsg | null, live: boolean): {
   users: PresenceUser[]
@@ -87,6 +88,8 @@ export function usePresence(socket: PresenceSocket | null, key: ListKeyMsg | nul
     liveRef.current = live
     sent.current = undefined // a new subscription knows nothing of this user's cell
     if (live) trySend()
+    // Not live (the socket dropped): who is there is unknown until the whole list that comes with the next subscription.
+    else setState((s) => (s.key === k && s.users === NO_USERS ? s : { key: k, users: NO_USERS }))
   }, [live, k, trySend])
 
   useEffect(() => () => {

@@ -61,6 +61,19 @@ describe('usePresence', () => {
     expect(socket.focuses()).toEqual([[5, 'name'], [5, 'name']])
   })
 
+  it('shows nobody while the list is not live, until the whole list comes again', () => {
+    const socket = new Socket()
+    const { result, rerender } = renderHook(({ live }) => usePresence(socket, KEY, live), { initialProps: { live: true } })
+    const x = { id: 3, name: '김민준', color: '#d9480f', item: 5, field: 'name' }
+    act(() => socket.emit({ t: 'presence', ...KEY, users: [x] }))
+    expect(result.current.users).toEqual([x])
+    rerender({ live: false }) // the socket dropped: who is there is unknown until it subscribes again
+    expect(result.current.users).toEqual([])
+    rerender({ live: true })
+    act(() => socket.emit({ t: 'presence', ...KEY, users: [] })) // subscribing again: the whole list, x gone meanwhile
+    expect(result.current.users).toEqual([])
+  })
+
   it('shows the users of its own list only', () => {
     const socket = new Socket()
     const { result } = renderHook(() => usePresence(socket, KEY, true))

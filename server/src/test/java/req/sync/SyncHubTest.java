@@ -190,6 +190,7 @@ class SyncHubTest extends IntegrationTest {
     void senderGetsItsItemsBeforeItsAck() {
         TestWs a = open(admin());
         sub(a, ItemType.SCREEN, null);
+        a.poll("presence", WAIT); // a subscriber gets the whole presence list first (empty here)
         String op = op();
         a.send(batch(op, Map.of("creates", List.of(Map.of("type", "SCREEN", "values", Map.of("name", "순서"))))));
 
@@ -406,6 +407,7 @@ class SyncHubTest extends IntegrationTest {
         TestWs b = open(user(Role.VIEWER));
         sub(a, ItemType.SCREEN, null);
         sub(b, ItemType.SCREEN, null);
+        assertThat(b.poll("presence", WAIT).path("users").isEmpty()).isTrue(); // subscribing: the whole list, nobody yet
 
         Map<String, Object> focus = key("focus", p, ItemType.SCREEN, null);
         focus.put("item", x);
@@ -459,6 +461,7 @@ class SyncHubTest extends IntegrationTest {
         TestWs b = open(user(Role.VIEWER));
         sub(a, ItemType.SCREEN, null);
         sub(b, ItemType.SCREEN, null);
+        assertThat(b.poll("presence", WAIT).path("users").isEmpty()).isTrue(); // subscribing: the whole list, nobody yet
 
         Map<String, Object> bad = key("focus", p, ItemType.SCREEN, null);
         bad.put("item", "abc");
@@ -484,6 +487,7 @@ class SyncHubTest extends IntegrationTest {
         long aId = idOf(aSession);
         TestWs a = open(aSession);
         sub(a, ItemType.SCREEN, null);
+        assertThat(a.poll("presence", WAIT).path("users").isEmpty()).isTrue(); // subscribing: the whole list, nobody yet
         Map<String, Object> focus = key("focus", p, ItemType.SCREEN, null);
         focus.put("item", x);
         focus.put("field", "name");
@@ -499,6 +503,35 @@ class SyncHubTest extends IntegrationTest {
         assertThat(all.path("users").get(0).path("id").asLong()).isEqualTo(aId);
         assertThat(all.path("users").get(0).path("item").asLong()).isEqualTo(x);
         assertThat(a.pollOrNull("presence", Duration.ofMillis(300))).as("a was sent the list again").isNull();
+    }
+
+    /**
+     * A socket that reconnects while everyone else left gets the whole list, empty, so a client still showing who was
+     * there before it dropped shows nobody (a change would only ever add its own user).
+     */
+    @Test
+    void aSocketThatSubscribesToAnEmptiedListGetsTheWholeListEmpty() {
+        long x = create(ItemType.SCREEN, null, "화면");
+        TestSession aSession = user(Role.BA);
+        TestWs a = open(aSession);
+        TestWs other = open(user(Role.BA));
+        TestWs watcher = open(user(Role.VIEWER)); // views the list on no cell: not shown, sees who is
+        for (TestWs ws : List.of(a, other, watcher)) sub(ws, ItemType.SCREEN, null);
+        Map<String, Object> focus = key("focus", p, ItemType.SCREEN, null);
+        focus.put("item", x);
+        focus.put("field", "name");
+        other.send(focus);
+        waitForPresence(a, users -> users.size() == 1);
+
+        a.close(); // a's socket drops (Wi-Fi, sleep)
+        other.close(); // meanwhile the other user leaves: nobody is on the list
+        waitForPresence(watcher, users -> users.isEmpty());
+
+        TestWs again = open(aSession); // a reconnects and subscribes again
+        sub(again, ItemType.SCREEN, null);
+        JsonNode all = again.poll("presence", WAIT);
+        assertThat(all.has("users")).as("a whole list: %s", all).isTrue();
+        assertThat(all.path("users").isEmpty()).as("users: %s", all).isTrue();
     }
 
     /** What each socket's presence messages so far show (a whole list, then changes). */

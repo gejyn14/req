@@ -24,8 +24,8 @@ import req.sync.SyncMessages.PresenceUser;
 /**
  * Who focuses which cell, per list. A change marks the list dirty; at most once per {@value #FLUSH_INTERVAL_MS}ms the
  * list's subscribers are sent what changed since the last flush: who joined (with name and color), who moved to which
- * cell, who left. A socket that has just subscribed gets the whole list instead. A user with several sockets on one list
- * shows once, at their latest focus.
+ * cell, who left. A socket that has just subscribed gets the whole list instead, even an empty one. A user with several
+ * sockets on one list shows once, at their latest focus.
  */
 @Component
 public class PresenceTracker {
@@ -106,14 +106,19 @@ public class PresenceTracker {
         if (keys != null) keys.forEach(k -> drop(out.id(), k));
     }
 
-    /** The socket joined the list: it gets the whole list soon, unless nobody is on it. */
+    /**
+     * The socket joined the list: it gets the whole list soon, empty when nobody is on it. A client that reconnects
+     * may still show who was there before it dropped, and only a whole list takes them away.
+     */
     void refresh(Outbound out, ListKey key) {
-        ListPresence lp = lists.get(key);
-        if (lp == null) return;
-        synchronized (lp) {
-            if (lp.bySession.isEmpty()) return;
-            lp.newcomers.put(out.id(), out);
-            schedule(key, lp);
+        while (true) {
+            ListPresence lp = lists.computeIfAbsent(key, k -> new ListPresence());
+            synchronized (lp) {
+                if (lp.retired) continue;
+                lp.newcomers.put(out.id(), out);
+                schedule(key, lp);
+                return;
+            }
         }
     }
 

@@ -50,8 +50,12 @@ class PresenceTrackerTest {
         }
         assertThat(shown.users().isEmpty()).as("users the watcher is shown: %s", shown.users()).isTrue();
 
-        presence.refresh(watcher, SCREENS); // nothing is left to resend
-        assertThat(watcherSocket.sent.poll(300, TimeUnit.MILLISECONDS)).isNull();
+        presence.refresh(watcher, SCREENS); // subscribing again: the whole list, without the closed socket's user
+        WebSocketMessage<?> again = watcherSocket.sent.poll(500, TimeUnit.MILLISECONDS);
+        assertThat(again).isNotNull();
+        JsonNode all = JSON.readTree(((TextMessage) again).getPayload());
+        assertThat(all.has("users")).as("resent: %s", all).isTrue();
+        assertThat(all.path("users").isEmpty()).as("resent: %s", all).isTrue();
     }
 
     /** Every presence message the socket got until none came for {@code quietMs}. */
