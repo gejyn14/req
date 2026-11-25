@@ -147,3 +147,75 @@ here, 1,768 to 4,233 for a hub), then each of their callers and 화면, and the 
 프로그램 alone flags about 450. A BA 요구사항 here names a 테이블 and a 컬럼, so it reaches about 100 프로그램 through
 them, two or three of them common ones. A 원장 목표 adds up its 19 BA 요구사항. How U4 bounds that (a depth, stopping
 at 테이블 or common 프로그램, or showing the count before flagging) is a design question for P4, not a performance one.
+
+## 영향확인 reach and the hop bound (U4 Step 0)
+
+`ImpactReachTimingTest` (same seed, now `req.support.ProjectSeed`, with owners added after the links so the random
+sequence and the counts above are unchanged: 25 people per 업무, 250 in all; a top-level item belongs to one of its
+업무's people by a hash of its id, a child to its parent's). It walks what one change flags at one hop, two hops and
+unbounded, with P4a's source rule: only 원장 목표, 현업 and BA 요구사항, and 산출물 that are 신규 (origin NEW) or 변경
+(현행 and named by a live BA 요구사항) raise flags. Directions as above. A step between a child and its parent is not a
+hop: a child reached is flagged and the walk goes on from its parent at the same depth. Run under the same kind of load
+(1-minute load average 2.9 to 4.1).
+
+P4a leaves 10,912 top-level sources of 21,050: all 2,050 요구사항, 887 of 1,500 테이블, 4,130 of 8,000 프로그램,
+2,063 of 4,000 화면. Three of the five hub 테이블 (TBL-00000, -00001, -00004) are 현행 and named by no BA 요구사항, so
+an edit of them flags nothing; TBL-00002 and TBL-00003 are 신규 or 변경 and do.
+
+Walking every one of the 10,912 two hops deep took 5.8 s in all: p50 0.3 ms, p95 1.8 ms, max 62.5 ms a source.
+
+**Items flagged per change**, p50 / p90 / max, and the most any one owner gets, p50 / max:
+
+| sources | 1 hop | 2 hops | unbounded | one owner, 1 hop | one owner, 2 hops | one owner, unbounded |
+|---|---|---|---|---|---|---|
+| every 20th BA 요구사항 (50) | 9 / 10 / 11 | 127 / 141 / 205 | 1,486 / 2,131 / 3,421 | 1 / 2 | 4 / 5 | 13 / 24 |
+| 25 신규/변경 테이블, evenly spaced | 52 / 62 / 2,491 | 299 / 496 / 9,634 | 854 / 1,564 / 13,162 | 2 / 21 | 5 / 55 | 8 / 74 |
+| 25 신규/변경 프로그램, evenly spaced | 3 / 5 / 88 | 3 / 7 / 269 | 3 / 7 / 348 | 1 / 3 | 1 / 4 | 1 / 5 |
+| those 50 테이블 and 프로그램 together | 41 / 60 / 2,491 | 144 / 395 / 9,634 | 171 / 1,044 / 13,162 | 2 / 21 | 3 / 55 | 4 / 74 |
+| all 10,912 eligible sources | p50 1, p90 10, p99 69, max 2,491 | p50 3, p90 147, p99 403, max 9,634 | (not walked) | 1 / 21 | 1 / 55 | |
+
+Over 2,000 items: 2 sources at one hop (the two eligible hubs), 11 at two hops. Over 200: 2 at one hop, 848 at two
+hops (682 of them 테이블, 63 BA 요구사항, 101 프로그램).
+
+**The 20 widest sources at two hops** (one owner at most of the owners touched, at 1 hop / 2 hops / unbounded):
+
+| source | 1 hop | 2 hops | unbounded | one owner at most | owners touched | 2-hop statement |
+|---|---|---|---|---|---|---|
+| TBL-00002 (hub) | 2,491 | 9,634 | 13,162 | 21 / 55 / 74 | 250 / 250 / 250 | 62.5 ms |
+| TBL-00003 (hub) | 2,146 | 8,374 | 12,090 | 19 / 49 / 65 | 250 / 250 / 250 | 49.0 ms |
+| REQ-B-00607 | 9 | 4,282 | 15,138 | 1 / 29 / 79 | 9 / 250 / 250 | 14.4 ms |
+| REQ-B-00894 | 9 | 3,200 | 13,886 | 1 / 24 / 75 | 9 / 250 / 250 | 10.9 ms |
+| REQ-B-00569 | 9 | 3,199 | 13,958 | 1 / 24 / 75 | 9 / 250 / 250 | 10.3 ms |
+| REQ-B-00624 | 9 | 3,196 | 13,885 | 1 / 24 / 76 | 9 / 250 / 250 | 10.7 ms |
+| ENT-00001 | 1 | 3,150 | 13,864 | 1 / 24 / 75 | 1 / 250 / 250 | 10.3 ms |
+| REQ-B-00925 | 9 | 2,560 | 13,194 | 1 / 21 / 74 | 9 / 250 / 250 | 9.2 ms |
+| REQ-B-00446 | 9 | 2,554 | 13,192 | 1 / 21 / 74 | 9 / 250 / 250 | 8.4 ms |
+| ENT-00002 | 1 | 2,492 | 13,163 | 1 / 21 / 74 | 1 / 250 / 250 | 8.8 ms |
+| REQ-B-00830 | 8 | 2,199 | 12,190 | 1 / 19 / 65 | 8 / 250 / 250 | 7.2 ms |
+| REQ-B-00135 | 8 | 1,835 | 11,789 | 1 / 16 / 65 | 8 / 250 / 250 | 6.6 ms |
+| REQ-B-00796 | 8 | 1,822 | 11,705 | 1 / 15 / 66 | 8 / 250 / 250 | 6.4 ms |
+| TBL-01328 | 70 | 700 | 2,196 | 3 / 8 / 17 | 59 / 239 / 250 | 3.2 ms |
+| TBL-01216 | 56 | 649 | 2,145 | 2 / 9 / 18 | 49 / 226 / 249 | 3.1 ms |
+| TBL-00448 | 67 | 604 | 1,954 | 2 / 9 / 16 | 62 / 229 / 250 | 2.9 ms |
+| TBL-00638 | 70 | 579 | 1,605 | 2 / 10 / 15 | 64 / 226 / 250 | 2.8 ms |
+| TBL-00340 | 60 | 574 | 1,882 | 2 / 7 / 16 | 53 / 224 / 250 | 3.0 ms |
+| TBL-01078 | 62 | 569 | 1,710 | 3 / 7 / 14 | 57 / 225 / 250 | 2.7 ms |
+| TBL-00660 | 58 | 559 | 1,694 | 2 / 7 / 14 | 54 / 226 / 250 | 3.3 ms |
+
+The BA 요구사항 and 엔터티 in that list reach two hops wide because they name (REQ_ITEM) or map (MAPS) a hub 테이블 or
+one of its 컬럼: the second hop is every 프로그램 that uses the hub.
+
+**Decision: one hop.** The rule was two hops unless, at two hops, the median BA 요구사항 flags more than 200 items or any
+single source more than 2,000. The median BA 요구사항 flags 127 at two hops, under its limit, but the widest source,
+the hub TBL-00002, flags 9,634, and 11 sources pass 2,000. So U4 walks one hop.
+
+Even at one hop the two eligible hubs flag 2,491 and 2,146 items, over the 2,000 line; no other source flags more than
+200 (the widest 프로그램 104). That is the hub's own users (USES backwards, one step), which no hop bound below one can cut. Spread over owners
+it is at most 21 items for any one person; the same hub at two hops gives one person up to 55.
+
+### How to run it
+
+```
+IMPORT_TIMING_50K=1 ./gradlew :server:test --tests 'req.impact.ImpactReachTimingTest'
+# About 25 s. Prints IMPACT_REACH lines (in the test's XML report under server/build/test-results/test/).
+```
