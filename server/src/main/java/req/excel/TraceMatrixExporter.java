@@ -177,7 +177,6 @@ public class TraceMatrixExporter {
         return parent == null ? it.code() : parent.code() + " › " + it.code();
     }
 
-    /** One field of an item as a cell's lines: none when there is no item or the field is empty. */
     private static List<String> lines(Item it, Function<Item, String> field) {
         String s = it == null ? null : field.apply(it);
         return s == null || s.isEmpty() ? List.of() : List.of(s);

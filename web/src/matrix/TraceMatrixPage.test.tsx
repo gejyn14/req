@@ -176,7 +176,7 @@ describe('TraceMatrixPage', () => {
       blob: new Blob(['xlsx']), disposition: "attachment; filename*=UTF-8''%EC%B6%94%EC%A0%81%ED%91%9C.xlsx",
     })
     const save = vi.spyOn(platform, 'saveFile').mockResolvedValue()
-    // 업무 회계 with a 신규 산출물, then 증거금 with only a 변경 one: the filters leave the first row alone.
+    // Each filter alone would keep one more row: REQ-H-2 of 회계 has a 신규 산출물, REQ-B-2 of 증거금 only a 변경 one.
     matrix = view({
       rows: [
         matrix.rows[0],

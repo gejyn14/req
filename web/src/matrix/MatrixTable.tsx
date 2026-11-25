@@ -53,7 +53,6 @@ function lines(r: MatrixRow): number {
   return n
 }
 
-/** One column of the 추적표: the items it holds in a row, and what it shows of each. */
 interface Column {
   ids: (r: MatrixRow) => number[]
   shows: 'code' | 'name' | 'status'
@@ -90,7 +89,6 @@ function span(s: string): number {
   return n
 }
 
-/** Per column, the item any row shows widest there; null when the column is empty in every row. */
 function widest(columns: Column[], rows: MatrixRow[], items: Items): (number | null)[] {
   return columns.map((c) => {
     let best: number | null = null
