@@ -71,4 +71,4 @@ Gradle computes the build id (`-PbuildId=...`, otherwise `<version>-<epochMillis
 ## Ports
 
 - 8080: dev server
-- 18080: E2E server
+- 18080: E2E server (`E2E_PORT=<port> npx playwright test` runs the suite against its own server on another port)

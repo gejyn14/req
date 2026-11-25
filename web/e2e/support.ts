@@ -1,6 +1,6 @@
 import { expect, request, type APIRequestContext, type Page } from '@playwright/test'
 
-export const BASE_URL = 'http://127.0.0.1:18080'
+export const BASE_URL = `http://127.0.0.1:${process.env.E2E_PORT ?? '18080'}`
 /** Password of every user DevSeed creates. */
 export const SEED_PASSWORD = 'Passw0rd!e2e'
 
