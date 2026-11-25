@@ -1,0 +1,292 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { api, ApiError } from '../api/http'
+import type { ItemDto, ResolvedTemplate } from '../api/types'
+import { attachmentApi } from '../attachments/api'
+import { useAuth } from '../auth/AuthContext'
+import { useBiz } from '../biz/BizContext'
+import { loadMeta, type Meta } from '../meta'
+import { canCreate } from '../permissions'
+import { RichEditor } from '../richtext/RichEditor'
+import { seoulText } from '../time'
+import type { SimilarItem } from './api'
+import {
+  canResume, canWrite, changed, draftOf, DRAFT_STATUS, emptyDraft, missing, PARTS, required, shows, similarQuery, TYPE,
+  type Draft, type DraftKey,
+} from './draft'
+import { ItemDrawer } from './ItemDrawer'
+import { DraftSaver } from './saver'
+import { SimilarList, useSimilar } from './SimilarList'
+import './compose.css'
+
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+/** Written in: anything but the 업무, which the page fills in itself. */
+const hasContent = (d: Draft) => changed(d, emptyDraft(d.bizId)).length > 0
+
+/**
+ * /write and /write/:id: one 현업 요구사항 written on a page of its own, with the live requirements like it beside the
+ * editor. After its first save the page moves itself to /write/:id, and that is still the same requirement being written;
+ * 새 요구사항 쓰기 starts another.
+ */
+export function ComposePage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const routeId = id === undefined ? null : Number(id)
+  const [adopted, setAdopted] = useState<{ id: number; key: string } | null>(null)
+  const [round, setRound] = useState(0)
+  const key = adopted?.id === routeId ? adopted.key : `${routeId ?? 'new'}:${round}`
+  return (
+    <Composer key={key} openedId={routeId}
+      onCreated={(newId) => {
+        setAdopted({ id: newId, key })
+        navigate(`/write/${newId}`, { replace: true })
+      }}
+      onNew={() => {
+        setAdopted(null)
+        setRound((r) => r + 1)
+        navigate('/write')
+      }} />
+  )
+}
+
+function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onCreated: (id: number) => void; onNew: () => void }) {
+  const { user } = useAuth()
+  const { project, bizList, bizId: chosenBiz } = useBiz()
+  const navigate = useNavigate()
+  const projectId = project?.id
+  const [opened] = useState(openedId)
+  const [phase, setPhase] = useState<'loading' | 'writing' | 'submitted'>(opened === null ? 'writing' : 'loading')
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft(null))
+  const draftRef = useRef(draft)
+  const [savedDraft, setSavedDraft] = useState<Draft>(draft)
+  const [itemId, setItemId] = useState<number | null>(opened)
+  const [code, setCode] = useState<string | null>(null)
+  const [other, setOther] = useState<Record<string, unknown>>({})
+  const [template, setTemplate] = useState<ResolvedTemplate | null>(null)
+  const [meta, setMeta] = useState<Meta | null>(null)
+  const [busy, setBusy] = useState<'save' | 'submit' | null>(null)
+  const [savedAt, setSavedAt] = useState<string | null>(null)
+  const [errors, setErrors] = useState<string[]>([])
+  const [lacking, setLacking] = useState<string[]>([])
+  const [uploading, setUploading] = useState(0)
+  const [open, setOpen] = useState<SimilarItem | null>(null)
+  const loaded = useRef<{ itemId: number | null; saved: Draft }>({ itemId: opened, saved: draft })
+  const saver = useRef<DraftSaver | null>(null)
+  const mounted = useRef(true)
+
+  const update = (patch: Partial<Draft>) => {
+    draftRef.current = { ...draftRef.current, ...patch }
+    setDraft(draftRef.current)
+  }
+  const saverOf = (): DraftSaver | null => {
+    if (!saver.current && projectId !== undefined) saver.current = new DraftSaver(projectId, loaded.current.itemId, loaded.current.saved)
+    return saver.current
+  }
+
+  useEffect(() => {
+    loadMeta().then(setMeta, () => {})
+  }, [])
+
+  useEffect(() => {
+    if (opened === null || !user) return
+    let live = true
+    api.get<ItemDto>(`/api/items/${opened}`).then((it) => {
+      if (!live) return
+      if (!canResume(user, it)) {
+        navigate(`/items/${opened}`, { replace: true })
+        return
+      }
+      const d = draftOf(it)
+      loaded.current = { itemId: it.id, saved: d }
+      draftRef.current = d
+      setDraft(d)
+      setSavedDraft(d)
+      setCode(it.code)
+      setOther(it.fields)
+      setPhase('writing')
+    }, (e) => live && setErrors([errorText(e)]))
+    return () => {
+      live = false
+    }
+  }, [opened, user, navigate])
+
+  // A new one starts in the 업무 picked above the lists, else the user's own first.
+  const defaultBiz = chosenBiz ?? user?.bizIds.find((b) => bizList.some((x) => x.id === b)) ?? null
+  useEffect(() => {
+    if (opened === null && loaded.current.itemId === null && saver.current?.itemId == null && draftRef.current.bizId === null && defaultBiz !== null) {
+      update({ bizId: defaultBiz })
+    }
+  }, [opened, defaultBiz])
+
+  useEffect(() => {
+    if (projectId === undefined) return
+    let live = true
+    api.get<ResolvedTemplate>(`/api/projects/${projectId}/templates/${TYPE}?biz=${draft.bizId ?? ''}`).then((t) => live && setTemplate(t), () => {})
+    return () => {
+      live = false
+    }
+  }, [projectId, draft.bizId])
+
+  const created = itemId !== null
+  const dirty = phase === 'writing' && (created ? changed(draft, savedDraft).length > 0 : hasContent(draft))
+
+  // Leaving keeps what was written: a requirement started and not yet saved is saved as it is, at 작성중.
+  const leave = useRef(() => {})
+  leave.current = () => {
+    if (dirty) void saverOf()?.save(draftRef.current)
+  }
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      leave.current()
+    }
+  }, [])
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  const query = useMemo(() => similarQuery(draft), [draft])
+  const similar = useSimilar(phase === 'writing' ? projectId : undefined, query, itemId)
+
+  const save = async (): Promise<boolean> => {
+    const s = saverOf()
+    if (!s) return false
+    const wasNew = s.itemId === null
+    try {
+      const r = await s.save(draftRef.current)
+      if (!mounted.current) return r.ok
+      setSavedDraft(s.saved)
+      setErrors(r.errors)
+      if (r.item) {
+        setCode(r.item.code)
+        setOther(r.item.fields)
+      }
+      if (s.itemId !== null) {
+        setItemId(s.itemId)
+        if (wasNew) onCreated(s.itemId)
+      }
+      if (r.ok) setSavedAt(new Date().toISOString())
+      return r.ok
+    } catch (e) {
+      if (mounted.current) setErrors([errorText(e)])
+      return false
+    }
+  }
+
+  const onSave = async () => {
+    setBusy('save')
+    await save()
+    setBusy(null)
+  }
+
+  const onSubmit = async () => {
+    const lack = missing(draftRef.current, template, other)
+    setLacking(lack)
+    if (lack.length) {
+      const elsewhere = lack.some((l) => !PARTS.some((p) => p.label === l))
+      setErrors([`필수 항목이 비어 있습니다: ${lack.join(', ')}${elsewhere ? '. 저장한 뒤 상세에서 채우세요.' : ''}`])
+      return
+    }
+    setBusy('submit')
+    try {
+      if (!(await save())) return
+      await api.post(`/api/items/${saverOf()!.itemId}/flow`, { action: 'SUBMIT', text: null, seenStatus: DRAFT_STATUS, seenVersion: null })
+      setPhase('submitted')
+    } catch (e) {
+      setErrors([errorText(e)])
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // The first picture needs the requirement to exist: it goes up as one of its files.
+  const upload = async (file: File) => {
+    const s = saverOf()
+    if (!s || (s.itemId === null && !(await save()))) throw new ApiError(0, 'NOT_SAVED', '저장하지 못해 그림을 넣을 수 없습니다.')
+    return (await attachmentApi.toItem(s.itemId!, file)).id
+  }
+
+  if (!user || projectId === undefined || (phase === 'loading' && errors.length === 0)) return <p className="meta page">불러오는 중…</p>
+  if (opened === null && !canWrite(user)) return <p className="error page" role="alert">요구사항을 쓸 권한이 없습니다.</p>
+  if (phase === 'loading') return <p className="error page" role="alert">{errors.join(' ')}</p>
+
+  const stillMissing = lacking.filter((l) => missing(draft, template, other).includes(l))
+  const flagged = (key: DraftKey) => stillMissing.includes(PARTS.find((p) => p.key === key)!.label)
+  const mark = (key: DraftKey) => required(key, template) && <span className="req" aria-hidden="true"> *</span>
+  const bizChoices = bizList.filter((b) => b.id === draft.bizId || canCreate(user, TYPE, b.id))
+  const status = busy === 'save' ? '저장 중…' : dirty ? '저장하지 않은 내용이 있습니다' : savedAt ? `저장됨 · ${seoulText(savedAt).slice(11)}` : created ? '저장됨' : ''
+
+  return (
+    <div className="page compose">
+      <section className="cmain" aria-label="요구사항 쓰기">
+        <header className="chead">
+          <h2>요구사항 쓰기</h2>
+          {code && phase === 'writing' && <><span className="tcode">{code}</span><span className="tstatus">{DRAFT_STATUS}</span></>}
+          <div className="grow" />
+          {created && phase === 'writing' && <Link className="btn ghost sm" to={`/items/${itemId}`} title="첨부, 댓글, 연결은 상세에서 봅니다">상세에서 보기</Link>}
+        </header>
+        {phase === 'submitted' ? (
+          <section className="cdone" aria-label="제출 완료">
+            <p><b>제출했습니다.</b> BA가 분석합니다. 확인 요청이 오면 내 할 일에 나타납니다.</p>
+            <p className="meta"><span className="tcode">{code}</span> {draft.name}</p>
+            <div className="cactions">
+              <button type="button" className="btn primary" onClick={onNew}>새 요구사항 쓰기</button>
+              <Link className="btn" to={`/items/${itemId}`}>상세 보기</Link>
+              <Link className="btn ghost" to="/">내 할 일</Link>
+            </div>
+          </section>
+        ) : (
+          <div className="cform">
+            <label className="cfield">
+              <span className="ilabel">요구사항 이름{mark('name')}</span>
+              <input className="inp" value={draft.name} placeholder="한 줄로, 바라는 것을 적으세요" onChange={(e) => update({ name: e.target.value })}
+                aria-invalid={flagged('name') || undefined} />
+            </label>
+            <div className="crow">
+              <label className={flagged('bizId') ? 'cfield rejected' : 'cfield'}>
+                <span className="ilabel">업무{mark('bizId')}</span>
+                <select className="sel" value={draft.bizId ?? ''} aria-invalid={flagged('bizId') || undefined} aria-required={required('bizId', template)}
+                  onChange={(e) => update({ bizId: e.target.value === '' ? null : Number(e.target.value) })}>
+                  {draft.bizId === null && <option value="">업무 선택</option>}
+                  {bizChoices.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </label>
+              {shows('dept', template) && (
+                <label className={flagged('dept') ? 'cfield rejected' : 'cfield'}>
+                  <span className="ilabel">요청 부서{mark('dept')}</span>
+                  <input className="inp" value={draft.dept} onChange={(e) => update({ dept: e.target.value })} aria-invalid={flagged('dept') || undefined} />
+                </label>
+              )}
+              {shows('date', template) && (
+                <label className={flagged('date') ? 'cfield rejected' : 'cfield'}>
+                  <span className="ilabel">희망 일자{mark('date')}</span>
+                  <input className="inp" type="date" value={draft.date} onChange={(e) => update({ date: e.target.value })} aria-invalid={flagged('date') || undefined} />
+                </label>
+              )}
+            </div>
+            <div className={flagged('body') ? 'cfield cbody rejected' : 'cfield cbody'}>
+              <span className="ilabel">요구 내용{mark('body')}</span>
+              <RichEditor doc={draft.body} label="요구 내용" editable upload={upload} onChange={(doc) => update({ body: doc })}
+                onUploading={setUploading} onError={(t) => setErrors([t])} />
+            </div>
+            {errors.length > 0 && <p className="error" role="alert">{errors.join(' ')}</p>}
+            <div className="cactions">
+              <button type="button" className="btn" disabled={!dirty || busy !== null} onClick={() => void onSave()}>저장</button>
+              <button type="button" className="btn primary" disabled={busy !== null || uploading > 0} onClick={() => void onSubmit()}>
+                {busy === 'submit' ? '제출 중…' : '제출'}
+              </button>
+              <span className="meta" role="status">{status}</span>
+            </div>
+          </div>
+        )}
+      </section>
+      {phase === 'writing' && (open && meta
+        ? <ItemDrawer key={open.id} projectId={projectId} itemId={open.id} type={open.type} meta={meta} onClose={() => setOpen(null)} />
+        : <SimilarList items={similar} meta={meta} bizList={bizList} onOpen={setOpen} />)}
+    </div>
+  )
+}

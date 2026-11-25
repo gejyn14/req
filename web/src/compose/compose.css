@@ -1,0 +1,141 @@
+/* 요구사항 쓰기 (/write): the requirement on the left, the similar ones (or one of them in 상세) on the right. */
+.compose {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 16px;
+  min-height: 0;
+}
+.cmain {
+  flex: 1;
+  min-width: 0;
+  max-width: 880px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 14px 18px 16px;
+}
+.chead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chead h2 {
+  font-size: 17px;
+  margin: 0;
+}
+.cform {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cfield {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.cfield > .inp,
+.cfield > .sel {
+  width: 100%;
+}
+.cfield.rejected .inp,
+.cfield.rejected .sel,
+.cfield.rejected .rt {
+  border-color: var(--bad);
+}
+.crow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.cbody .rtbody {
+  min-height: 260px;
+}
+.cactions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cdone {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+.cdone p {
+  margin: 0;
+}
+
+.similar {
+  flex: none;
+  width: 340px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 12px 14px;
+}
+.similar h3 {
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+.similar > p {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+}
+.similar ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.simrow {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 6px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  padding: 6px 8px;
+  cursor: pointer;
+}
+.simrow:hover {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+.simrow .pill {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.simrow .sname {
+  overflow-wrap: anywhere;
+}
+.simrow .nmeta {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 12px;
+}
+.compose > .detail.drawer {
+  width: min(520px, 42%);
+  max-height: calc(100vh - 120px);
+}
+
+@media (max-width: 1100px) {
+  .similar {
+    width: 280px;
+  }
+  .crow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

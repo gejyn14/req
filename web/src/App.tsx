@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 import { AuthProvider } from './auth/AuthContext'
+import { ComposePage } from './compose/ComposePage'
 import { HomePage } from './home/HomePage'
 import { AppShell } from './pages/AppShell'
 import { ItemPage } from './pages/ItemPage'
@@ -34,6 +35,8 @@ export function App() {
           <Route index element={<HomePage />} />
           <Route path="/password" element={<PasswordPage />} />
           <Route path="/lists/:type" element={<ListPage />} />
+          <Route path="/write" element={<ComposePage />} />
+          <Route path="/write/:id" element={<ComposePage />} />
           <Route path="/import" element={<StaleChunkBoundary><Suspense fallback={null}><ImportPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/trace-matrix" element={<StaleChunkBoundary><Suspense fallback={null}><TraceMatrixPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/baselines" element={<StaleChunkBoundary><Suspense fallback={null}><BaselinesPage /></Suspense></StaleChunkBoundary>} />
