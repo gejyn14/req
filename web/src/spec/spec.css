@@ -1,4 +1,3 @@
-/* 개발 명세: a document, not a grid. */
 .specpage {
   display: flex;
   flex-direction: column;
@@ -213,5 +212,12 @@
   }
   .spectable th {
     position: static;
+  }
+  /* On paper a cell may shrink only to its longest word: with `anywhere` a 10-column table broke 현행 and 아니오. */
+  .spectable :is(th, td) {
+    font-size: 10.5px;
+    padding: 2px 4px;
+    word-break: keep-all;
+    overflow-wrap: break-word;
   }
 }

@@ -96,3 +96,26 @@ test('a 20,000-row baseline list draws its first rows in under 1s @perf', async 
     await admin.del(`/api/projects/${projectId}/baselines/${baseline.id}`)
   }
 })
+
+/**
+ * 개발 명세 of the same 50,050-item project (DevSpecTimingTest writes the answers): the widest BA 요구사항, a 테이블 of
+ * 300 컬럼 and the hub 테이블 with the most 사용처. The server's part is timed there; this is the browser's part on the
+ * same answer: navigation start to the page's sections on screen, under 1s.
+ */
+for (const name of ['ba', 'table300', 'hub']) {
+  test(`the 개발 명세 of the 50k project's ${name} draws in under 1s @perf`, async ({ page }) => {
+    const file = `../server/build/spec-50k-${name}.json`
+    test.skip(!existsSync(file), `needs ${file}: IMPORT_TIMING_50K=1 ./gradlew :server:test --tests req.spec.DevSpecTimingTest`)
+    const body = readFileSync(file)
+    const spec = JSON.parse(body.toString()) as { root: { item: { id: number } } }
+    await page.route('**/api/items/*/spec', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }))
+    await loginAs(page, 'dev1')
+
+    await page.goto(`/items/${spec.root.item.id}/spec`)
+    await page.waitForFunction(() => performance.getEntriesByName('spec:first-section').length > 0, null, { timeout: 30_000 })
+    const first = await page.evaluate(() => performance.getEntriesByName('spec:first-section')[0].startTime)
+    const rows = await page.locator('.specpage tr').count()
+    console.log(`spec:first-section ${name} ${first.toFixed(0)} ms (${rows} table rows, ${(body.length / 1e3).toFixed(0)} kB of JSON)`)
+    expect(first).toBeLessThan(1_000)
+  })
+}

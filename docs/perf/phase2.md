@@ -369,3 +369,72 @@ IMPORT_TIMING_50K=1 ./gradlew :server:test --tests 'req.inbox.NotifyTimingTest' 
 
 The timing tests of one configuration share a cached Spring context: each starts the lanes before it and stops them
 after, so they can run in one JVM.
+
+## 개발 명세
+
+`GET /api/items/{id}/spec` reads one item, its children, what they link to one hop away, the requirements above, and
+their templates, 영향확인 reasons and open comment counts, in one read-only REPEATABLE READ transaction
+(`DevSpecService`). The guess was under 500 ms on the server and under 1 s in the browser.
+
+`DevSpecTimingTest` seeds the project above with `ProjectSeed`, gives one 테이블 300 컬럼 (295 added to its 5; 50,345
+items in all), vacuums and analyzes, then reads three 명세:
+
+| case | item | linked items | children | JSON (gzip) |
+|---|---|---|---|---|
+| the widest BA 요구사항 (most links) | REQ-B-00040 | 13 (원장 목표, 현업, 2 화면, 4 프로그램, 테이블, 컬럼, 인터페이스, 엔터티, 단위테스트) | 17 | 25 KB (2.9 KB) |
+| a 테이블 of 300 컬럼 (the non-hub 테이블 most named by BA 요구사항) | TBL-00274 | 80 (12 requirements, 6 테이블, 엔터티, 61 프로그램 using it) | 331 | 181 KB (10.9 KB) |
+| the hub 테이블 with the most users | TBL-00000 | 4,240 (4,233 프로그램 using it) | 21 | 2,466 KB (112 KB) |
+
+Each GET with `Accept-Encoding: gzip`, as admin; cold is the first after the seed, warm the next 20. "Service" is
+`DevSpecService.spec` called directly, warm, 20 times: the reads and their assembly without JSON or HTTP. Three runs,
+under the same kind of load as above (1-minute load average 5.0 to 5.8):
+
+| case | run | cold GET | warm GET p50 / p95 / max | service p50 / p95 |
+|---|---|---|---|---|
+| BA 요구사항 | 1 | 74.7 | 29.3 / 42.1 / 46.6 | 19.3 / 25.1 |
+| | 2 | 101.5 | 33.6 / 40.8 / 67.1 | 20.1 / 24.6 |
+| | 3 | 68.8 | 33.5 / 45.3 / 45.9 | 19.6 / 22.7 |
+| 테이블, 300 컬럼 | 1 | 48.1 | 45.9 / 74.2 / 94.3 | 29.9 / 37.8 |
+| | 2 | 54.5 | 43.0 / 55.9 / 64.6 | 28.4 / 35.9 |
+| | 3 | 56.0 | 38.7 / 48.6 / 49.8 | 33.2 / 48.5 |
+| hub 테이블 | 1 | 85.2 | 78.0 / 83.5 / 86.3 | 52.4 / 70.9 |
+| | 2 | 84.3 | 77.0 / 83.9 / 85.4 | 52.2 / 56.9 |
+| | 3 | 79.0 | 78.1 / 86.8 / 88.5 | 52.6 / 57.0 |
+
+All in ms. Bound: under 500 ms. **Met**: the largest p95 is 87 ms, the largest cold GET 102 ms.
+
+- The hub 테이블 is the limiter. Its 4,233 users come back as whole items, so the answer is 2.4 MB, and the GET is about
+  26 ms above the service (78 against 52 ms median). Inferred, not split: that gap is writing and gzipping the JSON.
+  The page shows each user as one row, so a slimmer user entry would shrink it, if it is ever needed.
+- The service's own time grows with the items read (20 ms for 13, 30 for 80 plus 331 children, 52 for 4,240). Its
+  phases were not timed one by one.
+
+### In the browser
+
+`perf.spec.ts` (@perf) serves each answer from the file the timing test writes and times navigation start to the page
+on screen (`spec:first-section`, after the next paint following the first render of the whole document). Chromium,
+three runs:
+
+| case | table rows drawn | run 1 | run 2 | run 3 |
+|---|---|---|---|---|
+| BA 요구사항 | 25 | 90 ms | 73 ms | 74 ms |
+| 테이블, 300 컬럼 | 401 | 105 ms | 105 ms | 93 ms |
+| hub 테이블 | 4,260 | 227 ms | 230 ms | 228 ms |
+
+Bound: under 1,000 ms. **Met.** Sections off screen use `content-visibility: auto`, so the hub's 4,233 rows are laid
+out only when scrolled near. With the GET's warm p95 the hub's page is on screen in about 0.3 s (inferred: a sum of the
+two measurements, not one run). As with the 추적표, the e2e server has no seed of this shape, so the answer comes from
+the file.
+
+At 1440 px the 300-컬럼 테이블 has no horizontal scroll (`main` 1,220 px wide, the table 1,182), and its header row
+stays at the top of the page while its rows scroll by (checked by a script on the same file, not by a test).
+
+### How to run it
+
+```bash
+# About 35 s. Prints SPEC_TIMING lines (in the test's XML report) and writes server/build/spec-50k-{ba,table300,hub}.json.
+IMPORT_TIMING_50K=1 ./gradlew :server:test --tests req.spec.DevSpecTimingTest -i | grep SPEC_TIMING
+
+# The browser's part, on those files. Needs the e2e server.
+cd web && npm run build && PERF=1 E2E_PORT=18180 npx playwright test e2e/perf.spec.ts -g "개발 명세"
+```
