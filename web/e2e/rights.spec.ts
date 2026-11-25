@@ -101,16 +101,26 @@ test('a VIEWER reads a 화면 in the drawer with nothing to change, and Mod+- de
 test('a BA triages a 현업 요구사항 someone else wrote, and changes nothing it says', async ({ page }) => {
   const name = `현업 작성 ${Date.now()}`
   const id = await topItem(biz1, 'BIZ_REQ', name)
-  expect((await batch(ba1, { edits: [{ itemId: id, field: 'status', value: '분석중' }] })).rejected).toEqual([])
+  await biz1.post(`/api/items/${id}/flow`, { action: 'SUBMIT', seenStatus: '작성중' })
   await loginAs(page, 'ba1')
   const grid = await openList(page, 'BIZ_REQ', '현업 요구사항')
   const drawer = await openDrawer(page, grid, name)
 
   await expect(drawer.getByLabel('요구사항명', { exact: true })).toHaveValue(name)
   await expect(drawer.getByLabel('요구사항명', { exact: true })).not.toBeEditable()
-  expect(await changeable(drawer)).toEqual(['업무', '현행 시스템', '담당자', '상태'])
-  await drawer.getByLabel('상태', { exact: true }).selectOption('반려')
+  expect(await changeable(drawer)).toEqual(['업무', '현행 시스템', '담당자'])
+  const strip = drawer.getByRole('region', { name: '진행' })
+  await strip.getByRole('button', { name: '분석 시작', exact: true }).click()
+  await expect(strip.getByLabel('상태')).toHaveText('분석중')
+  await strip.getByRole('button', { name: '반려', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '반려' })
+  await dialog.getByLabel('반려 사유').fill('범위 밖입니다')
+  await dialog.getByRole('button', { name: '반려' }).click()
+  await expect(dialog).toHaveCount(0)
   await expect.poll(async () => ((await ba1.get(`/api/items/${id}`)) as { status: string }).status).toBe('반려')
+
+  await tab(drawer, '댓글')
+  await expect(drawer.getByText('반려: 범위 밖입니다')).toBeVisible()
 
   await tab(drawer, '첨부')
   await expect(drawer.getByText('첨부 파일이 없습니다.')).toBeVisible()
@@ -118,10 +128,10 @@ test('a BA triages a 현업 요구사항 someone else wrote, and changes nothing
 
   await tab(drawer, '이력')
   const history = drawer.getByRole('table', { name: '변경 이력' })
-  await expect(history.getByRole('cell', { name: '반려', exact: true })).toBeVisible()
+  await expect(history.locator('tbody td:nth-child(3)', { hasText: /^반려$/ })).toHaveCount(1)
+  await expect(history.locator('tbody td:nth-child(6)', { hasText: /^반려$/ })).toHaveCount(1)
   await expect(history.locator('tbody td:nth-child(4)', { hasText: /^요구사항명$/ })).toHaveCount(1)
-  const undoable = history.locator('tbody tr', { has: page.getByRole('button', { name: '되돌리기' }) })
-  expect(await undoable.locator('td:nth-child(4)').allTextContents()).toEqual(['상태', '상태'])
+  await expect(history.getByRole('button', { name: '되돌리기' })).toHaveCount(0)
 
   await drawer.getByRole('button', { name: '닫기' }).click()
   await nameCell(grid, name).click()
