@@ -263,7 +263,9 @@ server's phases from its debug log:
 
 An earlier run of the same test gave 1,180, 1,249 and 1,254 ms. Bound: under 5,000 ms. **Met.** The links are two
 thirds of the time: each copied link is checked against the copied items at both ends (inferred from the statement; the
-plan was not read).
+plan was not read). [The 리허설](#리허설-the-first-morning-at-full-size) read it later. A second 기준선 taken after
+autovacuum had analyzed the first planned that check as a loop over both copies and ran for minutes. The copy now
+analyzes what it wrote.
 
 No item is locked while it runs, so edits go on meanwhile; an edit that commits during it is wholly in or wholly out of
 the copy (`BaselineApiTest`).
@@ -609,3 +611,242 @@ IMPORT_TIMING_50K=1 ./gradlew :server:test --tests req.item.ListPayloadTimingTes
 # The browser's part, on that file (LIST_JSON names another). Needs the e2e server.
 cd web && npm run build && PERF=1 E2E_PORT=18180 npx playwright test e2e/perf.spec.ts -g "8,000-row"
 ```
+
+## 리허설: the first morning at full size
+
+All 400 to 500 people get req on the same morning, with no pilot. `LoadTest day1` plays that morning at full size on
+U1's seed and checks it against the bounds below. It found one fault, in the second 기준선, which is fixed here.
+
+**Machine and load.** The same M1 Max (10 cores, 32 GB). The server ran with the production heap of
+`dist/config/jvm.options` (`-Xms1g -Xmx4g`, G1).
+
+- **PostgreSQL** is the Testcontainers `postgres:16` in the podman VM (4 cores, 8 GB), with `fsync=off`,
+  `shared_buffers` 128 MB and `max_connections` 100. That is not a tuned server.
+- **The load generator** ran on the same machine.
+- **Other agents' work** did not run. The runs started at a 1-minute load average of 3.7 to 4.0, which comes from two
+  processes that are always on: a vendor updater at about 45% of one core, and the podman VM with about 15 idle
+  containers. During the runs the load average was 3.7 to 11.7.
+
+### The morning
+
+**Setup** (`--setup`, once per database, 285 s):
+
+- Project DAY1 with 10 업무 and 3 현행 시스템.
+- 500 accounts: 200 현업, 100 BA, 150 DEV, 40 VIEWER and 10 ADMIN. Everyone except an admin is in one 업무.
+- U1's seed: 50,050 items and 146,225 links of the same shape.
+  - The items are created over the API by the people who own them. A 현업 creates their 현업 요구사항, a BA of the
+    업무 creates each BA 요구사항, and a DEV of the 업무 creates each 산출물 with its children.
+- 950 현업 요구사항 are submitted before the links go in. The 900 that have a BA 요구사항 then move to 분석중.
+- 300 확인요청 are open, two for each of 150 현업.
+- A 착수 기준선 is taken, so the run's 기준선 is the project's second.
+
+The seed differs from U1's in three places:
+
+- U1 writes 화면 `content` in the 업무 that hides it. The API refuses a hidden field, so those 400 화면 have none.
+- Two of the ERD 관계 are reversed duplicates, which the API refuses. That leaves 146,225 links, not 146,227.
+- Each SELECT field gets one valid option.
+
+**The run** (`--duration 10m`):
+
+- **Sign-in.** Everyone signs in over the first 2 minutes, in random order. Each person loads `/home`, opens a socket
+  and asks for the bell's count. The bell asks again after any reconnect.
+- **Editing BAs.** 50 BAs edit one row every 3 s each: 25 on BA 요구사항 and 25 on 신규 테이블. Each works through
+  their own share of rows in turn. Each of the 25 on BA 요구사항 asks for one confirmation 3 to 8 minutes in.
+- **현업 answering.** 150 현업 work through 확인 대기. For each item they open it, mark it seen and read its flow. They
+  read for 20 s to 3 minutes, then answer 확인 (4 in 5) or 보완요청.
+- **Watching BAs.** The other 50 BAs keep the 현업 요구사항 list open. They are the ones who asked for the 300
+  confirmations.
+- **Developers.** 100 DEV keep the 프로그램 or 테이블 list open. Every 15 to 30 s each one does one of two things:
+  - opens the 명세 of an item they own, or
+  - clears the first 영향확인 group from the bell.
+
+  Each moves to the other list every few minutes.
+- **The home.** Everyone on the home reads it again on every bell push, as the web app does. This covers the other
+  현업 and DEVs, the viewers, the admins, and the 150 현업 while they answer.
+- **The 기준선.** One admin takes a 기준선 5 minutes after signing in.
+
+Each timing is measured from the client's send to the server's reply or push:
+
+- **Propagation.** Each edit carries its send time as the row's name, so every socket that receives it knows how long
+  it took.
+- **영향확인 and change notes** are timed from the same send time, kept per item.
+- **반영완료** is timed from the 현업's 확인 to the moment the asking BA's list shows the 현업 요구사항 as 반영완료.
+
+The server's own gauges are sampled every second from actuator: pool, heap, GC and CPU. `change_queue` is sampled
+every 250 ms over psql: each lane's oldest row's age, and the parked rows. GC pauses are also logged in full with
+`jcmd VM.log`.
+
+### Run 3, after the fix
+
+| | p50 | p95 | p99 | max | n |
+|---|---|---|---|---|---|
+| sign-in | 386 | 398 | 436 | 547 | 500 |
+| `/home` | 34 | 73 | 119 | 268 | 82,577 |
+| list GET 프로그램 (8,000 rows, 133,277 links) | 350 | 611 | 834 | 1,036 | 230 |
+| list GET 테이블 (1,500) | 237 | 451 | 537 | 755 | 252 |
+| list GET 현업 요구사항 / BA 요구사항 | 39 / 69 | 49 / 90 | 109 / 97 | 109 / 97 | 50 / 25 |
+| `/spec` | 36 | 81 | 135 | 216 | 981 |
+| `/todo` | 5 | 27 | 54 | 157 | 1,686 |
+| flow action (확인, 보완요청, 확인요청) | 19 | 54 | 89 | 144 | 350 |
+| edit propagation to the other sockets | 9.4 | 31.7 | 63.8 | 162 | 440,317 |
+| 확인 to 반영완료 on the asking BA's list | 23 | 71 | 104 | 169 | 238 |
+| edit to the owner's 영향확인 (IMPACT) note | 36 | 108 | 172 | 295 | 229,808 |
+| inbox push, other kinds (CHANGE, CONFIRM_REQUEST, CONFIRM_RESULT) | 14 | 48 | 91 | 186 | 12,512 |
+| 영향확인 확인 from the bell | 9 | 30 | 65 | 217 | 967 |
+| 기준선, the project's second, under load | | | | 1,684 | 1 |
+
+All in ms. Run 3's 1-minute load average was 4.0 at the start and 3.7 to 10.5 during the run.
+
+**The server.**
+
+- **Pool:** 0 active at p50 and 4 at p95, reaching 20 of 20 at times. The most requests waiting at one time was 15,
+  in a single 1 s sample: the sample before it and the one after both had none.
+- **Heap:** at most 774 MB used of the 1 GB committed.
+- **GC:** 191 pauses, 577 ms in all over the run. Pauses were 2.5 ms at p50 and 10.2 ms at most.
+- **CPU:** the server used 70% at p50 and 215% at p95, out of 1,000%. The host was 67% busy at p95.
+- **PostgreSQL:** 1.4 of its 4 cores at p50 and 1.7 at p95. At most 14 backends were active, and none waited on a
+  lock.
+
+**The queue** (the oldest row's age, sampled):
+
+| lane | p50 | p95 | p99 | max | most rows waiting |
+|---|---|---|---|---|---|
+| FLOW | 0 | 0 | 19 | 80 | 1 |
+| IMPACT | 0 | 50 | 114 | 255 | 8 |
+| NOTIFY | 0 | 16 | 30 | 130 | 4 |
+
+The run had no parked rows.
+
+**Errors.** There were none: no 5xx, no error answer and no disconnect. All 500 of 500 sockets were still connected at
+the end. 9,058 edits were sent and acknowledged, with no BUSY and none lost. The flow had 259 확인, 66 보완요청 and 25
+확인요청.
+
+### Bounds
+
+| bound | run 1 | run 2 | run 3 |
+|---|---|---|---|
+| every socket stays connected, no 5xx | **fail**: 499 of 500 (one first open refused, below) | pass | pass |
+| propagation p95 < 300 ms | 38.2 | 37.6 | **31.7** |
+| list GET p95 < 1 s (프로그램, the slowest) | 609 | 718 | **611** |
+| `/home` p95 < 500 ms | 69.5 | 78.9 | **72.8** |
+| flow action p95 < 500 ms | 63.7 | 75.3 | **53.8** |
+| 반영완료 visible p95 < 2 s | 66.8 | 82.4 | **70.5** |
+| IMPACT note p95 < 5 s | 108 | 119 | **108** |
+| no parked queue rows | 0 | 0 | **0** |
+| queue lag p95 < 2 s (IMPACT, the slowest lane) | 50 | 76 | **50** |
+
+**Run 3 passes every bound.**
+
+- Runs 1 and 2 were on the server before the fix. In each of them the 기준선 was the project's first.
+- Run 2's p99 and max include one burst made by the load test itself (below).
+
+### What gives first
+
+1. **The second 기준선 (fixed).** A 150 s run on run 2's database took that project's second 기준선. Its HTTP call
+   timed out after 120 s, and the copy was still running in PostgreSQL after 2 minutes 15 s, when it was cancelled.
+   - **Why.** Autovacuum had analyzed `baseline_item` after the first 기준선, so every row in its statistics had
+     baseline_id 1. The planner therefore took the new baseline_id for 1 row, and planned the link copy as a loop over
+     both ends' copies: 50,050 × 50,050 bitmap probes of `link`.
+   - **The first 기준선 never shows this.** Its tables have no statistics yet.
+   - **Production would hit it.** In production, the second 기준선 comes days after the first, when autovacuum has long
+     since run.
+   - **The fix.** `BaselineService.create` now runs `ANALYZE baseline_item (baseline_id)` after copying the items, and
+     the same on `baseline_link` after copying the links. ANALYZE counts the transaction's own rows.
+   - **Its cost.** About 20 ms each. On the same data the copy then plans hash joins and takes 1.0 s.
+   - **Run 3 confirms it.** Autovacuum had analyzed the 착수 기준선 first, and the second 기준선 took 1,684 ms under
+     load.
+   - **The quiet test.** `TraceMatrixTimingTest`'s three 기준선 take 1,215 to 1,294 ms, against 1,214 to 1,224 ms
+     before.
+   - **Other reads use the same estimate.** The frozen reads that join both ends' copies (the 기준선 export, a 기준선
+     list's links) planned from it too. In that test the copy's 프로그램 list read 391 / 401 ms, against 443 to 451 /
+     471 to 511 ms before. That is one run, and the link to the fix is inferred.
+   - **The regression test.** `BaselineApiTest.aBaselineLeavesThePlannerCountingItsRows` checks that the planner's
+     estimate for a new 기준선 is no longer one row.
+2. **The 프로그램 list is the nearest bound.** Its p95 was 609 to 718 ms over the three runs, against a bound of
+   1,000 ms.
+   - **Quiet, on the same server and data:** 314 / 342 ms (p50 / p95), from 20 GETs after run 3. Load adds about 10% at
+     p50 and 80% at p95.
+   - **Where the slowest come from.** The slowest GETs are ones that overlap another load of the same list: two that
+     began at the same moment took 708 and 1,036 ms.
+   - **What is not the cause.** The pool was not short: 4 active at p95. Neither CPU was saturated: the
+     server used 215% of 1,000% at p95, and PostgreSQL 1.7 of 4 cores.
+   - **Inferred, not traced:** each overlapping GET pays for its own JDBC read of 133,277 links and its own gzip of
+     1.3 MB, on cores shared with everything else.
+   - **What would help.** The [목록 응답 크기](#목록-응답-크기) work names the way down: send fewer links. Paging, or
+     counting a column's links, would both do it.
+   - **One GET in 230 took over 1 s** (1,036 ms).
+3. **A burst all at once fills the pool of 20.** Runs 1 and 2 ended with one burst made by the load test itself.
+   - **What happened.** Every simulated user asleep across the end woke a moment before it and acted at once. In the
+     same quarter second, 70 edits went out (against about 4 in a normal one), along with the developers' and 현업's
+     next steps.
+   - **What it did.** Up to 26 requests waited for a connection, and for about a second the edits, notes and pushes
+     took up to 1.2 to 1.3 s.
+   - **The load test now** stops a pause that the end cuts short (run 3).
+   - **A real morning** spreads its arrivals over minutes, as the sign-in window does. Sign-in stayed at 386 ms p50
+     and 547 ms max.
+   - **Why it matters anyway.** A burst like this is still what the pool does worst, and the first thing to look at if
+     arrivals bunch up. In run 3 the home's own bursts (below) reached 15 waiting, with each `/home` under 170 ms.
+4. **The home's reads are most of the traffic.** Every bell push makes everyone on the home read it again. That was
+   82,577 `/home` GETs in 10 minutes: 138 a second, and 92% of all REST requests.
+   - **Where the pushes come from.** An edit of a 신규 테이블 or a BA 요구사항 notes every owner of what it reaches.
+     That was 25 영향확인 notes per edit, 229,808 in all.
+   - **The server keeps up.** `/home` was 73 ms at p95.
+   - **If the home gets slow,** coalescing the reloads in the web app would be the first lever, for example one read
+     per second of pushes. That is not done here: it changes how the home behaves.
+
+**Run 1's refused socket.** In run 1, one person's first socket open failed with a `WebSocketHandshakeException`.
+
+- **When.** About 113 s in, near the end of sign-in.
+- **What the load test did then.** It did not retry, so that socket never connected.
+- **Whether it recurred.** The load test now records the handshake's HTTP status and retries as the web app does
+  (0.5, 1, 2 and 4 s, then every 10 s). Runs 2 and 3 and a 150 s sign-in run had no failed open, and the server
+  logged nothing.
+- **The cause is not known.** It was seen once in 2,000 sign-ins over four runs.
+
+### How to run it
+
+Every command needs the podman variables of [DEVELOPMENT.md](../DEVELOPMENT.md).
+
+```bash
+# 1. A server on a fresh database, with the production heap and the gauges exposed. Compile first: JAVA_TOOL_OPTIONS
+#    reaches Gradle's compiler too, whose smaller -Xmx refuses -Xms1g.
+./gradlew :server:testClasses :loadtest:installDist
+JAVA_TOOL_OPTIONS="-Xms1g -Xmx4g" ./gradlew :server:bootTestRun \
+  --args="--spring.profiles.active=e2e --server.port=18180 --management.endpoints.web.exposure.include=health,metrics"
+
+# 2. Once per database: project DAY1, its 500 accounts (d1biz000.., password Passw0rd!day1), U1's seed over the API,
+#    the submissions, links and 300 rounds, and a 착수 기준선. About 5 minutes. --duration 0s stops after setup.
+./gradlew :loadtest:run --args="day1 --base http://127.0.0.1:18180 --admin admin:<admin password> --setup --duration 0s"
+
+# 3. The run, 10 minutes. --db is the Testcontainers PostgreSQL (its port from `podman ps`) for the queue samples;
+#    --out writes every sample as CSV. Prints the table and each bound, and exits 1 on a failed bound.
+./gradlew :loadtest:run --args="day1 --base http://127.0.0.1:18180 --admin admin:<admin password> \
+  --db postgresql://test:test@127.0.0.1:<port>/test --out $PWD/build/day1"
+
+# Every GC pause, beside the actuator's totals:
+jcmd <server pid> VM.log output=file=gc.log what=gc decorators=uptime,level,tags
+```
+
+`--duration` and `--signin` (default 120 s) shorten a run. A run changes the database: run the setup again on a fresh
+database before comparing numbers.
+
+### Earlier runs, again on the quiet machine
+
+These are two earlier measurements, run again after the fix with nothing else running.
+
+**[요구사항추적표](#요구사항추적표).** One `TraceMatrixTimingTest` run, at a 1-minute load average of 3.5 to 3.9:
+
+- **The GET:** 280.6 ms cold. Warm, it was 177.4 / 206.9 / 209.5 ms (p50 / p95 / max).
+- **Before:** 276 to 318 ms cold, and 171 to 175 / 191 to 210 ms warm.
+- **The 기준선 in the same test:** 1,215, 1,280 and 1,294 ms. That is the fix's two ANALYZEs.
+
+**[Phase 1](phase1.md)'s 500 sockets with 50 editors.** Two runs of 120 s on a fresh server with the default heap. This
+is the same setup as Phase 1's (`--setup --users 500 --seed 20000`, then `--users 500 --editors 50 --duration 120s`):
+
+| run | load at start | p50 | p95 | p99 | max | |
+|---|---|---|---|---|---|---|
+| Phase 1, final | | 19.1 | 38.0 | 45.1 | 75.7 | |
+| 1 | 3.8 | 17.9 | 35.8 | 43.1 | 67.2 | 500 of 500 connected, 3,000 edits, 0 lost, 0 errors |
+| 2 | 4.0 | 16.8 | 35.7 | 43.9 | 69.8 | the same |
+
+All in ms. The p95 is within 10 ms of 38 ms in both runs.
