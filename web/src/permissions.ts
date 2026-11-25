@@ -1,0 +1,72 @@
+import type { ItemDto, SessionUser } from './api/types'
+
+/*
+ * What the user may do to items, as the server decides it (req.project.Permissions, kept row for row in step by
+ * permissions.test.ts). The grid shows refused cells read-only and leaves them out of paste and fill, and offers 행 추가
+ * only where a row could be added. Presentation only: the server checks every cell again.
+ */
+
+/** The cells that place and track an item: a BA changes only these on a 현업 요구사항 someone else wrote (Permissions.TRIAGE). */
+export const TRIAGE: ReadonlySet<string> = new Set(['biz', 'system', 'status', 'owner'])
+
+const REQUIREMENTS: readonly string[] = ['GOAL', 'BIZ_REQ', 'BA_REQ']
+
+/** The item as a whole (Permissions.canEdit): its triage cells, its links, resolving its comments. */
+export function canEdit(user: SessionUser, type: string, bizId: number | null, createdBy: number): boolean {
+  switch (user.role) {
+    case 'ADMIN':
+      return true
+    case 'VIEWER':
+      return false
+    case 'BUSINESS':
+      return type === 'BIZ_REQ' && createdBy === user.id
+    case 'BA':
+      if (type === 'GOAL') return true
+      break
+    case 'DEV':
+      if (REQUIREMENTS.includes(type)) return false
+  }
+  return bizId !== null && user.bizIds.includes(bizId)
+}
+
+/** What the item says (Permissions.canRewrite): every cell but the triage ones, its files, deleting it. */
+export function canRewrite(user: SessionUser, type: string, bizId: number | null, createdBy: number): boolean {
+  if (user.role === 'BA' && type === 'BIZ_REQ' && createdBy !== user.id) return false
+  return canEdit(user, type, bizId, createdBy)
+}
+
+/**
+ * Adding an item of the type in the 업무 (Permissions.canCreate). Null: none named, and the server gives the create the
+ * user's first 업무 (원장 목표 takes none).
+ */
+export function canCreate(user: SessionUser, type: string, bizId: number | null): boolean {
+  if (user.role === 'BUSINESS') return type === 'BIZ_REQ'
+  const biz = bizId ?? (type === 'GOAL' ? null : user.bizIds[0] ?? null)
+  return canEdit(user, type, biz, -1)
+}
+
+/**
+ * One cell of a row (Permissions.canEditCell). A row this client is still creating (a temp id, below 0) is the user's
+ * own, in the 업무 the server will give it.
+ */
+export function canEditCell(user: SessionUser, item: ItemDto, field: string): boolean {
+  if (item.id < 0) return canCreate(user, item.type, item.bizId)
+  return TRIAGE.has(field)
+    ? canEdit(user, item.type, item.bizId, item.createdBy)
+    : canRewrite(user, item.type, item.bizId, item.createdBy)
+}
+
+/** What a grid lets the user do on one list. */
+export interface ListRights {
+  /** May change this cell of the row. */
+  cell(item: ItemDto, field: string): boolean
+  /** May add a row of the list's type in the 업무 (null: none named). */
+  create(bizId: number | null): boolean
+}
+
+export function listRights(user: SessionUser, type: string): ListRights {
+  return {
+    cell: (item, field) => canEditCell(user, item, field),
+    create: (bizId) => canCreate(user, type, bizId),
+  }
+}

@@ -1,5 +1,6 @@
 import type { ItemDto } from '../api/types'
 import { keymap, matches } from '../keymap'
+import type { ListRights } from '../permissions'
 import { fieldValue, isBlank, sameValue } from '../sync/fields'
 import type { CellEdit, ListSnapshot, LocalBatch, LocalNewItem } from '../sync/ListStore'
 import type { SelAnchor } from './anchor'
@@ -44,6 +45,8 @@ export interface GridView {
   sel: Sel
   /** A sorted view: dragging rows cannot mean a position. */
   sorted: boolean
+  /** What the user may change and add (permissions.ts); without it, everything. The server checks again. */
+  rights?: ListRights
 }
 
 export interface GridActionsDeps {
@@ -63,6 +66,9 @@ const skippedText = (n: number) => `다른 사람이 바꾼 ${n}칸은 되돌리
 const count = (n: number) => n.toLocaleString('ko-KR')
 const replacedText = (done: number, refused: number) =>
   `${count(done)}칸 바꿈${refused ? ` · ${count(refused)}칸은 바꾸지 못했습니다` : ''}`
+const NO_RIGHT_CELLS = (n: number) => `권한이 없는 ${count(n)}칸은 건너뛰었습니다`
+const NO_RIGHT_ROWS = (n: number) => `행을 추가할 권한이 없어 ${count(n)}행은 붙여넣지 않았습니다`
+const NO_RIGHT_ROW = '이 목록에 행을 추가할 권한이 없습니다'
 
 /** The last copy made in this app (any grid): its text, and the stored values of id and list columns behind it. */
 let lastCopy: { text: string; raw: (RawCell | null)[][] } | null = null
@@ -93,8 +99,8 @@ function unchanged(item: ItemDto, col: ColumnDef, value: unknown, ctx: CellConte
  */
 export class GridActions {
   readonly undoStack = new UndoStack()
-  /** The cells each 모두 바꾸기 still waiting for its answer sent. */
-  private readonly replacing = new Map<string, number>()
+  /** The cells each 모두 바꾸기 still waiting for its answer sent, and those it left out for want of the right. */
+  private readonly replacing = new Map<string, { sent: number; skipped: number }>()
 
   constructor(private readonly d: GridActionsDeps) {}
 
@@ -105,10 +111,10 @@ export class GridActions {
       store.onTempMapped((temp, real) => (real === null ? this.undoStack.drop(temp) : this.undoStack.remap(temp, real))),
       store.onSettled((op, refused) => {
         this.undoStack.settle(op, (id, f) => store.serverValue(id, f))
-        const sent = this.replacing.get(op)
-        if (sent === undefined) return
+        const r = this.replacing.get(op)
+        if (r === undefined) return
         this.replacing.delete(op)
-        this.d.notify(replacedText(sent - refused, refused))
+        this.d.notify(replacedText(r.sent - refused, refused + r.skipped))
       }),
     ]
     return () => offs.forEach((off) => off())
@@ -132,6 +138,25 @@ export class GridActions {
       itemId: e.itemId, field: e.field, before: this.current(e.itemId, e.field), after: 'local' in e ? e.local : e.value,
     }))
     return this.apply({ ...extra, ...(edits.length ? { edits } : {}) }, { edits: undo, deletedIds: [] })
+  }
+
+  /** The edits of cells the user may change (all without rights), and how many were left out. */
+  private allowed(edits: CellEdit[], byId?: ReadonlyMap<number, ItemDto>): { edits: CellEdit[]; skipped: number } {
+    const { rows, rights } = this.d.view()
+    if (!rights) return { edits, skipped: 0 }
+    const items = byId ?? new Map(rows.map((r) => [r.id, r]))
+    const ok = edits.filter((e) => {
+      const item = items.get(e.itemId)
+      return item === undefined || rights.cell(item, e.field)
+    })
+    return { edits: ok, skipped: edits.length - ok.length }
+  }
+
+  /** Edits of cells the user may change, the others left out and counted in a notice. */
+  private applyAllowed(edits: CellEdit[]): void {
+    const { edits: ok, skipped } = this.allowed(edits)
+    this.applyEdits(ok)
+    if (skipped) this.d.notify(NO_RIGHT_CELLS(skipped))
   }
 
   private selectRange(g: Range): void {
@@ -195,11 +220,19 @@ export class GridActions {
     }
     const byId = new Map(rows.map((r) => [r.id, r]))
     const colOf = new Map(cols.map((c) => [c.key, c]))
-    const edits = plan.edits.filter((e) => !unchanged(byId.get(e.itemId)!, colOf.get(e.field)!, e.value, ctx))
-    const op = this.applyEdits(edits, plan.creates.length ? { creates: plan.creates } : {})
+    const { edits, skipped } = this.allowed(plan.edits.filter((e) => !unchanged(byId.get(e.itemId)!, colOf.get(e.field)!, e.value, ctx)), byId)
+    // Rows past the end only where the user may add them: in the 업무 a create names by id, else the list's (a child
+    // list's: its parent's, which the last row shares).
+    const listBiz = list.child ? rows.at(-1)?.bizId ?? list.bizId : list.bizId
+    const rights = this.d.view().rights
+    const creates = !rights ? plan.creates
+      : plan.creates.every((c) => rights.create(typeof c.values?.biz === 'number' ? c.values.biz : listBiz)) ? plan.creates : []
+    const said = [skipped ? NO_RIGHT_CELLS(skipped) : '', creates.length < plan.creates.length ? NO_RIGHT_ROWS(plan.creates.length) : '']
+    if (said.some(Boolean)) this.d.notify(said.filter(Boolean).join(' · '))
+    const op = this.applyEdits(edits, creates.length ? { creates } : {})
     if (op === null) return
     const temps = this.d.store.tempIdsOf(op)
-    if (temps.length) this.d.created?.(plan.creates.map((c, k) => ({ id: temps[k], afterId: c.afterId ?? null })))
+    if (temps.length) this.d.created?.(creates.map((c, k) => ({ id: temps[k], afterId: c.afterId ?? null })))
     const fill = clip.length === 1 && clip[0].length === 1
     const width = clip.reduce((m, r) => Math.max(m, r.length), 0)
     const r2 = fill ? g.r2 : g.r1 + clip.length - 1
@@ -226,7 +259,7 @@ export class GridActions {
       this.d.notify(TOO_MANY)
       return
     }
-    this.applyEdits(edits)
+    this.applyAllowed(edits)
     if (select) {
       this.selectRange({
         r1: Math.min(source.r1, target.r1), r2: Math.max(source.r2, target.r2),
@@ -248,8 +281,10 @@ export class GridActions {
       this.d.notify(NOTHING_TO_REPLACE)
       return
     }
-    const op = this.applyEdits(edits)
-    if (op !== null) this.replacing.set(op, edits.length)
+    const { edits: ok, skipped } = this.allowed(edits)
+    const op = this.applyEdits(ok)
+    if (op !== null) this.replacing.set(op, { sent: ok.length, skipped })
+    else this.d.notify(replacedText(0, skipped))
   }
 
   /** A double-click on the fill handle: down to the end of the filled block beside the selection. */
@@ -276,14 +311,18 @@ export class GridActions {
       this.d.notify(TOO_MANY)
       return
     }
-    this.applyEdits(edits)
+    this.applyAllowed(edits)
   }
 
   /** 행 추가: a row right after the active one (or the first of an empty list), which then becomes active. */
   insertRow(): void {
-    const { rows, cols, sel } = this.d.view()
+    const { rows, cols, sel, rights } = this.d.view()
     const list = this.d.list()
     const active = rows[sel.focus.r]
+    if (rights && !rights.create(list.child ? active?.bizId ?? list.bizId : list.bizId)) {
+      this.d.notify(NO_RIGHT_ROW)
+      return
+    }
     const create: LocalNewItem & { type: string } = { type: list.type, afterId: active?.id ?? null }
     if (list.child) create.parentId = list.parent ?? active?.parentId ?? null
     else if (list.bizId !== null) create.values = { biz: list.bizId }

@@ -788,7 +788,7 @@ export class ListStore {
     let it: ItemDto = {
       id: tempId, type: wire.type, code: '', name: null, bizId: null, systemId: null, origin: 'CURRENT', ownerId: null,
       status: null, parentId: wire.parentId ?? null, sortKey: after ? after.sortKey : END, fields: {}, version: -1,
-      updatedBy: 0, updatedAt: '',
+      createdBy: 0, updatedBy: 0, updatedAt: '',
     }
     for (const [f, v] of Object.entries(wire.values ?? {})) it = withField(it, f, v)
     this.base.set(tempId, it)

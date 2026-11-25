@@ -11,7 +11,7 @@ function col(key: string, over: Partial<ColumnDef> = {}): ColumnDef {
 function item(id: number, over: Partial<ItemDto> = {}): ItemDto {
   return {
     id, type: 'SCREEN', code: `C${id}`, name: null, bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, status: null, parentId: null,
-    sortKey: `a${id}`, fields: {}, version: 1, updatedBy: 1, updatedAt: '', ...over,
+    sortKey: `a${id}`, fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '', ...over,
   }
 }
 

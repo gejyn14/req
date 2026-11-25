@@ -11,7 +11,7 @@ import { AttachmentsTab } from './AttachmentsTab'
 
 const ITEM: ItemDto = {
   id: 5, type: 'BIZ_REQ', code: 'REQ-H-5', name: '증거금 요구', bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, status: '작성중',
-  parentId: null, sortKey: 'a', fields: {}, version: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
+  parentId: null, sortKey: 'a', fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
 }
 const USERS = [
   { id: 3, login: 'ba1', displayName: '김민준', department: '증거금운영팀', active: true },

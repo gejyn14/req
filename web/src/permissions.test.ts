@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest'
+import type { ItemDto, Role, SessionUser } from './api/types'
+import { canCreate, canEdit, canEditCell, canRewrite, listRights } from './permissions'
+
+const ME = 7
+const BIZ = 100
+
+const user = (role: Role, assigned = true): SessionUser =>
+  ({ id: ME, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds: assigned ? [BIZ] : [], mustChangePassword: false })
+
+const item = (type: string, mine: boolean, over: Partial<ItemDto> = {}): ItemDto => ({
+  id: 1, type, code: 'C1', name: null, bizId: BIZ, systemId: null, origin: 'CURRENT', ownerId: null, status: null, parentId: null,
+  sortKey: 'a', fields: {}, version: 1, createdBy: mine ? ME : 999, updatedBy: 1, updatedAt: '', ...over,
+})
+
+// The rows of req.project.PermissionsTest: the two sides must agree.
+describe('canEdit (Permissions.canEdit)', () => {
+  it.each([
+    ['ADMIN', 'SCREEN', false, false, true],
+    ['ADMIN', 'GOAL', false, false, true],
+    ['VIEWER', 'SCREEN', true, true, false],
+    ['VIEWER', 'BIZ_REQ', true, true, false],
+    ['BUSINESS', 'BIZ_REQ', false, true, true],
+    ['BUSINESS', 'BIZ_REQ', true, false, false],
+    ['BUSINESS', 'SCREEN', true, true, false],
+    ['BA', 'GOAL', false, false, true],
+    ['BA', 'SCREEN', true, false, true],
+    ['BA', 'SCREEN', false, false, false],
+    ['BA', 'BA_REQ', true, false, true],
+    ['BA', 'BIZ_REQ', true, false, true],
+    ['BA', 'BIZ_REQ', false, false, false],
+    ['DEV', 'SCREEN', true, false, true],
+    ['DEV', 'SCREEN', false, false, false],
+    ['DEV', 'BA_REQ', true, false, false],
+    ['DEV', 'BIZ_REQ', true, false, false],
+    ['DEV', 'GOAL', true, false, false],
+  ] as const)('%s %s assigned=%s mine=%s -> %s', (role, type, assigned, mine, expected) => {
+    expect(canEdit(user(role, assigned), type, BIZ, mine ? ME : 999)).toBe(expected)
+  })
+
+  it('an item without 업무 is nobody’s by assignment', () => {
+    expect(canEdit(user('BA'), 'SCREEN', null, 1)).toBe(false)
+  })
+})
+
+describe('canEditCell (Permissions.canEditCell): a BA keeps a 현업 요구사항 someone else wrote as written', () => {
+  it.each([
+    ['BA', 'BIZ_REQ', false, 'biz', true],
+    ['BA', 'BIZ_REQ', false, 'system', true],
+    ['BA', 'BIZ_REQ', false, 'status', true],
+    ['BA', 'BIZ_REQ', false, 'owner', true],
+    ['BA', 'BIZ_REQ', false, 'name', false],
+    ['BA', 'BIZ_REQ', false, 'code', false],
+    ['BA', 'BIZ_REQ', false, 'origin', false],
+    ['BA', 'BIZ_REQ', false, 'fields.content', false],
+    ['BA', 'BIZ_REQ', true, 'name', true],
+    ['BA', 'BIZ_REQ', true, 'fields.content', true],
+    ['BA', 'BA_REQ', false, 'name', true],
+    ['BA', 'SCREEN', false, 'fields.menu_path', true],
+    ['ADMIN', 'BIZ_REQ', false, 'name', true],
+    ['BUSINESS', 'BIZ_REQ', true, 'name', true],
+    ['BUSINESS', 'BIZ_REQ', false, 'status', false],
+    ['DEV', 'BIZ_REQ', false, 'status', false],
+    ['VIEWER', 'BIZ_REQ', true, 'status', false],
+  ] as const)('%s %s mine=%s %s -> %s', (role, type, mine, field, expected) => {
+    expect(canEditCell(user(role), item(type, mine), field)).toBe(expected)
+  })
+
+  it('a row this client is still creating is the user’s own, in the 업무 the server will give it', () => {
+    const temp = (type: string) => item(type, false, { id: -100, bizId: null, createdBy: 0 })
+    expect(canEditCell(user('BUSINESS'), temp('BIZ_REQ'), 'name')).toBe(true)
+    expect(canEditCell(user('BA'), temp('BIZ_REQ'), 'fields.content')).toBe(true)
+    expect(canEditCell(user('BA'), temp('SCREEN'), 'name')).toBe(true)
+    expect(canEditCell(user('BA', false), temp('SCREEN'), 'name')).toBe(false)
+    expect(canEditCell(user('VIEWER'), temp('SCREEN'), 'name')).toBe(false)
+  })
+})
+
+describe('canRewrite (Permissions.canRewrite): delete and files', () => {
+  it.each([
+    ['BA', 'BIZ_REQ', false, false],
+    ['BA', 'BIZ_REQ', true, true],
+    ['BA', 'BA_REQ', false, true],
+    ['BA', 'SCREEN', false, true],
+    ['ADMIN', 'BIZ_REQ', false, true],
+    ['BUSINESS', 'BIZ_REQ', true, true],
+    ['BUSINESS', 'BIZ_REQ', false, false],
+    ['DEV', 'SCREEN', false, true],
+    ['VIEWER', 'SCREEN', true, false],
+  ] as const)('%s %s mine=%s -> %s', (role, type, mine, expected) => {
+    expect(canRewrite(user(role), type, BIZ, mine ? ME : 999)).toBe(expected)
+  })
+})
+
+describe('canCreate (Permissions.canCreate)', () => {
+  it.each([
+    ['ADMIN', 'SCREEN', false, true],
+    ['VIEWER', 'SCREEN', true, false],
+    ['BUSINESS', 'BIZ_REQ', false, true],
+    ['BUSINESS', 'BIZ_REQ', true, true],
+    ['BUSINESS', 'SCREEN', true, false],
+    ['BA', 'GOAL', false, true],
+    ['BA', 'SCREEN', false, false],
+    ['BA', 'SCREEN', true, true],
+    ['DEV', 'PROGRAM', true, true],
+    ['DEV', 'PROGRAM', false, false],
+    ['DEV', 'BA_REQ', true, false],
+  ] as const)('%s %s assigned=%s -> %s', (role, type, assigned, expected) => {
+    expect(canCreate(user(role, assigned), type, BIZ)).toBe(expected)
+  })
+
+  it('with no 업무 named, a create takes the user’s first, as the server does (none for 원장 목표)', () => {
+    expect(canCreate(user('BA'), 'SCREEN', null)).toBe(true)
+    expect(canCreate(user('BA', false), 'SCREEN', null)).toBe(false)
+    expect(canCreate(user('BA', false), 'GOAL', null)).toBe(true)
+    expect(canCreate(user('DEV'), 'PROGRAM', null)).toBe(true)
+    expect(canCreate(user('BA'), 'SCREEN', 555)).toBe(false)
+  })
+})
+
+describe('listRights', () => {
+  it('answers for one list: its cells by row, and its creates by 업무', () => {
+    const rights = listRights(user('BA'), 'BIZ_REQ')
+    expect(rights.cell(item('BIZ_REQ', false), 'status')).toBe(true)
+    expect(rights.cell(item('BIZ_REQ', false), 'name')).toBe(false)
+    expect(rights.create(BIZ)).toBe(true)
+    expect(rights.create(555)).toBe(false)
+    expect(listRights(user('VIEWER'), 'BIZ_REQ').create(null)).toBe(false)
+  })
+})

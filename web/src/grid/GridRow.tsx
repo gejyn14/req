@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import type { ItemDto } from '../api/types'
+import type { ListRights } from '../permissions'
 import { cellKey, type CellError, type CellKey } from '../sync/ListStore'
 import { CellContent, isEmpty, rawValue, type CellContext } from './cells'
 import { rowTotal, type ItemCommentCounts } from './commentMarks'
@@ -32,6 +33,8 @@ export interface RowProps {
   /** 줄 높이 3: up to three lines per cell. */
   lines: 1 | 3
   ctx: CellContext
+  /** What the user may change: a cell they may not looks like a read-only column's. Without it, everything. */
+  rights?: ListRights
   /**
    * The row's open comment threads by field (ctx's counts are not read here): its own prop, so new counts redraw only
    * the rows whose entry changed.
@@ -67,8 +70,9 @@ export const Row = memo(function Row(p: RowProps) {
     const k = cellKey(p.item.id, col.key)
     const rej = p.rejected.get(k)
     const cls = ['gcell']
+    const readOnly = col.readOnly || (p.rights !== undefined && !p.rights.cell(p.item, col.key))
     if (frozen) cls.push('frozen')
-    if (col.readOnly) cls.push('ro')
+    if (readOnly) cls.push('ro')
     else if (col.required && isEmpty(rawValue(col, p.item))) cls.push('missing')
     if (p.selC1 >= 0 && contains(rng, p.r, c)) cls.push('insel')
     if (p.found?.has(k)) cls.push('found')
@@ -81,7 +85,7 @@ export const Row = memo(function Row(p: RowProps) {
       : col.key === ATTACHMENT_COUNT ? (p.attachments || '')
         : <CellContent col={col} item={p.item} ctx={p.ctx} />
     return (
-      <div key={col.key} role="gridcell" aria-colindex={i + 1} aria-selected={c === p.curC || undefined} aria-readonly={col.readOnly || undefined}
+      <div key={col.key} role="gridcell" aria-colindex={i + 1} aria-selected={c === p.curC || undefined} aria-readonly={readOnly || undefined}
         data-r={p.r} data-c={c} data-col={col.key} data-cmt={cmt || undefined} title={rej?.message ?? (cmt ? `열린 댓글 ${cmt}개` : undefined)}
         className={cls.join(' ')} style={style}>
         {p.lines === 3 ? <div className="gtx">{content}</div> : content}

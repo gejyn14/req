@@ -13,7 +13,7 @@ import { CommentsTab } from './CommentsTab'
 
 const ITEM: ItemDto = {
   id: 5, type: 'SCREEN', code: 'SCR-5', name: '주문 화면', bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, status: '작성중',
-  parentId: null, sortKey: 'a', fields: {}, version: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
+  parentId: null, sortKey: 'a', fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
 }
 const COLS: ColumnDef[] = [
   { key: 'rowNum', label: '#', kind: 'core', readOnly: true, required: false, width: 56 },

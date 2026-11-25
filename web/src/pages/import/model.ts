@@ -3,6 +3,7 @@ import type { BizItem } from '../../biz/BizContext'
 import type { SystemRef } from '../../lookups'
 import { buildColumns } from '../../grid/columns'
 import type { ItemTypeMeta, Meta } from '../../meta'
+import { canCreate } from '../../permissions'
 import type { ColumnMap, ImportRequest, PreviewRow, RowAction, SheetInfo } from './api'
 
 /** 0 → A, 25 → Z, 26 → AA, as Excel names columns. */
@@ -27,23 +28,11 @@ export function columnIndex(letters: string): number | null {
 }
 
 /**
- * Whether the user may add items of the type somewhere (req.project.Permissions.canCreate): the wizard is offered then;
- * the server still checks every row.
+ * Whether the user may add items of the type somewhere (canCreate with no 업무 named): the wizard is offered then; the
+ * server still checks every row.
  */
 export function canImport(user: SessionUser | null | undefined, type: ItemTypeMeta | undefined): boolean {
-  if (!user || !type) return false
-  switch (user.role) {
-    case 'ADMIN':
-      return true
-    case 'VIEWER':
-      return false
-    case 'BUSINESS':
-      return type.code === 'BIZ_REQ'
-    case 'BA':
-      return type.code === 'GOAL' || user.bizIds.length > 0
-    case 'DEV':
-      return !['GOAL', 'BIZ_REQ', 'BA_REQ'].includes(type.code) && user.bizIds.length > 0
-  }
+  return !!user && !!type && canCreate(user, type.code, null)
 }
 
 /** The 업무 the user may add items of the type to: what the 기본 업무 of an import may be. */

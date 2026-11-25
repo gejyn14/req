@@ -3,6 +3,7 @@ import { createRef, useEffect, useReducer, useRef, type RefObject } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/http'
 import type { ItemDto } from '../api/types'
+import type { ListRights } from '../permissions'
 import { attachmentApi } from '../attachments/api'
 import type { AttachmentView } from '../attachments/types'
 import { platform } from '../platform'
@@ -116,6 +117,42 @@ describe('Grid', () => {
     fireEvent.input(sink, { target: { value: 'N-1' } })
     key('Enter')
     expect(store.applied[1]).toEqual({ edits: [{ itemId: 50, field: 'code', value: 'N-1', local: 'N-1' }] })
+  })
+
+  describe('what the user may do', () => {
+    const rights: ListRights = { cell: (item, field) => item.id !== 2 || field === 'status', create: () => false }
+
+    it('a cell the user may not change looks read-only and opens no editor; the cells they may change edit as before', () => {
+      sizeGrids(1200, 400)
+      const { store, sink, key, grid } = renderWith([gridItem(1, { name: 'a' }), gridItem(2, { name: 'b' })], { rights })
+      const at = (r: number, col: string) => grid.querySelector(`[data-r="${r}"][data-col="${col}"]`)!
+      expect(at(1, 'name').classList.contains('ro')).toBe(true)
+      expect(at(1, 'name').getAttribute('aria-readonly')).toBe('true')
+      expect(at(1, 'status').classList.contains('ro')).toBe(false)
+      expect(at(0, 'name').classList.contains('ro')).toBe(false)
+
+      key('ArrowDown')
+      key('ArrowRight')
+      fireEvent.input(sink, { target: { value: 'x' } })
+      expect(sink.className).not.toContain('on')
+      expect(sink.value).toBe('')
+      key('F2')
+      fireEvent.doubleClick(at(1, 'name'))
+      expect(sink.className).not.toContain('on')
+
+      key('ArrowUp')
+      fireEvent.input(sink, { target: { value: 'typed' } })
+      key('Enter')
+      expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: 'typed', local: 'typed' }] }])
+    })
+
+    it('행 추가 adds no row where the user may not add one', () => {
+      const notify = vi.fn()
+      const { store, key } = renderWith([gridItem(1)], { rights, notify })
+      key('+', { ctrlKey: true, shiftKey: true })
+      expect(store.applied).toEqual([])
+      expect(notify).toHaveBeenCalledWith('이 목록에 행을 추가할 권한이 없습니다')
+    })
   })
 
   it('Delete and Backspace clear the selection but not the code', () => {

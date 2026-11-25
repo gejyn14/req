@@ -49,7 +49,7 @@ const batchesOf = (ws: FakeWs) => ws.sent.filter((m) => (m as { t: string }).t =
 
 const ITEM: ItemDto = {
   id: 1, type: 'SCREEN', code: 'SCR-1', name: 'a', bizId: null, systemId: null, origin: 'CURRENT', ownerId: null, status: null,
-  parentId: null, sortKey: 'a1', fields: {}, version: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
+  parentId: null, sortKey: 'a1', fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
 }
 const listApi = {
   get: async <T,>(): Promise<T> => ({ templateVersion: 1, items: [ITEM], links: [], commentCounts: {}, attachmentCounts: {} }) satisfies ListPayload as T,

@@ -1,17 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { ItemDto } from '../api/types'
+import type { ListRights } from '../permissions'
 import { forgetCopy, GridActions, type GridList } from './actions'
 import type { SelAnchor } from './anchor'
 import type { CreatedRow } from './pins'
 import { single, type Sel } from './selection'
 import { FakeGridStore, GRID_COLS, gridContext, gridItem } from './testing'
 
-function setup(items: ItemDto[], o: { sel?: Sel; sorted?: boolean; list?: Partial<GridList> } = {}) {
+function setup(items: ItemDto[], o: { sel?: Sel; sorted?: boolean; list?: Partial<GridList>; rights?: ListRights } = {}) {
   const store = new FakeGridStore(items)
   const notices: string[] = []
   const anchors: SelAnchor[] = []
   const created: CreatedRow[][] = []
-  const view = { rows: items, cols: GRID_COLS, ctx: gridContext(), sel: o.sel ?? single(0, 0), sorted: o.sorted ?? false }
+  const view = { rows: items, cols: GRID_COLS, ctx: gridContext(), sel: o.sel ?? single(0, 0), sorted: o.sorted ?? false, rights: o.rights }
   const actions = new GridActions({
     store,
     list: () => ({ type: 'SCREEN', parent: null, child: false, bizId: 3, ...o.list }),
@@ -28,6 +29,61 @@ const rows = (r1: number, r2: number, c1: number, c2: number): Sel => ({ anchor:
 
 describe('GridActions', () => {
   beforeEach(() => forgetCopy())
+
+  describe('with what the user may do', () => {
+    /** Everything but the cells `refused` names; rows only when `create`. */
+    const rights = (refused: (id: number, field: string) => boolean, create = true): ListRights =>
+      ({ cell: (item, field) => !refused(item.id, field), create: () => create })
+
+    it('a paste leaves out the cells the user may not change, and says how many', () => {
+      const { store, actions, notices } = setup([gridItem(1), gridItem(2)], { sel: rows(0, 0, 1, 1), rights: rights((id, f) => id === 2 && f === 'name') })
+      actions.paste('a\tx\r\nb\ty\r\n')
+      expect(store.applied).toEqual([{
+        edits: [{ itemId: 1, field: 'name', value: 'a' }, { itemId: 1, field: 'biz', value: 'x' }, { itemId: 2, field: 'biz', value: 'y' }],
+      }])
+      expect(notices).toEqual(['권한이 없는 1칸은 건너뛰었습니다'])
+    })
+
+    it('a paste past the end adds no rows when the user may not add any', () => {
+      const { store, actions, notices, created } = setup([gridItem(1)], { sel: rows(0, 0, 1, 1), rights: rights((id) => id === 1, false) })
+      actions.paste('a\r\nb\r\nc\r\n')
+      expect(store.applied).toEqual([])
+      expect(created).toEqual([])
+      expect(notices).toEqual(['권한이 없는 1칸은 건너뛰었습니다 · 행을 추가할 권한이 없어 2행은 붙여넣지 않았습니다'])
+    })
+
+    it('fill, Mod+D and Delete leave out the cells the user may not change', () => {
+      const items = [gridItem(1, { name: 'a' }), gridItem(2, { name: 'b' }), gridItem(3, { name: 'c' })]
+      const { store, actions, notices } = setup(items, { sel: rows(0, 2, 1, 1), rights: rights((id) => id === 2) })
+      actions.fill({ r1: 0, r2: 0, c1: 1, c2: 1 }, { r1: 1, r2: 2, c1: 1, c2: 1 }, true)
+      actions.fillDown()
+      actions.clear()
+      expect(store.applied).toEqual([
+        { edits: [{ itemId: 3, field: 'name', value: 'a' }] },
+        { edits: [{ itemId: 3, field: 'name', value: 'a' }] },
+        { edits: [{ itemId: 1, field: 'name', value: null }, { itemId: 3, field: 'name', value: null }] },
+      ])
+      expect(notices).toEqual(Array(3).fill('권한이 없는 1칸은 건너뛰었습니다'))
+    })
+
+    it('모두 바꾸기 counts the cells it left out with those the server refused', () => {
+      const { store, actions, notices } = setup([gridItem(1, { name: 'a' }), gridItem(2, { name: 'a' })], { rights: rights((id) => id === 2) })
+      actions.replace([{ itemId: 1, field: 'name', value: 'b' }, { itemId: 2, field: 'name', value: 'b' }])
+      expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: 'b' }] }])
+      store.settle('op1')
+      expect(notices).toEqual(['1칸 바꿈 · 1칸은 바꾸지 못했습니다'])
+      actions.replace([{ itemId: 2, field: 'name', value: 'b' }])
+      expect(store.applied).toHaveLength(1)
+      expect(notices.at(-1)).toBe('0칸 바꿈 · 1칸은 바꾸지 못했습니다')
+    })
+
+    it('행 추가 adds no row where the user may not add one, and says so', () => {
+      const { store, actions, notices } = setup([gridItem(1)], { rights: rights(() => false, false) })
+      actions.insertRow()
+      expect(store.applied).toEqual([])
+      expect(notices).toEqual(['이 목록에 행을 추가할 권한이 없습니다'])
+    })
+  })
 
   it('clear sends null for each editable cell but code, skipping empty ones, as one undo group', () => {
     const items = [gridItem(1, { name: 'a', ownerId: 5, bizId: 3, fields: { menu_path: 'm' } }), gridItem(2)]

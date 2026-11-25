@@ -22,6 +22,7 @@ import { loadMeta, type Meta } from '../meta'
 import { CommentsPanel } from '../panels/CommentsPanel'
 import type { CommentCompose } from '../panels/CommentsTab'
 import { DetailPanel, type DetailTab } from '../panels/DetailPanel'
+import { listRights } from '../permissions'
 import { platform } from '../platform'
 import { ListStore, type CellKey, type ListSnapshot } from '../sync/ListStore'
 import { usePresence } from '../sync/presence'
@@ -162,6 +163,9 @@ export function ListPage() {
     () => typeMeta ? { type: typeMeta.code, parent: null, child: typeMeta.kind === 'CHILD', bizId } : null,
     [typeMeta, bizId],
   )
+  // What the user may change and add here: the grid shows the rest read-only (the server checks again).
+  const rights = useMemo(() => (user && typeMeta ? listRights(user, typeMeta.code) : undefined), [user, typeMeta])
+  const canAddRow = !!rights && !!list && rights.create(list.child ? null : list.bizId)
   const notify = useNotify()
   const grid = useRef<GridHandle>(null)
   const [exporting, setExporting] = useState<string | null>(null)
@@ -277,7 +281,7 @@ export function ListPage() {
         <button type="button" className="btn" aria-pressed={commentsFor === type} onClick={() => setCommentsFor(commentsFor === type ? null : type)}>
           댓글
         </button>
-        {snap.loaded && store && !trash && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}>행 추가</button>}
+        {snap.loaded && store && !trash && canAddRow && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}>행 추가</button>}
         {snap.loaded && split && shown && projectId !== undefined && !trash && (
           <button type="button" className="btn" disabled={exporting !== null} title="지금 보이는 행과 열을 엑셀 파일로" onClick={() => void exportList({
             projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items, columns: shown.columns,
@@ -304,7 +308,7 @@ export function ListPage() {
         ) : (
           <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
             groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cells} commentCounts={snap.commentCounts}
-            attachmentCounts={snap.attachmentCounts} store={store} list={list}
+            attachmentCounts={snap.attachmentCounts} store={store} list={list} rights={rights}
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
             onCursor={onCursor} onOpenDetail={onOpenDetail} onComment={onComment} presence={marks} />
         )}

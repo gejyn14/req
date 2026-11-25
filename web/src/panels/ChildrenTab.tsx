@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { api } from '../api/http'
 import type { ItemDto, ResolvedTemplate } from '../api/types'
+import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import type { GridList } from '../grid/actions'
 import { makeCellContext } from '../grid/cells'
 import { buildColumns } from '../grid/columns'
 import { Grid, type GridHandle } from '../grid/Grid'
 import type { ItemTypeMeta, Meta } from '../meta'
+import { listRights } from '../permissions'
 import { ListStore } from '../sync/ListStore'
 import { useNotify, useSync } from '../sync/SyncContext'
 import { useNames } from '../useLookups'
@@ -59,6 +61,8 @@ export function ChildrenTab({ parent, childType, meta, projectId, onComment }: {
     [meta, links, bizList, users, systems],
   )
   const list = useMemo<GridList>(() => ({ type: childType.code, parent: parent.id, child: true, bizId: parent.bizId }), [childType.code, parent.id, parent.bizId])
+  const { user } = useAuth()
+  const rights = useMemo(() => (user ? listRights(user, childType.code) : undefined), [user, childType.code])
   const grid = useRef<GridHandle>(null)
 
   if (!store || !snap || !snap.loaded || !columns || !ctx) return <p className="meta">하위 항목을 불러오는 중…</p>
@@ -67,11 +71,11 @@ export function ChildrenTab({ parent, childType, meta, projectId, onComment }: {
       <div className="tabbar">
         <span className="meta">{childType.label} {snap.items.length.toLocaleString('ko-KR')}건</span>
         <div className="grow" />
-        <button type="button" className="btn sm" onClick={() => grid.current?.insertRow()}>행 추가</button>
+        {rights?.create(parent.bizId) && <button type="button" className="btn sm" onClick={() => grid.current?.insertRow()}>행 추가</button>}
       </div>
       {snap.error && <p className="error" role="alert">{snap.error}</p>}
       <Grid ref={grid} label={childType.label} columns={columns} frozen={2} rows={snap.items} pending={snap.pending} rejected={snap.rejected}
-        ctx={ctx} commentCounts={snap.commentCounts} attachmentCounts={snap.attachmentCounts} store={store} list={list} notify={notify}
+        ctx={ctx} commentCounts={snap.commentCounts} attachmentCounts={snap.attachmentCounts} store={store} list={list} rights={rights} notify={notify}
         onComment={onComment && ((id, field) => {
           const child = snap.byId.get(id)
           if (child) onComment(child, field)

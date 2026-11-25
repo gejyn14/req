@@ -51,6 +51,8 @@ export interface ItemDto {
   sortKey: string
   fields: Record<string, unknown>
   version: number
+  /** Who created the item: a 현업 edits the 현업 요구사항 they wrote (permissions.ts). */
+  createdBy: number
   updatedBy: number
   updatedAt: string
 }

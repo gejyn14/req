@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import type { ItemDto } from '../api/types'
 import { isImeKey, keymap, matches } from '../keymap'
+import type { ListRights } from '../permissions'
 import { platform } from '../platform'
 import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
 import { GridActions, type GridList, type GridStore } from './actions'
@@ -43,6 +44,11 @@ export interface GridProps {
   store: GridStore
   /** The list, for the rows the grid creates. */
   list: GridList
+  /**
+   * What the user may change and add (permissions.ts): other cells look read-only, open no editor and are left out of
+   * paste, fill and clear; no rows are added where they may not be. Without it, everything. The server checks again.
+   */
+  rights?: ListRights
   /** The view is sorted or grouped: rows have no position to drag to, so row-number drag is off. */
   sorted?: boolean
   /** Short messages: cells undo left alone, a paste too large, what 모두 바꾸기 changed. */
@@ -113,7 +119,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  * and the first syllable is kept.
  */
 export function Grid({
-  columns, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
+  columns, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, rights, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
   onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts,
 }: GridProps) {
   const counts = commentCounts ?? ctx.commentCounts
@@ -144,8 +150,10 @@ export function Grid({
   }, [])
   /** The edit whose row someone else deleted, its text kept; input meant for it goes nowhere (LostEdit.tsx). */
   const [lost, lostEdit] = useLostEdit()
-  const latest = useRef({ rows, dataCols, ix, ctx: cells, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment })
-  latest.current = { rows, dataCols, ix, ctx: cells, store, list, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment }
+  const latest = useRef({ rows, dataCols, ix, ctx: cells, store, list, rights, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment })
+  latest.current = { rows, dataCols, ix, ctx: cells, store, list, rights, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment }
+  /** A cell that takes an editor: not a read-only column, and one the user may change. */
+  const editable = (item: ItemDto, col: ColumnDef) => !col.readOnly && (latest.current.rights?.cell(item, col.key) ?? true)
   const realIdOf = (id: number) => latest.current.store.realIdOf(id)
   /** The selection in the rows last rendered. */
   const getSel = (): Sel => toSel(posRef.current, latest.current.ix)
@@ -222,7 +230,10 @@ export function Grid({
   const actions = useMemo(() => new GridActions({
     store,
     list: () => latest.current.list,
-    view: () => ({ rows: latest.current.rows, cols: latest.current.dataCols, ctx: latest.current.ctx, sel: getSel(), sorted: latest.current.sorted }),
+    view: () => ({
+      rows: latest.current.rows, cols: latest.current.dataCols, ctx: latest.current.ctx, sel: getSel(), sorted: latest.current.sorted,
+      rights: latest.current.rights,
+    }),
     notify: (text) => latest.current.notify?.(text),
     setAnchor: (s) => {
       setPos(s)
@@ -272,7 +283,7 @@ export function Grid({
     const item = rs[f.r]
     const col = cols[f.c]
     const sink = sinkRef.current
-    if (!item || !col || col.readOnly || !sink) return false
+    if (!item || !col || !editable(item, col) || !sink) return false
     const kind = editorKind(col)
     const initial = initialText(col, item, cx)
     if (!fromSink) sink.value = isChoiceKind(kind) ? '' : initial
@@ -307,7 +318,7 @@ export function Grid({
     const item = idx === undefined ? undefined : rs[idx]
     const col = cols.find((c) => c.key === ed.key)
     let edit: CellEdit | null = null
-    if (item && col && !col.readOnly) {
+    if (item && col && editable(item, col)) {
       if (!isChoiceKind(ed.kind)) {
         edit = toEdit(col, item, cx, { text: sinkRef.current?.value ?? '', initial: ed.initial })
       } else if (ed.kind === 'multi') {
@@ -659,7 +670,7 @@ export function Grid({
               <Row key={rows[r].id} item={rows[r]} r={r} ariaRow={vr.index + 2} top={HEADER_HEIGHT + vr.start} height={rowHeight} width={totalWidth}
                 columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead}
                 selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1} rowSel={inRows}
-                curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} found={find.found} lines={rowLines} ctx={ctx}
+                curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} found={find.found} lines={rowLines} ctx={ctx} rights={rights}
                 comments={counts.get(rows[r].id)} attachments={files.get(rows[r].id)} />
             )
           })}
