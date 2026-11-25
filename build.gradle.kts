@@ -230,7 +230,11 @@ fun CopySpec.bundleLayout(jre: TaskProvider<UnpackJre>, scripts: String) {
         from(serverJar) { into("app"); rename { "req.jar" } }
         from(jre) { into("runtime") }
         from("dist/bin") { into("bin"); include(scripts); filePermissions { unix("rwxr-xr-x") } }
-        from("dist/config") { into("config") }
+        from("dist/config") {
+            into("config")
+            // It will hold the DB password: only its owner reads it (INSTALL §5 chowns it to the service user).
+            filesMatching("application.yml") { permissions { unix("rw-------") } }
+        }
         from("dist/docs") { into("docs") }
         from(bundleSkeleton)
     }

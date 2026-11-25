@@ -72,13 +72,16 @@ PostgreSQL 의 `postgresql.conf` 와 `pg_hba.conf` 를 고칩니다.
 `postgres` 사용자로 `psql` 에 들어가 실행합니다. Linux 에서는 `sudo -u postgres psql` 입니다.
 
 ```sql
-CREATE ROLE req LOGIN PASSWORD '여기에-DB-비밀번호';
+CREATE ROLE req LOGIN;
+\password req
 -- Linux
 CREATE DATABASE req OWNER req ENCODING 'UTF8'
   LC_COLLATE 'ko_KR.UTF-8' LC_CTYPE 'ko_KR.UTF-8' TEMPLATE template0;
 -- Windows: 설치 때 고른 로캘을 그대로 씁니다. Windows 에서는 UTF8 데이터베이스에 그 로캘을 쓸 수 있습니다.
 -- CREATE DATABASE req OWNER req ENCODING 'UTF8' TEMPLATE template0;
 ```
+
+`\password req` 는 새 비밀번호를 두 번 묻고, 암호화해서 보냅니다. `CREATE ROLE ... PASSWORD '...'` 처럼 SQL 에 적은 비밀번호는 psql 기록 파일(`~/.psql_history`)과 서버 로그에 남을 수 있습니다. 이 비밀번호는 4장의 `spring.datasource.password` 와 7장의 비밀번호 파일에 적습니다.
 
 확인:
 
@@ -150,7 +153,10 @@ curl http://127.0.0.1:8080/actuator/health    # {"status":"UP"...} 이면 정상
 ```bash
 sudo useradd --system --home-dir /opt/req --shell /usr/sbin/nologin req
 sudo chown -R req:req /opt/req
+sudo chmod 600 /opt/req/config/application.yml    # DB 비밀번호가 들어 있습니다
 ```
+
+`config/application.yml` 은 `req` 사용자만 읽습니다. 묶음에도 600 으로 들어 있지만, 옮기는 길에 바뀌었을 수 있으니 한 번 더 맞춥니다.
 
 `/etc/systemd/system/req.service`:
 
@@ -187,7 +193,18 @@ journalctl -u req -f
 
 ### Windows: 작업 스케줄러 "시작할 때"
 
-관리자 PowerShell 에서 실행합니다.
+`C:\req\config` 에는 DB 비밀번호가 든 파일이 있습니다. 관리자 PowerShell 에서 서버를 돌리는 계정(SYSTEM)과 Administrators 만 읽게 합니다.
+
+```powershell
+icacls C:\req\config /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /T
+icacls C:\req\config    # NT AUTHORITY\SYSTEM 과 BUILTIN\Administrators 만 보이면 됩니다
+```
+
+- `*S-1-5-18` 은 SYSTEM, `*S-1-5-32-544` 는 Administrators 입니다. 이름 대신 번호를 쓰면 Windows 의 언어와 상관없이 맞습니다.
+- 나중에 이 폴더에 만드는 파일(7장의 `pgpass.conf`)도 같은 권한을 받습니다.
+- 이제 설정 파일은 메모장을 **관리자 권한으로 실행**해야 열고 고칠 수 있습니다.
+
+다음은 관리자 PowerShell 에서 실행합니다.
 
 ```powershell
 $action   = New-ScheduledTaskAction -Execute 'C:\req\bin\req.cmd'
@@ -310,9 +327,15 @@ server {
 ### Linux: cron
 
 ```bash
-sudo -u req sh -c 'echo "localhost:5432:req:req:여기에-DB-비밀번호" > /opt/req/config/.pgpass && chmod 600 /opt/req/config/.pgpass'
+sudo install -o req -g req -m 600 /dev/null /opt/req/config/.pgpass
+sudo -u req vi /opt/req/config/.pgpass    # 한 줄: localhost:5432:req:req:DB-비밀번호
+sudo chmod 600 /opt/req/config/application.yml /opt/req/config/.pgpass
+ls -l /opt/req/config                      # 두 파일 모두 -rw------- req req
 sudo -u req crontab -e
 ```
+
+- 비밀번호는 편집기로 적습니다. `echo` 처럼 명령줄에 쓴 비밀번호는 셸 기록(`~/.bash_history`)과 다른 사용자도 보는 `ps` 에 남습니다.
+- `install -m 600` 은 처음부터 `req` 만 읽는 빈 파일을 만듭니다. 비밀번호가 다른 사용자에게 읽히는 틈이 없습니다.
 
 ```
 0 2 * * * BACKUP_DIR=/backup/req REQ_STORAGE_DIR=/opt/req/data/files PG_BIN=/usr/pgsql-16/bin PGPASSFILE=/opt/req/config/.pgpass /opt/req/bin/backup.sh >> /opt/req/logs/backup.log 2>&1
@@ -329,7 +352,7 @@ sudo -u req env BACKUP_DIR=/backup/req REQ_STORAGE_DIR=/opt/req/data/files PG_BI
 
 `backup.cmd` 는 Windows 에 들어 있는 `tar.exe` 로 첨부 파일을 묶습니다. Windows 10 1803 이상, Windows Server 2019 이상에 있습니다.
 
-1. `C:\req\config\pgpass.conf` 에 한 줄을 적습니다: `localhost:5432:req:req:여기에-DB-비밀번호`
+1. 메모장을 관리자 권한으로 실행해 `C:\req\config\pgpass.conf` 에 한 줄을 적습니다: `localhost:5432:req:req:DB-비밀번호`. 5장에서 `C:\req\config` 를 SYSTEM 과 Administrators 만 읽게 했으니 이 파일도 그렇습니다.
 2. 다음 내용으로 `C:\req\config\backup-task.cmd` 를 만듭니다.
 
    ```bat
@@ -354,42 +377,48 @@ sudo -u req env BACKUP_DIR=/backup/req REQ_STORAGE_DIR=/opt/req/data/files PG_BI
 
 ## 8. 복원
 
-같은 시각의 `.dump` 와 `-files.tar.gz` 를 함께 씁니다. 예: `req-20261125-0200`.
+같은 시각의 `.dump` 와 `-files.tar.gz` 를 함께 씁니다. 예: `req-20261125-0200`. 이름의 시각은 백업을 만든 서버의 시계와 시간대를 따릅니다.
 
-1. 서버를 중지합니다.
-2. 데이터베이스를 3장과 같은 로캘로 다시 만들고 되살립니다.
+아래 순서를 지킵니다. 이 절차는 묶음을 만들 때마다 그대로 시험합니다: 새 데이터베이스와 빈 폴더에 되살리고, 그 위에서 서버를 띄워 로그인하고, 목록을 읽고, 백업 전에 올린 첨부 파일을 내려받아 바이트까지 같은지 봅니다.
+
+1. 서버를 중지합니다. 되살리는 동안 사용자가 쓰면 그 내용은 사라집니다.
+2. 데이터베이스를 3장과 같은 로캘로 다시 만들고 되살립니다. `pg_restore` 는 `req` 의 DB 비밀번호를 묻습니다.
 
    ```bash
-   # Linux (postgres 사용자로)
-   dropdb req
-   createdb -O req -E UTF8 --locale=ko_KR.UTF-8 -T template0 req
-   pg_restore -h localhost -U req -d req --no-owner /backup/req/req-20261125-0200.dump
+   # Linux
+   sudo -u postgres dropdb req
+   sudo -u postgres createdb -O req -E UTF8 --locale=ko_KR.UTF-8 -T template0 req
+   pg_restore -h localhost -U req -d req --no-owner --exit-on-error --single-transaction /backup/req/req-20261125-0200.dump
    ```
 
    ```bat
    rem Windows (C:\Program Files\PostgreSQL\16\bin 에서)
    dropdb -U postgres req
    createdb -U postgres -O req -E UTF8 -T template0 req
-   pg_restore -h localhost -U req -d req --no-owner D:\backup\req\req-20261125-0200.dump
+   pg_restore -h localhost -U req -d req --no-owner --exit-on-error --single-transaction D:\backup\req\req-20261125-0200.dump
    ```
 
-3. 첨부 파일 폴더를 비우고 풉니다.
+   - `--exit-on-error --single-transaction`: 하나라도 실패하면 아무것도 들이지 않고 멈춥니다. 이 둘이 없으면 `pg_restore` 는 오류를 건너뛰며 끝까지 가므로, 반쯤 되살린 데이터베이스로 서버가 시작할 수 있습니다. 실패하면 메시지를 보고 고친 뒤 `dropdb` 부터 다시 합니다.
+   - `--no-owner`: 되살린 표의 주인은 되살린 사용자 `req` 입니다. `req` 는 슈퍼유저가 아니어도 됩니다. 한글 검색의 `pg_trgm` 은 데이터베이스 소유자가 만들 수 있지만, 이 PostgreSQL 에 contrib 가 설치돼 있어야 합니다 (2장).
+   - 시각은 모두 시간대와 함께(UTC 기준) 저장됩니다. 시간대가 다른 서버에 되살려도 바뀌지 않습니다.
+
+3. 첨부 파일 폴더를 비우고 풉니다. 첨부 파일 폴더를 다른 디스크로 옮기고 링크를 남겼다면, 링크를 지우지 말고 링크가 가리키는 폴더를 비웁니다. 링크를 지우고 새로 만든 폴더는 원래 디스크에 생깁니다.
 
    ```bash
-   # Linux
-   rm -rf /opt/req/data/files && mkdir -p /opt/req/data/files
-   tar -xzf /backup/req/req-20261125-0200-files.tar.gz -C /opt/req/data/files
-   chown -R req:req /opt/req/data/files
+   # Linux: data/files 가 링크여도 그 링크가 가리키는 폴더를 비웁니다
+   FILES="$(readlink -f /opt/req/data/files)"
+   sudo find "$FILES" -mindepth 1 -delete
+   sudo tar -xzf /backup/req/req-20261125-0200-files.tar.gz -C "$FILES"
+   sudo chown -R req:req "$FILES"
    ```
 
-   ```bat
-   rem Windows
-   rmdir /s /q C:\req\data\files
-   mkdir C:\req\data\files
+   ```powershell
+   # Windows (관리자 PowerShell): 폴더는 두고 안의 것만 지웁니다
+   Get-ChildItem C:\req\data\files -Force | Remove-Item -Recurse -Force
    tar.exe -xzf D:\backup\req\req-20261125-0200-files.tar.gz -C C:\req\data\files
    ```
 
-4. 서버를 시작합니다.
+4. 서버를 시작합니다. `admin` 이나 다른 사용자로 로그인해 목록 하나를 열고, 첨부 파일 하나를 내려받아 봅니다. 비밀번호는 백업했을 때의 것입니다.
 
 ## 9. 업그레이드
 

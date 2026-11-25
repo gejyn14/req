@@ -2,7 +2,8 @@
 # Smoke test of the Linux bundle (run ./gradlew bundle first). It needs podman, the images postgres:16 and
 # debian:bookworm-slim (linux/amd64), and a JDK 17+ javac (JAVAC, else javac on PATH): the bundled Temurin JRE has no
 # jdk.compiler, so it cannot run a .java file by itself and the two probes are compiled here. Nothing is downloaded.
-#   1. Unpacks build/dist/req-*-linux-x64.tar.gz into a temp folder and fills in config/application.yml.
+#   1. Unpacks build/dist/req-*-linux-x64.tar.gz into a temp folder, checks config/application.yml is mode 600 in it,
+#      and fills it in.
 #   2. Starts postgres:16 and the bundle (in debian:bookworm-slim, amd64, through a symlink to bin/req.sh) in the pod
 #      req-smoke, which has no network.
 #   3. Waits for port 8080 and prints UP from /actuator/health, fetched by the bundled java (Health).
@@ -16,6 +17,10 @@
 #      fail and leave the backups exactly as they were.
 #   7. Moves data/files to another folder behind a symlink, as an admin moving it to a bigger disk would, and runs
 #      bin/backup.sh: it must back up the folder the symlink names.
+#   8. Restore drill (INSTALL §8): stops the server, restores the newest dump with pg_restore --exit-on-error
+#      --single-transaction into a fresh database owned and restored by a role that is no superuser (as req is at a
+#      site), unpacks the newest files archive into an empty folder, starts the bundle on the two, and through the
+#      bundled java (Drill) logs in, reads the 화면 list and downloads the file uploaded in step 4: same bytes.
 # Checks after step 3 do not stop the run; it fails at the end listing every one that did not hold.
 # The pod is always removed at the end; no other container is touched.
 set -euo pipefail
@@ -57,6 +62,9 @@ check() { # check <what> <command...>: notes a check that does not hold and goes
 
 echo "== unpack ${bundles[0]}"
 tar -xzf "${bundles[0]}" -C "$work"
+config_mode="$(tar -tvzf "${bundles[0]}" req/config/application.yml | cut -c1-10)"
+check "config/application.yml, which will hold the DB password, is shipped readable by its owner only ($config_mode)" \
+  test "$config_mode" == -rw-------
 app="$work/req"
 cfg="$app/config/application.yml"
 sed -i.orig \
@@ -198,6 +206,7 @@ public static void main(String[] args) throws Exception {
     proxy.send("POST", "/api/items/" + item + "/attachments", HttpRequest.BodyPublishers.ofByteArray(part.toByteArray()),
             "multipart/form-data; boundary=" + boundary);
     System.out.println("uploaded blob: " + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(file)));
+    System.out.println("uploaded to item: " + item);
 
     System.out.println("ws https://req.example through the proxy: " + proxy.handshake("https://req.example", true));
     System.out.println("ws https://req.example without proxy headers: " + proxy.handshake("https://req.example", false));
@@ -219,9 +228,36 @@ public static void main(String[] args) throws Exception {
 }
 }
 EOF
+cat > "$smoke/Drill.java" <<'EOF'
+// The restore drill's server, as the company's proxy reaches it: log in with the password Smoke set, read the 화면 list,
+// download the attachment of the item Smoke made and print the SHA-256 of what came back.
+import java.net.URI;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+
+public class Drill {
+public static void main(String[] args) throws Exception {
+    String password = args[0], item = args[1];
+    var proxy = new Smoke.Client(Smoke.FROM_PROXY, Smoke.PROXY);
+    proxy.json("GET", "/actuator/health", "");
+    proxy.json("POST", "/api/auth/login", Smoke.credentials("admin", password));
+    String project = Smoke.first("\"id\":(\\d+)", proxy.json("GET", "/api/projects", "").body());
+    String list = proxy.json("GET", "/api/projects/" + project + "/items?type=SCREEN", "").body();
+    System.out.println("restored list has the item: " + list.contains("{\"id\":" + item + ","));
+    String attachment = Smoke.first("\"id\":(\\d+)", proxy.json("GET", "/api/items/" + item + "/attachments", "").body());
+    var b = HttpRequest.newBuilder(URI.create(proxy.base + "/api/attachments/" + attachment)).GET().header("Cookie", proxy.cookieHeader());
+    proxy.headers.forEach(b::header);
+    var res = Smoke.HTTP.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+    if (res.statusCode() != 200) throw new IllegalStateException("GET /api/attachments/" + attachment + " -> " + res.statusCode());
+    System.out.println("restored blob: " + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(res.body())));
+}
+}
+EOF
 JAVAC="${JAVAC:-$(command -v javac || true)}"
 [[ -n "$JAVAC" ]] || fail "no javac: set JAVAC or put a JDK 17+ on PATH"
-"$JAVAC" --release 17 -d "$smoke" "$smoke/Health.java" "$smoke/Smoke.java"
+"$JAVAC" --release 17 -d "$smoke" "$smoke/Health.java" "$smoke/Smoke.java" "$smoke/Drill.java"
 
 echo "== pod $POD (no network)"
 podman pod rm -f "$POD" >/dev/null 2>&1 || true
@@ -321,6 +357,40 @@ echo "exit $rc: $msg"
 check "backup.sh backs up a data/files that is a symlink" test "$rc" -eq 0
 listing="$(podman exec "$POD-db" bash -c 'files=(/backup/req-[0-9]*-files.tar.gz); tar -tzf "${files[-1]}"')"
 check "the files archive made through the symlink holds the stored file" grep -qxF "./${blob:0:2}/${blob:2:2}/$blob" <<<"$listing"
+
+echo "== restore drill: the newest backup into a fresh database and an empty folder, and req on the two (INSTALL §8)"
+podman rm -f "$POD-app" >/dev/null # 1. the server stops
+drill_db=req_drill
+drill_pw=drill-db-pw
+# 2. The database: a new one owned by a role that is no superuser and restored by it, as req is at a site (the role's
+# password is for the drill's server). 3. The files: unpacked into an empty folder.
+podman exec -e DB="$drill_db" -e PW="$drill_pw" "$POD-db" bash -c '
+  set -euo pipefail
+  cd /backup
+  dumps=(req-[0-9]*[0-9].dump); files=(req-[0-9]*-files.tar.gz)
+  dump="${dumps[-1]}"; archive="${files[-1]}"
+  [[ "${dump%.dump}" == "${archive%-files.tar.gz}" ]] || { echo "the newest dump and files archive are not a pair: $dump $archive"; exit 1; }
+  echo "restoring $dump and $archive"
+  psql -U req -d postgres -XAtq -v ON_ERROR_STOP=1 -v pw="$PW" <<<"create role drill login password :'"'"'pw'"'"';"
+  createdb -U req -O drill -E UTF8 -T template0 "$DB"
+  pg_restore -U drill -d "$DB" --no-owner --exit-on-error --single-transaction "$dump"
+  count() { psql -U drill -d "$DB" -XAtq -c "select count(*) from $1"; }
+  echo "restored: $(count item) items, $(count attachment) attachments, $(count blob_file) stored files"
+  mkdir /req/data/restored
+  tar -xzf "$archive" -C /req/data/restored
+' || fail "the restore drill could not restore the newest backup"
+# 4. The server starts on the restored database and files.
+podman run -d --pod "$POD" --name "$POD-app" --platform linux/amd64 -v "$app:/req" -v "$smoke:/smoke" -w /tmp "$APP_IMAGE" \
+  /req/bin/req.sh --spring.datasource.url="jdbc:postgresql://127.0.0.1:5432/$drill_db" --spring.datasource.username=drill \
+  --spring.datasource.password="$drill_pw" --req.storage.dir=/req/data/restored >/dev/null
+podman exec "$POD-app" timeout "$START_TIMEOUT" bash -c 'until (echo > /dev/tcp/127.0.0.1/8080) 2>/dev/null; do sleep 1; done' \
+  || fail "the restored server did not open port 8080 within ${START_TIMEOUT}s"
+check "the restored server is UP" test "$(podman exec "$POD-app" /req/runtime/bin/java -cp /smoke Health)" == UP
+item="$(sed -n 's/^uploaded to item: //p' <<<"$out")"
+drill="$(podman exec "$POD-app" /req/runtime/bin/java -cp /smoke Drill "${ADMIN_PW}x9" "$item" 2>&1)" || fail "Drill: $drill"
+echo "$drill"
+check "the restored 화면 list has the item made before the backup" grep -qxF 'restored list has the item: true' <<<"$drill"
+check "the restored server serves the file uploaded before the backup, byte for byte" grep -qxF "restored blob: $blob" <<<"$drill"
 
 if (( ${#failures[@]} )); then
   printf 'NOT OK: %s\n' "${failures[@]}" >&2
