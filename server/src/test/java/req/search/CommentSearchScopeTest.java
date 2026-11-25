@@ -48,7 +48,7 @@ class CommentSearchScopeTest extends IntegrationTest {
             jdbc.sql("analyze comment_thread").update();
             jdbc.sql("analyze comment").update();
             jdbc.sql("set local enable_seqscan = off").update();
-            List<String> lines = jdbc.sql("explain (costs off) " + SearchRepository.commentSql(Set.of(), 50)).param(p).param("%메모%")
+            List<String> lines = jdbc.sql("explain (costs off) " + SearchRepository.shortCommentSql(Set.of(), 50)).param(p).param("%메모%")
                     .query(String.class).list();
             return String.join("\n", lines);
         });
