@@ -1,0 +1,266 @@
+{
+  "states" : [ "SAME", "CHANGED", "ADDED_SINCE", "REMOVED_SINCE" ],
+  "diffs" : [ {
+    "baseline" : {
+      "id" : 7,
+      "name" : "현행 기준선",
+      "createdBy" : {
+        "id" : 1,
+        "name" : "관리자"
+      },
+      "createdAt" : "2026-11-25T00:00:00Z",
+      "itemCount" : 120,
+      "linkCount" : 300
+    },
+    "state" : "SAME",
+    "before" : {
+      "id" : 41,
+      "type" : "SCREEN",
+      "code" : "SCR-0041",
+      "name" : "계좌조회",
+      "bizId" : 3,
+      "systemId" : null,
+      "origin" : "CURRENT",
+      "ownerId" : null,
+      "status" : "작성중",
+      "parentId" : null,
+      "sortKey" : "a0",
+      "fields" : {
+        "menu_path" : "증거금 > 조회"
+      },
+      "version" : 2,
+      "createdBy" : 1,
+      "updatedBy" : 1,
+      "updatedAt" : "2026-11-25T01:00:00Z"
+    },
+    "after" : {
+      "id" : 41,
+      "type" : "SCREEN",
+      "code" : "SCR-0041",
+      "name" : "계좌조회",
+      "bizId" : 3,
+      "systemId" : null,
+      "origin" : "CURRENT",
+      "ownerId" : null,
+      "status" : "작성중",
+      "parentId" : null,
+      "sortKey" : "a0",
+      "fields" : {
+        "menu_path" : "증거금 > 조회"
+      },
+      "version" : 2,
+      "createdBy" : 1,
+      "updatedBy" : 1,
+      "updatedAt" : "2026-11-25T01:00:00Z"
+    },
+    "changed" : [ ],
+    "template" : {
+      "type" : "SCREEN",
+      "version" : 3,
+      "statuses" : [ "작성중", "검토중" ],
+      "fields" : [ {
+        "key" : "menu_path",
+        "label" : "메뉴 경로",
+        "type" : "TEXT",
+        "options" : { },
+        "required" : false,
+        "bizId" : null
+      } ]
+    },
+    "names" : {
+      "biz" : {
+        "3" : "증거금"
+      },
+      "systems" : { },
+      "users" : { }
+    },
+    "refs" : [ ]
+  }, {
+    "baseline" : {
+      "id" : 7,
+      "name" : "현행 기준선",
+      "createdBy" : {
+        "id" : 1,
+        "name" : "관리자"
+      },
+      "createdAt" : "2026-11-25T00:00:00Z",
+      "itemCount" : 120,
+      "linkCount" : 300
+    },
+    "state" : "CHANGED",
+    "before" : {
+      "id" : 41,
+      "type" : "SCREEN",
+      "code" : "SCR-0041",
+      "name" : "계좌조회",
+      "bizId" : 3,
+      "systemId" : null,
+      "origin" : "CURRENT",
+      "ownerId" : null,
+      "status" : "작성중",
+      "parentId" : null,
+      "sortKey" : "a0",
+      "fields" : {
+        "menu_path" : "증거금 > 조회"
+      },
+      "version" : 2,
+      "createdBy" : 1,
+      "updatedBy" : 1,
+      "updatedAt" : "2026-11-25T01:00:00Z"
+    },
+    "after" : {
+      "id" : 41,
+      "type" : "SCREEN",
+      "code" : "SCR-0041",
+      "name" : "위탁계좌조회",
+      "bizId" : 3,
+      "systemId" : null,
+      "origin" : "CURRENT",
+      "ownerId" : null,
+      "status" : "작성중",
+      "parentId" : null,
+      "sortKey" : "a0",
+      "fields" : {
+        "menu_path" : "증거금 > 조회"
+      },
+      "version" : 2,
+      "createdBy" : 1,
+      "updatedBy" : 1,
+      "updatedAt" : "2026-11-25T01:00:00Z"
+    },
+    "changed" : [ "name" ],
+    "template" : {
+      "type" : "SCREEN",
+      "version" : 3,
+      "statuses" : [ "작성중", "검토중" ],
+      "fields" : [ {
+        "key" : "menu_path",
+        "label" : "메뉴 경로",
+        "type" : "TEXT",
+        "options" : { },
+        "required" : false,
+        "bizId" : null
+      } ]
+    },
+    "names" : {
+      "biz" : {
+        "3" : "증거금"
+      },
+      "systems" : { },
+      "users" : { }
+    },
+    "refs" : [ ]
+  }, {
+    "baseline" : {
+      "id" : 7,
+      "name" : "현행 기준선",
+      "createdBy" : {
+        "id" : 1,
+        "name" : "관리자"
+      },
+      "createdAt" : "2026-11-25T00:00:00Z",
+      "itemCount" : 120,
+      "linkCount" : 300
+    },
+    "state" : "ADDED_SINCE",
+    "before" : null,
+    "after" : {
+      "id" : 41,
+      "type" : "SCREEN",
+      "code" : "SCR-0041",
+      "name" : "계좌조회",
+      "bizId" : 3,
+      "systemId" : null,
+      "origin" : "CURRENT",
+      "ownerId" : null,
+      "status" : "작성중",
+      "parentId" : null,
+      "sortKey" : "a0",
+      "fields" : {
+        "menu_path" : "증거금 > 조회"
+      },
+      "version" : 2,
+      "createdBy" : 1,
+      "updatedBy" : 1,
+      "updatedAt" : "2026-11-25T01:00:00Z"
+    },
+    "changed" : [ ],
+    "template" : {
+      "type" : "SCREEN",
+      "version" : 3,
+      "statuses" : [ "작성중", "검토중" ],
+      "fields" : [ {
+        "key" : "menu_path",
+        "label" : "메뉴 경로",
+        "type" : "TEXT",
+        "options" : { },
+        "required" : false,
+        "bizId" : null
+      } ]
+    },
+    "names" : {
+      "biz" : {
+        "3" : "증거금"
+      },
+      "systems" : { },
+      "users" : { }
+    },
+    "refs" : [ ]
+  }, {
+    "baseline" : {
+      "id" : 7,
+      "name" : "현행 기준선",
+      "createdBy" : {
+        "id" : 1,
+        "name" : "관리자"
+      },
+      "createdAt" : "2026-11-25T00:00:00Z",
+      "itemCount" : 120,
+      "linkCount" : 300
+    },
+    "state" : "REMOVED_SINCE",
+    "before" : {
+      "id" : 41,
+      "type" : "SCREEN",
+      "code" : "SCR-0041",
+      "name" : "계좌조회",
+      "bizId" : 3,
+      "systemId" : null,
+      "origin" : "CURRENT",
+      "ownerId" : null,
+      "status" : "작성중",
+      "parentId" : null,
+      "sortKey" : "a0",
+      "fields" : {
+        "menu_path" : "증거금 > 조회"
+      },
+      "version" : 2,
+      "createdBy" : 1,
+      "updatedBy" : 1,
+      "updatedAt" : "2026-11-25T01:00:00Z"
+    },
+    "after" : null,
+    "changed" : [ ],
+    "template" : {
+      "type" : "SCREEN",
+      "version" : 3,
+      "statuses" : [ "작성중", "검토중" ],
+      "fields" : [ {
+        "key" : "menu_path",
+        "label" : "메뉴 경로",
+        "type" : "TEXT",
+        "options" : { },
+        "required" : false,
+        "bizId" : null
+      } ]
+    },
+    "names" : {
+      "biz" : {
+        "3" : "증거금"
+      },
+      "systems" : { },
+      "users" : { }
+    },
+    "refs" : [ ]
+  } ]
+}

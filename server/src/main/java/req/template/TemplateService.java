@@ -60,7 +60,7 @@ public class TemplateService {
     }
 
     /** A project-wide field shows to the items of every 업무 that does not hide it; a field an 업무 added, to its items only. */
-    private static boolean shows(Long fieldBiz, String key, Long itemBiz, Set<String> hiddenByItemBiz) {
+    public static boolean shows(Long fieldBiz, String key, Long itemBiz, Set<String> hiddenByItemBiz) {
         return fieldBiz == null ? !hiddenByItemBiz.contains(key) : fieldBiz.equals(itemBiz);
     }
 
