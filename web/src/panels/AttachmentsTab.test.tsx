@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/http'
-import type { ItemDto, Role, SessionUser } from '../api/types'
+import type { ItemDto, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
 import type { AttachmentView } from '../attachments/types'
+import { testUser } from '../grid/testing'
 import { resetLookups } from '../lookups'
 import { resetMetaCache } from '../meta'
 import { platform } from '../platform'
@@ -18,9 +19,7 @@ const USERS = [
   { id: 3, login: 'ba1', displayName: '김민준', department: '증거금운영팀', active: true },
   { id: 8, login: 'biz1', displayName: '최현업', department: '증거금부', active: true },
 ]
-const user = (id: number, role: Role): SessionUser =>
-  ({ id, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds: [3], mustChangePassword: false })
-const ME = user(8, 'BUSINESS')
+const ME = testUser(8, 'BUSINESS')
 
 function file(id: number, fileName: string, contentType: string, over: Partial<AttachmentView> = {}): AttachmentView {
   return {
@@ -218,7 +217,7 @@ describe('AttachmentsTab', () => {
   })
 
   it('a viewer sees the files but neither the drop zone nor 삭제', async () => {
-    const { tab } = setup({ me: user(20, 'VIEWER') })
+    const { tab } = setup({ me: testUser(20, 'VIEWER') })
     await screen.findByRole('list', { name: '첨부 파일 목록' })
     expect(within(tab).queryByText(/파일을 끌어다 놓거나/)).toBeNull()
     expect(within(tab).queryByRole('button', { name: '삭제' })).toBeNull()
@@ -226,7 +225,7 @@ describe('AttachmentsTab', () => {
 
   it('a BA adds no file to a 현업 요구사항 someone else wrote, and removes and restores only the files they put there', async () => {
     const upload = vi.spyOn(attachmentApi, 'toItem')
-    const { tab } = setup({ me: user(3, 'BA') })
+    const { tab } = setup({ me: testUser(3, 'BA') })
     const list = await screen.findByRole('list', { name: '첨부 파일 목록' })
     expect(within(tab).queryByText(/파일을 끌어다 놓거나/)).toBeNull()
     const withRemove = within(list).getAllByRole('listitem').filter((r) => within(r).queryByRole('button', { name: '삭제' }))
@@ -244,7 +243,7 @@ describe('AttachmentsTab', () => {
   })
 
   it('a DEV assigned to the 업무 adds files to a 화면 and removes any of them', async () => {
-    setup({ me: user(4, 'DEV'), item: { ...ITEM, type: 'SCREEN', createdBy: 3 } })
+    setup({ me: testUser(4, 'DEV'), item: { ...ITEM, type: 'SCREEN', createdBy: 3 } })
     const list = await screen.findByRole('list', { name: '첨부 파일 목록' })
     expect(screen.getByText(/파일을 끌어다 놓거나/)).toBeTruthy()
     expect(within(list).getAllByRole('button', { name: '삭제' })).toHaveLength(3)

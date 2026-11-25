@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { ItemDto, Role, SessionUser } from '../api/types'
+import type { ItemDto } from '../api/types'
 import { listRights, type ListRights } from '../permissions'
 import { forgetCopy, GridActions, type GridList } from './actions'
 import type { SelAnchor } from './anchor'
 import type { CreatedRow } from './pins'
 import { single, type Sel } from './selection'
-import { FakeGridStore, GRID_COLS, gridContext, gridItem } from './testing'
+import { FakeGridStore, GRID_COLS, gridContext, gridItem, testUser } from './testing'
 
 function setup(items: ItemDto[], o: { sel?: Sel; sorted?: boolean; list?: Partial<GridList>; rights?: ListRights } = {}) {
   const store = new FakeGridStore(items)
@@ -97,13 +97,11 @@ describe('GridActions', () => {
       expect(notices).toEqual(['이 목록에 행을 추가할 권한이 없습니다'])
     })
 
-    const user = (id: number, role: Role): SessionUser =>
-      ({ id, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds: [3], mustChangePassword: false })
     /** 현업 요구사항 in 업무 3: 1 and 3 by the 현업 (8), 2 by the BA (5). */
     const reqs = () => [1, 2, 3].map((id) => gridItem(id, { type: 'BIZ_REQ', bizId: 3, createdBy: id === 2 ? 5 : 8 }))
 
     it('Mod+- deletes only the rows the user may delete, and says how many it left', () => {
-      const { store, actions, notices } = setup(reqs(), { sel: rows(0, 2, 1, 1), rights: listRights(user(5, 'BA'), 'BIZ_REQ') })
+      const { store, actions, notices } = setup(reqs(), { sel: rows(0, 2, 1, 1), rights: listRights(testUser(5, 'BA'), 'BIZ_REQ') })
       actions.deleteRows()
       expect(store.applied).toEqual([{ deletes: [2] }])
       expect(notices).toEqual(['삭제할 권한이 없는 2행은 건너뛰었습니다'])
@@ -112,7 +110,7 @@ describe('GridActions', () => {
     })
 
     it('Mod+- sends nothing when the user may delete none of the rows', () => {
-      const { store, actions, notices } = setup(reqs(), { sel: rows(0, 2, 1, 1), rights: listRights(user(20, 'VIEWER'), 'BIZ_REQ') })
+      const { store, actions, notices } = setup(reqs(), { sel: rows(0, 2, 1, 1), rights: listRights(testUser(20, 'VIEWER'), 'BIZ_REQ') })
       actions.deleteRows()
       expect(store.applied).toEqual([])
       expect(notices).toEqual(['삭제할 권한이 없는 3행은 건너뛰었습니다'])

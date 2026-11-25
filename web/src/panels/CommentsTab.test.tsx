@@ -1,12 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
-import type { ItemDto, Role, SessionUser } from '../api/types'
+import type { ItemDto } from '../api/types'
 import { attachmentApi } from '../attachments/api'
 import type { AttachmentView } from '../attachments/types'
 import type { CommentView, ThreadView } from '../comments/types'
 import { platform } from '../platform'
 import type { ColumnDef } from '../grid/columns'
+import { testUser } from '../grid/testing'
 import { resetLookups } from '../lookups'
 import { CommentsPanel } from './CommentsPanel'
 import { CommentsTab } from './CommentsTab'
@@ -22,10 +23,8 @@ const COLS: ColumnDef[] = [
   { key: 'fields.content', label: '화면 내용', kind: 'field', fieldType: 'LONG_TEXT', readOnly: false, required: false, width: 100 },
   { key: 'link:USES:out', label: '사용', kind: 'link', readOnly: true, required: false, width: 100 },
 ]
-const user = (id: number, role: Role, bizIds = [3]): SessionUser =>
-  ({ id, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds, mustChangePassword: false })
 /** ba1, assigned to the item's 업무. */
-const ME = user(3, 'BA')
+const ME = testUser(3, 'BA')
 const USERS = [
   { id: 3, login: 'ba1', displayName: '김민준', department: '증거금운영팀', active: true },
   { id: 4, login: 'dev1', displayName: '박개발', department: '증거금개발팀', active: true },
@@ -101,16 +100,16 @@ describe('CommentsTab', () => {
     // Thread 1 started by 3 (ba1), thread 2 by 4 (dev1).
     const two = [thread(1, 'name', [comment(11, 1, 3, '확인')]), thread(2, null, [comment(20, 2, 4, '의견')], { createdBy: 4, resolvedAt: '2026-11-24T02:00:00Z' })]
     routeGets({ '/api/items/5/comments': two, '/api/users': USERS })
-    const viewer = render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={user(20, 'VIEWER')} />)
+    const viewer = render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={testUser(20, 'VIEWER')} />)
     expect(await resolveButtons()).toEqual([null, null])
     expect(screen.getAllByRole('button', { name: '답글' })).toHaveLength(1) // the open thread
     viewer.unmount()
 
-    const outsider = render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={user(4, 'DEV', [9])} />)
+    const outsider = render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={testUser(4, 'DEV', [9])} />)
     expect(await resolveButtons()).toEqual([null, '다시 열기'])
     outsider.unmount()
 
-    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={user(4, 'DEV')} />)
+    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={testUser(4, 'DEV')} />)
     expect(await resolveButtons()).toEqual(['해결', '다시 열기'])
   })
 

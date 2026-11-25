@@ -1,4 +1,4 @@
-import type { ItemDto } from '../api/types'
+import type { ItemDto, Role, SessionUser } from '../api/types'
 import type { Meta } from '../meta'
 import { fieldValue, withField, type LocalBatch } from '../sync/ListStore'
 import type { GridStore } from './actions'
@@ -123,6 +123,11 @@ export function gridItem(id: number, over: Partial<ItemDto> = {}): ItemDto {
     id, type: 'SCREEN', code: `C${id}`, name: null, bizId: null, systemId: null, origin: 'CURRENT', ownerId: null, status: null,
     parentId: null, sortKey: `a${id}`, fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '', ...over,
   }
+}
+
+/** A signed-in user, assigned to 업무 3 unless `bizIds` says otherwise. */
+export function testUser(id: number, role: Role, bizIds = [3]): SessionUser {
+  return { id, login: `u${id}`, displayName: `사용자 ${id}`, role, roleLabel: role, bizIds, mustChangePassword: false }
 }
 
 function col(key: string, over: Partial<ColumnDef> = {}): ColumnDef {

@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { ItemDto, Role, SessionUser } from '../api/types'
+import type { ItemDto, SessionUser } from '../api/types'
 import type { ColumnDef } from '../grid/columns'
-import { GRID_COLS, gridContext, gridItem } from '../grid/testing'
+import { GRID_COLS, gridContext, gridItem, testUser } from '../grid/testing'
 import type { CellEdit } from '../sync/ListStore'
 import { InfoTab } from './InfoTab'
 
@@ -10,9 +10,6 @@ const COLS: ColumnDef[] = [
   ...GRID_COLS,
   { key: 'fields.content', label: '요구사항 내용', kind: 'field', fieldType: 'LONG_TEXT', readOnly: false, required: false, width: 100 },
 ]
-
-const user = (id: number, role: Role): SessionUser =>
-  ({ id, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds: [3], mustChangePassword: false })
 
 /** A 현업 요구사항 in 업무 3 that user 8 wrote. */
 const REQ: ItemDto = gridItem(5, {
@@ -36,7 +33,7 @@ describe('InfoTab', () => {
   afterEach(cleanup)
 
   it('a VIEWER reads every value and can change none', () => {
-    const { form } = setup(user(20, 'VIEWER'))
+    const { form } = setup(testUser(20, 'VIEWER'))
     expect(changeable(form)).toEqual([])
     expect(screen.getByLabelText<HTMLInputElement>('화면명').value).toBe('증거금 요구')
     expect(screen.getByLabelText<HTMLInputElement>('상태').value).toBe('작성중')
@@ -45,13 +42,13 @@ describe('InfoTab', () => {
   })
 
   it('a BA changes only the triage cells of a 현업 요구사항 someone else wrote', () => {
-    const { form } = setup(user(3, 'BA'))
+    const { form } = setup(testUser(3, 'BA'))
     expect(changeable(form)).toEqual(['업무', '현행 시스템', '담당자', '상태'])
     expect(screen.getByLabelText<HTMLInputElement>('화면명').value).toBe('증거금 요구')
   })
 
   it('the 현업 who wrote it changes every cell but the computed ones, and a change is sent', () => {
-    const { form, edits } = setup(user(8, 'BUSINESS'))
+    const { form, edits } = setup(testUser(8, 'BUSINESS'))
     expect(changeable(form)).toEqual(['화면ID', '화면명', '업무', '현행 시스템', '담당자', '상태', '메뉴 경로', '기능 구분', '기능 구분', '요구사항 내용'])
     const name = screen.getByLabelText('화면명')
     fireEvent.change(name, { target: { value: '고친 요구' } })

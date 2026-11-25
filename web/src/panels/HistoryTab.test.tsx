@@ -1,8 +1,8 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
-import type { HistoryEntry, Role, SessionUser } from '../api/types'
-import { GRID_COLS, gridContext, gridItem } from '../grid/testing'
+import type { HistoryEntry } from '../api/types'
+import { GRID_COLS, gridContext, gridItem, testUser } from '../grid/testing'
 import { HistoryTab } from './HistoryTab'
 import { TEST_META } from './testing'
 
@@ -13,9 +13,7 @@ function entry(id: number, over: Partial<HistoryEntry>): HistoryEntry {
   } as HistoryEntry
 }
 
-const user = (id: number, role: Role): SessionUser =>
-  ({ id, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds: [3], mustChangePassword: false })
-const ADMIN = user(1, 'ADMIN')
+const ADMIN = testUser(1, 'ADMIN')
 
 describe('HistoryTab', () => {
   afterEach(() => {
@@ -75,13 +73,13 @@ describe('HistoryTab', () => {
         .filter((r) => within(r).queryByRole('button', { name: '되돌리기' }))
         .map((r) => within(r).getAllByRole('cell')[3].textContent)
     }
-    const { unmount } = render(<HistoryTab item={req} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={user(3, 'BA')} />)
+    const { unmount } = render(<HistoryTab item={req} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={testUser(3, 'BA')} />)
     expect(await fields()).toEqual(['상태'])
     unmount()
-    const author = render(<HistoryTab item={req} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={user(8, 'BUSINESS')} />)
+    const author = render(<HistoryTab item={req} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={testUser(8, 'BUSINESS')} />)
     expect(await fields()).toEqual(['메뉴 경로', '상태', '화면명'])
     author.unmount()
-    render(<HistoryTab item={req} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={user(20, 'VIEWER')} />)
+    render(<HistoryTab item={req} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={testUser(20, 'VIEWER')} />)
     expect(await fields()).toEqual([])
   })
 })

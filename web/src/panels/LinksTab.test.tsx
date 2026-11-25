@@ -2,17 +2,14 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
-import type { ItemDto, Role, SessionUser } from '../api/types'
-import { gridItem } from '../grid/testing'
+import type { ItemDto, SessionUser } from '../api/types'
+import { gridItem, testUser } from '../grid/testing'
 import { LinksTab } from './LinksTab'
 import { link, ref, TEST_META } from './testing'
 
 /** A 프로그램 in 업무 3 that uses a 테이블 (CRUD CR). */
 const PGM: ItemDto = gridItem(1, { type: 'PROGRAM', code: 'PGM-1', bizId: 3 })
 const LINKS = [link(10, 'USES', ref(1, 'PROGRAM', 'PGM-1', { bizId: 3 }), ref(2, 'TABLE', 'TBL-2', { bizId: 3 }), { crud: 'CR' })]
-
-const user = (role: Role, bizIds = [3]): SessionUser =>
-  ({ id: 7, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds, mustChangePassword: false })
 
 function setup(me: SessionUser | null) {
   render(
@@ -33,7 +30,7 @@ describe('LinksTab', () => {
   })
 
   it('who may edit the item adds and removes its links and sets their attributes', () => {
-    const edit = setup(user('DEV'))
+    const edit = setup(testUser(7, 'DEV'))
     expect(within(edit).getByRole('combobox', { name: '연결할 항목' })).toBeTruthy()
     expect(within(edit).getByRole('button', { name: '연결 추가' })).toBeTruthy()
     expect(within(edit).getByRole('button', { name: 'TBL-2 연결 삭제' })).toBeTruthy()
@@ -41,8 +38,8 @@ describe('LinksTab', () => {
   })
 
   it.each([
-    ['a VIEWER', user('VIEWER')],
-    ['a DEV outside the item\'s 업무', user('DEV', [9])],
+    ['a VIEWER', testUser(7, 'VIEWER')],
+    ['a DEV outside the item\'s 업무', testUser(7, 'DEV', [9])],
     ['no one signed in', null],
   ])('%s sees the links and their attributes, and no control to change them', (_who, me) => {
     const edit = setup(me)

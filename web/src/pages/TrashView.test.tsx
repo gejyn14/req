@@ -1,7 +1,8 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
-import type { ItemDto, Role, SessionUser } from '../api/types'
+import type { ItemDto } from '../api/types'
+import { testUser } from '../grid/testing'
 import { listRights } from '../permissions'
 import type { ListStore } from '../sync/ListStore'
 import { TrashView } from './TrashView'
@@ -13,9 +14,6 @@ function deleted(id: number, over: Partial<ItemDto> = {}): ItemDto {
     ...over,
   } as unknown as ItemDto
 }
-
-const user = (role: Role): SessionUser =>
-  ({ id: 7, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds: [3], mustChangePassword: false })
 
 describe('TrashView', () => {
   afterEach(() => {
@@ -31,7 +29,7 @@ describe('TrashView', () => {
     const items = Array.from({ length: 5000 }, (_, i) => deleted(i + 1))
     const get = vi.spyOn(api, 'get').mockResolvedValue({ items, links: [], templateVersion: 1 })
     const store = { project: 1, type: 'SCREEN', parent: null } as unknown as ListStore
-    render(<TrashView store={store} label="화면" rights={listRights(user('ADMIN'), 'SCREEN')} />)
+    render(<TrashView store={store} label="화면" rights={listRights(testUser(7, 'ADMIN'), 'SCREEN')} />)
     const table = await screen.findByRole('table', { name: '휴지통' })
     expect(get).toHaveBeenCalledWith('/api/projects/1/items?type=SCREEN&deleted=true')
     const rows = [...table.querySelectorAll('tbody tr')].filter((r) => r.textContent)
@@ -47,14 +45,14 @@ describe('TrashView', () => {
     })
     vi.spyOn(api, 'get').mockResolvedValue({ items: [deleted(1, { bizId: 3 }), deleted(2, { bizId: 9 })], links: [], templateVersion: 1 })
     const store = { project: 1, type: 'SCREEN', parent: null } as unknown as ListStore
-    const { unmount } = render(<TrashView store={store} label="화면" rights={listRights(user('DEV'), 'SCREEN')} />)
+    const { unmount } = render(<TrashView store={store} label="화면" rights={listRights(testUser(7, 'DEV'), 'SCREEN')} />)
     const table = await screen.findByRole('table', { name: '휴지통' })
     const row = (code: string) => within(table).getByRole('cell', { name: code }).closest('tr') as HTMLElement
     expect(within(row('SCR-1')).getByRole('button', { name: '복원' })).toBeTruthy()
     expect(within(row('SCR-2')).queryByRole('button', { name: '복원' })).toBeNull()
     unmount()
 
-    render(<TrashView store={store} label="화면" rights={listRights(user('VIEWER'), 'SCREEN')} />)
+    render(<TrashView store={store} label="화면" rights={listRights(testUser(7, 'VIEWER'), 'SCREEN')} />)
     expect(within(await screen.findByRole('table', { name: '휴지통' })).queryByRole('button', { name: '복원' })).toBeNull()
   })
 })
