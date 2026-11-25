@@ -9,11 +9,17 @@ export class ChunkLoadError extends Error {
   }
 }
 
-/** lazy() for every page loaded on demand: a failed import becomes a ChunkLoadError for StaleChunkBoundary. */
+/**
+ * What import() rejects with when the page's file could not be fetched: Chromium (Edge, Chrome), Firefox, Safari, and
+ * Vite's preload of the page's stylesheet. A page whose code was fetched but threw as it ran is a bug, not a new version.
+ */
+const FETCH_FAILED = /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS/
+
+/** lazy() for every page loaded on demand: an import whose file could not be fetched becomes a ChunkLoadError for StaleChunkBoundary. */
 export const lazyChunk: typeof lazy = (load) =>
   lazy(() =>
     load().catch((e: unknown) => {
-      throw new ChunkLoadError(e)
+      throw e instanceof Error && FETCH_FAILED.test(e.message) ? new ChunkLoadError(e) : e
     }),
   )
 

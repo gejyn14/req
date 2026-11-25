@@ -34,6 +34,27 @@ describe('StaleChunkBoundary', () => {
     expect(reload).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    ['Chrome and Edge', new TypeError('Failed to fetch dynamically imported module: http://req.example/assets/ImportPage-old.js')],
+    ['Firefox', new TypeError('error loading dynamically imported module: http://req.example/assets/ImportPage-old.js')],
+    ['Safari', new TypeError('Importing a module script failed.')],
+    ['Vite, for the page\'s stylesheet', new Error('Unable to preload CSS for http://req.example/assets/ImportPage-old.css')],
+  ])('%s: the page\'s file could not be fetched, so 새로고침 is offered', async (_, failure) => {
+    const Page = lazyChunk(() => Promise.reject(failure))
+    render(<StaleChunkBoundary><Suspense fallback={null}><Page /></Suspense></StaleChunkBoundary>)
+    expect((await screen.findByRole('status')).textContent).toBe('새 버전이 있습니다 · 새로고침')
+  })
+
+  it('a page whose code was fetched but failed while it ran is not taken for a new version: it goes on up', async () => {
+    const seen: unknown[] = []
+    const bug = new ReferenceError('settings is not defined')
+    const Page = lazyChunk(() => Promise.reject(bug)) // what import() rejects with when the module throws as it is evaluated
+    render(<Outer onError={(e) => seen.push(e)}><StaleChunkBoundary><Suspense fallback={null}><Page /></Suspense></StaleChunkBoundary></Outer>)
+    expect(await screen.findByText('outer')).toBeTruthy()
+    expect(seen).toEqual([bug])
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('a lazy page that loads shows as usual', async () => {
     const Page = lazyChunk(() => Promise.resolve({ default: () => <p>가져오기</p> }))
     render(<StaleChunkBoundary><Suspense fallback={null}><Page /></Suspense></StaleChunkBoundary>)
