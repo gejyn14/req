@@ -157,8 +157,9 @@ class LockWaitTest extends IntegrationTest {
         List<Sample> samples = new ArrayList<>();
         while (!batch.isDone()) {
             int active = pool.getActiveConnections();
+            // Client backends only: autovacuum workers also show a transaction, and a full suite's inserts start them.
             long inTx = jdbc.sql("select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() "
-                    + "and pid <> ? and xact_start is not null").param(holder.pid).query(Long.class).single();
+                    + "and pid <> ? and backend_type = 'client backend' and xact_start is not null").param(holder.pid).query(Long.class).single();
             samples.add(new Sample(System.nanoTime(), active, inTx));
             Thread.sleep(5);
         }
@@ -196,8 +197,9 @@ class LockWaitTest extends IntegrationTest {
         CompletableFuture<BatchResult> batch = CompletableFuture.supplyAsync(() -> items.apply(admin, p, oneScreen("기본값")), virtualThreads);
         List<Sample> samples = new ArrayList<>();
         while (!batch.isDone()) {
+            // Client backends only: autovacuum workers also show a transaction, and a full suite's inserts start them.
             long inTx = jdbc.sql("select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() "
-                    + "and pid <> ? and xact_start is not null").param(holder.pid).query(Long.class).single();
+                    + "and pid <> ? and backend_type = 'client backend' and xact_start is not null").param(holder.pid).query(Long.class).single();
             samples.add(new Sample(System.nanoTime(), 0, inTx));
             Thread.sleep(50);
         }
