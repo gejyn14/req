@@ -20,15 +20,17 @@ export interface RawCell {
 }
 
 /**
- * Columns whose stored value is not the text they show: ids (업무, 현행 시스템, users, item references) and choice
- * lists. A value copied from one of these goes into a column of the same domain as it is, so a copy and paste inside the
- * app never depends on a name being unique; elsewhere the shown text goes.
+ * Columns whose stored value is not the text they show: ids (업무, 현행 시스템, users, item references), choice lists
+ * and rich text bodies. A value copied from one of these goes into a column of the same domain as it is, so a copy and
+ * paste inside the app never depends on a name being unique and a body keeps its headings, tables and pictures;
+ * elsewhere the shown text goes.
  */
 export function domainOf(col: ColumnDef): string | null {
   if (col.key === 'biz' || col.key === 'system') return col.key
   if (col.key === 'owner' || col.fieldType === 'USER') return 'user'
   if (col.fieldType === 'ITEM_REF') return 'item'
   if (col.fieldType === 'MULTI_SELECT') return 'multi'
+  if (col.fieldType === 'RICH_TEXT') return 'rich'
   return null
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { ItemDto } from '../api/types'
+import { textOf } from '../richtext/value'
 import type { CellEdit } from '../sync/ListStore'
 import { cellText, rawValue, type CellContext } from './cells'
 import type { ColumnDef } from './columns'
@@ -13,6 +14,7 @@ export type EditorKind = 'text' | 'longtext' | 'choice' | 'multi'
 export function editorKind(col: ColumnDef): EditorKind {
   switch (col.fieldType) {
     case 'LONG_TEXT':
+    case 'RICH_TEXT':
       return 'longtext'
     case 'SELECT':
     case 'BOOLEAN':
@@ -42,6 +44,7 @@ export function filterChoices(choices: string[], text: string): string[] {
 /** The text a text editor starts from (F2, Enter, double-click); typing over a cell starts from the typed key instead. */
 export function editText(col: ColumnDef, item: ItemDto): string {
   const v = rawValue(col, item)
+  if (col.fieldType === 'RICH_TEXT') return textOf(v)
   return v === null || v === undefined ? '' : String(v)
 }
 

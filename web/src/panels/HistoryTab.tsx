@@ -4,6 +4,7 @@ import type { BatchResult, HistoryEntry, ItemDto, SessionUser } from '../api/typ
 import { cellText, type CellContext } from '../grid/cells'
 import { ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { Meta } from '../meta'
+import { isRichValue } from '../richtext/value'
 import { canEditCell } from '../permissions'
 import { withField } from '../sync/ListStore'
 import { fromSeoulLocal, seoulText, toSeoulLocal } from '../time'
@@ -128,7 +129,7 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
     if (h.field === 'attachments') return fileOf(v)?.fileName ?? ''
     if (h.field === 'origin') return v === 'NEW' ? '신규' : '현행'
     const col = colOf(h.field)
-    if (!col) return typeof v === 'object' ? JSON.stringify(v) : String(v)
+    if (!col) return isRichValue(v) ? v.text : typeof v === 'object' ? JSON.stringify(v) : String(v)
     return cellText(col, withField(item, h.field, v), ctx)
   }
 

@@ -114,4 +114,16 @@ describe('planPaste', () => {
     expect(domainOf(col('fields.ref', { fieldType: 'ITEM_REF' }))).toBe('item')
     expect(domainOf(col('fields.fn', { fieldType: 'MULTI_SELECT' }))).toBe('multi')
   })
+
+  it('a body copied in this app pastes as it is into a rich text column and as its text elsewhere', () => {
+    const body = { doc: { type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: '제목' }] }] }, text: '제목' }
+    const cols = [col('fields.content', { fieldType: 'RICH_TEXT' }), col('fields.note', { fieldType: 'RICH_TEXT' }), col('fields.memo')]
+    const raw = [[{ domain: 'rich', value: body }]]
+    const intoBody = planPaste({ r1: 0, r2: 0, c1: 1, c2: 1 }, [['제목']], cols, ROWS, { ...CTX, raw })
+    expect(intoBody.edits).toEqual([{ itemId: 10, field: 'fields.note', value: body }])
+    const intoText = planPaste({ r1: 0, r2: 0, c1: 2, c2: 2 }, [['제목']], cols, ROWS, { ...CTX, raw })
+    expect(intoText.edits).toEqual([{ itemId: 10, field: 'fields.memo', value: '제목' }])
+    const fromOutside = planPaste({ r1: 0, r2: 0, c1: 0, c2: 0 }, [['붙여넣은\n두 줄']], cols, ROWS, CTX)
+    expect(fromOutside.edits).toEqual([{ itemId: 10, field: 'fields.content', value: '붙여넣은\n두 줄' }])
+  })
 })

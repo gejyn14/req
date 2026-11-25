@@ -14,7 +14,8 @@ const REPEATING_CORE = new Set(['biz', 'system', 'owner', 'status', 'origin'])
  * The next `n` values after a run, as Excel's fill handle continues it. Two or more numbers in arithmetic progression
  * continue their step; so do two or more dates (by days), and a single date steps a day. A single text ending in digits
  * steps that number keeping its zero padding (AC0110 → AC0111, 화면9 → 화면10); several with one prefix and a steady
- * step continue it. Everything else, a single number and choice, flag or user columns included, repeats in order.
+ * step continue it. Everything else, a single number, a rich text body and choice, flag or user columns included,
+ * repeats in order.
  */
 export function nextInSeries(values: unknown[], fieldType: FieldType | undefined, n: number): unknown[] {
   if (n <= 0 || values.length === 0) return []
@@ -25,6 +26,7 @@ export function nextInSeries(values: unknown[], fieldType: FieldType | undefined
     case 'BOOLEAN':
     case 'USER':
     case 'ITEM_REF':
+    case 'RICH_TEXT':
       return repeat()
     case 'DATE':
       return dateSeries(values, n) ?? repeat()

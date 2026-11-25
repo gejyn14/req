@@ -143,6 +143,30 @@ describe('planFill', () => {
     const edits = planFill({ r1: 0, r2: 0, c1: 1, c2: 1 }, { r1: 1, r2: 2, c1: 1, c2: 1 }, COLS, same, { copyOnly: true })
     expect(edits).toEqual([{ itemId: 3, field: 'name', value: 'a' }])
   })
+
+  describe('a rich text body', () => {
+    // 0 name, 1 body (RICH_TEXT), 2 note (RICH_TEXT)
+    const RICH = [col('name'), col('fields.body', { fieldType: 'RICH_TEXT' }), col('fields.note', { fieldType: 'RICH_TEXT' })]
+    const body = { doc: { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '증거금 9' }] }] }, text: '증거금 9' }
+    const shown = (it: ItemDto, c: ColumnDef) => {
+      const v = fieldValue(it, c.key)
+      return v == null ? '' : typeof v === 'object' ? (v as { text: string }).text : String(v)
+    }
+
+    it('fills down as it is, headings and all, and leaves a cell holding the same body out', () => {
+      const rows = [item(1, { fields: { body } }), item(2, { fields: { body: structuredClone(body) } }), item(3)]
+      expect(planFill({ r1: 0, r2: 0, c1: 1, c2: 1 }, { r1: 1, r2: 2, c1: 1, c2: 1 }, RICH, rows, { copyOnly: false, text: shown }))
+        .toEqual([{ itemId: 3, field: 'fields.body', value: body }])
+    })
+
+    it('goes sideways into a text column as its text, never counting up, and into another body as it is', () => {
+      const row = item(1, { fields: { body } })
+      expect(planFill({ r1: 0, r2: 0, c1: 1, c2: 1 }, { r1: 0, r2: 0, c1: 0, c2: 0 }, RICH, [row], { copyOnly: false, text: shown }))
+        .toEqual([{ itemId: 1, field: 'name', value: '증거금 9' }])
+      expect(planFill({ r1: 0, r2: 0, c1: 1, c2: 1 }, { r1: 0, r2: 0, c1: 2, c2: 2 }, RICH, [row], { copyOnly: false, text: shown }))
+        .toEqual([{ itemId: 1, field: 'fields.note', value: body }])
+    })
+  })
 })
 
 describe('fill handle geometry', () => {

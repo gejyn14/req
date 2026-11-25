@@ -23,7 +23,7 @@ export interface ColumnDef {
 export const ROW_NUM = 'rowNum'
 
 const FIELD_WIDTH: Record<FieldType, number> = {
-  TEXT: 160, LONG_TEXT: 260, NUMBER: 90, DATE: 110, SELECT: 110, MULTI_SELECT: 160, USER: 100, BOOLEAN: 64, ITEM_REF: 120,
+  TEXT: 160, LONG_TEXT: 260, RICH_TEXT: 260, NUMBER: 90, DATE: 110, SELECT: 110, MULTI_SELECT: 160, USER: 100, BOOLEAN: 64, ITEM_REF: 120,
 }
 
 /** Code and name headers where "<type label>ID / <type label>명" would read badly. */

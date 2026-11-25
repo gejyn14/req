@@ -1,6 +1,7 @@
 import type { ItemDto, ItemLabel, ItemRef, LinkView } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import type { ItemKind, Meta } from '../meta'
+import { textOf } from '../richtext/value'
 import { fieldValue } from '../sync/ListStore'
 import { openOnRow, type CommentCounts } from './commentMarks'
 import { originLabel, ROW_NUM, type ColumnDef } from './columns'
@@ -170,6 +171,8 @@ export function cellText(col: ColumnDef, item: ItemDto, ctx: CellContext): strin
       return lookup(v, ctx.users)
     case 'ITEM_REF':
       return typeof v === 'number' ? ctx.refs.get(v)?.code ?? `#${v}` : String(v)
+    case 'RICH_TEXT':
+      return textOf(v)
     default:
       return String(v)
   }

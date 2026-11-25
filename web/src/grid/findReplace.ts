@@ -1,4 +1,5 @@
 import type { FieldEdit, ItemDto } from '../api/types'
+import { isRichValue, replaceInDoc, richValue } from '../richtext/value'
 import { fieldValue } from '../sync/fields'
 import { cellText, type CellContext } from './cells'
 import type { ColumnDef } from './columns'
@@ -57,16 +58,17 @@ export function findMatches(rows: ItemDto[], cols: ColumnDef[], query: string, o
   return out
 }
 
-/** The columns 모두 바꾸기 writes: code, name and the TEXT and LONG_TEXT fields, unless read-only. */
+/** The columns 모두 바꾸기 writes: code, name and the TEXT, LONG_TEXT and RICH_TEXT fields, unless read-only. */
 export function replaceable(col: ColumnDef): boolean {
   if (col.readOnly) return false
   if (col.key === 'code' || col.key === 'name') return true
-  return col.kind === 'field' && (col.fieldType === 'TEXT' || col.fieldType === 'LONG_TEXT')
+  return col.kind === 'field' && (col.fieldType === 'TEXT' || col.fieldType === 'LONG_TEXT' || col.fieldType === 'RICH_TEXT')
 }
 
 /**
  * The edits of 모두 바꾸기 over `matches`: every occurrence of the query in a replaceable cell (or the whole cell with
  * 칸 전체 일치) becomes `replacement`, taken literally. Other cells, and cells it would leave as they are, are left out.
+ * A body is replaced inside its text so its headings, tables and pictures stay; 칸 전체 일치 makes it plain text.
  */
 export function planReplace(matches: Cell[], rows: ItemDto[], cols: ColumnDef[], query: string, replacement: string,
   opts: FindOptions): FieldEdit[] {
@@ -78,6 +80,12 @@ export function planReplace(matches: Cell[], rows: ItemDto[], cols: ColumnDef[],
     const item = rows[r]
     if (!col || !item || !replaceable(col)) continue
     const v = fieldValue(item, col.key)
+    if (isRichValue(v)) {
+      const doc = opts.wholeCell ? null : replaceInDoc(v.doc, re, replacement)
+      if (doc === null && pattern(query, opts, false).test(v.text)) edits.push({ itemId: item.id, field: col.key, value: replacement })
+      else if (doc !== null && doc !== v.doc) edits.push({ itemId: item.id, field: col.key, value: richValue(doc) })
+      continue
+    }
     if (typeof v !== 'string' || v === '') continue
     const next = v.replace(re, () => replacement)
     if (next !== v) edits.push({ itemId: item.id, field: col.key, value: next })

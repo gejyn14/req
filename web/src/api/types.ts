@@ -34,7 +34,7 @@ export interface AdminUser {
 
 export type CreatedUser = AdminUser & { tempPassword: string }
 
-export type FieldType = 'TEXT' | 'LONG_TEXT' | 'NUMBER' | 'DATE' | 'SELECT' | 'MULTI_SELECT' | 'USER' | 'BOOLEAN' | 'ITEM_REF'
+export type FieldType = 'TEXT' | 'LONG_TEXT' | 'RICH_TEXT' | 'NUMBER' | 'DATE' | 'SELECT' | 'MULTI_SELECT' | 'USER' | 'BOOLEAN' | 'ITEM_REF'
 
 /** One item as the server sends it (req.item.ItemDto). Template values sit in `fields` by key; empty ones are absent. */
 export interface ItemDto {

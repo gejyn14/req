@@ -93,9 +93,10 @@ test('paste three rows from Excel including a Korean date', async ({ page }) => 
   await expect(await cell(page, first + 2, '희망 일자')).toHaveText('2026-11-26')
   await expect.poll(async () => (await item(a)).fields.desired_date).toBe('2026-11-24')
   expect((await item(a)).name).toBe(`${tag}A`)
-  expect((await item(b)).fields).toMatchObject({ desired_date: '2026-11-25', content: '내용 B', requester_dept: '재무팀' })
+  // a requirement body is rich text: pasted text becomes a paragraph, its text what was pasted
+  expect((await item(b)).fields).toMatchObject({ desired_date: '2026-11-25', content: { text: '내용 B' }, requester_dept: '재무팀' })
   const created = (await live('BIZ_REQ')).find((i) => i.name === `${tag}C`)
-  expect(created?.fields).toMatchObject({ desired_date: '2026-11-26', content: '내용 C' })
+  expect(created?.fields).toMatchObject({ desired_date: '2026-11-26', content: { text: '내용 C' } })
 })
 
 test('Ctrl+D fills down and Ctrl+Z undoes it in one step', async ({ page }) => {

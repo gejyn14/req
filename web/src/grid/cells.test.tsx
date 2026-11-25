@@ -42,6 +42,23 @@ describe('cells', () => {
     expect(onChip).toHaveBeenCalledWith(1, P1)
   })
 
+  it('a rich text cell shows the body\'s text, and pasted text until the echo', () => {
+    const ctx = makeCellContext({ kind: 'REQUIREMENT', meta: META, links: [], bizList: [] })
+    const rt = col('fields.content', { kind: 'field', fieldType: 'RICH_TEXT' })
+    const doc = {
+      type: 'doc', content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '증거금 한도' }] },
+        { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: '1회 1억' }] }] }] },
+        { type: 'image', attrs: { src: 'attachment:9' } },
+      ],
+    }
+    const item = gridItem(1, { fields: { content: { doc, text: '증거금 한도\n1회 1억' } } })
+    expect(cellText(rt, item, ctx)).toBe('증거금 한도\n1회 1억')
+    expect(cellText(rt, gridItem(2, { fields: { content: '붙여넣은 글' } }), ctx)).toBe('붙여넣은 글')
+    render(<div data-testid="cell"><CellContent col={rt} item={item} ctx={ctx} /></div>)
+    expect(screen.getByTestId('cell').textContent).toBe('증거금 한도\n1회 1억')
+  })
+
   it('without onChip, chips are plain text', () => {
     const ctx = makeCellContext({ kind: 'DELIVERABLE', meta: META, links: LINKS, bizList: [] })
     render(<div><CellContent col={col('link:USES:out', { kind: 'link' })} item={gridItem(1)} ctx={ctx} /></div>)

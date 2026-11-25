@@ -18,8 +18,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A RICH_TEXT value through the coercer, the boundary every write crosses. The projection cases and the link rules come
- * from {@code src/test/resources/richtext/projection.json}, which web/src/richtext/value.test.ts checks the client's
- * copy of the projection and of the link rule against.
+ * from {@code src/test/resources/richtext/projection.json}, which web/src/richtext/value.fixture.test.ts checks the
+ * client's copy of the projection and of the link rule against.
  */
 class RichTextTest {
 

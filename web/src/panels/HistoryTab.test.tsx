@@ -40,6 +40,22 @@ describe('HistoryTab', () => {
     expect(within(rows[0]).getByRole('button', { name: '되돌리기' })).toBeTruthy()
   })
 
+  it('a body change reads as text, from an old plain value and from a field no longer shown', async () => {
+    const body = (text: string) => ({ doc: { type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text }] }] }, text })
+    vi.spyOn(api, 'get').mockResolvedValue([
+      entry(1, { field: 'fields.content', oldValue: '옮기기 전 본문', newValue: body('새 본문') }),
+      entry(2, { field: 'fields.gone', oldValue: body('지운 칸'), newValue: null }),
+    ])
+    const columns = [...GRID_COLS, { key: 'fields.content', label: '요구사항 내용', kind: 'field' as const, fieldType: 'RICH_TEXT' as const,
+      readOnly: false, required: false, width: 100 }]
+    render(<HistoryTab item={gridItem(1)} columns={columns} ctx={gridContext()} meta={TEST_META} me={ADMIN} />)
+    const table = await screen.findByRole('table', { name: '변경 이력' })
+    const rows = within(table).getAllByRole('row').slice(1)
+    const text = (r: HTMLElement) => within(r).getAllByRole('cell').slice(3, 6).map((c) => c.textContent)
+    expect(text(rows[1])).toEqual(['요구사항 내용', '옮기기 전 본문', '새 본문'])
+    expect(text(rows[0])).toEqual(['fields.gone', '지운 칸', ''])
+  })
+
   it('a comment\'s file reads as 댓글 첨부 추가 / 삭제 / 복원 with its name, and has no 되돌리기', async () => {
     const file = { id: 9, fileName: '캡처.png', commentId: 40 }
     vi.spyOn(api, 'get').mockResolvedValue([

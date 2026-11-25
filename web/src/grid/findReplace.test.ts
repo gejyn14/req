@@ -90,4 +90,36 @@ describe('planReplace', () => {
     const whole = findMatches(rows, GRID_COLS, 'AB', opts({ wholeCell: true }))
     expect(planReplace(whole, rows, GRID_COLS, 'AB', '전표', opts({ wholeCell: true }))).toEqual([{ itemId: 2, field: 'name', value: '전표' }])
   })
+
+  describe('a rich text body', () => {
+    const cols: ColumnDef[] = [...GRID_COLS, field('fields.content', { fieldType: 'RICH_TEXT' })]
+    const c = cols.length - 1
+    const text = (t: string, marks?: { type: string }[]) => (marks ? { type: 'text', text: t, marks } : { type: 'text', text: t })
+    const doc = (...content: unknown[]) => ({ type: 'doc', content })
+    const image = { type: 'image', attrs: { src: 'attachment:7' } }
+
+    it('is found by its text and replaced inside it, keeping marks, headings and images', () => {
+      const body = doc({ type: 'heading', attrs: { level: 2 }, content: [text('전표 '), text('전표', [{ type: 'bold' }])] }, image)
+      const rows = [gridItem(1, { fields: { content: { doc: body, text: '전표 전표' } } })]
+      const m = findMatches(rows, cols, '전표', opts())
+      expect(m).toContainEqual({ r: 0, c })
+      const after = doc({ type: 'heading', attrs: { level: 2 }, content: [text('회계전표 '), text('회계전표', [{ type: 'bold' }])] }, image)
+      expect(planReplace(m, rows, cols, '전표', '회계전표', opts())).toEqual([
+        { itemId: 1, field: 'fields.content', value: { doc: after, text: '회계전표 회계전표' } },
+      ])
+    })
+
+    it('with 칸 전체 일치 the whole body becomes the replacement', () => {
+      const rows = [gridItem(1, { fields: { content: { doc: doc({ type: 'paragraph', content: [text('전'), text('표', [{ type: 'italic' }])] }), text: '전표' } } })]
+      const m = findMatches(rows, cols, '전표', opts({ wholeCell: true }))
+      expect(planReplace(m, rows, cols, '전표', '원장', opts({ wholeCell: true }))).toEqual([{ itemId: 1, field: 'fields.content', value: '원장' }])
+    })
+
+    it('a match split across two differently marked pieces is left as it is', () => {
+      const rows = [gridItem(1, { fields: { content: { doc: doc({ type: 'paragraph', content: [text('전'), text('표', [{ type: 'bold' }])] }), text: '전표' } } })]
+      const m = findMatches(rows, cols, '전표', opts())
+      expect(m).toEqual([{ r: 0, c }])
+      expect(planReplace(m, rows, cols, '전표', '원장', opts())).toEqual([])
+    })
+  })
 })
