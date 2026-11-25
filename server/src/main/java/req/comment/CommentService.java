@@ -190,9 +190,12 @@ public class CommentService {
         return repo.forList(new ListQuery(projectId, type, parentId, resolved, mentionedUserId, PANEL_LIMIT));
     }
 
-    /** The open threads of a list's live items, by item id, then field ({@value #ROW} for row threads). One query. */
-    public Map<Long, Map<String, Integer>> openCounts(long projectId, ItemType type) {
-        return repo.openCounts(projectId, type);
+    /**
+     * The open threads of a list's live items, by item id, then field ({@value #ROW} for row threads). One query. A
+     * {@code parentId} narrows it to that parent's children (a child list under one parent); null counts the whole type.
+     */
+    public Map<Long, Map<String, Integer>> openCounts(long projectId, ItemType type, Long parentId) {
+        return repo.openCounts(projectId, type, parentId);
     }
 
     /** One item's open threads by field; 404 for no such item. */

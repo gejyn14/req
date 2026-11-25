@@ -51,7 +51,8 @@ class CommentRepository {
      * The open threads of one list (project, type) by item and field, in one grouped query: the open threads come from the
      * partial index comment_thread_open, each item by its key, and each thread's live comment by one probe of
      * comment_by_thread; neither comment table is scanned (CommentServiceTest.openCountsUsesThePartialIndex). Parameters:
-     * project, type. {@code addr} is the field, or {@code _row} for a row thread.
+     * project, type. {@code addr} is the field, or {@code _row} for a row thread. {@link #OPEN_COUNTS_IN_PARENT_SQL} narrows it to the
+     * children of one parent.
      */
     static final String OPEN_COUNTS_SQL = """
             select t.item_id, coalesce(t.field, '_row') as addr, count(*) as n
@@ -62,6 +63,10 @@ class CommentRepository {
               and t.project_id = i.project_id and\s""" + HAS_LIVE + """
 
             group by t.item_id, addr""";
+
+    /** The children of one parent only: one more parameter, the parent. */
+    private static final String OPEN_COUNTS_IN_PARENT_SQL = OPEN_COUNTS_SQL.substring(0, OPEN_COUNTS_SQL.lastIndexOf("group by"))
+            + "and i.parent_id = ?\n" + OPEN_COUNTS_SQL.substring(OPEN_COUNTS_SQL.lastIndexOf("group by"));
 
     private static final String THREAD_COLS = "t.id, t.project_id, t.item_id, t.field, t.resolved_at, t.resolved_by, t.created_by, t.created_at";
     private static final String COMMENT_COLS = "c.id, c.thread_id, c.author_id, c.body, c.mentions, c.created_at, c.edited_at, c.deleted_at";
@@ -249,9 +254,11 @@ class CommentRepository {
         m.put(rs.getString("addr"), rs.getInt("n"));
     }
 
-    Map<Long, Map<String, Integer>> openCounts(long projectId, ItemType type) {
+    Map<Long, Map<String, Integer>> openCounts(long projectId, ItemType type, Long parentId) {
         Map<Long, Map<String, Integer>> out = new HashMap<>();
-        jdbc.sql(OPEN_COUNTS_SQL).param(projectId).param(type.name()).query(rs -> {
+        var q = parentId == null ? jdbc.sql(OPEN_COUNTS_SQL).param(projectId).param(type.name())
+                : jdbc.sql(OPEN_COUNTS_IN_PARENT_SQL).param(projectId).param(type.name()).param(parentId);
+        q.query(rs -> {
             addCount(out.computeIfAbsent(rs.getLong("item_id"), k -> new LinkedHashMap<>()), rs);
         });
         return out;

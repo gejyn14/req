@@ -181,9 +181,12 @@ public class AttachmentService {
         return repo.forItem(itemId, removed);
     }
 
-    /** The attachments of a list's live items, by item id; items without any are left out. One query. */
-    public Map<Long, Integer> counts(long projectId, ItemType type) {
-        return repo.counts(projectId, type);
+    /**
+     * The attachments of a list's live items, by item id; items without any are left out. One query. A {@code parentId}
+     * narrows it to that parent's children; null counts the whole type.
+     */
+    public Map<Long, Integer> counts(long projectId, ItemType type, Long parentId) {
+        return repo.counts(projectId, type, parentId);
     }
 
     /** One item's count, for a store of that item alone; 0 when it is deleted. 404 for no such item. */

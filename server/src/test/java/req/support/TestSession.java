@@ -35,6 +35,38 @@ public class TestSession {
         return send("GET", path, null, "application/json", true);
     }
 
+    /** A GET with extra request headers; the body is left as the server sent it (a gzip body is not parsed). */
+    public TestResponse get(String path, Map<String, String> headers) {
+        var req = HttpRequest.newBuilder(URI.create(base + path)).GET().header("Accept", "application/json, */*");
+        headers.forEach(req::header);
+        try {
+            HttpResponse<byte[]> res = client.send(req.build(), HttpResponse.BodyHandlers.ofByteArray());
+            return new TestResponse(res.statusCode(), parse(res.body()), res.body(), res.headers());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** A JSON POST whose response body is read as it comes (close the stream to walk away from a download). */
+    public HttpResponse<java.io.InputStream> postForStream(String path, Object body) {
+        try {
+            if (xsrfToken() == null) {
+                client.send(HttpRequest.newBuilder(URI.create(base + "/actuator/health")).GET().build(), HttpResponse.BodyHandlers.discarding());
+            }
+            var req = HttpRequest.newBuilder(URI.create(base + path)).POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
+                    .header("Content-Type", "application/json").header("X-XSRF-TOKEN", xsrfToken());
+            return client.send(req.build(), HttpResponse.BodyHandlers.ofInputStream());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     public TestResponse post(String path, Object body) {
         return send("POST", path, body, "application/json", true);
     }

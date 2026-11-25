@@ -167,19 +167,21 @@ public class AttachmentRepository {
     // ---- counts
 
     /** The live items of one list (project, type) with attachments, and how many each has. One grouped query. */
-    Map<Long, Integer> counts(long projectId, ItemType type) {
+    Map<Long, Integer> counts(long projectId, ItemType type, Long parentId) {
         Map<Long, Integer> out = new HashMap<>();
-        jdbc.sql("""
+        var q = jdbc.sql("""
                 select a.item_id, count(*) as n
                 from attachment a
                 join item i on i.id = a.item_id
                 left join item p on p.id = i.parent_id
-                where a.removed_at is null and a.project_id = ? and i.project_id = ? and i.item_type = ? and\s""" + LIVE + """
+                where a.removed_at is null and a.project_id = ? and i.project_id = ? and i.item_type = ? and\s""" + LIVE
+                + (parentId == null ? "" : " and i.parent_id = ?") + """
 
-                group by a.item_id""").param(projectId).param(projectId).param(type.name())
-                .query(rs -> {
-                    out.put(rs.getLong("item_id"), rs.getInt("n"));
-                });
+                group by a.item_id""").param(projectId).param(projectId).param(type.name());
+        if (parentId != null) q = q.param(parentId);
+        q.query(rs -> {
+            out.put(rs.getLong("item_id"), rs.getInt("n"));
+        });
         return out;
     }
 
