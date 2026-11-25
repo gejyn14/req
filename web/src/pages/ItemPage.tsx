@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { ItemDto } from '../api/types'
 import { useBiz } from '../biz/BizContext'
@@ -25,8 +25,12 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   // Opened by keymap.comment in another item's 하위 항목: 댓글, with a composer for that cell.
   const state = useLocation().state as { comment?: CommentCompose; tab?: DetailTab } | null
   const opened = state?.comment
-  // Or by a comment hit of the search: its 댓글 tab.
-  const [tab, setTab] = useState<DetailTab>(opened || state?.tab === 'comments' ? 'comments' : 'info')
+  // Or by a comment hit of the search, or a notification of the bell (?tab=comments): its 댓글 tab.
+  const asked = useSearchParams()[0].get('tab')
+  const [tab, setTab] = useState<DetailTab>(opened || state?.tab === 'comments' || asked === 'comments' ? 'comments' : 'info')
+  useEffect(() => {
+    if (asked === 'comments') setTab('comments')
+  }, [asked])
   const [comment, setComment] = useState(opened)
   useEffect(() => {
     loadMeta().then(setMeta, () => setError('메타 정보를 불러오지 못했습니다.'))

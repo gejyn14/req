@@ -289,3 +289,41 @@ export interface GapList {
   label: string
   ids: number[]
 }
+
+/** What a notification is about, in the order one outranks the next for a (user, item) (req.inbox.NoteKind). */
+export type NoteKind = 'MENTION' | 'REPLY' | 'CONFIRM_REQUEST' | 'CONFIRM_RESULT' | 'IMPACT' | 'STATUS' | 'CHANGE'
+
+/**
+ * One notification of the bell (req.inbox.NotificationView). `opens`: the item, its 댓글 tab, or the bell's 영향확인
+ * 대기 (an IMPACT note's item is the changed source, not the user's item). `at`: the newest event it counts.
+ */
+export interface NotificationView {
+  id: number
+  kind: NoteKind
+  item: ItemLabel
+  summary: string
+  count: number
+  at: string
+  read: boolean
+  opens: 'item' | 'comments' | 'recheck'
+}
+
+/** GET /api/projects/{p}/notifications: newest first, 50 a page; `next` is the next page's `before`, null on the last. */
+export interface InboxPage {
+  items: NotificationView[]
+  next: string | null
+  unread: number
+}
+
+export interface TodoPerson {
+  id: number
+  name: string
+}
+
+/** GET /api/projects/{p}/todo (req.inbox.Todo): computed from the rounds and flags as they are now. */
+export interface Todo {
+  /** 확인 대기: open rounds waiting for the user's answer, newest request first. */
+  confirm: { item: ItemLabel; requestedBy: TodoPerson; requestedAt: string }[]
+  /** 영향확인 대기: the user's flagged items by source, the newest flag first; `items` at most 50 of `count`. */
+  recheck: { source: ItemLabel; by: TodoPerson; at: string; count: number; items: ItemLabel[] }[]
+}

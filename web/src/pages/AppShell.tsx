@@ -3,6 +3,7 @@ import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../auth/AuthContext'
 import { BizProvider, useBiz } from '../biz/BizContext'
 import { FeedbackButton } from '../feedback/FeedbackButton'
+import { Bell } from '../inbox/Bell'
 import { loadMeta, type ItemKind, type Meta } from '../meta'
 import { SearchBox } from '../search/SearchBox'
 import { SyncProvider } from '../sync/SyncContext'
@@ -96,6 +97,7 @@ function Shell() {
         <div className="usermenu">
           <span className="who">{user.displayName}</span>
           <span className="rolechip">{user.roleLabel}</span>
+          <Bell projectId={project?.id} />
           <FeedbackButton projectId={project?.id} />
           <Link className="btn ghost sm" to="/password">비밀번호 변경</Link>
           <button className="btn sm" type="button" onClick={() => void logout()}>로그아웃</button>

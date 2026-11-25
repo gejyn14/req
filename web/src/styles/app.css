@@ -1710,3 +1710,135 @@ dialog.feedbackdialog .count {
 .ustack .imported {
   background: var(--line-strong);
 }
+
+/* The top bar's bell and its panel */
+.bell {
+  position: relative;
+}
+.bellbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.bellcount {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--bad);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}
+.inboxpanel {
+  position: absolute;
+  z-index: 30;
+  right: 0;
+  top: 100%;
+  margin-top: 4px;
+  width: min(440px, 92vw);
+  max-height: 72vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+}
+.inboxhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.inboxtabs {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+}
+.inboxtabs [role='tab'] {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font: inherit;
+  padding: 4px 8px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.inboxtabs [role='tab'][aria-selected='true'] {
+  color: var(--fg);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+.inboxtabs .tabcount {
+  font-size: 11px;
+  color: var(--accent);
+}
+.inboxbody {
+  overflow: auto;
+  padding: 4px 0;
+}
+.inboxbody .empty,
+.inboxpanel .error {
+  margin: 0;
+  padding: 12px;
+  color: var(--muted);
+}
+.inboxpanel .notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.inboxpanel .note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: none;
+  font: inherit;
+  text-align: left;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.inboxpanel .note:hover {
+  background: var(--surface-2);
+}
+.inboxpanel .unread .note {
+  border-left-color: var(--accent);
+  background: var(--accent-weak);
+}
+.inboxpanel .unread .nsum {
+  font-weight: 600;
+}
+.inboxpanel .nmeta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.inboxpanel .more {
+  margin: 4px 10px;
+}
+.inboxpanel .recheck {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.inboxpanel .rhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.inboxpanel .rcount {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn);
+}
+.inboxpanel .ritems {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0 0 0 10px;
+  font-size: 12.5px;
+}
