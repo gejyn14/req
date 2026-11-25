@@ -25,6 +25,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
@@ -145,6 +147,35 @@ class ChangeReactorTest extends IntegrationTest {
         Map<Lane, Integer> counted = new EnumMap<>(Lane.class);
         takes.forEach((l, n) -> counted.put(l, n.get()));
         assertThat(counted).as("queries of the queue per lane after one commit").isEqualTo(Map.of(Lane.FLOW, 0, Lane.IMPACT, 1, Lane.NOTIFY, 1));
+    }
+
+    /**
+     * FLOW's reactions queue FLOW rows (a reopened BA 요구사항's Status settles its 현업 요구사항). The lane's own commit wakes
+     * it, and after-commit work that blocks on the same thread (ListHub's broadcast) must not lose that wake to the poll.
+     */
+    @Test
+    void aRowAPassQueuesForItsOwnLaneIsTakenAtOnce() throws Exception {
+        Change first = new Change.Content(4, ItemType.BA_REQ, null);
+        Change next = new Change.Status(4, ItemType.BA_REQ, "확인완료", "확인요청");
+        RecordingLanes lanes = reactor(true);
+        lanes.flow.inside = rows -> {
+            if (rows.stream().noneMatch(q -> q.changes().contains(first))) return;
+            changeLog.append(p, Cause.user(admin, clock.instant()), List.of(next));
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    try {
+                        Thread.sleep(1);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            });
+        };
+        append(first);
+        long committed = System.nanoTime();
+        await("FLOW took the row its own pass queued, well before its poll", Duration.ofSeconds(1), () -> lanes.flow.changesOf(p).contains(next));
+        assertThat((System.nanoTime() - committed) / 1_000_000).isLessThan(ChangeReactor.POLL.toMillis());
     }
 
     @Test

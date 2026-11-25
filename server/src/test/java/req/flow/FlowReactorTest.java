@@ -231,7 +231,7 @@ class FlowReactorTest extends IntegrationTest {
         rename(ba, req, "BA 요구사항 고침");
         List<Change> notified = drain();
         assertThat(status(req)).isEqualTo("확인요청");
-        assertThat(status(h1)).as("settled in the same pass").isEqualTo("분석중");
+        assertThat(status(h1)).as("settled by the next pass, from the Status change the reopen queued").isEqualTo("분석중");
         FlowView.RoundView round = workflow.view(ba, req).round();
         assertThat(round.seq()).isEqualTo(2);
         assertThat(round.reasonLabel()).isEqualTo("내용 변경");

@@ -8,6 +8,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,6 +48,12 @@ public class ChangeReactor implements SmartLifecycle {
     private final Clock clock;
     private final boolean background;
     private final Map<Lane, Thread> threads = new EnumMap<>(Lane.class);
+    /**
+     * A commit queued rows for the lane since its pass began. The park permit alone is not enough: a lane's own pass
+     * wakes it from its after-commit hook, and later after-commit work that blocks on that thread (a broadcast) can
+     * consume the permit before the lane parks.
+     */
+    private final Map<Lane, AtomicBoolean> due = new EnumMap<>(Lane.class);
     private volatile boolean running;
 
     ChangeReactor(List<LaneHandler> handlers, ChangeQueueRepository repo, ChangeLog changes, PlatformTransactionManager txManager,
@@ -55,6 +62,7 @@ public class ChangeReactor implements SmartLifecycle {
             if (this.handlers.put(h.lane(), h) != null) throw new IllegalStateException("two handlers for lane " + h.lane());
         }
         for (Lane l : Lane.values()) if (!this.handlers.containsKey(l)) throw new IllegalStateException("no handler for lane " + l);
+        for (Lane l : Lane.values()) due.put(l, new AtomicBoolean());
         this.repo = repo;
         this.changes = changes;
         this.tx = new TransactionTemplate(txManager);
@@ -98,7 +106,9 @@ public class ChangeReactor implements SmartLifecycle {
     void wake(Set<Lane> lanes) {
         for (Lane l : lanes) {
             Thread t = threads.get(l);
-            if (t != null) LockSupport.unpark(t);
+            if (t == null) continue;
+            due.get(l).set(true);
+            LockSupport.unpark(t);
         }
     }
 
@@ -114,15 +124,18 @@ public class ChangeReactor implements SmartLifecycle {
     }
 
     private void loop(Lane lane) {
+        AtomicBoolean woken = due.get(lane);
         while (running) {
+            woken.set(false);
             int taken = 0;
             try {
                 taken = pass(lane);
             } catch (Throwable e) { // the lane's thread must outlive anything a pass throws
                 log.warn("Lane {} could not drain the change queue", lane, e);
             }
-            // A short pass took every due row; a commit during it left a permit, so this park returns at once.
-            if (taken < MAX_ROWS && running) LockSupport.parkNanos(POLL.toNanos());
+            // A short pass took every due row, unless a commit queued more since it began. A wake after this check leaves
+            // a permit that nothing between here and the park can consume, so the park returns at once.
+            if (taken < MAX_ROWS && running && !woken.get()) LockSupport.parkNanos(POLL.toNanos());
         }
     }
 
