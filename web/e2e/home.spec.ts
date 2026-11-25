@@ -141,7 +141,7 @@ test('admin reads the new 의견 count with its links, then the BA sections', as
   const line = section(a, '새 의견')
   await expect(line).toContainText(/새 의견 \d+건/)
   await expect(line.getByRole('link', { name: '사용 현황' })).toHaveAttribute('href', '/admin/usage')
-  await expect(a.getByRole('main').getByRole('region')).toHaveText([/새 의견/, /분석 대기/, /보완요청/, /확인요청/, /영향확인 대기/, /문서화 미완료/, /최근 본 항목/])
+  await expect(a.getByRole('main').getByRole('region')).toHaveText([/새 의견/, /분석 대기/, /보완요청/, /확인요청/, /영향확인 대기/, /담당 항목/, /문서화 미완료/, /최근 본 항목/])
   await expect(a.getByRole('checkbox', { name: '브라우저 알림 받기' })).toBeEnabled()
   await a.screenshot({ path: test.info().outputPath('home-admin.png'), fullPage: true })
   await a.context().close()
