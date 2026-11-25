@@ -1,0 +1,39 @@
+package req.matrix;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import req.template.TemplateService.Required;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * SQL over a project's live items, alias {@code i} with its parent {@code p}: not deleted, and a child's parent not deleted
+ * either. Both the 추적표 and the usage page read through it, so they count the same items and the same 문서화 미완료.
+ */
+public final class LiveItems {
+
+    /** Binds nothing. */
+    public static final String FROM = "item i left join item p on p.id = i.parent_id";
+    /** Binds the project. */
+    public static final String WHERE = "i.project_id = ? and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)";
+
+    private LiveItems() {}
+
+    /**
+     * {@code select <columns>} over the live items with a field empty that {@link req.template.TemplateService#required}
+     * names for their type and 업무; a {@code group by} may follow. Binds {@link #requiredKeys}, then the project.
+     */
+    public static String undocumented(String columns) {
+        // jsonb_exists_all is the ?& operator, whose ? JDBC would take for a parameter.
+        return "select " + columns + " from item i join (select r.key as k, array(select jsonb_array_elements_text(r.value)) as keys "
+                + "from jsonb_each(?::jsonb) r) req on req.k = i.item_type || ':' || coalesce(i.biz_id::text, '') "
+                + "left join item p on p.id = i.parent_id where " + WHERE + " and not jsonb_exists_all(i.fields, req.keys)";
+    }
+
+    /** The first parameter of {@link #undocumented}. */
+    public static String requiredKeys(JsonMapper json, List<Required> required) {
+        Map<String, List<String>> keys = new LinkedHashMap<>();
+        for (Required r : required) keys.put(r.type().name() + ":" + (r.bizId() == null ? "" : r.bizId()), r.keys());
+        return json.writeValueAsString(keys);
+    }
+}

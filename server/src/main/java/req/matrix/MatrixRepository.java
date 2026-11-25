@@ -2,9 +2,7 @@ package req.matrix;
 
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,7 +21,6 @@ class MatrixRepository {
 
     private static final Logger log = LoggerFactory.getLogger(MatrixRepository.class);
     private static final String[] TRACED = {LinkType.GOAL_REQ.name(), LinkType.REFINES.name(), LinkType.REQ_ITEM.name(), LinkType.TESTS.name()};
-    private static final String LIVE = "i.project_id = ? and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)";
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -42,8 +39,8 @@ class MatrixRepository {
     MatrixSource load(long projectId, List<Required> required) {
         long t0 = System.nanoTime();
         List<ItemFact> items = new ArrayList<>();
-        jdbc.sql("select i.id, i.item_type, i.code, i.name, i.status, i.origin, i.biz_id, i.system_id, i.parent_id "
-                + "from item i left join item p on p.id = i.parent_id where " + LIVE).param(projectId).query(rs -> {
+        jdbc.sql("select i.id, i.item_type, i.code, i.name, i.status, i.origin, i.biz_id, i.system_id, i.parent_id from " + LiveItems.FROM
+                + " where " + LiveItems.WHERE).param(projectId).query(rs -> {
                     items.add(new ItemFact(rs.getLong(1), ItemType.valueOf(rs.getString(2)), rs.getString(3), rs.getString(4), rs.getString(5),
                             rs.getString(6), rs.getObject(7, Long.class), rs.getObject(8, Long.class), rs.getObject(9, Long.class)));
                 });
@@ -55,15 +52,9 @@ class MatrixRepository {
                 });
         long t2 = System.nanoTime();
         Set<Long> undocumented = new HashSet<>();
-        Map<String, List<String>> keys = new LinkedHashMap<>();
-        for (Required r : required) keys.put(r.type().name() + ":" + (r.bizId() == null ? "" : r.bizId()), r.keys());
-        // jsonb_exists_all is the ?& operator, whose ? JDBC would take for a parameter.
-        jdbc.sql("select i.id from item i join (select r.key as k, array(select jsonb_array_elements_text(r.value)) as keys "
-                + "from jsonb_each(?::jsonb) r) req on req.k = i.item_type || ':' || coalesce(i.biz_id::text, '') "
-                + "left join item p on p.id = i.parent_id where " + LIVE + " and not jsonb_exists_all(i.fields, req.keys)")
-                .param(json.writeValueAsString(keys)).param(projectId).query(rs -> {
-                    undocumented.add(rs.getLong(1));
-                });
+        jdbc.sql(LiveItems.undocumented("i.id")).param(LiveItems.requiredKeys(json, required)).param(projectId).query(rs -> {
+            undocumented.add(rs.getLong(1));
+        });
         long t3 = System.nanoTime();
         log.debug("trace-matrix {}: items {} ms ({} rows), links {} ms ({} rows), undocumented {} ms ({} rows)", projectId, ms(t0, t1),
                 items.size(), ms(t1, t2), links.size(), ms(t2, t3), undocumented.size());
