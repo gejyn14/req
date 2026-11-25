@@ -130,6 +130,13 @@ public class ListHub {
         targets.forEach(o -> o.send(m));
     }
 
+    /** Queues the message once on every socket subscribed to the list, except those in {@code except}. */
+    void publish(ListKey key, TextMessage m, Set<Outbound> except) {
+        Set<Outbound> s = subscribers.get(key);
+        if (s == null) return;
+        for (Outbound o : s) if (!except.contains(o)) o.send(m);
+    }
+
     /**
      * Closes every socket opened under the HTTP session, on the calling thread. Synchronous on purpose: right after the
      * session listeners, Tomcat closes the same sockets itself with 1008, and the client must see our status.

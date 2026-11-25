@@ -17,6 +17,24 @@ export interface PresenceUser {
   field: string | null
 }
 
+/** A user already shown who is now on another cell (`item` null: in the list on no cell). */
+export interface PresenceMove {
+  id: number
+  item: number | null
+  field: string | null
+}
+
+/**
+ * A list's presence: all of it (`users`, sent to a socket that has just subscribed), or what changed since the last
+ * message (`joined`, `moved`, `left`; empty parts left out).
+ */
+export interface PresenceChange {
+  users?: PresenceUser[]
+  joined?: PresenceUser[]
+  moved?: PresenceMove[]
+  left?: number[]
+}
+
 /** What the client sends (req.sync.SyncMessages.ClientMessage). */
 export type ClientMsg =
   | { t: 'hello'; build: string }
@@ -33,7 +51,7 @@ export type ServerMsg =
   | ({ t: 'items'; by: number; batchId: string; items: ItemDto[]; deleted: number[] } & ListKeyMsg)
   | ({ t: 'reload' } & ListKeyMsg)
   | { t: 'links'; added: LinkView[]; removed: number[] }
-  | ({ t: 'presence'; users: PresenceUser[] } & ListKeyMsg)
+  | ({ t: 'presence' } & PresenceChange & ListKeyMsg)
   | { t: 'template'; project: number; type: string; version: number }
   /** One item's open comment threads by field address (`_row`: the row's), replacing what the client had. */
   | { t: 'comments'; project: number; type: string; item: number; counts: Record<string, number> }

@@ -39,6 +39,9 @@ public class SyncMessages {
     /** One user in a presence message. */
     public record PresenceUser(long id, String name, String color, Long item, String field) {}
 
+    /** A user already shown who is now on another cell ({@code item == null}: in the list on no cell). */
+    public record PresenceMove(long id, Long item, String field) {}
+
     private final JsonMapper json;
     private final TextMessage pong;
 
@@ -106,9 +109,22 @@ public class SyncMessages {
         return message(m);
     }
 
+    /** The whole presence of a list: the client replaces what it had. */
     public TextMessage presence(ListKey key, Collection<PresenceUser> users) {
         var m = list("presence", key);
         m.put("users", users);
+        return message(m);
+    }
+
+    /**
+     * What changed in a list's presence: the client adds or replaces the {@code joined} users, moves the {@code moved}
+     * ones and drops the {@code left} ids. Empty parts are left out.
+     */
+    public TextMessage presenceChange(ListKey key, List<PresenceUser> joined, List<PresenceMove> moved, List<Long> left) {
+        var m = list("presence", key);
+        if (!joined.isEmpty()) m.put("joined", joined);
+        if (!moved.isEmpty()) m.put("moved", moved);
+        if (!left.isEmpty()) m.put("left", left);
         return message(m);
     }
 

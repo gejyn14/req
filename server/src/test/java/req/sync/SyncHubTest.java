@@ -415,8 +415,8 @@ class SyncHubTest extends IntegrationTest {
         JsonNode presence = b.poll("presence", WAIT);
         assertThat(presence.path("project").asLong()).isEqualTo(p);
         assertThat(presence.path("type").asString()).isEqualTo("SCREEN");
-        JsonNode user = presence.path("users").get(0);
-        assertThat(presence.path("users").size()).isEqualTo(1);
+        JsonNode user = presence.path("joined").get(0);
+        assertThat(presence.path("joined").size()).isEqualTo(1);
         assertThat(user.path("id").asLong()).isEqualTo(aId);
         assertThat(user.path("name").asString()).isEqualTo(directory.principal(aId).displayName());
         assertThat(user.path("item").asLong()).isEqualTo(x);
@@ -445,7 +445,7 @@ class SyncHubTest extends IntegrationTest {
         a2.send(f2);
 
         JsonNode last = waitForPresence(b, users -> users.size() == 1 && users.get(0).path("item").asLong() == y);
-        assertThat(last.path("users").get(0).path("field").asString()).isEqualTo("code");
+        assertThat(last.get(0).path("field").asString()).isEqualTo("code");
 
         a1.close();
         a2.close();
@@ -473,16 +473,49 @@ class SyncHubTest extends IntegrationTest {
         wide.put("field", "fields." + "x".repeat(200));
         a.send(wide);
         JsonNode m = waitForPresence(b, users -> users.size() == 1 && users.get(0).path("item").asLong() == x);
-        assertThat(m.path("users").get(0).path("field").asString()).hasSize(100).startsWith("fields.x");
+        assertThat(m.get(0).path("field").asString()).hasSize(100).startsWith("fields.x");
         assertThat(a.pollOrNull("error", Duration.ofMillis(100))).isNull();
     }
 
-    /** Polls presence messages until one's users match (flushes are throttled, so earlier states may arrive first). */
-    private static JsonNode waitForPresence(TestWs ws, java.util.function.Predicate<JsonNode> users) {
+    @Test
+    void aLateSubscriberGetsTheWholeListAndTheOthersNothingForItsJoin() {
+        long x = create(ItemType.SCREEN, null, "화면");
+        TestSession aSession = user(Role.BA);
+        long aId = idOf(aSession);
+        TestWs a = open(aSession);
+        sub(a, ItemType.SCREEN, null);
+        Map<String, Object> focus = key("focus", p, ItemType.SCREEN, null);
+        focus.put("item", x);
+        focus.put("field", "name");
+        a.send(focus);
+        a.poll("presence", WAIT);
+        assertThat(a.pollOrNull("presence", Duration.ofMillis(300))).isNull();
+
+        TestWs b = open(user(Role.VIEWER));
+        sub(b, ItemType.SCREEN, null); // b views without a cell: nothing changes for a
+
+        JsonNode all = b.poll("presence", WAIT);
+        assertThat(all.path("users").size()).isEqualTo(1);
+        assertThat(all.path("users").get(0).path("id").asLong()).isEqualTo(aId);
+        assertThat(all.path("users").get(0).path("item").asLong()).isEqualTo(x);
+        assertThat(a.pollOrNull("presence", Duration.ofMillis(300))).as("a was sent the list again").isNull();
+    }
+
+    /** What each socket's presence messages so far show (a whole list, then changes). */
+    private final Map<TestWs, PresenceView> presenceViews = new HashMap<>();
+
+    /**
+     * Polls presence messages until the users they show match (flushes are throttled, so earlier states may arrive
+     * first), and returns those users.
+     */
+    private JsonNode waitForPresence(TestWs ws, java.util.function.Predicate<JsonNode> users) {
+        PresenceView view = presenceViews.computeIfAbsent(ws, k -> new PresenceView());
         long deadline = System.nanoTime() + WAIT.toNanos();
         while (System.nanoTime() < deadline) {
             JsonNode m = ws.pollOrNull("presence", Duration.ofMillis(500));
-            if (m != null && users.test(m.path("users"))) return m;
+            if (m == null) continue;
+            view.apply(m);
+            if (users.test(view.users())) return view.users();
         }
         throw new AssertionError("no matching presence; inbox " + ws.inbox());
     }

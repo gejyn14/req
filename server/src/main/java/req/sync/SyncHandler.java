@@ -181,7 +181,7 @@ public class SyncHandler extends TextWebSocketHandler {
     private void sub(Conn c, ClientMessage m) {
         ListKey key = key(m);
         if (!projects.exists(key.projectId())) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "프로젝트를 찾을 수 없습니다.");
-        if (hub.subscribe(c.out, key)) presence.refresh(key);
+        if (hub.subscribe(c.out, key)) presence.refresh(c.out, key);
     }
 
     private void unsub(Conn c, ClientMessage m) {

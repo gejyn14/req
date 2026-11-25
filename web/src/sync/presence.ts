@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ClientMsg, ListKeyMsg, MsgOf, PresenceUser } from './SyncSocket'
+import type { ClientMsg, ListKeyMsg, MsgOf, PresenceChange, PresenceUser } from './SyncSocket'
 
 /** What presence needs from the socket. */
 export interface PresenceSocket {
@@ -19,6 +19,19 @@ export const FOCUS_THROTTLE_MS = 100
 const NO_USERS: PresenceUser[] = []
 const keyOf = (k: ListKeyMsg | null) => (k ? `${k.project}:${k.type}:${k.parent ?? ''}` : '')
 
+/** The users after a presence message: a whole list replaces them; a change adds, moves and drops. By id, as the server orders them. */
+function applyPresence(users: PresenceUser[], m: PresenceChange): PresenceUser[] {
+  if (m.users) return m.users
+  const byId = new Map(users.map((u) => [u.id, u]))
+  for (const id of m.left ?? []) byId.delete(id)
+  for (const u of m.joined ?? []) byId.set(u.id, u)
+  for (const mv of m.moved ?? []) {
+    const u = byId.get(mv.id)
+    if (u) byId.set(mv.id, { ...u, item: mv.item, field: mv.field })
+  }
+  return [...byId.values()].sort((a, b) => a.id - b.id)
+}
+
 /**
  * Presence in one list (req.sync.PresenceTracker): who is viewing it and on which cell, and `focus` to say where this
  * user is (null: in the list on no cell, as on blur). The socket gets one focus per change, at most one per 100ms
@@ -36,7 +49,7 @@ export function usePresence(socket: PresenceSocket | null, key: ListKeyMsg | nul
   useEffect(() => {
     if (!socket || !k) return
     return socket.on('presence', (m) => {
-      if (keyOf(m) === k) setState({ key: k, users: m.users })
+      if (keyOf(m) === k) setState((s) => ({ key: k, users: applyPresence(s.key === k ? s.users : NO_USERS, m) }))
     })
   }, [socket, k])
 

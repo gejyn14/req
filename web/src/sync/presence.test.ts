@@ -70,4 +70,24 @@ describe('usePresence', () => {
     act(() => socket.emit({ t: 'presence', ...KEY, users: [u] }))
     expect(result.current.users).toEqual([u])
   })
+
+  it('takes the whole list, then what changed: who joined, who moved to which cell, who left', () => {
+    const socket = new Socket()
+    const { result } = renderHook(() => usePresence(socket, KEY, true))
+    const a = { id: 3, name: '김민준', color: '#d9480f', item: 5, field: 'name' }
+    const b = { id: 9, name: '이서연', color: '#7048e8', item: null, field: null }
+    const c = { id: 1, name: '박개발', color: '#2b8a3e', item: 7, field: 'code' }
+    act(() => socket.emit({ t: 'presence', ...KEY, users: [a, b] }))
+    expect(result.current.users).toEqual([a, b])
+    act(() => socket.emit({ t: 'presence', ...KEY, joined: [c] }))
+    expect(result.current.users).toEqual([c, a, b]) // by id, as the server orders the whole list
+    act(() => socket.emit({ t: 'presence', ...KEY, moved: [{ id: 9, item: 8, field: 'fields.menu_path' }] }))
+    expect(result.current.users).toEqual([c, a, { ...b, item: 8, field: 'fields.menu_path' }])
+    act(() => socket.emit({ t: 'presence', ...KEY, left: [3], moved: [{ id: 1, item: null, field: null }] }))
+    expect(result.current.users).toEqual([{ ...c, item: null, field: null }, { ...b, item: 8, field: 'fields.menu_path' }])
+    act(() => socket.emit({ t: 'presence', ...KEY, type: 'PROGRAM', left: [1, 9] })) // another list's
+    expect(result.current.users).toHaveLength(2)
+    act(() => socket.emit({ t: 'presence', ...KEY, users: [a] })) // a socket that subscribes again gets the whole list
+    expect(result.current.users).toEqual([a])
+  })
 })
