@@ -16,9 +16,9 @@ final class DefaultTemplates {
 
     static {
         put(ItemType.GOAL, f("description", "설명", LONG_TEXT, false));
-        put(ItemType.BIZ_REQ, f("content", "요구 내용", LONG_TEXT, true), f("requester_dept", "요청 부서", TEXT, false),
+        put(ItemType.BIZ_REQ, f("content", "요구 내용", RICH_TEXT, true), f("requester_dept", "요청 부서", TEXT, false),
                 f("desired_date", "희망 일자", DATE, false));
-        put(ItemType.BA_REQ, f("content", "요구사항", LONG_TEXT, true), f("acceptance", "완료 기준", LONG_TEXT, false),
+        put(ItemType.BA_REQ, f("content", "요구사항", RICH_TEXT, true), f("acceptance", "완료 기준", LONG_TEXT, false),
                 sel("priority", "우선순위", SELECT, false, "상", "중", "하"));
         put(ItemType.ENTITY, f("description", "설명", LONG_TEXT, true));
         put(ItemType.ENTITY_ATTR, f("description", "설명", TEXT, false), f("identifier", "식별자", BOOLEAN, false),

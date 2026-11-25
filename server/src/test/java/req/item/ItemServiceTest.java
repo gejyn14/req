@@ -25,6 +25,7 @@ import req.support.IntegrationTest;
 import req.support.TestResponse;
 import req.support.TestSession;
 import req.template.FieldDef;
+import req.template.RichText;
 import req.template.TemplateService;
 import tools.jackson.databind.JsonNode;
 
@@ -322,7 +323,7 @@ class ItemServiceTest extends IntegrationTest {
         assertThat(delete.rejected()).extracting(Rejection::itemId, Rejection::code).containsExactly(tuple(theirs, "FORBIDDEN"));
         ItemDto kept = items.get(theirs);
         assertThat(kept.name()).isEqualTo("현업이 쓴 그대로");
-        assertThat(kept.fields()).containsEntry("content", "원문");
+        assertThat(RichText.textOf(kept.fields().get("content"))).isEqualTo("원문");
         assertThat(items.list(p, ItemType.BIZ_REQ, null)).extracting(ItemDto::id).contains(theirs);
 
         BatchResult triage = items.apply(ba, p, edits(new FieldEdit(theirs, "status", "분석중"), new FieldEdit(theirs, "owner", ba.id()),
