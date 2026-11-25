@@ -1,7 +1,10 @@
 import { ApiError } from '../api/http'
 import type { Batch, FieldEdit, ItemDto, LinkView, ListPayload, Move, NewItem } from '../api/types'
 import { fieldValue, withField } from './fields'
-import { BUSY, BUSY_RETRY_MS, type ListKeyMsg, type MsgOf, type OutboxEntry, type ServerMsg, type SocketLike, type SocketState } from './SyncSocket'
+import {
+  BATCH_TOO_LARGE, BATCH_TOO_LARGE_MESSAGE, BUSY, BUSY_RETRY_MS, overBatchBudget, type ListKeyMsg, type MsgOf, type OutboxEntry, type ServerMsg,
+  type SocketLike, type SocketState,
+} from './SyncSocket'
 
 /** `${itemId}|${field}`, where field is an address such as `name` or `fields.content`. */
 export type CellKey = `${number}|${string}`
@@ -313,8 +316,10 @@ export class ListStore {
    * Applies the batch optimistically and sends it (now, or once the list is live; in order, so a batch waiting for a
    * created row's real id holds back the ones after it); returns its op id. A temp id already acked is replaced by its
    * real id, and one the store does not know (refused, or never made here) is left out, so nothing waits forever.
+   * A batch whose message would weigh more than the server reads (MAX_BATCH_BYTES) is refused whole: null, nothing
+   * applied or queued, and the notice says so.
    */
-  applyBatch(b: LocalBatch): string {
+  applyBatch(b: LocalBatch): string | null {
     const op = newOpId()
     const pb: PendingBatch = {
       op,
@@ -331,20 +336,24 @@ export class ListStore {
       : (id: number) => this.pendingTemp(id) || this.foreignTemps.has(id)
     this.resolveTemps(pb, known)
     for (const c of b.creates ?? []) {
-      const tempId = nextTempId--
       const wire: NewItem = {
         type: c.type ?? this.type,
         parentId: c.parentId !== undefined ? c.parentId : this.parent,
         afterId: this.resolveAnchor(c.afterId ?? null, known),
         values: { ...(c.values ?? {}) },
       }
-      pb.creates.push({ tempId, wire })
-      if (!this.disposed) this.addTempRow(tempId, wire)
+      pb.creates.push({ tempId: nextTempId--, wire })
+    }
+    if (overBatchBudget(JSON.stringify({ t: 'batch', op, project: this.project, batch: this.wire(pb) }))) {
+      this.setNotice({ code: BATCH_TOO_LARGE, message: BATCH_TOO_LARGE_MESSAGE })
+      this.changed()
+      return null
     }
     if (this.disposed) {
       if (!isEmpty(pb)) this.socket.adopt([this.outboxEntry(pb, false)])
       return op
     }
+    for (const c of pb.creates) this.addTempRow(c.tempId, c.wire)
     this.batches.set(op, pb)
     this.socket.track(op)
     this.flush()

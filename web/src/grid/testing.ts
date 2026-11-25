@@ -16,6 +16,8 @@ export class FakeGridStore implements GridStore {
   /** What the server has. */
   server: ItemDto[]
   applied: LocalBatch[] = []
+  /** Refuse every batch whole, as ListStore does one too big to send. */
+  refuse = false
   private n = 0
   private nextTemp = -100
   private readonly temps = new Map<string, number[]>()
@@ -29,7 +31,8 @@ export class FakeGridStore implements GridStore {
     this.server = items
   }
 
-  applyBatch(b: LocalBatch): string {
+  applyBatch(b: LocalBatch): string | null {
+    if (this.refuse) return null
     this.applied.push(structuredClone(b))
     for (const e of b.edits ?? []) {
       this.items = this.items.map((i) => (i.id === e.itemId ? withField(i, e.field, 'local' in e ? e.local : e.value) : i))

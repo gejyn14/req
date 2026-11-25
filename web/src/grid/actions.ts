@@ -15,7 +15,8 @@ import { UndoStack, type UndoEdit, type UndoGroup, type UndoMove, type UndoResul
 
 /** What the grid needs of its list's store (ListStore): the one write path, and what undo follows. */
 export interface GridStore {
-  applyBatch(b: LocalBatch): string
+  /** The batch's op; null when the store refused it whole (too big to send), having said so. */
+  applyBatch(b: LocalBatch): string | null
   getSnapshot(): Pick<ListSnapshot, 'byId'>
   tempIdsOf(op: string): number[]
   realIdOf(id: number): number | null
@@ -129,6 +130,7 @@ export class GridActions {
   private apply(batch: LocalBatch, group: Omit<UndoGroup, 'createdIds'>): string | null {
     if (isEmptyBatch(batch)) return null
     const op = this.d.store.applyBatch(batch)
+    if (op === null) return null
     this.undoStack.push({ ...group, createdIds: this.d.store.tempIdsOf(op), op })
     return op
   }
@@ -392,7 +394,8 @@ export class GridActions {
 
   private step(r: UndoResult | null): void {
     if (!r) return
-    if (!isEmptyBatch(r.batch)) this.undoStack.tag(this.d.store.applyBatch(r.batch))
+    const op = isEmptyBatch(r.batch) ? null : this.d.store.applyBatch(r.batch)
+    if (op !== null) this.undoStack.tag(op)
     if (r.skipped) this.d.notify(skippedText(r.skipped))
   }
 }

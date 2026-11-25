@@ -30,6 +30,19 @@ const rows = (r1: number, r2: number, c1: number, c2: number): Sel => ({ anchor:
 describe('GridActions', () => {
   beforeEach(() => forgetCopy())
 
+  it('a batch the store refuses whole (too big to send) leaves the rows and the undo stack as they were', () => {
+    const { store, actions } = setup([gridItem(1), gridItem(2)], { sel: rows(0, 0, 1, 1) })
+    actions.paste('a\r\n')
+    store.refuse = true
+    actions.paste('b\r\nc\r\nd\r\n')
+    expect(store.items.map((i) => i.name)).toEqual(['a', null])
+    expect(actions.undoStack.canUndo).toBe(true)
+    store.refuse = false
+    actions.undo()
+    expect(store.applied.at(-1)).toEqual({ edits: [{ itemId: 1, field: 'name', value: null }] })
+    expect(actions.undoStack.canUndo).toBe(false)
+  })
+
   describe('with what the user may do', () => {
     /** Everything but the cells `refused` names; rows only when `create`. */
     const rights = (refused: (id: number, field: string) => boolean, create = true): ListRights =>

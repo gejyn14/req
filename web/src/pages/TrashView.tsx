@@ -39,6 +39,7 @@ export function TrashView({ store, label }: { store: ListStore; label: string })
 
   const restore = (id: number) => {
     const op = store.applyBatch({ restores: [id] })
+    if (op === null) return
     setBusy((b) => new Set(b).add(id))
     setRefused((m) => {
       const n = new Map(m)

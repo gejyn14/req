@@ -121,6 +121,26 @@ export interface SyncSocketOptions {
 export const BUSY = 'BUSY'
 export const BUSY_RETRY_MS = 3000
 
+/**
+ * The most one batch message may weigh as UTF-8, a little under the server's limit on a message,
+ * `req.sync.max-message-size` (8MB, server application.yml): the server closes the socket with 1009 above that, and
+ * reads the message no further. A store refuses a heavier batch before queueing it ({@link BATCH_TOO_LARGE}); should a
+ * socket still be closed with 1009 (a server set lower), the batch sent first on it fails the same way rather than being
+ * sent again after the reconnect.
+ */
+export const MAX_BATCH_BYTES = 8_000_000
+export const BATCH_TOO_LARGE = 'BATCH_TOO_LARGE'
+export const BATCH_TOO_LARGE_MESSAGE = '한 번에 보내기에는 내용이 너무 큽니다. 나눠서 붙여넣으세요.'
+/** The close code of a message over the server's limit. */
+const TOO_BIG = 1009
+
+/** Whether the text weighs more than {@link MAX_BATCH_BYTES} as UTF-8 (1 to 3 bytes a UTF-16 unit): encoded only near it. */
+export function overBatchBudget(text: string): boolean {
+  if (text.length > MAX_BATCH_BYTES) return true
+  if (text.length * 3 <= MAX_BATCH_BYTES) return false
+  return new TextEncoder().encode(text).length > MAX_BATCH_BYTES
+}
+
 /** Close codes that mean the HTTP session ended: ours (4401) and Tomcat's own for a closed session (1008). */
 const SESSION_ENDED = new Set([4401, 1008])
 const BACKOFF_MS = [500, 1000, 2000, 4000]
@@ -201,6 +221,8 @@ export class SyncSocket implements SocketLike {
   /** Connection generation, and whether this connection's server hello has arrived. */
   private conn = 0
   private greeted = false
+  /** The ops of the batches sent on this connection and not answered yet, oldest first: the server reads them in order. */
+  private unanswered: string[] = []
   private ws: WebSocket | null = null
   private readonly handlers = new Map<string, Set<(m: ServerMsg) => void>>()
   private readonly stateHandlers = new Set<(s: SocketState) => void>()
@@ -256,6 +278,7 @@ export class SyncSocket implements SocketLike {
   send(msg: ClientMsg): boolean {
     if (this.state !== 'open' || !this.ws) return false
     this.ws.send(JSON.stringify(msg))
+    if (msg.t === 'batch') this.unanswered.push(msg.op)
     return true
   }
 
@@ -331,6 +354,7 @@ export class SyncSocket implements SocketLike {
       opened = true
       this.conn++
       this.greeted = false
+      this.unanswered = []
       ws.send(JSON.stringify({ t: 'hello', build: this.build } satisfies ClientMsg))
       this.setState('open')
     }
@@ -342,8 +366,20 @@ export class SyncSocket implements SocketLike {
       this.greeted = false
       this.failBarriers()
       this.setState('closed')
+      if (e.code === TOO_BIG) this.tooBig()
       this.closed(e.code, opened)
     }
+  }
+
+  /**
+   * The server closed the socket over a message too big to read: the batch it was reading is the first one sent and not
+   * answered. It is answered here as the server would refuse it, finally (its store fails it, the outbox drops it), so
+   * the reconnect sends the ones after it and not it again.
+   */
+  private tooBig(): void {
+    const op = this.unanswered[0]
+    this.unanswered = []
+    if (op !== undefined) this.handle({ t: 'error', op, code: BATCH_TOO_LARGE, message: BATCH_TOO_LARGE_MESSAGE })
   }
 
   private closed(code: number, wasOpen: boolean): void {
@@ -374,6 +410,14 @@ export class SyncSocket implements SocketLike {
       m = JSON.parse(String(data)) as ServerMsg
     } catch {
       return
+    }
+    this.handle(m)
+  }
+
+  private handle(m: ServerMsg): void {
+    if ((m.t === 'ack' || m.t === 'error') && m.op) {
+      const at = this.unanswered.indexOf(m.op)
+      if (at >= 0) this.unanswered.splice(at, 1)
     }
     if (m.t === 'hello') {
       this.attempt = 0

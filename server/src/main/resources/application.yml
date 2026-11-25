@@ -69,4 +69,7 @@ req:
   sync:
     send-time-limit-ms: 5000
     queue-limit: 1000
+    # The most one client message may hold; a socket sending more is closed with 1009. The web client keeps every batch
+    # under MAX_BATCH_BYTES (web/src/sync/SyncSocket.ts, a little under this), and after a 1009 it fails the batch it
+    # sent first rather than sending it again. Lowering this needs that constant lowered too.
     max-message-size: 8MB

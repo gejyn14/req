@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/http'
 import type { ItemDto, ListPayload } from '../api/types'
 import { ListStore } from './ListStore'
-import { SyncSocket } from './SyncSocket'
+import { MAX_BATCH_BYTES, SyncSocket } from './SyncSocket'
 
 /** Just enough of a browser WebSocket for SyncSocket. */
 class FakeWs {
@@ -263,7 +263,7 @@ describe('SyncSocket', () => {
   it('a handed-over batch waiting for a created row goes out with the real id once the create is acked', async () => {
     const { socket, store } = await liveStore()
     last().serverClose(1006)
-    const create = store.applyBatch({ creates: [{ values: { name: '새' } }] })
+    const create = store.applyBatch({ creates: [{ values: { name: '새' } }] })!
     const [temp] = store.tempIdsOf(create)
     const edit = store.applyBatch({ edits: [{ itemId: temp, field: 'code', value: 'S-9' }] })
     store.dispose()
@@ -296,7 +296,7 @@ describe('SyncSocket', () => {
   it('a handed-over batch waiting for a created row holds back the ones after it', async () => {
     const { socket, store } = await liveStore()
     last().serverClose(1006)
-    const create = store.applyBatch({ creates: [{ values: { name: '새' } }] })
+    const create = store.applyBatch({ creates: [{ values: { name: '새' } }] })!
     const [temp] = store.tempIdsOf(create)
     const held = store.applyBatch({ edits: [{ itemId: temp, field: 'name', value: 'x' }, { itemId: 1, field: 'name', value: 'old' }] })
     const later = store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'new' }] })
@@ -367,6 +367,75 @@ describe('SyncSocket: BUSY', () => {
     last().receive({ t: 'ack', op: later, batchId: 'b', rejected: [], createdIds: [] })
     last().receive({ t: 'ack', op: first, batchId: 'b', rejected: [], createdIds: [] })
     expect(socket.getStatus().unsaved).toBe(0)
+    socket.close()
+  })
+})
+
+describe('SyncSocket: a batch too big to send', () => {
+  const TOO_LARGE = { code: 'BATCH_TOO_LARGE', message: '한 번에 보내기에는 내용이 너무 큽니다. 나눠서 붙여넣으세요.' }
+  const opsOf = (ws: FakeWs) => batchesOf(ws).map((m) => (m as { op: string }).op)
+
+  beforeEach(() => {
+    FakeWs.all = []
+    vi.useFakeTimers()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('a store refuses a batch above the budget before queueing it: nothing sent or pending, the list as it was, the notice said', async () => {
+    const { socket, store } = await liveStore()
+    expect(store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'a'.repeat(MAX_BATCH_BYTES) }] })).toBeNull()
+    // Weighed as UTF-8: Hangul is 3 bytes a character, so a third of the budget in characters is over it.
+    expect(store.applyBatch({ creates: [{ values: { name: '가'.repeat(Math.ceil(MAX_BATCH_BYTES / 3)) } }] })).toBeNull()
+    const snap = store.getSnapshot()
+    expect(batchesOf(last())).toEqual([])
+    expect(snap.pending.size).toBe(0)
+    expect(snap.items.map((i) => i.name)).toEqual(['a'])
+    expect(snap.notice).toMatchObject(TOO_LARGE)
+    expect(socket.getStatus().unsaved).toBe(0)
+
+    expect(store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'a'.repeat(1_000_000) }] })).not.toBeNull()
+    expect(batchesOf(last())).toHaveLength(1)
+    socket.close()
+  })
+
+  it('a 1009 close fails the oldest batch sent on that connection instead of sending it again; the next goes after the reconnect', async () => {
+    const { socket, store } = await liveStore()
+    store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }] })
+    const next = store.applyBatch({ edits: [{ itemId: 1, field: 'status', value: '검토중' }] })!
+    expect(batchesOf(last())).toHaveLength(2)
+    last().serverClose(1009)
+    const snap = store.getSnapshot()
+    expect(snap.rejected.get('1|name')).toEqual(TOO_LARGE)
+    expect(snap.notice).toMatchObject(TOO_LARGE)
+    expect(snap.items[0].name).toBe('a')
+    expect(socket.getStatus().unsaved).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(500)
+    last().open()
+    last().receive(HELLO)
+    last().receive({ t: 'pong' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(opsOf(last())).toEqual([next])
+    last().receive({ t: 'ack', op: next, batchId: 'b', rejected: [], createdIds: [] })
+    expect(socket.getStatus().unsaved).toBe(0)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(FakeWs.all).toHaveLength(2) // no reconnect loop
+    socket.close()
+  })
+
+  it('the outbox drops a handed-over batch the socket was closed over, and sends the next after the reconnect', async () => {
+    const { socket, store } = await liveStore()
+    store.applyBatch({ edits: [{ itemId: 1, field: 'name', value: 'x' }] })
+    const next = store.applyBatch({ edits: [{ itemId: 1, field: 'status', value: '검토중' }] })!
+    store.dispose()
+    expect(socket.getStatus().unsaved).toBe(2)
+    last().serverClose(1009)
+    expect(socket.getStatus().unsaved).toBe(1)
+    expect(socket.pendingFor({ project: 1, type: 'SCREEN', parent: null }).map((e) => e.op)).toEqual([next])
+    await vi.advanceTimersByTimeAsync(500)
+    last().open()
+    last().receive(HELLO)
+    expect(opsOf(last())).toEqual([next])
     socket.close()
   })
 })
