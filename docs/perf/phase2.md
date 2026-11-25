@@ -279,6 +279,9 @@ The copy's 프로그램 list is about 0.2 s slower than the live one. Inferred, 
 ends joined to `baseline_item`, where the live read joins `item`. Not tuned in this unit; the bound below is the one
 the brief sets.
 
+Since [목록 응답 크기](#목록-응답-크기), the copy's 프로그램 list takes 443–451 / 471–511 ms and the live one 214–242 /
+230–427 ms, in the same test.
+
 ### A 20,000-row 기준선 list in the browser
 
 On a server seeded with the load test's 20,000 screens of 증거금 (`--seed 20000`, as in [phase1.md](phase1.md)),
@@ -357,7 +360,8 @@ impactCounts query alone (`ImpactService.counts`).
 | 2 | 1,112 ms | 1,303 ms | 1,470 ms | 10.2 ms | 25.6 ms |
 
 The counts are 1 to 2% of the load; the load is the 8,000 rows' JSON. No bound was set for this list; the record is
-for comparison with later work on list size.
+for comparison with later work on list size. That work is [목록 응답 크기](#목록-응답-크기): the answer is now 14.5 MB
+of JSON.
 
 ### How to run it
 
@@ -474,9 +478,134 @@ Together that is about 12 ms of the 17 ms p50. The other 5 ms or so is HTTP, the
 inferred from the separate runs, not measured inside one request. Most of the JSON is 영향확인 대기's items, 50 per
 source by five sources.
 
+## 목록 응답 크기
+
+The 프로그램 list of the seed above is the heaviest list: `GET /api/projects/{p}/items?type=PROGRAM` answers 8,000
+rows and 133,277 links, and those links touch 18,362 distinct items. Each link used to carry both of its ends whole
+(`ItemRef`: id, type, code, name, origin, status, 업무). So the answer held 266,554 copies of those 18,362 items. The
+brief set three bounds: the GET at p95 under 400 ms, a gzipped body under 3 MB, and first rows in the browser under
+1 s.
+
+### What the answer was made of
+
+`ListPayloadTimingTest` seeds the project and runs `vacuum (analyze)`. It then makes one cold GET and 20 warm GETs with
+gzip, times each phase of building the answer 20 times, and measures the bytes of each part:
+
+| part | before, plain / gzip | after, plain / gzip |
+|---|---|---|
+| items (8,000) | 3,954,184 / 254,655 | 3,954,184 / 254,654 |
+| links (133,277) | 44,797,533 / 3,344,527 | 8,772,189 / 1,215,313 |
+| ends (18,362, new) | | 1,766,843 / 191,787 |
+| whole answer | 48,751,815 / 3,599,823 | 14,493,322 / 1,663,059 |
+
+| phase, p50 | before | after |
+|---|---|---|
+| items read | 37 ms | 23 ms |
+| links read | 548 ms | 142 ms |
+| JSON | 81 ms | 31 ms |
+| gzip | 72 ms | 32 ms |
+| comment, attachment and impact counts | 2 ms | 2 ms |
+
+Before the change, reading the links took three quarters of the GET:
+
+- **The query: 416 ms in PostgreSQL, from `explain (analyze, buffers)`.**
+  - It deduplicated the link ids of its two branches with a `union`, whose hash aggregate spilled to disk.
+  - It joined `item` four times, for both ends and their parents.
+  - It sorted 133,277 rows of 213 bytes on disk (an external merge of 28 MB).
+- **Mapping the 266,554 `ItemRef`s in Java: about 133 ms.** This is inferred: the read minus the query.
+
+### The change
+
+- **Links name their ends by id.** Each link is now `LinkView`: id, type, fromId, toId and attrs.
+- **Each end comes once.** The answer carries the ends beside the links, as `ends`. Each end is an `ItemLabel`: id, type, code and name, which is what the web shows of a link's end. The web never read an end's origin, status or 업무.
+- **Every answer that carries links uses this shape:**
+  - the list
+  - the socket's `links` message
+  - `GET /api/items/{id}/links`, now `{links, ends}`
+  - the 기준선 list
+- **The client puts the labels back where the links arrive** (`resolveLinks` in `web/src/api/links.ts`). The grid, the detail panel and 연결 still read `link.from` and `link.to`.
+
+The links query lost its joins:
+
+- **Two `union all` branches.** The first takes links from the type's items, through `link_from`. The second takes links to them from an item of another type, through `link_to`, so a link with both ends of the type comes once.
+- **No dedupe and no sort.** The list's store orders its links by id. The 기준선 list sorts its links in Java, because a frozen cell lists its chips in the order the links come.
+- **One query for the ends' labels** (`id = any(?)`). The same query decides whether both ends are live, parents included.
+- **An empty `attrs` skips the JSON parse.** This saves 21 ms: 133,277 parses of `{}` at p50.
+
+The labels resolved on the client match the old answer link for link. The check compared each link's type, its ends' codes, types and names, and its attrs, on both files.
+
+### After
+
+The server's GET, warm. The before runs started at a 1-minute load average of 3.3 to 3.8, the after runs at 3.2 to
+6.0:
+
+| run | before p50 / p95 / max | after p50 / p95 / max |
+|---|---|---|
+| 1 | 732 / 792 / 831 ms | 240 / 294 / 334 ms |
+| 2 | 730 / 759 / 767 ms | 250 / 315 / 335 ms |
+| 3 | 752 / 774 / 792 ms | 240 / 304 / 319 ms |
+| 4 | 735 / 794 / 845 ms | 245 / 295 / 309 ms |
+
+- **The GET at p95 under 400 ms: met** in these four runs.
+  - `TraceMatrixTimingTest` also loads the live list, 10 warm GETs per run. Over five runs its max was 230 to 327 ms, and once 427 ms at a load of 6.0.
+- **The gzipped body under 3 MB: met** at 1.66 MB.
+
+The links are still the limiter at 142 ms of the 240. That splits as follows:
+
+- **The query:** PostgreSQL runs it in 89 ms (39 ms for the `link_from` branch, 38 ms for the `link_to` branch). Reading its 133,277 rows over JDBC takes 101 ms.
+- **The ends' labels:** 24 ms for 18,362 ends.
+- **The rest:** mapping and the liveness filter (inferred).
+
+The grid's link columns and the detail panel read every link of the list from this answer. Going further means sending
+fewer links, by paging or by counting a column's links instead, and both are outside this change.
+
+The same runs timed the other lists. The 요구사항추적표 reads its own links, so the change does not touch it:
+
+| list | rows, links | before p50 / p95, gzip | after p50 / p95, gzip |
+|---|---|---|---|
+| 화면 IO 항목 | 12,000, 0 | 77–78 / 86–100 ms, 231 KB | 76–79 / 87–92 ms, 231 KB |
+| 화면 | 4,000, 15,131 | 132–133 / 141–167 ms, 581 KB | 81–85 / 87–111 ms, 449 KB |
+| 기준선 프로그램 (10 warm) | 8,000, 133,277 | 930 / 1,350 ms, 2.56 MB | 443–451 / 471–511 ms, 1.33 MB |
+| 요구사항추적표 (HTTP GET) | | 177 / 194 ms | 173–191 / 186–209 ms |
+
+### In the browser
+
+`perf.spec.ts` (@perf) serves the 프로그램 answer from the file the timing test writes. It times navigation start to
+the first paint that shows rows (`list:first-render`) in Chromium:
+
+| | runs | 1-minute load |
+|---|---|---|
+| before | 995, 957, 973 ms; 1,043, 943, 943 ms | 3.6; 8.0 |
+| after | 408, 417, 413, 405, 409 ms | 7.1 to 8.0 |
+
+- **First rows under 1,000 ms: met.** Before the change, one run in six was over the bound.
+
+Resource Timing splits each run into two parts, the body's arrival and the time from there to the first rows. Three
+runs each:
+
+| | body arrives through the route | then to first rows |
+|---|---|---|
+| before (48.8 MB) | 553–605 ms | 299–305 ms |
+| after (14.5 MB) | 175–178 ms | 164–172 ms |
+
+On the same files in Node:
+
+- **`JSON.parse`:** 169 ms before, 47 ms after.
+- **The link index:** 42 ms before. After, it is 58 ms, including the 10 ms `resolveLinks` adds.
+
+The 20,000-row 화면 list of the load-test seed was also timed on a real server, at a 1-minute load near 8 both
+times. Before: 545, 499 and 503 ms. After: 487, 454, 459, 452 and 458 ms. This change does not reach the 화면 IO list's
+12,000 rows, which have no links.
+
 ### How to run it
 
 ```bash
 # About 30 s with the seed. Prints HOME_TIMING lines (in the test's XML report under server/build/test-results/test/).
 IMPORT_TIMING_50K=1 ./gradlew :server:test --tests req.home.HomeTimingTest
+
+# About 40 s with the seed. Prints LIST_TIMING lines and writes server/build/list-50k-program.json.
+IMPORT_TIMING_50K=1 ./gradlew :server:test --tests req.item.ListPayloadTimingTest -i | grep LIST_TIMING
+
+# The browser's part, on that file (LIST_JSON names another). Needs the e2e server.
+cd web && npm run build && PERF=1 E2E_PORT=18180 npx playwright test e2e/perf.spec.ts -g "8,000-row"
 ```
