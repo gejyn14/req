@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ItemDto } from '../api/types'
-import { withAttachments, withComments } from './cells'
+import { withAttachments, withComments, withImpact } from './cells'
 import type { CommentCounts } from './commentMarks'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { GRID_COLS, gridContext, gridItem } from './testing'
@@ -226,6 +226,26 @@ describe('createRowsMemo and attachment counts', () => {
   it('첨부 reads the count of the row\'s item', () => {
     expect(computeRows(list, view({ sort: [{ key: 'count:attachments', dir: 'asc' }] }), cols, at(new Map([[1, 0], [2, 4]])))
       .filter((r) => r.kind === 'item').map((r) => (r as { item: ItemDto }).item.id)).toEqual([1, 2])
+  })
+})
+
+describe('createRowsMemo and 영향확인 counts', () => {
+  const IMPACT: ColumnDef = { key: 'count:impact', label: '영향', kind: 'count', readOnly: true, required: false, width: 56 }
+  const cols = [...COLS, IMPACT]
+  const list = [gridItem(1, { name: 'b' }), gridItem(2, { name: 'a' }), gridItem(3, { name: 'c' })]
+  const cells = gridContext()
+  const at = (flags: ReadonlyMap<number, number>) => ({ ...ctx, cells: withImpact(cells, flags) })
+  const ids = (rows: Row[]) => items(rows).map((i) => i.id)
+
+  it('영향확인 필요 is the filter 영향 > 0: it keeps the flagged rows and plans again as flags come and go', () => {
+    const memo = createRowsMemo()
+    const needed = view({ filters: [{ key: 'count:impact', op: 'gt', value: 0 }] })
+    expect(ids(memo(list, needed, cols, at(new Map([[2, 1]]))))).toEqual([2])
+    expect(ids(memo(list, needed, cols, at(new Map([[2, 1], [3, 4]]))))).toEqual([2, 3])
+    expect(ids(memo(list, needed, cols, at(new Map())))).toEqual([])
+    const plain = view()
+    const first = memo(list, plain, cols, at(new Map()))
+    expect(memo(list, plain, cols, at(new Map([[1, 2]])))).toBe(first) // nothing reads 영향: kept as planned
   })
 })
 

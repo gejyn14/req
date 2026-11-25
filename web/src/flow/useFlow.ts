@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from '../api/http'
-import type { FlowAction, FlowView } from '../api/types'
+import type { FlowAction, FlowView, ImpactView } from '../api/types'
 
 export interface Flow {
   view: FlowView | null
   /** Why loading or the last action failed. */
   error: string | null
-  /** The action on its way to the server. */
-  busy: FlowAction | null
+  /** The action on its way to the server ('IMPACT': 영향확인 확인). */
+  busy: FlowAction | 'IMPACT' | null
   /** Takes the action on the status shown; resolves to null when done, else why not (also in `error`). */
   act: (action: FlowAction, text?: string) => Promise<string | null>
+  /** 영향확인 확인: clears every flag of the item; the view shows the reasons left (none). */
+  acknowledge: () => Promise<void>
 }
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
@@ -17,14 +19,14 @@ const isView = (v: unknown): v is FlowView => v !== null && typeof v === 'object
 
 /**
  * One item's FlowView (GET /api/items/{id}/flow), loaded again whenever the item changes (`version`: a status moves in an
- * `items` message), its round changes (`watch`: ListStore.watchFlow) or `again` does (what decides who a 확인요청 asks).
- * An action sends the status it was offered on and the version of the item shown: a status that moved in between, or for
- * an answer a text that changed, answers 409 STALE with the view now.
+ * `items` message), its round or 영향확인 reasons change (`watch`: ListStore.watchFlow) or `again` does (what decides who
+ * a 확인요청 asks). An action sends the status it was offered on and the version of the item shown: a status that moved
+ * in between, or for an answer a text that changed, answers 409 STALE with the view now.
  */
 export function useFlow(itemId: number, version: number, watch: ((cb: (itemId: number) => void) => () => void) | undefined, again: string): Flow {
   const [view, setView] = useState<FlowView | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<FlowAction | null>(null)
+  const [busy, setBusy] = useState<Flow['busy']>(null)
   const [tick, setTick] = useState(0)
   useEffect(() => watch?.((id) => {
     if (id === itemId) setTick((n) => n + 1)
@@ -57,5 +59,18 @@ export function useFlow(itemId: number, version: number, watch: ((cb: (itemId: n
     }
   }, [itemId, seen, version])
 
-  return { view, error, busy, act }
+  const acknowledge = useCallback(async () => {
+    setBusy('IMPACT')
+    setError(null)
+    try {
+      const impact = await api.post<ImpactView>(`/api/items/${itemId}/impact/ack`, {})
+      setView((v) => (v ? { ...v, impact } : v))
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(null)
+    }
+  }, [itemId])
+
+  return { view, error, busy, act, acknowledge }
 }

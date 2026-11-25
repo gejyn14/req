@@ -37,6 +37,8 @@ export interface CellContext {
   systems: Map<number, string>
   /** The item's attachments by item id (ListSnapshot.attachmentCounts). */
   attachmentCounts: AttachmentCounts
+  /** Open 영향확인 flags by item id (ListSnapshot.impactCounts). */
+  impactCounts: ImpactCounts
   /** Open comment threads by item id, then field address (ListSnapshot.commentCounts). */
   commentCounts: CommentCounts
   /** Codes of the items ITEM_REF values and a child's parent point to, as far as they are loaded (lookups.loadLabels). */
@@ -48,9 +50,13 @@ export interface CellContext {
 /** Attachments by item id; an item without any has no entry. */
 export type AttachmentCounts = ReadonlyMap<number, number>
 
+/** Open 영향확인 flags by item id; an item without any has no entry. */
+export type ImpactCounts = ReadonlyMap<number, number>
+
 const NO_REFS: ReadonlyMap<number, ItemLabel> = new Map()
 const NO_COUNTS: CommentCounts = new Map()
 const NO_FILES: AttachmentCounts = new Map()
+const NO_FLAGS: ImpactCounts = new Map()
 
 export function makeCellContext(o: {
   kind: ItemKind
@@ -60,6 +66,7 @@ export function makeCellContext(o: {
   users?: Map<number, string>
   systems?: Map<number, string>
   attachmentCounts?: AttachmentCounts
+  impactCounts?: ImpactCounts
   commentCounts?: CommentCounts
   refs?: ReadonlyMap<number, ItemLabel>
   onChip?: (rowId: number, ref: ItemRef) => void
@@ -73,6 +80,7 @@ export function makeCellContext(o: {
     users: o.users ?? new Map(),
     systems: o.systems ?? new Map(),
     attachmentCounts: o.attachmentCounts ?? NO_FILES,
+    impactCounts: o.impactCounts ?? NO_FLAGS,
     commentCounts: o.commentCounts ?? NO_COUNTS,
     refs: o.refs ?? NO_REFS,
     onChip: o.onChip,
@@ -92,8 +100,15 @@ export function withAttachments(ctx: CellContext, counts: AttachmentCounts): Cel
   return ctx.attachmentCounts === counts ? ctx : { ...ctx, attachmentCounts: counts }
 }
 
+/** The context with the list's 영향확인 counts, kept apart like the comment counts ({@link withComments}). */
+export function withImpact(ctx: CellContext, counts: ImpactCounts): CellContext {
+  return ctx.impactCounts === counts ? ctx : { ...ctx, impactCounts: counts }
+}
+
 /** The counts kept apart from the rest of the context, and the count column each feeds. */
-const COUNT_COLUMNS: Partial<Record<keyof CellContext, string>> = { commentCounts: 'count:comments', attachmentCounts: 'count:attachments' }
+const COUNT_COLUMNS: Partial<Record<keyof CellContext, string>> = {
+  commentCounts: 'count:comments', attachmentCounts: 'count:attachments', impactCounts: 'count:impact',
+}
 
 /**
  * The count columns whose counts differ between two contexts that differ in nothing else ([] for the same context);
@@ -139,9 +154,9 @@ export function cellText(col: ColumnDef, item: ItemDto, ctx: CellContext): strin
     case 'link':
       return linkEnds(col, item, ctx).map((r) => r.code).join(', ')
     case 'count': {
-      const n = col.key === 'count:attachments'
-        ? ctx.attachmentCounts.get(item.id)
-        : openOnRow(ctx.commentCounts, item.id)
+      const n = col.key === 'count:attachments' ? ctx.attachmentCounts.get(item.id)
+        : col.key === 'count:impact' ? ctx.impactCounts.get(item.id)
+          : openOnRow(ctx.commentCounts, item.id)
       return n ? String(n) : ''
     }
   }

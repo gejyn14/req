@@ -64,7 +64,7 @@ describe('buildColumns', () => {
       'rowNum', 'code', 'name', 'biz', 'system', 'originLabel', 'owner', 'status',
       'fields.screen_type', 'fields.content',
       'link:REQ_ITEM:in', 'link:USES:out', 'link:TESTS:out',
-      'count:attachments', 'count:comments',
+      'count:attachments', 'count:comments', 'count:impact',
     ])
   })
 
@@ -95,6 +95,7 @@ describe('buildColumns', () => {
     expect(byKey.get('status')).toMatchObject({ kind: 'core', fieldType: 'SELECT', choices: ['작성중', '검토중', '작성완료'] })
     expect(byKey.get('originLabel')).toMatchObject({ label: '구분', readOnly: true })
     expect(byKey.get('count:attachments')).toMatchObject({ kind: 'count', label: '첨부', readOnly: true })
+    expect(byKey.get('count:impact')).toMatchObject({ kind: 'count', label: '영향', readOnly: true })
     expect(byKey.get('name')).toMatchObject({ label: '화면명', readOnly: false })
     expect(byKey.get('rowNum')).toMatchObject({ readOnly: true })
   })

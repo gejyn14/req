@@ -5,7 +5,7 @@ import type { ItemKind, Meta } from '../meta'
  * One grid column. Keys (shared with saved views, export and import):
  * `rowNum`; core `code`, `name`, `biz`, `system`, `owner`, `status`; a child's `parent` (its code); template
  * `fields.<key>`; 구분 `originLabel`;
- * link columns `link:<TYPE>:out` / `link:<TYPE>:in`; counts `count:attachments`, `count:comments`.
+ * link columns `link:<TYPE>:out` / `link:<TYPE>:in`; counts `count:attachments`, `count:comments`, `count:impact` (open 영향확인 flags).
  */
 export interface ColumnDef {
   key: string
@@ -114,5 +114,6 @@ export function buildColumns(meta: Meta, template: ResolvedTemplate, type: strin
 
   cols.push({ key: 'count:attachments', label: '첨부', kind: 'count', readOnly: true, required: false, width: 56 })
   cols.push({ key: 'count:comments', label: '댓글', kind: 'count', readOnly: true, required: false, width: 56 })
+  cols.push({ key: 'count:impact', label: '영향', kind: 'count', readOnly: true, required: false, width: 56 })
   return cols
 }

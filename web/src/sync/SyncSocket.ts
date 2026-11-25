@@ -59,6 +59,8 @@ export type ServerMsg =
   | { t: 'flow'; project: number; type: string; item: number }
   /** One item's attachments not removed, replacing what the client had. */
   | { t: 'attachments'; project: number; type: string; item: number; count: number }
+  /** Open 영향확인 flags of items of one list by item id (0: none), replacing what the client had for those ids. */
+  | { t: 'impact'; project: number; type: string; counts: Record<string, number> }
   | { t: 'pong' }
 
 export type MsgOf<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>

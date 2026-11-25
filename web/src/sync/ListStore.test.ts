@@ -101,7 +101,7 @@ class FakeApi {
   private held: (() => void)[] = []
 
   constructor(items: ItemDto[], links: LinkView[] = []) {
-    this.payload = { templateVersion: 1, items, links, commentCounts: {}, attachmentCounts: {} }
+    this.payload = { templateVersion: 1, items, links, commentCounts: {}, attachmentCounts: {}, impactCounts: {} }
   }
 
   /** The next GET (one more per call) waits until release() is called. */
@@ -957,6 +957,41 @@ describe('ListStore', () => {
     expect(heard).toEqual([1])
   })
 
+  it('영향확인 counts come with the list; an impact message replaces its ids\' counts and tells the flow watchers of each', async () => {
+    const socket = new FakeSocket()
+    const api = new FakeApi([item({ id: 1, type: 'PROGRAM' }), item({ id: 2, type: 'PROGRAM' }), item({ id: 3, type: 'PROGRAM' })])
+    api.payload.impactCounts = { 1: 2 }
+    const store = new ListStore({ project: P, type: 'PROGRAM', socket, api })
+    await store.load()
+    await new Promise((r) => setTimeout(r, 120))
+    const heard: number[] = []
+    const off = store.watchFlow((id) => heard.push(id))
+    const notified = vi.fn()
+    store.subscribe(notified)
+    const s0 = store.getSnapshot()
+    expect([...s0.impactCounts]).toEqual([[1, 2]])
+
+    socket.emit({ t: 'impact', project: P, type: 'PROGRAM', counts: { 1: 2, 3: 0 } }) // as they were
+    await new Promise((r) => setTimeout(r, 120))
+    expect(store.getSnapshot()).toBe(s0)
+    expect(notified).not.toHaveBeenCalled()
+    expect(heard).toEqual([1, 3]) // a refreshed flag changes the reasons, not the count
+
+    socket.emit({ t: 'impact', project: P, type: 'PROGRAM', counts: { 1: 0, 2: 1 } })
+    const s1 = store.getSnapshot()
+    expect(s1.impactCounts).not.toBe(s0.impactCounts)
+    expect([...s1.impactCounts]).toEqual([[2, 1]])
+    expect(s1.attachmentCounts).toBe(s0.attachmentCounts)
+    expect(heard).toEqual([1, 3, 1, 2])
+    await new Promise((r) => setTimeout(r, 120))
+    expect(notified).toHaveBeenCalledTimes(1)
+
+    socket.emit({ t: 'impact', project: P, type: 'SCREEN', counts: { 2: 5 } }) // not this list's
+    socket.emit({ t: 'impact', project: 2, type: 'PROGRAM', counts: { 2: 5 } })
+    expect([...store.getSnapshot().impactCounts]).toEqual([[2, 1]])
+    off()
+  })
+
   it('an attachments message arriving while the list loads is applied over the payload', async () => {
     const socket = new FakeSocket()
     const api = new FakeApi([item({ id: 1 })])
@@ -1013,20 +1048,24 @@ describe('ListStore for one item (the item page, a detail panel outside its list
     const socket = new FakeSocket()
     const api = routes({
       '/api/items/5': item({ id: 5, name: '하나' }), '/api/items/5/links': [link(1, 'USES', 5, 300)],
-      '/api/items/5/comment-counts': { 'fields.content': 2 }, '/api/items/5/attachment-count': { count: 3 },
+      '/api/items/5/comment-counts': { 'fields.content': 2 }, '/api/items/5/attachment-count': { count: 3 }, '/api/items/5/impact-count': { count: 2 },
     })
     const store = new ListStore({ project: P, type: 'SCREEN', itemId: 5, socket, api })
     await store.load()
     expect(socket.sent[0]).toEqual({ t: 'sub', project: P, type: 'SCREEN', parent: null })
-    expect(api.calls.sort()).toEqual(['/api/items/5', '/api/items/5/attachment-count', '/api/items/5/comment-counts', '/api/items/5/links'])
+    expect(api.calls.sort()).toEqual(['/api/items/5', '/api/items/5/attachment-count', '/api/items/5/comment-counts', '/api/items/5/impact-count',
+      '/api/items/5/links'])
     expect([...store.getSnapshot().commentCounts]).toEqual([[5, { 'fields.content': 2 }]])
     expect([...store.getSnapshot().attachmentCounts]).toEqual([[5, 3]])
+    expect([...store.getSnapshot().impactCounts]).toEqual([[5, 2]])
     socket.emit({ t: 'comments', project: P, type: 'SCREEN', item: 6, counts: { _row: 1 } })
     socket.emit({ t: 'comments', project: P, type: 'SCREEN', item: 5, counts: { _row: 1 } })
     expect([...store.getSnapshot().commentCounts]).toEqual([[5, { _row: 1 }]])
     socket.emit({ t: 'attachments', project: P, type: 'SCREEN', item: 6, count: 9 })
     socket.emit({ t: 'attachments', project: P, type: 'SCREEN', item: 5, count: 4 })
     expect([...store.getSnapshot().attachmentCounts]).toEqual([[5, 4]])
+    socket.emit({ t: 'impact', project: P, type: 'SCREEN', counts: { 5: 1, 6: 3 } })
+    expect([...store.getSnapshot().impactCounts]).toEqual([[5, 1]])
     let s = store.getSnapshot()
     expect(s.loaded).toBe(true)
     expect(s.items.map((i) => [i.id, i.name])).toEqual([[5, '하나']])

@@ -55,7 +55,12 @@ describe('eventNote', () => {
     expect(eventNote(row({ op: 'UPDATE', field: 'status', newValue: '확인완료' }), names)).toBeNull()
   })
 
+  it('영향확인 cleared says which changes the user looked at', () => {
+    expect(eventNote(row({ field: 'impact', oldValue: { sources: ['SCR-0003', 'TBL-0012'] } }), names))
+      .toEqual({ op: '영향확인', field: '영향', text: '확인: SCR-0003, TBL-0012' })
+  })
+
   it('an event it does not know still reads as one', () => {
-    expect(eventNote(row({ field: 'impact', newValue: { any: 1 } }), names)).toEqual({ op: '진행', field: 'impact', text: '' })
+    expect(eventNote(row({ field: 'later', newValue: { any: 1 } }), names)).toEqual({ op: '진행', field: 'later', text: '' })
   })
 })

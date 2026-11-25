@@ -87,6 +87,8 @@ export interface ListPayload {
   links: LinkView[]
   commentCounts: Record<string, Record<string, number>>
   attachmentCounts: Record<string, number>
+  /** Open 영향확인 flags by item id (items without any left out). */
+  impactCounts: Record<string, number>
 }
 
 /** One template field (req.template.FieldDef). `options.choices` for SELECT and MULTI_SELECT. */
@@ -201,6 +203,21 @@ export interface FlowView {
   actions: { action: FlowAction; label: string; needsText: boolean; refusal: string | null }[]
   /** A BA 요구사항's latest confirmation round; null for a 현업 요구사항 or before the first 확인요청. */
   round: FlowRound | null
+  /** The item's open 영향확인 flags, any type. */
+  impact: ImpactView
+}
+
+/** Open 영향확인 flags, the newest first, and whether the user may clear them (req.impact.ImpactView). */
+export interface ImpactView {
+  reasons: ImpactReason[]
+  canAck: boolean
+}
+
+/** One flag: the item whose change raised it, and who changed it when. */
+export interface ImpactReason {
+  source: ItemRef
+  by: { id: number; name: string }
+  at: string
 }
 
 export interface FlowRound {

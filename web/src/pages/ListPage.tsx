@@ -5,7 +5,7 @@ import type { ItemRef, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
-import { makeCellContext, refIds, withAttachments, withComments } from '../grid/cells'
+import { makeCellContext, refIds, withAttachments, withComments, withImpact } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
 import { buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
@@ -16,7 +16,7 @@ import type { PresenceMark } from '../grid/PresenceLayer'
 import { useListView } from '../grid/useListView'
 import { ViewPicker } from '../grid/ViewPicker'
 import {
-  applyView, createRowsMemo, moveColumn, resizeColumn, splitRows, toggleRowLines, toggleSort, type ViewState,
+  applyView, createRowsMemo, moveColumn, resizeColumn, setFilter, splitRows, toggleRowLines, toggleSort, type Filter, type ViewState,
 } from '../grid/viewModel'
 import { loadMeta, type Meta } from '../meta'
 import { CommentsPanel } from '../panels/CommentsPanel'
@@ -34,12 +34,15 @@ import { TrashView } from './TrashView'
 
 const EMPTY: ListSnapshot = {
   items: [], byId: new Map(), links: [], pending: new Map(), rejected: new Map(), templateVersion: 0, loaded: false,
-  live: false, error: null, notice: null, commentCounts: new Map(), attachmentCounts: new Map(),
+  live: false, error: null, notice: null, commentCounts: new Map(), attachmentCounts: new Map(), impactCounts: new Map(),
 }
 const noSubscribe = () => () => {}
 const emptySnapshot = () => EMPTY
 const NOTICE_MS = 6000
 const NO_IDS: number[] = []
+const IMPACT = 'count:impact'
+/** 영향확인 필요: a plain filter on 영향, so saved views, sort and export treat it as any other. */
+const IMPACT_NEEDED: Filter = { key: IMPACT, op: 'gt', value: 0 }
 
 /** The rows with this client's edits pending. */
 function pendingRows(pending: ReadonlyMap<CellKey, unknown>): number[] {
@@ -145,9 +148,9 @@ export function ListPage() {
   // The list's 댓글 panel; a thread picked there selects its cell and opens the drawer on 댓글.
   const [commentsFor, setCommentsFor] = useState<string | null>(null)
 
-  // The cells' lookups and link index; comment and attachment counts join them apart (withComments, withAttachments), so
-  // a counts change neither rebuilds the index nor plans the view again (createRowsMemo, unless the view sorts, filters
-  // or groups on that count), and the grid redraws only the rows whose counts changed.
+  // The cells' lookups and link index; comment, attachment and 영향확인 counts join them apart (withComments, withAttachments,
+  // withImpact), so a counts change neither rebuilds the index nor plans the view again (createRowsMemo, unless the view
+  // sorts, filters or groups on that count), and the grid redraws only the rows whose counts changed.
   const cells = useMemo(
     () => meta && typeMeta
       ? makeCellContext({ kind: typeMeta.kind, meta, links: snap.links, bizList, users, systems, refs, onChip })
@@ -155,8 +158,8 @@ export function ListPage() {
     [meta, typeMeta, snap.links, bizList, users, systems, refs, onChip],
   )
   const ctx = useMemo(
-    () => (cells ? withAttachments(withComments(cells, snap.commentCounts), snap.attachmentCounts) : null),
-    [cells, snap.commentCounts, snap.attachmentCounts],
+    () => (cells ? withImpact(withAttachments(withComments(cells, snap.commentCounts), snap.attachmentCounts), snap.impactCounts) : null),
+    [cells, snap.commentCounts, snap.attachmentCounts, snap.impactCounts],
   )
   // Rows created here: after the active row, under the selected 업무 (a child list's rows take their parent's).
   const list = useMemo<GridList | null>(
@@ -177,6 +180,7 @@ export function ListPage() {
   const lv = useListView(type)
   const { view, setView } = lv
   const shown = useMemo(() => (columns ? applyView(columns, view) : null), [columns, view])
+  const impactOnly = view.filters.some((f) => f.key === IMPACT && f.op === 'gt' && f.value === 0)
   const { pins, pin, hold } = usePins(store, [view.sort, view.filters, view.groupBy, bizId, type])
   const rowsMemo = useState(createRowsMemo)[0]
   const rctx = useMemo(() => (ctx ? { cells: ctx, bizId, pinned: pins } : null), [ctx, bizId, pins])
@@ -272,6 +276,8 @@ export function ListPage() {
             {others.map((u) => <li key={u.id} title={u.name} style={{ background: u.color }}>{u.name.slice(0, 1)}</li>)}
           </ul>
         )}
+        <button type="button" className="btn" aria-pressed={impactOnly} title="다른 항목이 바뀌어 다시 확인할 행만 (필터 영향 > 0)"
+          onClick={() => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED))}>영향확인 필요</button>
         <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="한 줄 / 세 줄"
           onClick={() => setView(toggleRowLines)}>줄 높이</button>
         <button type="button" className="btn" aria-pressed={trash} title="삭제된 항목" onClick={() => {
@@ -308,7 +314,7 @@ export function ListPage() {
         ) : (
           <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
             groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cells} commentCounts={snap.commentCounts}
-            attachmentCounts={snap.attachmentCounts} store={store} list={list} rights={rights}
+            attachmentCounts={snap.attachmentCounts} impactCounts={snap.impactCounts} store={store} list={list} rights={rights}
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
             onCursor={onCursor} onOpenDetail={onOpenDetail} onComment={onComment} presence={marks} />
         )}

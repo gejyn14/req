@@ -46,6 +46,11 @@ export interface ListSnapshot {
    * new map, the same count leaves the snapshot as it was (see {@link ListStore.watchAttachments}).
    */
   attachmentCounts: ReadonlyMap<number, number>
+  /**
+   * Open 영향확인 flags by item id (none: no entry). An `impact` message replaces the counts of the ids it names and, when
+   * any changed, gives a new map; each id it names is also a `flow` for {@link ListStore.watchFlow} (its reasons changed).
+   */
+  impactCounts: ReadonlyMap<number, number>
 }
 
 /** An edit as the UI makes it: `value` goes to the server; `local` (default `value`) shows until the server answers. */
@@ -200,6 +205,7 @@ export class ListStore {
   private busyTimer: ReturnType<typeof setTimeout> | null = null
   private commentCounts: ReadonlyMap<number, Readonly<Record<string, number>>> = new Map()
   private attachmentCounts: ReadonlyMap<number, number> = new Map()
+  private impactCounts: ReadonlyMap<number, number> = new Map()
 
   /** Subscribed and loaded on the current connection: batches go out at once. */
   private live = false
@@ -236,6 +242,7 @@ export class ListStore {
       s.on('comments', (m) => this.onList(m)),
       s.on('attachments', (m) => this.onList(m)),
       s.on('flow', (m) => this.onList(m)),
+      s.on('impact', (m) => this.onList(m)),
       s.on('ack', (m) => this.onOp(m)),
       s.on('error', (m) => this.onOp(m)),
       s.onState((st) => this.onSocketState(st)),
@@ -304,7 +311,7 @@ export class ListStore {
     this.snap = {
       items, byId, links: this.linksArr, pending, rejected: new Map(this.rejected), templateVersion: this.templateVersion,
       loaded: this.loaded, live: this.live, error: this.error, notice: this.notice, commentCounts: this.commentCounts,
-      attachmentCounts: this.attachmentCounts,
+      attachmentCounts: this.attachmentCounts, impactCounts: this.impactCounts,
     }
     return this.snap
   }
@@ -402,7 +409,10 @@ export class ListStore {
     return () => void this.attachmentWatchers.delete(cb)
   }
 
-  /** Called on every `flow` message of the list (of the item, in single-item mode): that item's round changed. */
+  /**
+   * Called on every `flow` message of the list (of the item, in single-item mode), and for each item an `impact` message
+   * names: that item's round or 영향확인 reasons changed.
+   */
   watchFlow = (cb: (itemId: number) => void): (() => void) => {
     this.flowWatchers.add(cb)
     return () => void this.flowWatchers.delete(cb)
@@ -473,13 +483,13 @@ export class ListStore {
   }
 
   /**
-   * The list, or for one item that item, its links, its comment counts and its attachment count (a deleted item's links
-   * are a 404: it loads as none; counts that fail to load show as none).
+   * The list, or for one item that item, its links, its comment counts, its attachment count and its 영향확인 count (a
+   * deleted item's links are a 404: it loads as none; counts that fail to load show as none).
    */
   private async fetchPayload(): Promise<ListPayload> {
     const id = this.itemId
     if (id === null) return this.api.get<ListPayload>(this.listUrl())
-    const [item, links, counts, files] = await Promise.all([
+    const [item, links, counts, files, flags] = await Promise.all([
       this.api.get<ItemDto>(`/api/items/${id}`),
       this.api.get<LinkView[]>(`/api/items/${id}/links`).catch((e: unknown) => {
         if (e instanceof ApiError && e.status === 404) return null
@@ -487,11 +497,12 @@ export class ListStore {
       }),
       this.api.get<Record<string, number>>(`/api/items/${id}/comment-counts`).catch(() => ({})),
       this.api.get<{ count: number }>(`/api/items/${id}/attachment-count`).then((r) => r.count, () => 0),
+      this.api.get<{ count: number }>(`/api/items/${id}/impact-count`).then((r) => r.count, () => 0),
     ])
     if (links === null) throw new ApiError(404, 'NOT_FOUND', GONE)
     return {
       templateVersion: this.templateVersion, items: [item], links, commentCounts: Object.keys(counts).length ? { [id]: counts } : {},
-      attachmentCounts: files > 0 ? { [id]: files } : {},
+      attachmentCounts: files > 0 ? { [id]: files } : {}, impactCounts: flags > 0 ? { [id]: flags } : {},
     }
   }
 
@@ -623,6 +634,7 @@ export class ListStore {
     this.templateVersion = p.templateVersion
     this.commentCounts = new Map(Object.entries(p.commentCounts ?? {}).map(([id, c]) => [Number(id), c]))
     this.attachmentCounts = new Map(Object.entries(p.attachmentCounts ?? {}).map(([id, n]) => [Number(id), n]))
+    this.impactCounts = new Map(Object.entries(p.impactCounts ?? {}).map(([id, n]) => [Number(id), n]))
     this.readForeign()
   }
 
@@ -699,6 +711,8 @@ export class ListStore {
       case 'attachments':
       case 'flow':
         return m.project === this.project && m.type === this.type && (this.itemId === null || m.item === this.itemId)
+      case 'impact':
+        return m.project === this.project && m.type === this.type && (this.itemId === null || String(this.itemId) in m.counts)
       default:
         return m.t === 'links'
     }
@@ -768,6 +782,20 @@ export class ListStore {
       case 'flow':
         this.flowWatchers.forEach((cb) => cb(m.item))
         return false
+      case 'impact': {
+        const ids = Object.keys(m.counts).map(Number).filter((id) => this.itemId === null || id === this.itemId)
+        const changed = ids.filter((id) => (this.impactCounts.get(id) ?? 0) !== m.counts[id])
+        if (changed.length) {
+          const next = new Map(this.impactCounts)
+          for (const id of changed) {
+            if (m.counts[id] > 0) next.set(id, m.counts[id])
+            else next.delete(id)
+          }
+          this.impactCounts = next
+        }
+        for (const id of ids) this.flowWatchers.forEach((cb) => cb(id))
+        return changed.length > 0
+      }
       case 'ack':
         if (this.foreign.has(m.op)) this.foreignAnswered(m.op, m.createdIds ?? [])
         else this.ackBatch(m)

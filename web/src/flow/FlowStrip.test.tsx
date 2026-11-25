@@ -5,6 +5,8 @@ import type { FlowView } from '../api/types'
 import { gridItem } from '../grid/testing'
 import { FlowStrip } from './FlowStrip'
 
+const NO_FLAGS = { reasons: [], canAck: false }
+
 const requested: FlowView = {
   itemId: 1,
   status: '확인요청',
@@ -21,6 +23,7 @@ const requested: FlowView = {
       { user: { id: 9, name: '최현업' }, answer: null, answerLabel: '대기', answeredAt: null, active: false },
     ],
   },
+  impact: NO_FLAGS,
 }
 
 const confirmed: FlowView = { ...requested, status: '확인완료', actions: [], round: { ...requested.round!, open: false, outcomeLabel: '확인완료' } }
@@ -35,7 +38,7 @@ describe('FlowStrip', () => {
 
   it('shows the status, the actions and the round with each recipient\'s answer', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(requested)
-    render(<FlowStrip item={item} again="" />)
+    render(<FlowStrip item={item} workflow again="" />)
     const strip = await screen.findByRole('region', { name: '진행' })
     expect(await within(strip).findByRole('button', { name: '확인' })).toBeTruthy()
     expect(within(strip).getByLabelText('상태').textContent).toBe('확인요청')
@@ -47,8 +50,10 @@ describe('FlowStrip', () => {
 
   it('a refused action is disabled with the reason as its title', async () => {
     const why = '확인할 현업 요구사항 작성자가 없습니다.'
-    vi.spyOn(api, 'get').mockResolvedValue({ itemId: 1, status: '작성중', actions: [{ action: 'REQUEST_CONFIRM', label: '확인요청', needsText: false, refusal: why }], round: null })
-    render(<FlowStrip item={gridItem(1, { type: 'BA_REQ', status: '작성중' })} again="" />)
+    vi.spyOn(api, 'get').mockResolvedValue({
+      itemId: 1, status: '작성중', actions: [{ action: 'REQUEST_CONFIRM', label: '확인요청', needsText: false, refusal: why }], round: null, impact: NO_FLAGS,
+    })
+    render(<FlowStrip item={gridItem(1, { type: 'BA_REQ', status: '작성중' })} workflow again="" />)
     const b = await screen.findByRole('button', { name: '확인요청' }) as HTMLButtonElement
     expect(b.disabled).toBe(true)
     expect(b.title).toBe(why)
@@ -57,7 +62,7 @@ describe('FlowStrip', () => {
   it('an action sends the status it was offered on and shows the view that comes back', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(requested)
     const post = vi.spyOn(api, 'post').mockResolvedValue(confirmed)
-    render(<FlowStrip item={item} again="" />)
+    render(<FlowStrip item={item} workflow again="" />)
     fireEvent.click(await screen.findByRole('button', { name: '확인' }))
     expect(await screen.findByText(/확인완료$/, { selector: '.meta' })).toBeTruthy()
     expect(post).toHaveBeenCalledWith('/api/items/1/flow', { action: 'CONFIRM', text: null, seenStatus: '확인요청', seenVersion: 4 })
@@ -67,7 +72,7 @@ describe('FlowStrip', () => {
   it('a status that moved in between shows why and the actions now (409 STALE)', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(requested)
     vi.spyOn(api, 'post').mockRejectedValue(new ApiError(409, 'STALE', '그 사이에 상태가 바뀌었습니다(확인완료).', { view: confirmed }))
-    render(<FlowStrip item={item} again="" />)
+    render(<FlowStrip item={item} workflow again="" />)
     fireEvent.click(await screen.findByRole('button', { name: '확인' }))
     expect((await screen.findByRole('alert')).textContent).toBe('그 사이에 상태가 바뀌었습니다(확인완료).')
     expect(screen.getByLabelText('상태').textContent).toBe('확인완료')
@@ -78,10 +83,10 @@ describe('FlowStrip', () => {
     vi.spyOn(api, 'get').mockResolvedValue(requested)
     const why = '그 사이에 내용이 바뀌었습니다. 바뀐 내용을 읽고 다시 답해 주세요.'
     const post = vi.spyOn(api, 'post').mockRejectedValueOnce(new ApiError(409, 'STALE', why, { view: requested })).mockResolvedValue(confirmed)
-    const { rerender } = render(<FlowStrip item={item} again="" />)
+    const { rerender } = render(<FlowStrip item={item} workflow again="" />)
     fireEvent.click(await screen.findByRole('button', { name: '확인' }))
     expect((await screen.findByRole('alert')).textContent).toBe(why)
-    rerender(<FlowStrip item={{ ...item, name: '고친 BA 요구사항', version: 5 }} again="" />)
+    rerender(<FlowStrip item={{ ...item, name: '고친 BA 요구사항', version: 5 }} workflow again="" />)
     fireEvent.click(await screen.findByRole('button', { name: '확인' }))
     expect(await screen.findByText(/확인완료$/, { selector: '.meta' })).toBeTruthy()
     expect(post.mock.calls.map((c) => (c[1] as { seenVersion: number }).seenVersion)).toEqual([4, 5])
@@ -90,7 +95,7 @@ describe('FlowStrip', () => {
   it('보완요청 asks for the text first and sends it with the action', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(requested)
     const post = vi.spyOn(api, 'post').mockResolvedValue({ ...requested, status: '보완요청', actions: [] })
-    render(<FlowStrip item={item} again="" />)
+    render(<FlowStrip item={item} workflow again="" />)
     fireEvent.click(await screen.findByRole('button', { name: '보완요청' }))
     const dialog = screen.getByRole('dialog', { name: '보완요청' })
     fireEvent.click(within(dialog).getByRole('button', { name: '보완요청' }))
@@ -110,7 +115,7 @@ describe('FlowStrip', () => {
       heard = cb
       return () => void (heard = null)
     }
-    render(<FlowStrip item={item} watch={watch} again="" />)
+    render(<FlowStrip item={item} workflow watch={watch} again="" />)
     await screen.findByRole('button', { name: '확인' })
     expect(get).toHaveBeenCalledTimes(1)
     get.mockResolvedValue(confirmed)
@@ -118,5 +123,59 @@ describe('FlowStrip', () => {
     act(() => heard!(1))
     expect(await screen.findByText(/확인완료$/, { selector: '.meta' })).toBeTruthy()
     expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  describe('영향확인', () => {
+    const table = { id: 12, type: 'TABLE', code: 'TBL-0012', name: '고객', origin: 'NEW', status: '작성중', bizId: null }
+    const screenRef = { id: 13, type: 'SCREEN', code: 'SCR-0003', name: '조회', origin: 'NEW', status: '작성중', bizId: null }
+    const flagged: FlowView = {
+      itemId: 5, status: '작성중', actions: [], round: null,
+      impact: {
+        reasons: [
+          { source: table, by: { id: 3, name: '김민준' }, at: '2026-11-25T05:03:00Z' },
+          { source: screenRef, by: { id: 4, name: '이서연' }, at: '2026-11-24T23:30:00Z' },
+        ],
+        canAck: true,
+      },
+    }
+    const program = gridItem(5, { type: 'PROGRAM', status: '작성중' })
+
+    it('shows why the item is flagged, for any type, and 확인 clears every reason', async () => {
+      vi.spyOn(api, 'get').mockResolvedValue(flagged)
+      const post = vi.spyOn(api, 'post').mockResolvedValue({ reasons: [], canAck: true })
+      render(<FlowStrip item={program} workflow={false} again="" />)
+      const box = await screen.findByRole('group', { name: '영향확인 필요' })
+      expect(within(box).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+        'TBL-0012 · 김민준 · 11-25 14:03', 'SCR-0003 · 이서연 · 11-25 08:30',
+      ])
+      expect(screen.queryByLabelText('상태')).toBeNull() // a type without a workflow shows its status in the header
+      fireEvent.click(within(box).getByRole('button', { name: '확인' }))
+      await vi.waitFor(() => expect(screen.queryByRole('group', { name: '영향확인 필요' })).toBeNull())
+      expect(post).toHaveBeenCalledWith('/api/items/5/impact/ack', {})
+    })
+
+    it('a user who may not clear them sees the reasons without 확인; a refused 확인 says why', async () => {
+      vi.spyOn(api, 'get').mockResolvedValue({ ...flagged, impact: { ...flagged.impact, canAck: false } })
+      render(<FlowStrip item={program} workflow={false} again="" />)
+      const box = await screen.findByRole('group', { name: '영향확인 필요' })
+      expect(within(box).getAllByRole('listitem')).toHaveLength(2)
+      expect(within(box).queryByRole('button', { name: '확인' })).toBeNull()
+      cleanup()
+
+      vi.spyOn(api, 'get').mockResolvedValue(flagged)
+      vi.spyOn(api, 'post').mockRejectedValue(new ApiError(403, 'FORBIDDEN', '권한이 없습니다.'))
+      render(<FlowStrip item={program} workflow={false} again="" />)
+      fireEvent.click(within(await screen.findByRole('group', { name: '영향확인 필요' })).getByRole('button', { name: '확인' }))
+      expect((await screen.findByRole('alert')).textContent).toBe('권한이 없습니다.')
+      expect(screen.getByRole('group', { name: '영향확인 필요' })).toBeTruthy()
+    })
+
+    it('a requirement shows its flags under its workflow', async () => {
+      vi.spyOn(api, 'get').mockResolvedValue({ ...requested, impact: flagged.impact })
+      render(<FlowStrip item={item} workflow again="" />)
+      expect(await screen.findByRole('button', { name: '보완요청' })).toBeTruthy()
+      expect(screen.getByLabelText('상태').textContent).toBe('확인요청')
+      expect(within(screen.getByRole('group', { name: '영향확인 필요' })).getAllByRole('listitem')).toHaveLength(2)
+    })
   })
 })

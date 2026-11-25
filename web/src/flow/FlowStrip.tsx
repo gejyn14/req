@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import type { FlowRound, FlowView, ItemDto } from '../api/types'
+import type { FlowRound, FlowView, ImpactView, ItemDto } from '../api/types'
+import { seoulText } from '../time'
 import { TextDialog } from './TextDialog'
 import { useFlow } from './useFlow'
 
@@ -7,6 +8,8 @@ type ActionView = FlowView['actions'][number]
 
 export interface FlowStripProps {
   item: ItemDto
+  /** The item's type has a workflow (현업 and BA 요구사항): its status and actions show here, not in the header. */
+  workflow: boolean
   /** ListStore.watchFlow of the store that holds the item. */
   watch?: (cb: (itemId: number) => void) => () => void
   /** Changes when what decides who a 확인요청 asks changes (the item's REFINES links): the view loads again. */
@@ -14,26 +17,30 @@ export interface FlowStripProps {
 }
 
 /**
- * 진행, under the detail header of a 현업 or BA 요구사항: its status, the actions the user may take now (one refused is
- * disabled with the reason as its title), and the latest confirmation round with each recipient's answer. 반려 and
- * 보완요청 ask for a text first, which becomes a comment on the row.
+ * 진행, under the detail header. For a 현업 or BA 요구사항: its status, the actions the user may take now (one refused is
+ * disabled with the reason as its title), and the latest confirmation round with each recipient's answer; 반려 and
+ * 보완요청 ask for a text first, which becomes a comment on the row. For any item: its open 영향확인 flags, each the
+ * change that raised it, and 확인 to clear them for a user who may.
  */
-export function FlowStrip({ item, watch, again }: FlowStripProps) {
+export function FlowStrip({ item, workflow, watch, again }: FlowStripProps) {
   const flow = useFlow(item.id, item.version, watch, again)
   const [asking, setAsking] = useState<ActionView | null>(null)
   const { view, error, busy } = flow
   return (
     <section className="flowstrip" aria-label="진행">
-      <div className="flowrow">
-        <span className="tstatus" aria-label="상태">{view?.status ?? item.status ?? ''}</span>
-        {view?.actions.map((a) => (
-          <button key={a.action} type="button" className="btn sm" disabled={a.refusal !== null || busy !== null}
-            title={a.refusal ?? undefined} onClick={() => (a.needsText ? setAsking(a) : void flow.act(a.action))}>
-            {a.label}
-          </button>
-        ))}
-      </div>
-      {view?.round && <RoundLine round={view.round} />}
+      {workflow && (
+        <div className="flowrow">
+          <span className="tstatus" aria-label="상태">{view?.status ?? item.status ?? ''}</span>
+          {view?.actions.map((a) => (
+            <button key={a.action} type="button" className="btn sm" disabled={a.refusal !== null || busy !== null}
+              title={a.refusal ?? undefined} onClick={() => (a.needsText ? setAsking(a) : void flow.act(a.action))}>
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {workflow && view?.round && <RoundLine round={view.round} />}
+      {view && view.impact.reasons.length > 0 && <ImpactLine impact={view.impact} busy={busy !== null} onAck={flow.acknowledge} />}
       {error && !asking && <p className="error" role="alert">{error}</p>}
       {asking && (
         <TextDialog title={asking.label} label={asking.action === 'REJECT' ? '반려 사유' : '보완할 내용'}
@@ -58,6 +65,23 @@ function RoundLine({ round }: { round: FlowRound }) {
           </li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+/** 영향확인 필요: each change that flagged the item (its code, who made it, when in MM-DD HH:mm), newest first. */
+function ImpactLine({ impact, busy, onAck }: { impact: ImpactView; busy: boolean; onAck: () => void }) {
+  return (
+    <div className="flowimpact" role="group" aria-label="영향확인 필요">
+      <span className="tstatus impact">영향확인 필요</span>
+      <ul className="flowrecips">
+        {impact.reasons.map((r) => (
+          <li key={r.source.id} className="recip" title={r.source.name ?? undefined}>
+            {r.source.code} · {r.by.name} · {seoulText(r.at).slice(5)}
+          </li>
+        ))}
+      </ul>
+      {impact.canAck && <button type="button" className="btn sm" disabled={busy} onClick={onAck}>확인</button>}
     </div>
   )
 }

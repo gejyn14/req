@@ -480,7 +480,8 @@ main > .meta {
   border-bottom: 1px solid var(--line);
 }
 .flowrow,
-.flowround {
+.flowround,
+.flowimpact {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -491,6 +492,10 @@ main > .meta {
   font-weight: 600;
   color: var(--accent);
   background: var(--accent-weak);
+}
+.flowstrip .tstatus.impact {
+  color: var(--warn);
+  background: var(--warn-weak);
 }
 .flowrecips {
   display: flex;

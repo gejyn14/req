@@ -39,7 +39,8 @@ const obj = (v: unknown): Obj | null => (v !== null && typeof v === 'object' && 
 
 /**
  * An EVENT row (req.item.HistoryEvent) in words: a round opened (`round`), an answer given or answers cleared by a
- * content change (`answer`). `names`: user id to name; an unknown one reads 사용자 <id>. Null for a row that is not an event.
+ * content change (`answer`), 영향확인 cleared (`impact`, with the codes of the changes it was for). `names`: user id to
+ * name; an unknown one reads 사용자 <id>. Null for a row that is not an event.
  */
 export function eventNote(h: HistoryEntry, names: ReadonlyMap<number, string>): EventNote | null {
   if (h.op !== 'EVENT') return null
@@ -55,6 +56,9 @@ export function eventNote(h: HistoryEntry, names: ReadonlyMap<number, string>): 
   }
   if (h.field === 'answer' && was) {
     return { op: '답변 초기화', field: `${was.round}차 확인`, text: `내용이 바뀌어 다시 확인합니다: ${list(was.users)}` }
+  }
+  if (h.field === 'impact' && was) {
+    return { op: '영향확인', field: '영향', text: `확인: ${Array.isArray(was.sources) ? was.sources.join(', ') : ''}` }
   }
   return { op: '진행', field: h.field ?? '', text: '' }
 }

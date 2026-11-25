@@ -42,10 +42,13 @@ export interface RowProps {
   comments: ItemCommentCounts | undefined
   /** The item's attachments (ctx's counts are not read here either): 첨부 redraws only on rows whose count changed. */
   attachments: number | undefined
+  /** The item's open 영향확인 flags, likewise: the row number's mark and 영향. */
+  impact: number | undefined
 }
 
 const COMMENT_COUNT = 'count:comments'
 const ATTACHMENT_COUNT = 'count:attachments'
+const IMPACT_COUNT = 'count:impact'
 
 /**
  * Memoized: scrolling re-renders only the rows that come into view. The row header and frozen cells are sticky in the
@@ -61,6 +64,7 @@ export const Row = memo(function Row(p: RowProps) {
     if (col.key === ROW_NUM) {
       return (
         <div key={col.key} role="rowheader" data-rh={p.r} className={`gcell grn frozen${p.rowSel ? ' rsel' : ''}`} style={style}>
+          {!!p.impact && <span className="grnimp" title={`영향확인 필요 ${p.impact}건`} aria-label="영향확인 필요">!</span>}
           {open > 0 && <span className="grncmt" title={`열린 댓글 ${open}개`}>{open}</span>}
           {p.r + 1}
         </div>
@@ -83,7 +87,8 @@ export const Row = memo(function Row(p: RowProps) {
     if (cmt) cls.push('hascmt')
     const content = col.key === COMMENT_COUNT ? (open || '')
       : col.key === ATTACHMENT_COUNT ? (p.attachments || '')
-        : <CellContent col={col} item={p.item} ctx={p.ctx} />
+        : col.key === IMPACT_COUNT ? (p.impact || '')
+          : <CellContent col={col} item={p.item} ctx={p.ctx} />
     return (
       <div key={col.key} role="gridcell" aria-colindex={i + 1} aria-selected={c === p.curC || undefined} aria-readonly={readOnly || undefined}
         data-r={p.r} data-c={c} data-col={col.key} data-cmt={cmt || undefined} title={rej?.message ?? (cmt ? `열린 댓글 ${cmt}개` : undefined)}

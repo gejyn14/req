@@ -8,7 +8,7 @@ import { projectText, richValue, type RichNode } from '../richtext/value'
 import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
 import { GridActions, type GridList, type GridStore } from './actions'
 import { anchorSel, followIds, gridIndex, rowIndexOf, sameAnchor, toSel, type SelAnchor } from './anchor'
-import { withAttachments, withComments, type AttachmentCounts, type CellContext } from './cells'
+import { withAttachments, withComments, withImpact, type AttachmentCounts, type CellContext, type ImpactCounts } from './cells'
 import { commentTarget, type CommentCounts } from './commentMarks'
 import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, initialText, isChoiceKind, toEdit, type EditorKind } from './CellEditor'
 import type { ColumnDef } from './columns'
@@ -75,6 +75,8 @@ export interface GridProps {
   commentCounts?: CommentCounts
   /** The items' attachments (ListSnapshot.attachmentCounts; ctx's own when not given), kept apart like `commentCounts`. */
   attachmentCounts?: AttachmentCounts
+  /** Open 영향확인 flags (ListSnapshot.impactCounts; ctx's own when not given), kept apart like `commentCounts`. */
+  impactCounts?: ImpactCounts
   /** keymap.comment: a new thread on the active cell (`field`), or on the row (null: the row number, a derived column). */
   onComment?: (itemId: number, field: string | null) => void
   /** Where the others viewing the list are. */
@@ -123,12 +125,13 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  */
 export function Grid({
   columns, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, rights, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
-  onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts,
+  onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts,
 }: GridProps) {
   const counts = commentCounts ?? ctx.commentCounts
   const files = attachmentCounts ?? ctx.attachmentCounts
+  const flags = impactCounts ?? ctx.impactCounts
   /** ctx with the counts, for what reads every cell's text (copy, find); rows get ctx and their own counts. */
-  const cells = useMemo(() => withAttachments(withComments(ctx, counts), files), [ctx, counts, files])
+  const cells = useMemo(() => withImpact(withAttachments(withComments(ctx, counts), files), flags), [ctx, counts, files, flags])
   const scrollRef = useRef<HTMLDivElement>(null)
   const sinkRef = useRef<HTMLTextAreaElement>(null)
   const rowHeight = ROW_HEIGHTS[rowLines]
@@ -705,7 +708,7 @@ export function Grid({
                 columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead}
                 selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1} rowSel={inRows}
                 curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} found={find.found} lines={rowLines} ctx={ctx} rights={rights}
-                comments={counts.get(rows[r].id)} attachments={files.get(rows[r].id)} />
+                comments={counts.get(rows[r].id)} attachments={files.get(rows[r].id)} impact={flags.get(rows[r].id)} />
             )
           })}
           <textarea ref={sinkRef} className={editing ? 'sink on' : 'sink'} aria-label="셀 입력" rows={1} spellCheck={false}

@@ -676,6 +676,30 @@ describe('Grid', () => {
       expect(at(1).textContent).toBe('')
     })
 
+    it('영향확인 counts are their own prop: 영향 shows the number and the row number a mark, redrawn as they change', () => {
+      sizeGrids(1200, 400)
+      const ctx = gridContext()
+      const columns = [...COLUMNS, { key: 'count:impact', label: '영향', kind: 'count', readOnly: true, required: false, width: 56 } as const]
+      const rows = [gridItem(1), gridItem(2)]
+      const store = new FakeGridStore(rows)
+      const draw = (flags: ReadonlyMap<number, number>) => (
+        <Grid label="프로그램" columns={columns} rows={rows} pending={new Map()} rejected={new Map()} ctx={ctx} impactCounts={flags}
+          store={store} list={LIST} notify={vi.fn()} />
+      )
+      const { rerender } = render(draw(new Map([[2, 2]])))
+      const grid = screen.getByRole('grid')
+      const at = (r: number) => grid.querySelector(`[data-r="${r}"][data-col="count:impact"]`) as HTMLElement
+      expect(at(1).textContent).toBe('2')
+      expect(at(0).textContent).toBe('')
+      expect(grid.querySelector('[data-rh="1"] .grnimp')?.getAttribute('title')).toBe('영향확인 필요 2건')
+      expect(grid.querySelector('[data-rh="0"] .grnimp')).toBeNull()
+      rerender(draw(new Map([[1, 1]])))
+      expect(at(0).textContent).toBe('1')
+      expect(at(1).textContent).toBe('')
+      expect(grid.querySelector('[data-rh="0"] .grnimp')).not.toBeNull()
+      expect(grid.querySelector('[data-rh="1"] .grnimp')).toBeNull()
+    })
+
     it('Shift+F2 comments on the active cell, on the row from the row number or a derived column', () => {
       sizeGrids(1200, 400)
       const onComment = vi.fn()

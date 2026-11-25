@@ -20,20 +20,26 @@ const ITEM: ItemDto = {
 const ME: SessionUser = { id: 8, login: 'ba1', displayName: '김민준', role: 'BA', roleLabel: 'BA', bizIds: [3], mustChangePassword: false }
 
 /** What DetailPanel reads of its store: one loaded item, no links, no counts. */
-function fakeStore(): ListStore {
+function fakeStore(flags = 0): ListStore {
   const snap = {
     byId: new Map([[5, ITEM]]), links: [], templateVersion: 1, loaded: true, error: null, pending: new Map(), rejected: new Map(),
-    commentCounts: new Map(), attachmentCounts: new Map(),
+    commentCounts: new Map(), attachmentCounts: new Map(), impactCounts: new Map(flags > 0 ? [[5, flags]] : []),
   } as unknown as ListSnapshot
   return {
     type: 'SCREEN', subscribe: () => () => {}, getSnapshot: () => snap, applyBatch: () => 'op',
-    watchComments: () => () => {}, watchAttachments: () => () => {},
+    watchComments: () => () => {}, watchAttachments: () => () => {}, watchFlow: () => () => {},
   } as unknown as ListStore
 }
 
-function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer') {
+function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer', flags = 0) {
   vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
     if (path === '/api/auth/me') return structuredClone(ME)
+    if (path === '/api/items/5/flow') {
+      return {
+        itemId: 5, status: '작성중', actions: [], round: null,
+        impact: { reasons: [{ source: { ...ITEM, id: 9, code: 'TBL-9', type: 'TABLE' }, by: { id: 8, name: '김민준' }, at: ITEM.updatedAt }], canAck: true },
+      }
+    }
     throw new Error(`not needed here: ${path}`)
   })
   vi.spyOn(attachmentApi, 'forItem').mockResolvedValue([])
@@ -42,7 +48,7 @@ function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer') {
     <MemoryRouter>
       <AuthProvider>
         <BizProvider>
-          <DetailPanel store={fakeStore()} itemId={5} meta={TEST_META} projectId={1} mode={mode} tab={tab} onTab={() => {}} onOpen={() => {}}
+          <DetailPanel store={fakeStore(flags)} itemId={5} meta={TEST_META} projectId={1} mode={mode} tab={tab} onTab={() => {}} onOpen={() => {}}
             onClose={() => {}} />
         </BizProvider>
       </AuthProvider>
@@ -64,6 +70,16 @@ describe('DetailPanel', () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+  })
+
+  it('an item of a type without a workflow shows 진행 only while it has 영향확인 flags', async () => {
+    setup('info')
+    await screen.findByRole('tab', { name: '정보' })
+    expect(screen.queryByRole('region', { name: '진행' })).toBeNull()
+    cleanup()
+    setup('info', 'drawer', 1)
+    const strip = await screen.findByRole('region', { name: '진행' })
+    expect(within(await within(strip).findByRole('group', { name: '영향확인 필요' })).getByRole('listitem').textContent).toMatch(/^TBL-9 · 김민준 · /)
   })
 
   it('on 첨부, a paste right after the tab was clicked (the tab button has the focus) attaches the clipboard\'s files', async () => {

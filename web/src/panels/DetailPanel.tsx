@@ -50,8 +50,9 @@ export interface DetailPanelProps {
 
 /**
  * One item in detail: a header (code, name, type, 구분, status; 진행 under it for a type with a workflow, with the status
- * and its actions) and the tabs 정보, 하위 항목 (types with children),
- * 연결, 댓글 and 이력. Each tab loads what it shows; every item edit goes through `store.applyBatch`, as in the grid.
+ * and its actions, and for any item while it has 영향확인 flags, with their reasons) and the tabs 정보, 하위 항목 (types
+ * with children), 연결, 댓글 and 이력. Each tab loads what it shows; every item edit goes through `store.applyBatch`, as in
+ * the grid.
  */
 export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, onOpen, onClose }: DetailPanelProps) {
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot)
@@ -65,6 +66,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
     : ['info', 'links', 'comments', 'attachments', 'history']
   const openComments = openOnRow(snap.commentCounts, itemId)
   const files = snap.attachmentCounts.get(itemId) ?? 0
+  const flagged = (snap.impactCounts.get(itemId) ?? 0) > 0
   const current = tabs.includes(tab) ? tab : 'info'
   const reqLinks = snap.links.filter((l) => l.type === 'REQ_ITEM' && l.to.id === itemId).length
   // The REFINES links of the item decide who a 확인요청 asks, so 진행 loads again when they change.
@@ -136,7 +138,9 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
         )}
         {onClose && <button type="button" className="btn sm" onClick={onClose}>닫기</button>}
       </header>
-      {item && typeMeta?.workflow && <FlowStrip key={item.id} item={item} watch={store.watchFlow} again={refines} />}
+      {item && (typeMeta?.workflow || flagged) && (
+        <FlowStrip key={item.id} item={item} workflow={!!typeMeta?.workflow} watch={store.watchFlow} again={refines} />
+      )}
       <div className="dtabs" role="tablist" aria-label="상세 탭">
         {tabs.map((t) => (
           <button key={t} type="button" role="tab" id={`dtab-${t}`} aria-selected={t === current} aria-controls="dtab-panel"

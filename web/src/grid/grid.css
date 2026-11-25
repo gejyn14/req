@@ -201,6 +201,19 @@
   border-color: transparent var(--p1) transparent transparent;
   pointer-events: none;
 }
+.gcell.grn .grnimp {
+  display: inline-block;
+  width: 16px;
+  margin-right: 4px;
+  border-radius: 8px;
+  background: var(--warn-weak);
+  color: var(--warn);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  vertical-align: middle;
+}
 .gcell.grn .grncmt {
   display: inline-block;
   min-width: 16px;
