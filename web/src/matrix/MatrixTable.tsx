@@ -130,8 +130,11 @@ export function MatrixTable({ view, rows, onDrawn }: { view: TraceMatrixView; ro
   const sizing = useRef<HTMLTableRowElement>(null)
   const [lefts, setLefts] = useState<number[]>([])
   useLayoutEffect(() => {
-    const cells = sizing.current?.children
-    if (cells) setLefts([...cells].slice(0, STICKY).map((c) => (c as HTMLElement).offsetLeft))
+    const row = sizing.current
+    if (!row) return
+    // Fractional pixels: offsetLeft rounds, and the scrolling cells would show through the seams.
+    const start = row.getBoundingClientRect().left
+    setLefts([...row.children].slice(0, STICKY).map((c) => c.getBoundingClientRect().left - start))
   }, [sizes])
   /** A requirement column's cell sticks at its column's left edge; the last one draws the edge the 산출물 pass under. */
   const stick = (i: number, edge = i === STICKY - 1) => (i < STICKY ? { className: edge ? 'stick edge' : 'stick', style: { left: lefts[i] } } : {})
