@@ -1,0 +1,312 @@
+import { useEffect, useMemo } from 'react'
+import { Link } from 'react-router'
+import type { DevSpec, ImpactReason, ItemDto, ItemLabel, SpecItem, SpecSection, SpecVia } from '../api/types'
+import type { BizItem } from '../biz/BizContext'
+import { cellText, isEmpty, makeCellContext, rawValue, type CellContext } from '../grid/cells'
+import { buildColumns, originLabel, type ColumnDef } from '../grid/columns'
+import type { ItemTypeMeta, Meta } from '../meta'
+import { attrText, OriginPill } from '../panels/TraceTree'
+import { platform } from '../platform'
+import { RichBody } from '../richtext/RichBody'
+import { docOf } from '../richtext/value'
+import { seoulText } from '../time'
+import './spec.css'
+
+/** Names for the ids in the items' cells: 업무, people, 현행 시스템, and the items ITEM_REF values and children point to. */
+export interface SpecLookups {
+  bizList: BizItem[]
+  users: Map<number, string>
+  systems: Map<number, string>
+  refs: ReadonlyMap<number, ItemLabel>
+}
+
+/** What every part of the page reads: item types, each item's columns as its own template has them, 구분, state, codes. */
+interface SpecModel {
+  ctx: CellContext
+  type(code: string): ItemTypeMeta | undefined
+  /** The columns of the type as items of the 업무 show them; none when no template came with the spec. */
+  columns(type: string, bizId: number | null): ColumnDef[]
+  origin(item: ItemDto): string
+  impact(id: number): ImpactReason[]
+  comments(id: number): number
+  code(id: number): string
+  via(v: SpecVia): string
+}
+
+const templateKey = (type: string, bizId: number | null) => `${type}:${bizId ?? ''}`
+
+function specModel(spec: DevSpec, meta: Meta, lookups: SpecLookups): SpecModel {
+  const types = new Map(meta.itemTypes.map((t) => [t.code, t]))
+  const linkTypes = new Map(meta.linkTypes.map((t) => [t.code, t]))
+  const templates = new Map(spec.templates.map((t) => [templateKey(t.template.type, t.bizId), t.template]))
+  const columns = new Map<string, ColumnDef[]>()
+  const reqLinked = new Set(spec.reqLinked)
+  const codes = new Map<number, string>()
+  for (const s of [spec.root, ...spec.sections.flatMap((x) => x.items)]) {
+    codes.set(s.item.id, s.item.code)
+    for (const c of s.children) codes.set(c.id, c.code)
+  }
+  const code = (id: number) => codes.get(id) ?? `#${id}`
+  return {
+    ctx: makeCellContext({ kind: 'DELIVERABLE', meta, links: [], ...lookups }),
+    type: (c) => types.get(c),
+    columns(type, bizId) {
+      const k = templateKey(type, bizId)
+      let cols = columns.get(k)
+      if (!cols) {
+        const t = templates.get(k)
+        cols = t ? buildColumns(meta, t, type, bizId) : []
+        columns.set(k, cols)
+      }
+      return cols
+    },
+    origin: (it) => originLabel(types.get(it.type)?.kind ?? 'DELIVERABLE', it.origin, reqLinked.has(it.id) ? 1 : 0),
+    impact: (id) => spec.impact[String(id)] ?? [],
+    comments: (id) => spec.openComments[String(id)] ?? 0,
+    code,
+    via(v) {
+      const lt = linkTypes.get(v.type)
+      const label = (v.up && !lt?.lateral ? lt?.reverseLabel : lt?.forwardLabel) ?? v.type
+      return `${label}${attrText(v.attrs)}${v.through === null ? '' : ` (${code(v.through)})`}`
+    },
+  }
+}
+
+/** The ids the items' cells name by id (ITEM_REF values, a linked child's parent): what the lookups' refs need. */
+export function specRefIds(spec: DevSpec): number[] {
+  const refKeys = new Set(spec.templates.flatMap((t) => t.template.fields.filter((f) => f.type === 'ITEM_REF').map((f) => f.key)))
+  const ids = new Set<number>()
+  const note = (it: ItemDto) => {
+    for (const k of refKeys) {
+      const v = it.fields[k]
+      if (typeof v === 'number') ids.add(v)
+    }
+  }
+  for (const s of [spec.root, ...spec.sections.flatMap((x) => x.items)]) {
+    note(s.item)
+    if (s.item.parentId !== null) ids.add(s.item.parentId)
+    s.children.forEach(note)
+  }
+  return [...ids]
+}
+
+/** The core cells a card states in one line, as the grid shows them. */
+const FACTS: ColumnDef[] = [
+  { key: 'parent', label: '상위 항목', kind: 'core', readOnly: true, required: false, width: 0 },
+  { key: 'biz', label: '업무', kind: 'core', readOnly: true, required: false, width: 0 },
+  { key: 'system', label: '현행 시스템', kind: 'core', readOnly: true, required: false, width: 0 },
+  { key: 'owner', label: '담당자', kind: 'core', readOnly: true, required: false, width: 0 },
+]
+const [, , , OWNER] = FACTS
+
+/**
+ * 개발 명세 as a document: the requirements the item realizes, the item with its fields and children, then what it uses,
+ * tests or maps in full, and last what uses it, listed. Every field is labelled by its item's own template; each item
+ * shows its 구분, status, open 영향확인 (reasons on hover) and open comments. Read-only: a code opens that item's 명세,
+ * 열기 the item itself.
+ */
+export function DevSpecView({ spec, meta, lookups }: { spec: DevSpec; meta: Meta; lookups: SpecLookups }) {
+  const m = useMemo(() => specModel(spec, meta, lookups), [spec, meta, lookups])
+  useEffect(() => {
+    if (performance.getEntriesByName('spec:first-section').length === 0) {
+      requestAnimationFrame(() => setTimeout(() => performance.mark('spec:first-section'), 0))
+    }
+  }, [])
+  const root = spec.root.item
+  const above = spec.sections.filter((s) => s.part === 'ABOVE')
+  const rest = spec.sections.filter((s) => s.part !== 'ABOVE')
+  return (
+    <article className="page specpage" aria-label="개발 명세">
+      <div className="specbar">
+        <span className="meta">개발 명세</span>
+        <div className="grow" />
+        <Link className="btn ghost sm" to={`/items/${root.id}/trace`}>연결 보기</Link>
+        <Link className="btn ghost sm" to={`/items/${root.id}`}>열기</Link>
+        <button type="button" className="btn sm" onClick={() => platform.print()}>인쇄</button>
+      </div>
+      {above.map((s) => <Section key={`${s.part}:${s.type}`} s={s} m={m} />)}
+      <section className="specroot" aria-label={`${root.code} ${root.name ?? ''}`.trim()}>
+        <p className="meta">{m.type(root.type)?.label ?? root.type}</p>
+        <h2><span className="tcode">{root.code}</span> {root.name}</h2>
+        <div className="specline">
+          <Badges item={root} m={m} />
+          <Facts item={root} m={m} />
+          <span className="meta">수정 {seoulText(root.updatedAt)}</span>
+        </div>
+        {m.impact(root.id).length > 0 && (
+          <ul className="specreasons" aria-label="영향확인 필요">
+            {m.impact(root.id).map((r) => <li key={r.source.id}>{reasonText(r)}</li>)}
+          </ul>
+        )}
+        <Fields item={root} m={m} />
+        <Children parent={root} rows={spec.root.children} m={m} />
+      </section>
+      {rest.map((s) => <Section key={`${s.part}:${s.type}`} s={s} m={m} />)}
+    </article>
+  )
+}
+
+const reasonText = (r: ImpactReason) => `${r.source.code} · ${r.by.name} · ${seoulText(r.at).slice(5)}`
+
+function Section({ s, m }: { s: SpecSection; m: SpecModel }) {
+  const t = m.type(s.type)
+  const label = s.part === 'USED_BY' ? `${t?.label ?? s.type} · 사용처` : t?.label ?? s.type
+  return (
+    <section className={`specsec ${s.part.toLowerCase()}`} aria-label={label}>
+      <h3>{label} <span className="count">{s.items.length.toLocaleString('ko-KR')}</span></h3>
+      {s.part === 'USED_BY'
+        ? <UsedBy items={s.items} m={m} />
+        : t?.kind === 'REQUIREMENT'
+          ? <ul className="specreqs">{s.items.map((si) => <Requirement key={si.item.id} si={si} m={m} />)}</ul>
+          : s.items.map((si) => <Card key={si.item.id} si={si} m={m} />)}
+    </section>
+  )
+}
+
+/** A requirement in brief: its head and its text (the first rich or long text field of its template). */
+function Requirement({ si, m }: { si: SpecItem; m: SpecModel }) {
+  const cols = m.columns(si.item.type, si.item.bizId).filter((c) => c.kind === 'field')
+  const text = cols.find((c) => c.fieldType === 'RICH_TEXT') ?? cols.find((c) => c.fieldType === 'LONG_TEXT')
+  return (
+    <li className="specreq">
+      <Head si={si} m={m} />
+      {text && <div className="spectext"><Value col={text} item={si.item} m={m} blank="—" /></div>}
+    </li>
+  )
+}
+
+function Card({ si, m }: { si: SpecItem; m: SpecModel }) {
+  return (
+    <div className="speccard">
+      <Head si={si} m={m} />
+      <div className="specline"><Facts item={si.item} m={m} /></div>
+      <Fields item={si.item} m={m} />
+      <Children parent={si.item} rows={si.children} m={m} />
+    </div>
+  )
+}
+
+function Head({ si, m }: { si: SpecItem; m: SpecModel }) {
+  const { item } = si
+  return (
+    <div className="spechead">
+      <Link className="tcode" to={`/items/${item.id}/spec`}>{item.code}</Link>
+      {item.name && <span className="specname">{item.name}</span>}
+      <Badges item={item} m={m} />
+      {si.via.length > 0 && <span className="specvia">{si.via.map((v) => m.via(v)).join(', ')}</span>}
+      <div className="grow" />
+      <Link className="btn ghost sm" to={`/items/${item.id}`} aria-label={`${item.code} 열기`}>열기</Link>
+    </div>
+  )
+}
+
+/** 구분, status and {@link State}: only those the item has. */
+function Badges({ item, m }: { item: ItemDto; m: SpecModel }) {
+  return (
+    <>
+      <OriginPill label={m.origin(item)} />
+      {item.status && <span className="tstatus">{item.status}</span>}
+      <State id={item.id} m={m} />
+    </>
+  )
+}
+
+/** Open 영향확인 flags, their reasons on hover, and open comments. */
+function State({ id, m }: { id: number; m: SpecModel }) {
+  const reasons = m.impact(id)
+  const comments = m.comments(id)
+  return (
+    <>
+      {reasons.length > 0 && <span className="specflag" title={reasons.map(reasonText).join('\n')}>영향확인 {reasons.length}</span>}
+      {comments > 0 && <span className="specnote">댓글 {comments}</span>}
+    </>
+  )
+}
+
+function Facts({ item, m }: { item: ItemDto; m: SpecModel }) {
+  const facts = FACTS.map((c) => [c.label, cellText(c, item, m.ctx)] as const).filter(([, v]) => v !== '')
+  return <>{facts.map(([label, v]) => <span key={label} className="meta">{label} {v}</span>)}</>
+}
+
+const wide = (c: ColumnDef) => c.fieldType === 'RICH_TEXT' || c.fieldType === 'LONG_TEXT'
+
+/** The template's fields as label and value; an empty one shows as —, so what is missing is plain. */
+function Fields({ item, m }: { item: ItemDto; m: SpecModel }) {
+  const cols = m.columns(item.type, item.bizId).filter((c) => c.kind === 'field')
+  if (!cols.length) return null
+  return (
+    <dl className="specfields">
+      {cols.map((c) => (
+        <div key={c.key} className={wide(c) ? 'wide' : undefined}>
+          <dt>{c.label}</dt>
+          <dd><Value col={c} item={item} m={m} blank="—" /></dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function Value({ col, item, m, blank }: { col: ColumnDef; item: ItemDto; m: SpecModel; blank: string }) {
+  const text = col.key === 'originLabel' ? m.origin(item) : cellText(col, item, m.ctx)
+  if (col.fieldType === 'RICH_TEXT' && !isEmpty(rawValue(col, item))) {
+    return <RichBody doc={docOf(rawValue(col, item))} text={text} label={col.label} editable={false} />
+  }
+  if (text === '') return blank ? <span className="specnone">{blank}</span> : null
+  return wide(col) ? <span className="speclong">{text}</span> : <>{text}</>
+}
+
+/** The children as one table with the child template's columns, its header kept in view while it scrolls. */
+function Children({ parent, rows, m }: { parent: ItemDto; rows: ItemDto[]; m: SpecModel }) {
+  if (!rows.length) return null
+  const type = rows[0].type
+  const label = m.type(type)?.label ?? type
+  const cols = m.columns(type, parent.bizId).filter((c) => c.key === 'code' || c.key === 'name' || c.key === 'originLabel' || c.kind === 'field')
+  const state = rows.some((r) => m.impact(r.id).length > 0 || m.comments(r.id) > 0)
+  return (
+    <table className="tbl spectable" aria-label={`${parent.code} ${label}`}>
+      <caption>{label} {rows.length.toLocaleString('ko-KR')}건</caption>
+      <thead>
+        <tr>
+          {cols.map((c) => <th key={c.key} scope="col">{c.label}</th>)}
+          {state && <th scope="col">상태</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.id}>
+            {cols.map((c) => <td key={c.key} className={c.key === 'code' ? 'tcode' : undefined}><Value col={c} item={r} m={m} blank="" /></td>)}
+            {state && <td className="specstate"><State id={r.id} m={m} /></td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/** What uses the item, one row each: no fields, since it is built elsewhere. */
+function UsedBy({ items, m }: { items: SpecItem[]; m: SpecModel }) {
+  return (
+    <table className="tbl spectable">
+      <thead>
+        <tr>
+          <th scope="col">코드</th>
+          <th scope="col">이름</th>
+          <th scope="col">연결</th>
+          <th scope="col">담당자</th>
+          <th scope="col">상태</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map(({ item, via }) => (
+          <tr key={item.id}>
+            <td><Link className="tcode" to={`/items/${item.id}/spec`}>{item.code}</Link></td>
+            <td>{item.name}</td>
+            <td>{via.map((v) => m.via(v)).join(', ')}</td>
+            <td>{cellText(OWNER, item, m.ctx)}</td>
+            <td className="specstate"><Badges item={item} m={m} /></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}

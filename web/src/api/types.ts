@@ -173,6 +173,45 @@ export interface Trace {
 }
 
 /**
+ * GET /api/items/{id}/spec (req.spec.DevSpec): one item's 개발 명세 in one snapshot. `sections` come in page order
+ * (ABOVE, then BELOW, then USED_BY, each by item type); map keys are item ids as JSON strings, items without any left out.
+ */
+export interface DevSpec {
+  root: SpecItem
+  sections: SpecSection[]
+  /** The fields of each type as the items of one 업무 show them; a child's are its parent's 업무's. */
+  templates: { bizId: number | null; template: ResolvedTemplate }[]
+  impact: Record<string, ImpactReason[]>
+  openComments: Record<string, number>
+  /** The items a live BA 요구사항 links to: a 현행 one shows 변경. */
+  reqLinked: number[]
+}
+
+/** ABOVE: the requirements the root realizes and those above them. USED_BY: what uses the root, listed. BELOW: the rest, in full. */
+export type SpecPart = 'ABOVE' | 'BELOW' | 'USED_BY'
+
+export interface SpecSection {
+  part: SpecPart
+  type: string
+  items: SpecItem[]
+}
+
+/** An item, the links that reached it (none for the root), and its live children in order (none in USED_BY). */
+export interface SpecItem {
+  item: ItemDto
+  via: SpecVia[]
+  children: ItemDto[]
+}
+
+/** `up`: the link leads from the item to the page (its reverse label); `through`: the root's child or requirement it joins. */
+export interface SpecVia {
+  type: string
+  up: boolean
+  attrs: Record<string, unknown>
+  through: number | null
+}
+
+/**
  * One history row (req.item.HistoryEntry); `field` is set on UPDATE rows and on EVENT rows (`round`, `answer`, `impact`:
  * what the workflow did besides a status, which 되돌리기 never applies to).
  */

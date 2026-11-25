@@ -1,0 +1,217 @@
+/* 개발 명세: a document, not a grid. */
+.specpage {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 1280px;
+  padding-bottom: 32px;
+}
+.specbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.specroot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--r);
+}
+.specroot h2 .tcode {
+  font-size: 18px;
+  margin-right: 4px;
+}
+.specline,
+.spechead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.specreasons {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 12.5px;
+  color: var(--warn);
+}
+/* Sections far below the fold are laid out when scrolled near: a hub 테이블 lists thousands of 사용처. */
+.specsec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 480px;
+}
+.specsec h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 15px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.specsec h3 .count {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.specreqs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.specreq,
+.speccard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 14px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.spechead .tcode {
+  font-weight: 600;
+  text-decoration: none;
+}
+.spechead .tcode:hover {
+  text-decoration: underline;
+}
+.specname {
+  font-weight: 600;
+}
+.specvia {
+  font-size: 12px;
+  color: var(--muted);
+}
+.spectext {
+  font-size: 13.5px;
+}
+.specflag,
+.specnote {
+  font-size: 11.5px;
+  border-radius: 4px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.specflag {
+  color: var(--warn);
+  background: var(--warn-weak);
+  cursor: help;
+}
+.specnote {
+  color: var(--p1);
+  background: var(--p1-weak);
+}
+.specfields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px 18px;
+  margin: 0;
+}
+.specfields > div {
+  min-width: 0;
+}
+.specfields .wide {
+  grid-column: 1 / -1;
+}
+.specfields dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.specfields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.speclong {
+  white-space: pre-wrap;
+}
+.specnone {
+  color: var(--muted);
+}
+.spectable {
+  margin-top: 0;
+}
+.spectable caption {
+  caption-side: top;
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--muted);
+  padding-bottom: 4px;
+}
+.spectable th,
+.spectable td {
+  padding: 4px 8px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.spectable td {
+  font-size: 13px;
+}
+.spectable th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.spectable td.tcode,
+.specstate {
+  white-space: nowrap;
+}
+.specstate > * + * {
+  margin-left: 4px;
+}
+
+@media print {
+  html:has(.specpage),
+  html:has(.specpage) :is(body, #root, .app, .appbody, main) {
+    display: block;
+    height: auto;
+    overflow: visible;
+    padding: 0;
+    background: #fff;
+  }
+  html:has(.specpage) :is(.top, .side, .reloadbar, .toasts),
+  .specbar,
+  .spechead .btn {
+    display: none !important;
+  }
+  .specpage {
+    max-width: none;
+    margin: 0;
+  }
+  .specsec {
+    content-visibility: visible;
+  }
+  .specpage a {
+    color: inherit;
+  }
+  .specpage h2,
+  .specpage h3,
+  .spechead {
+    break-after: avoid;
+  }
+  .spectable tr,
+  .spechead,
+  .specfields > div,
+  .specreq {
+    break-inside: avoid;
+  }
+  .spectable thead {
+    display: table-header-group;
+  }
+  .spectable th {
+    position: static;
+  }
+}

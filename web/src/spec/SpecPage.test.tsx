@@ -1,0 +1,142 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api, ApiError } from '../api/http'
+import type { DevSpec, FieldDef, ItemDto, ResolvedTemplate } from '../api/types'
+import { BizProvider } from '../biz/BizContext'
+import * as lookups from '../lookups'
+import * as metaModule from '../meta'
+import { TEST_META } from '../panels/testing'
+import { platform } from '../platform'
+import { SpecPage } from './SpecPage'
+
+const MG = 3
+const META: metaModule.Meta = {
+  ...TEST_META,
+  itemTypes: [
+    ...TEST_META.itemTypes,
+    { code: 'TABLE_COLUMN', label: '컬럼', autoPrefix: 'COL-', parent: 'TABLE', kind: 'CHILD', defaultStatuses: [], workflow: false },
+  ],
+}
+
+const item = (id: number, type: string, code: string, over: Partial<ItemDto> = {}): ItemDto => ({
+  id, type, code, name: `${code} 이름`, bizId: MG, systemId: null, origin: 'CURRENT', ownerId: null, status: '작성중', parentId: null,
+  sortKey: 'a', fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z', ...over,
+})
+const field = (key: string, label: string, type: FieldDef['type']): FieldDef => ({ key, label, type, options: {}, required: false, bizId: null })
+const template = (type: string, fields: FieldDef[], statuses = ['작성중']): ResolvedTemplate => ({ type, version: 1, statuses, fields })
+const rich = (text: string) => ({ doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }, text })
+
+const ba = item(1, 'BA_REQ', 'REQ-B-1', { name: '한도 조회', fields: { content: rich('등급별 한도를 화면에서 조회한다') } })
+const program = item(7, 'PROGRAM', 'PGM-1', { name: '한도 조회 프로그램', ownerId: 40, fields: { source_path: 'src/limit/Query.java' } })
+const table = item(8, 'TABLE', 'TB_LIMIT', { name: '한도' })
+const grade = item(9, 'TABLE_COLUMN', 'GRADE', { name: '등급', status: '', parentId: 8, bizId: null, fields: { data_type: 'VARCHAR2', pk: true } })
+const amount = item(10, 'TABLE_COLUMN', 'AMOUNT', { name: '한도액', status: '', parentId: 8, bizId: null, origin: 'NEW', fields: { data_type: 'NUMBER' } })
+const screenItem = item(11, 'SCREEN', 'SCR-1', { name: '한도 화면', ownerId: 41 })
+
+const SPEC: DevSpec = {
+  root: { item: program, via: [], children: [] },
+  sections: [
+    { part: 'ABOVE', type: 'BA_REQ', items: [{ item: ba, via: [{ type: 'REQ_ITEM', up: true, attrs: {}, through: null }], children: [] }] },
+    { part: 'BELOW', type: 'TABLE', items: [{ item: table, via: [{ type: 'USES', up: false, attrs: { crud: 'CR' }, through: null }], children: [grade, amount] }] },
+    { part: 'USED_BY', type: 'SCREEN', items: [{ item: screenItem, via: [{ type: 'USES', up: true, attrs: {}, through: null }], children: [] }] },
+  ],
+  templates: [
+    { bizId: MG, template: template('PROGRAM', [field('description', '설명', 'LONG_TEXT'), field('source_path', '소스 위치', 'TEXT')]) },
+    { bizId: MG, template: template('BA_REQ', [field('content', '요구사항', 'RICH_TEXT'), field('acceptance', '완료 기준', 'LONG_TEXT')]) },
+    { bizId: MG, template: template('TABLE', [field('description', '설명', 'LONG_TEXT')]) },
+    { bizId: MG, template: template('TABLE_COLUMN', [field('data_type', '데이터 타입', 'TEXT'), field('pk', 'PK', 'BOOLEAN')], []) },
+  ],
+  impact: { 8: [{ source: { id: 1, type: 'BA_REQ', code: 'REQ-B-1', name: '한도 조회', origin: 'CURRENT', status: '작성중', bizId: MG }, by: { id: 40, name: '김민준' }, at: '2026-11-20T01:00:00Z' }] },
+  openComments: { 9: 2 },
+  reqLinked: [7],
+}
+
+function open(id = 7) {
+  render(
+    <MemoryRouter initialEntries={[`/items/${id}/spec`]}>
+      <BizProvider>
+        <Routes>
+          <Route path="/items/:id/spec" element={<SpecPage />} />
+        </Routes>
+      </BizProvider>
+    </MemoryRouter>,
+  )
+}
+
+describe('SpecPage', () => {
+  beforeEach(() => {
+    vi.spyOn(metaModule, 'loadMeta').mockResolvedValue(META)
+    vi.spyOn(lookups, 'loadUsers').mockResolvedValue([{ id: 40, displayName: '김민준' }, { id: 41, displayName: '이서연' }] as never)
+    vi.spyOn(lookups, 'loadSystems').mockResolvedValue([])
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/api/projects') return [{ id: 2, code: 'P', name: '프로젝트' }]
+      if (path === '/api/projects/2/biz') return [{ id: MG, code: 'MG', name: '증거금', active: true }]
+      if (path === '/api/items/7/spec') return structuredClone(SPEC)
+      throw new Error(`unexpected GET ${path}`)
+    })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('reads as a document: the requirement above, the item, what it uses below and who uses it last', async () => {
+    open()
+    const root = await screen.findByRole('region', { name: 'PGM-1 한도 조회 프로그램' })
+    const order = [...document.querySelectorAll('section[aria-label]')].map((s) => s.getAttribute('aria-label'))
+    expect(order).toEqual(['BA 요구사항', 'PGM-1 한도 조회 프로그램', '테이블', '화면 · 사용처'])
+
+    const above = screen.getByRole('region', { name: 'BA 요구사항' })
+    expect(above.textContent).toContain('등급별 한도를 화면에서 조회한다')
+    expect(above.textContent).toContain('관련 요구사항')
+
+    expect(within(root).getByText('소스 위치').nextElementSibling?.textContent).toBe('src/limit/Query.java')
+    expect(within(root).getByText('변경')).toBeTruthy()
+    expect(root.textContent).toContain('김민준')
+  })
+
+  it('shows a used table with its columns as its own template labels them, and the state of each', async () => {
+    open()
+    const below = await screen.findByRole('region', { name: '테이블' })
+    expect(below.textContent).toContain('사용 · CR')
+    const flag = within(below).getByText('영향확인 1')
+    expect(flag.getAttribute('title')).toContain('REQ-B-1')
+
+    const columns = within(below).getByRole('table', { name: 'TB_LIMIT 컬럼' })
+    expect(within(columns).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['컬럼 물리명', '컬럼 논리명', '구분', '데이터 타입', 'PK', '상태'])
+    const [g, a] = within(columns).getAllByRole('row').slice(1)
+    expect(within(g).getAllByRole('cell').map((c) => c.textContent)).toEqual(['GRADE', '등급', '현행', 'VARCHAR2', '예', '댓글 2'])
+    expect(within(a).getAllByRole('cell').map((c) => c.textContent)).toEqual(['AMOUNT', '한도액', '신규', 'NUMBER', '', ''])
+  })
+
+  it('lists who uses the item without their fields, with the owner and the link', async () => {
+    open()
+    const used = await screen.findByRole('region', { name: '화면 · 사용처' })
+    const [row] = within(used).getAllByRole('row').slice(1)
+    expect(row.textContent).toContain('SCR-1')
+    expect(row.textContent).toContain('사용처')
+    expect(row.textContent).toContain('이서연')
+  })
+
+  it('links each code to its own 명세 and 열기 to the item, and prints the page', async () => {
+    open()
+    const below = await screen.findByRole('region', { name: '테이블' })
+    expect(within(below).getByRole('link', { name: 'TB_LIMIT' }).getAttribute('href')).toBe('/items/8/spec')
+    expect(within(below).getByRole('link', { name: 'TB_LIMIT 열기' }).getAttribute('href')).toBe('/items/8')
+
+    const print = vi.spyOn(platform, 'print').mockImplementation(() => {})
+    fireEvent.click(screen.getByRole('button', { name: '인쇄' }))
+    expect(print).toHaveBeenCalledOnce()
+  })
+
+  it('says so when the item is gone', async () => {
+    vi.mocked(api.get).mockImplementation(async (path: string) => {
+      if (path === '/api/projects') return [{ id: 2, code: 'P', name: '프로젝트' }]
+      if (path === '/api/projects/2/biz') return []
+      throw new ApiError(404, 'NOT_FOUND', '항목을 찾을 수 없습니다.')
+    })
+    open(99)
+    expect((await screen.findByRole('alert')).textContent).toBe('항목을 찾을 수 없습니다.')
+  })
+})

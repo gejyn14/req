@@ -89,4 +89,8 @@ export const browserPlatform: Platform = {
   reload() {
     window.location.reload()
   },
+
+  print() {
+    window.print()
+  },
 }

@@ -1,6 +1,6 @@
 import { browserPlatform } from './browser'
 
-/** The only door to downloads, notifications, new windows, clipboard writes, unload guards and reloads (Tauri readiness). */
+/** The only door to downloads, notifications, new windows, clipboard writes, unload guards, reloads and printing (Tauri readiness). */
 export interface Platform {
   isDesktop: boolean
   saveFile(name: string, data: Blob): Promise<void>
@@ -13,6 +13,8 @@ export interface Platform {
   /** While `shouldStay` says so, leaving or closing the page asks first; returns the remover. */
   onBeforeUnload(shouldStay: () => boolean): () => void
   reload(): void
+  /** The print dialog for the page as it is. */
+  print(): void
 }
 
 export const platform: Platform = browserPlatform
