@@ -9,3 +9,5 @@ spring:
 req:
   bootstrap:
     admin-password: Passw0rd!e2e
+  build:
+    id: dev
