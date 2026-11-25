@@ -72,6 +72,31 @@ test('a 20,000-row list draws its first rows in under 1s and filters in under 20
   expect(filter).toBeLessThan(200)
 })
 
+/** The 50,050-item project's 프로그램 list as the server answered it (ListPayloadTimingTest writes it, docs/perf/phase2.md). */
+const PROGRAMS_50K = process.env.LIST_JSON ?? '../server/build/list-50k-program.json'
+
+/**
+ * The 8,000-row 프로그램 list of the 50,050-item project, with its 133,277 links: its first screen in under 1s. The
+ * server's part is timed by ListPayloadTimingTest; this is the browser's part on that same answer, served from the
+ * file: navigation start to the first paint that shows rows.
+ */
+test('the 50k project\'s 8,000-row 프로그램 list draws its first rows in under 1s @perf', async ({ page }) => {
+  test.skip(!existsSync(PROGRAMS_50K), `needs ${PROGRAMS_50K}: IMPORT_TIMING_50K=1 ./gradlew :server:test --tests req.item.ListPayloadTimingTest`)
+  const body = readFileSync(PROGRAMS_50K)
+  await page.route((url) => url.pathname.endsWith('/items') && url.searchParams.get('type') === 'PROGRAM',
+    (route) => route.fulfill({ status: 200, contentType: 'application/json', body }))
+  await loginAs(page, 'dev1')
+
+  await page.goto('/lists/PROGRAM')
+  await page.waitForFunction(() => performance.getEntriesByName('list:first-render').length > 0, null, { timeout: 30_000 })
+  const firstRender = await page.evaluate(() => performance.getEntriesByName('list:first-render')[0].startTime)
+  const count = await page.getByLabel('건수').textContent()
+  const total = Number((count ?? '').replace(/[^\d/]/g, '').split('/').at(-1))
+  console.log(`list:first-render 프로그램 ${firstRender.toFixed(0)} ms (${count}, ${(body.length / 1e6).toFixed(1)} MB of JSON)`)
+  expect(total, 'rows in the list').toBeGreaterThanOrEqual(8_000)
+  expect(firstRender).toBeLessThan(1_000)
+})
+
 /**
  * The same 20,000 screens as a 기준선 holds them: navigation start to the first rows of the read-only list, under 1s.
  * The baseline is taken for the test and deleted after it.
