@@ -55,12 +55,29 @@ class SearchRepository {
         return itemSql(types, limit, "similarity(i.search_text, ?) desc, ");
     }
 
+    /** One part of a short query's order: the exact code, codes that start with it, the rest. */
+    enum Part {
+        EXACT("lower(i.code) = ?"),
+        PREFIX("lower(i.code) like ? escape '\\' and lower(i.code) <> ?"),
+        REST("not (lower(i.code) like ? escape '\\')");
+
+        final String sql;
+
+        Part(String sql) {
+            this.sql = sql;
+        }
+    }
+
     /**
-     * For one or two characters, which match most items: the same without similarity, which would be worked out for every
-     * match before the limit. Parameters in order: project, like pattern, exact code, code prefix pattern.
+     * For one or two characters, which match most items and no trigram index can find: one part of the order, by code
+     * alone (similarity would be worked out for every match). Parameters in order: project, like pattern, then the exact
+     * code ({@code EXACT}), the code prefix pattern and the exact code ({@code PREFIX}), or the code prefix pattern
+     * ({@code REST}).
      */
-    static String shortItemSql(Set<ItemType> types, int limit) {
-        return itemSql(types, limit, "");
+    static String shortItemSql(Part part, Set<ItemType> types, int limit) {
+        return "select i.id, i.item_type, i.code, i.name, i.origin, i.status, i.biz_id, p.code as parent_code, i.fields::text as fields,"
+                + " i.search_text from item i left join item p on p.id = i.parent_id where i.project_id = ? and i.search_text ilike ?"
+                + " escape '\\' and " + LIVE + typeFilter(types) + " and " + part.sql + " order by i.code limit " + limit;
     }
 
     private static String itemSql(Set<ItemType> types, int limit, String closeness) {
@@ -73,11 +90,30 @@ class SearchRepository {
                 limit\s""" + limit;
     }
 
-    /** {@code q == null}: order by code alone ({@link #shortItemSql}); otherwise closeness to q after the code matches. */
+    /** Three or more characters: closeness to q after the code matches. */
     List<ItemRow> items(long projectId, String like, String exact, String prefixLike, String q, Set<ItemType> types, int limit) {
-        var spec = jdbc.sql(q == null ? shortItemSql(types, limit) : itemSql(types, limit)).param(projectId).param(like).param(exact)
-                .param(prefixLike);
-        if (q != null) spec = spec.param(q);
+        return rows(jdbc.sql(itemSql(types, limit)).param(projectId).param(like).param(exact).param(prefixLike).param(q));
+    }
+
+    /**
+     * One or two characters: the exact code, then the codes that start with it, then the rest by code, each part asked
+     * only for what the limit still needs, so a query every item matches reads about the limit's worth of items instead of
+     * every live item of the project (V12__short_search.sql). The order is the one statement's before: exact code, code
+     * prefix, then code.
+     */
+    List<ItemRow> shortItems(long projectId, String like, String exact, String prefixLike, Set<ItemType> types, int limit) {
+        List<ItemRow> out = new ArrayList<>(rows(jdbc.sql(shortItemSql(Part.EXACT, types, limit)).param(projectId).param(like).param(exact)));
+        if (out.size() < limit) {
+            out.addAll(rows(jdbc.sql(shortItemSql(Part.PREFIX, types, limit - out.size())).param(projectId).param(like).param(prefixLike)
+                    .param(exact)));
+        }
+        if (out.size() < limit) {
+            out.addAll(rows(jdbc.sql(shortItemSql(Part.REST, types, limit - out.size())).param(projectId).param(like).param(prefixLike)));
+        }
+        return out;
+    }
+
+    private List<ItemRow> rows(JdbcClient.StatementSpec spec) {
         return spec.query((rs, n) -> new ItemRow(ref(rs), rs.getString("parent_code"), rs.getString("name"), rs.getString("fields"),
                         rs.getString("search_text")))
                 .list();

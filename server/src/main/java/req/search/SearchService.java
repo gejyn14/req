@@ -13,9 +13,9 @@ import req.meta.ItemType;
  * Substring search over live items (code, name and text fields, through {@code item.search_text}) and live comments.
  * Everyone who is signed in may search (spec 6.13). Items order by exact code, then code prefix, then (three or more
  * characters) closeness of the text, then code. Three or more characters use the pg_trgm GIN indexes; one or two
- * characters cannot, and scan the live items, so they skip closeness, which would be worked out for every match. Both
- * queries run in one read-only transaction that plans them for the text at hand (see
- * {@link SearchRepository#planForTheseValues}).
+ * characters cannot, so they skip closeness, which would be worked out for every match, and take each part of that order
+ * in code order up to the limit ({@link SearchRepository#shortItems}). The queries run in one read-only transaction that
+ * plans them for the text at hand (see {@link SearchRepository#planForTheseValues}).
  */
 @Service
 public class SearchService {
@@ -49,11 +49,11 @@ public class SearchService {
         String escaped = escape(text);
         String like = "%" + escaped + "%";
 
-        String closeTo = text.codePointCount(0, text.length()) < SHORT ? null : text;
+        boolean brief = text.codePointCount(0, text.length()) < SHORT;
         Rows rows = tx.execute(s -> {
             repo.planForTheseValues();
-            return new Rows(repo.items(projectId, like, text, escaped + "%", closeTo, only, n),
-                    withComments ? repo.comments(projectId, like, only, n) : List.of());
+            return new Rows(brief ? repo.shortItems(projectId, like, text, escaped + "%", only, n) : repo.items(projectId, like, text, escaped + "%", text,
+                    only, n), withComments ? repo.comments(projectId, like, only, n) : List.of());
         });
         List<ItemHit> items = new ArrayList<>();
         for (SearchRepository.ItemRow r : rows.items()) items.add(new ItemHit(r.item(), r.parentCode(), itemSnippet(r, text)));
