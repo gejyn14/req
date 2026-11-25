@@ -13,6 +13,7 @@ import req.meta.FieldType;
 import req.meta.ItemType;
 import req.meta.LinkType;
 import req.template.FieldDef;
+import req.template.RichText;
 
 /**
  * The export columns of a list: key to label and value, in the order and with the labels of the client's
@@ -123,6 +124,7 @@ final class ExportColumns {
                 case USER -> v instanceof Number num ? c.userName(num.longValue()) : null;
                 case ITEM_REF -> v instanceof Number num ? c.itemCode(num.longValue()) : null;
                 case TEXT, LONG_TEXT, SELECT -> v.toString();
+                case RICH_TEXT -> RichText.textOf(v);
             };
         };
     }

@@ -170,7 +170,7 @@ class ProjectAdminTest extends IntegrationTest {
         assertThat(io).isTrue();
         assertThat(r.json().path("linkTypes")).hasSize(7);
         assertThat(r.json().path("roles")).hasSize(5);
-        assertThat(r.json().path("fieldTypes")).hasSize(9);
+        assertThat(r.json().path("fieldTypes")).hasSize(10);
         assertThat(r.json().path("build").asString()).isNotEmpty();
     }
 

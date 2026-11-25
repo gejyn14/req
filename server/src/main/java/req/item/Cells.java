@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 import req.meta.FieldType;
 import req.meta.ItemType;
@@ -13,6 +14,7 @@ import req.template.FieldCoercer;
 import req.template.FieldDef;
 import req.template.FieldValueException;
 import req.template.ResolvedTemplate;
+import req.template.RichText;
 import req.template.TemplateContexts;
 import req.template.TemplateService;
 
@@ -63,7 +65,8 @@ final class Cells {
             if (def == null) throw unknownField(field);
             if (id != null && def.type() == FieldType.USER) return user(id);
             if (id != null && def.type() == FieldType.ITEM_REF) return item(def, id);
-            return FieldCoercer.coerce(def, raw, context(type));
+            Object v = FieldCoercer.coerce(def, raw, context(type));
+            return def.type() == FieldType.RICH_TEXT ? withFiles(v) : v;
         }
         if (id != null) {
             switch (a.core()) {
@@ -124,6 +127,15 @@ final class Cells {
     private long user(long id) {
         if (!repo.activeUser(id)) throw new FieldValueException("UNKNOWN_USER", "알 수 없는 사용자입니다: " + id);
         return id;
+    }
+
+    /** A body's pictures are files of items in this project (the editor uploads them to the item first). */
+    private Object withFiles(Object richValue) {
+        Set<Long> files = RichText.attachmentIds(richValue);
+        if (!files.isEmpty() && !repo.itemFiles(projectId, files)) {
+            throw new FieldValueException("RICH_TEXT_IMAGE", "본문 이미지는 항목에 첨부된 파일이어야 합니다.");
+        }
+        return richValue;
     }
 
     private long item(FieldDef def, long id) {

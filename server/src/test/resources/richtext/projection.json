@@ -1,0 +1,87 @@
+{
+  "cases": [
+    {
+      "name": "a line per paragraph, an empty paragraph an empty line",
+      "doc": {"type": "doc", "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": "첫 줄"}]},
+        {"type": "paragraph"},
+        {"type": "paragraph", "content": [{"type": "text", "text": "셋째 줄"}]}
+      ]},
+      "text": "첫 줄\n\n셋째 줄"
+    },
+    {
+      "name": "headings, and marked text joined with the text around it",
+      "doc": {"type": "doc", "content": [
+        {"type": "heading", "attrs": {"level": 1}, "content": [{"type": "text", "text": "증거금 한도"}]},
+        {"type": "paragraph", "content": [
+          {"type": "text", "marks": [{"type": "bold"}], "text": "굵게"},
+          {"type": "text", "text": " 보통 "},
+          {"type": "text", "marks": [{"type": "link", "attrs": {"href": "/items/12", "target": "_blank", "rel": "noopener noreferrer nofollow", "class": null, "title": null}}], "text": "링크"}
+        ]},
+        {"type": "heading", "attrs": {"level": 3}, "content": [{"type": "text", "text": "소제목"}]}
+      ]},
+      "text": "증거금 한도\n굵게 보통 링크\n소제목"
+    },
+    {
+      "name": "lists and a quote: a line per item",
+      "doc": {"type": "doc", "content": [
+        {"type": "bulletList", "content": [
+          {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "하나"}]}]},
+          {"type": "listItem", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "둘"}]},
+            {"type": "bulletList", "content": [
+              {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "둘-1"}]}]}
+            ]}
+          ]}
+        ]},
+        {"type": "orderedList", "attrs": {"start": 3, "type": null}, "content": [
+          {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "셋"}]}]}
+        ]},
+        {"type": "blockquote", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "인용"}]}]}
+      ]},
+      "text": "하나\n둘\n둘-1\n셋\n인용"
+    },
+    {
+      "name": "a table: a line per row, cells separated by a tab, a cell's blocks by a space",
+      "doc": {"type": "doc", "content": [
+        {"type": "table", "content": [
+          {"type": "tableRow", "content": [
+            {"type": "tableHeader", "attrs": {"colspan": 1, "rowspan": 1, "colwidth": null, "align": null}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "항목"}]}]},
+            {"type": "tableHeader", "attrs": {"colspan": 1, "rowspan": 1, "colwidth": null, "align": null}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "값"}]}]}
+          ]},
+          {"type": "tableRow", "content": [
+            {"type": "tableCell", "attrs": {"colspan": 1, "rowspan": 1, "colwidth": [120], "align": "left"}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "한도"}]}]},
+            {"type": "tableCell", "attrs": {"colspan": 1, "rowspan": 1, "colwidth": null, "align": null}, "content": [
+              {"type": "paragraph", "content": [{"type": "text", "text": "1,000"}]},
+              {"type": "paragraph", "content": [{"type": "text", "text": "원"}, {"type": "hardBreak"}, {"type": "text", "text": "이하"}]}
+            ]}
+          ]}
+        ]}
+      ]},
+      "text": "항목\t값\n한도\t1,000 원 이하"
+    },
+    {
+      "name": "a hard break is a line break; a code block keeps its lines",
+      "doc": {"type": "doc", "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": "가"}, {"type": "hardBreak"}, {"type": "text", "text": "나"}]},
+        {"type": "codeBlock", "attrs": {"language": "sql"}, "content": [{"type": "text", "text": "select 1;\nselect 2;"}]}
+      ]},
+      "text": "가\n나\nselect 1;\nselect 2;"
+    },
+    {
+      "name": "images and rules give no text; blank lines at either end are dropped",
+      "doc": {"type": "doc", "content": [
+        {"type": "paragraph"},
+        {"type": "image", "attrs": {"src": "attachment:1", "alt": null, "title": null, "width": null, "height": null}},
+        {"type": "paragraph", "content": [{"type": "text", "text": "본문"}]},
+        {"type": "horizontalRule"},
+        {"type": "paragraph"}
+      ]},
+      "text": "본문"
+    }
+  ],
+  "hrefs": {
+    "allowed": ["https://wiki.example/page", "http://intra/a?b=1", "HTTPS://CAPS.example", "mailto:ba@example.com", "/items/12", "/lists/SCREEN?view=3"],
+    "refused": ["javascript:alert(1)", "JavaScript:alert(1)", "ftp://files/x", "//evil.example/x", "/\\evil.example", "data:text/html,x", "file:///C:/x", "tel:0212345678", "items/12", "", "https://a\nb", "https://a\u2028b", "mailto:"]
+  }
+}

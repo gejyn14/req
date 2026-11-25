@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.springframework.http.HttpStatus;
@@ -30,6 +31,7 @@ import req.template.FieldCoercer;
 import req.template.FieldDef;
 import req.template.FieldValueException;
 import req.template.ResolvedTemplate;
+import req.template.RichText;
 
 /**
  * The row rules: what each data row becomes, given the rows, the request and the list as it is. It reads and writes
@@ -462,9 +464,13 @@ final class ImportPlanner {
         };
     }
 
-    /** Equal canonical values: numbers by value, lists by their items. */
+    /**
+     * Equal canonical values: numbers by value, lists by their items, a rich text body by its text (all a sheet holds of
+     * it, so a body whose text is unchanged keeps its headings, tables and pictures).
+     */
     static boolean same(Object a, Object b) {
         if (a == null || b == null) return a == b;
+        if (a instanceof Map<?, ?> || b instanceof Map<?, ?>) return Objects.equals(RichText.textOf(a), RichText.textOf(b));
         if (a instanceof Number x && b instanceof Number y) return new BigDecimal(x.toString()).compareTo(new BigDecimal(y.toString())) == 0;
         if (a instanceof Collection<?> x && b instanceof Collection<?> y) {
             return x.stream().map(String::valueOf).toList().equals(y.stream().map(String::valueOf).toList());
@@ -495,6 +501,7 @@ final class ImportPlanner {
             case USER -> v instanceof Number n ? ctx.name(Ref.USER, n.longValue()) : v.toString();
             case ITEM_REF -> v instanceof Number n ? ctx.name(Ref.ITEM, n.longValue()) : v.toString();
             case BOOLEAN -> Boolean.TRUE.equals(v) ? "예" : "아니오";
+            case RICH_TEXT -> RichText.textOf(v);
             case MULTI_SELECT -> v instanceof Collection<?> c ? String.join(", ", c.stream().map(String::valueOf).toList()) : v.toString();
             case NUMBER -> v instanceof BigDecimal d ? d.stripTrailingZeros().toPlainString() : v.toString();
             default -> v.toString();

@@ -15,7 +15,8 @@ import req.meta.ItemType;
  * Turns raw input (typed text, spreadsheet cells, JSON) into the canonical value of a field, or throws
  * {@link FieldValueException}. Canonical values: TEXT and LONG_TEXT, SELECT and DATE (ISO) are Strings;
  * MULTI_SELECT is a List of Strings in choice order; BOOLEAN is a Boolean; USER and ITEM_REF are Long ids;
- * NUMBER is a Long when the value is integral and fits in a long, otherwise a BigDecimal. Blank is always null.
+ * NUMBER is a Long when the value is integral and fits in a long, otherwise a BigDecimal; RICH_TEXT is a
+ * {@code {doc, text}} Map ({@link RichText}), from a doc or from plain text. Blank is always null.
  */
 public final class FieldCoercer {
 
@@ -25,6 +26,7 @@ public final class FieldCoercer {
         if (raw == null) return null;
         return switch (def.type()) {
             case TEXT, LONG_TEXT -> text(raw);
+            case RICH_TEXT -> RichText.coerce(raw);
             case NUMBER -> number(raw);
             case DATE -> date(raw);
             case BOOLEAN -> bool(raw);

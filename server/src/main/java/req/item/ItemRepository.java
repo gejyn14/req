@@ -192,6 +192,12 @@ public class ItemRepository {
         return jdbc.sql("select exists (select 1 from app_user where id = ? and active)").param(userId).query(Boolean.class).single();
     }
 
+    /** Whether every id is a file of an item of the project; a removed one counts (restoring it brings its picture back). */
+    boolean itemFiles(long projectId, Collection<Long> attachmentIds) {
+        return jdbc.sql("select count(*) from attachment where project_id = ? and item_id is not null and id = any(?)")
+                .param(projectId).param(longs(attachmentIds)).query(Long.class).single() == attachmentIds.size();
+    }
+
     /** The user's first active 업무 in the project by sort_key, or null. */
     Long defaultBiz(long userId, long projectId) {
         return jdbc.sql("""

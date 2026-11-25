@@ -9,15 +9,17 @@ import java.util.Set;
 import req.meta.FieldType;
 import req.template.FieldDef;
 import req.template.ResolvedTemplate;
+import req.template.RichText;
 
 /** The text an item is searched by: code, name and its text-like template values, lower-cased, space-separated. */
 public final class SearchText {
 
-    private static final Set<FieldType> TEXTUAL = EnumSet.of(FieldType.TEXT, FieldType.LONG_TEXT, FieldType.SELECT, FieldType.MULTI_SELECT);
+    private static final Set<FieldType> TEXTUAL = EnumSet.of(FieldType.TEXT, FieldType.LONG_TEXT, FieldType.RICH_TEXT, FieldType.SELECT,
+            FieldType.MULTI_SELECT);
 
     private SearchText() {}
 
-    /** Uses the fields of {@code template} (the item's 업무 view), in template order. */
+    /** Uses the fields of {@code template} (the item's 업무 view), in template order; a rich text field by its text. */
     public static String of(ItemDto item, ResolvedTemplate template) {
         List<String> parts = new ArrayList<>();
         add(parts, item.code());
@@ -25,7 +27,8 @@ public final class SearchText {
         for (FieldDef f : template.fields()) {
             if (!TEXTUAL.contains(f.type())) continue;
             Object v = item.fields().get(f.key());
-            if (v instanceof Collection<?> c) c.forEach(o -> add(parts, o));
+            if (f.type() == FieldType.RICH_TEXT) add(parts, RichText.textOf(v));
+            else if (v instanceof Collection<?> c) c.forEach(o -> add(parts, o));
             else add(parts, v);
         }
         return String.join(" ", parts).toLowerCase(Locale.ROOT);

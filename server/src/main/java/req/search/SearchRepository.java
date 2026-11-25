@@ -147,13 +147,14 @@ class SearchRepository {
                 rs.getString("origin"), rs.getString("status"), rs.wasNull() ? null : biz);
     }
 
-    /** The text values of an item's fields, in stored order (strings, and the strings of lists). */
+    /** The text values of an item's fields, in stored order (strings, the strings of lists, a rich text value's text). */
     List<String> fieldTexts(String fieldsJson) {
         List<String> out = new ArrayList<>();
         JsonNode root = json.readTree(fieldsJson);
         for (Map.Entry<String, JsonNode> e : root.properties()) {
             JsonNode v = e.getValue();
             if (v.isString()) out.add(v.asString());
+            else if (v.isObject() && v.path("text").isString()) out.add(v.path("text").asString());
             else if (v.isArray()) for (Iterator<JsonNode> it = v.iterator(); it.hasNext();) {
                 JsonNode x = it.next();
                 if (x.isString()) out.add(x.asString());
