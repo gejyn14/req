@@ -46,8 +46,10 @@ Tests and the dev server use the image `postgres:16`. Its default locale is a UT
 - It checks that `config/application.yml` is mode 600 in the tarball: it will hold the DB password.
 - It starts the bundle in `debian:bookworm-slim` (linux/amd64, emulated on an arm64 Mac) beside `postgres:16`, in a pod with no network, and checks `/actuator/health`.
 - It checks the TLS-proxy headers and an upload. The proxy is 127.0.0.1, the shipped `internal-proxies`; `[::1]` plays another LAN machine whose `X-Forwarded-*`, and a forged `X-Forwarded-For`, must not reach the audit log.
-- It runs `bin/backup.sh` and checks its output, then runs it with `REQ_STORAGE_DIR` at a wrong folder, which must fail and leave the backups as they were, and last with `data/files` moved behind a symlink, which must back up the folder the symlink names.
-- Last, it drills INSTALL §8: it restores the newest dump with `pg_restore --exit-on-error --single-transaction` into a fresh database owned and restored by a role that is no superuser, unpacks the files archive into an empty folder, starts the bundle on the two, logs in, reads the 화면 list and downloads the file uploaded before the backup, which must have the same bytes.
+- It runs `bin/backup.sh` and checks its output: the files archive leaves out `imports/`, and both backups are mode 600.
+- It runs `bin/backup.sh` again with `REQ_STORAGE_DIR` at a wrong folder, beside a backup that holds the lock, and with no `psql`. Each run must fail with `백업 중단` and leave the backups as they were.
+- Last it runs `bin/backup.sh` with `data/files` moved behind a symlink, which must back up the folder the symlink names.
+- Then it drills INSTALL §8: it restores the newest dump with `pg_restore --exit-on-error --single-transaction` into a fresh database owned and restored by a role that is no superuser, unpacks the files archive into an empty folder, starts the bundle on the two (which must make `imports/` there), logs in, reads the 화면 list and downloads the file uploaded before the backup, which must have the same bytes.
 - Checks after the health probe do not stop the run; it fails at the end listing every one that did not hold.
 - It needs a JDK 17+ `javac` for its three small probes, because the bundled JRE has no compiler.
 
@@ -57,7 +59,10 @@ The Windows bundle is checked by hand on a Windows PC:
 3. Run `bin\req.cmd`.
 4. Log in at `http://localhost:8080/`.
 
-Run `bin\backup.cmd` once too, then once with `REQ_STORAGE_DIR` set to a missing folder: it must print `Backup stopped:` and leave `BACKUP_DIR` as it was.
+Run `bin\backup.cmd` once too. Its files archive must have no `imports` folder (`tar.exe -tzf <archive> | findstr imports` prints nothing). Then run it in each of these ways. Each must print `Backup stopped:` and leave `BACKUP_DIR` as it was.
+- With `REQ_STORAGE_DIR` set to a missing folder.
+- With `PG_BIN` set to a missing folder.
+- In a second console while the first run is still going. Run it on a large `data\files`, or hold the lock with `powershell -Command "$f=[IO.File]::Open('D:\backup\req\.req-backup.lock','OpenOrCreate','Write','Read'); Read-Host"`. Then the second run must print `The process cannot access the file...` before `Backup stopped:`.
 
 ## Build id
 

@@ -235,6 +235,8 @@ Start-ScheduledTask -TaskName 'req'
 서버는 `server.tomcat.remoteip.internal-proxies` 에 적은 주소(4장의 반드시 바꿀 값)에서 온 X-Forwarded-* 만 믿습니다.
 - 프록시의 IP 만 적습니다. 사용자 PC 가 있는 대역을 적으면 누구나 감사 로그의 접속 IP 를 꾸밀 수 있습니다.
 - 기본값 `127\.0\.0\.1` 은 프록시가 이 서버 안에 있을 때만 맞습니다.
+  - 이때 프록시는 `proxy_pass http://127.0.0.1:8080` 처럼 IPv4 주소로 넘깁니다.
+  - `localhost` 나 `[::1]` 로 넘기면 IPv6(`::1`)로 붙을 수 있습니다. 서버가 보는 주소 `0:0:0:0:0:0:0:1` 은 `127\.0\.0\.1` 과 맞지 않아, 아래처럼 프록시의 머리글을 모두 무시합니다.
 - 다른 서버의 프록시를 적지 않으면 서버가 프록시의 머리글을 모두 무시합니다. 로그인과 화면은 되지만 다음이 보입니다.
   - 실시간 동기화가 붙지 않습니다. 다른 사람의 변경이 새로고침해야 보이고, 브라우저 개발자 도구에는 `/ws` 가 403 으로 남습니다.
   - 세션 쿠키에 Secure 가 붙지 않습니다.
@@ -302,6 +304,10 @@ server {
 ```
 
 - 각각 최근 14개만 남기고 오래된 것은 지웁니다. 이 이름 형식의 파일만 지우니, 손으로 만든 다른 백업은 남습니다.
+- 한 백업 폴더에서는 한 번에 하나만 돕니다. 손으로 돌린 백업이 예약 백업과 겹치면 뒤에 시작한 것이 `백업 중단:` 으로 멈추고, 아무것도 만들거나 지우지 않습니다.
+- 둘 다 다 만든 뒤에야 제 이름을 갖습니다. 중간에 실패하면 짝이 없는 한쪽도 남지 않습니다.
+- 백업에는 데이터베이스 전체와 첨부 파일이 들어 있습니다. Linux 의 `backup.sh` 는 백업 파일을 돌린 사용자만 읽게(600) 만듭니다. Windows 의 `backup.cmd` 는 그렇게 하지 못하고 백업 폴더의 권한을 따르니, 아래 Windows 절처럼 폴더를 막아 둡니다.
+- `imports` 폴더(가져오는 중인 엑셀)는 묶지 않습니다. 되살린 서버가 시작할 때 다시 만듭니다.
 - 데이터베이스를 먼저 받고 첨부 파일을 받습니다. 첨부 파일은 한 번 쓰이면 바뀌지 않으므로, 그사이 올라온 파일이 더 들어갈 뿐입니다.
 - 백업 폴더는 다른 디스크나 다른 서버로 한 번 더 복사해 두기를 권합니다.
 
@@ -321,6 +327,11 @@ server {
 - 데이터베이스에는 첨부 파일이 있는데 폴더에는 하나도 없습니다.
 
 이때 `backup.log` 에는 `백업 중단:` (Windows 는 `Backup stopped:`) 으로 시작하는 줄이 남습니다. `req.storage.dir` 을 옮겼다면 예약 작업의 `REQ_STORAGE_DIR` 도 함께 바꿉니다.
+
+다음 때도 같은 줄을 남기고 아무것도 만들거나 지우지 않습니다. 줄에 이유가 적혀 있습니다.
+- `psql` 이나 `pg_dump` 가 없습니다: `PG_BIN` 을 PostgreSQL 의 bin 폴더로 지정합니다.
+- 데이터베이스에 접속하지 못했습니다: 바로 위의 `psql` 메시지를 보고 접속 정보와 비밀번호 파일을 확인합니다.
+- 같은 백업 폴더에서 다른 백업이 돌고 있습니다: 그 백업이 끝난 뒤 다시 실행합니다.
 
 예약 시각은 **02:00** 을 권합니다. 03:00 에는 서버가 더는 쓰이지 않는 첨부 파일을 지우니 그 시각은 피합니다.
 
@@ -343,6 +354,7 @@ sudo -u req crontab -e
 
 - `REQ_STORAGE_DIR` 은 `req.storage.dir` 과 같은 폴더입니다. 옮기지 않았다면 `/opt/req/data/files` 입니다.
 - `/backup/req` 는 `req` 사용자가 쓸 수 있어야 합니다. 한 번 손으로 실행해 확인합니다.
+- 백업 파일은 `req` 만 읽을 수 있습니다. 다른 디스크나 서버로 복사하는 작업도 `req` 나 root 로 돌립니다.
 
 ```bash
 sudo -u req env BACKUP_DIR=/backup/req REQ_STORAGE_DIR=/opt/req/data/files PG_BIN=/usr/pgsql-16/bin PGPASSFILE=/opt/req/config/.pgpass /opt/req/bin/backup.sh
@@ -366,7 +378,14 @@ sudo -u req env BACKUP_DIR=/backup/req REQ_STORAGE_DIR=/opt/req/data/files PG_BI
 
    `REQ_STORAGE_DIR` 은 `req.storage.dir` 과 같은 폴더입니다. 옮기지 않았다면 `C:\req\data\files` 입니다. 이 파일에는 한글을 적지 않습니다 (cmd.exe 가 UTF-8 로 읽지 않습니다).
 
-3. 관리자 PowerShell 에서 매일 02:00 작업을 만듭니다.
+3. 백업 폴더를 만들고, `C:\req\config` 처럼 SYSTEM 과 Administrators 만 읽게 합니다 (관리자 PowerShell). 백업에는 데이터베이스 전체와 첨부 파일이 들어 있습니다.
+
+   ```powershell
+   New-Item -ItemType Directory -Force D:\backup\req
+   icacls D:\backup\req /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /T
+   ```
+
+4. 관리자 PowerShell 에서 매일 02:00 작업을 만듭니다.
 
    ```powershell
    $action  = New-ScheduledTaskAction -Execute 'C:\req\config\backup-task.cmd'
@@ -418,6 +437,8 @@ sudo -u req env BACKUP_DIR=/backup/req REQ_STORAGE_DIR=/opt/req/data/files PG_BI
    tar.exe -xzf D:\backup\req\req-20261125-0200-files.tar.gz -C C:\req\data\files
    ```
 
+   묶음에는 `imports` 폴더가 없습니다. 서버가 4단계에서 시작할 때 만듭니다. 백업 스크립트는 이 폴더가 있어야 돌므로, 다음 백업 전에 서버를 한 번 시작해야 합니다.
+
 4. 서버를 시작합니다. `admin` 이나 다른 사용자로 로그인해 목록 하나를 열고, 첨부 파일 하나를 내려받아 봅니다. 비밀번호는 백업했을 때의 것입니다.
 
 ## 9. 업그레이드
@@ -444,4 +465,7 @@ sudo -u req env BACKUP_DIR=/backup/req REQ_STORAGE_DIR=/opt/req/data/files PG_BI
 - **큰 첨부 파일만 실패 (413)**: 프록시의 요청 본문 한도를 봅니다 (6장).
 - **실시간 동기화가 계속 끊김, 또는 `/ws` 가 403**: 프록시의 WebSocket 업그레이드와 X-Forwarded-* 머리글, `internal-proxies` 를 봅니다 (6장).
 - **감사 로그의 접속 IP 가 모두 프록시의 IP**: `server.tomcat.remoteip.internal-proxies` 에 프록시 IP 를 적었는지 봅니다 (4장, 6장).
-- **백업이 `백업 중단:` (Windows 는 `Backup stopped:`) 으로 실패**: `REQ_STORAGE_DIR` 이 `req.storage.dir` 과 같은 폴더인지 봅니다 (7장).
+- **백업이 `백업 중단:` (Windows 는 `Backup stopped:`) 으로 실패**: 줄에 적힌 이유를 봅니다 (7장).
+  - 첨부 파일 폴더가 아니라고 하면 `REQ_STORAGE_DIR` 이 `req.storage.dir` 과 같은 폴더인지 봅니다.
+  - `psql` 을 찾지 못했다고 하면 `PG_BIN` 을, 접속하지 못했다고 하면 접속 정보와 비밀번호 파일을 봅니다.
+  - 다른 백업이 돌고 있다고 하면 그 백업이 끝난 뒤 다시 실행합니다.

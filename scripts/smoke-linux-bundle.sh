@@ -12,15 +12,17 @@
 #      the address the shipped server.tomcat.remoteip.internal-proxies names; [::1] stands for any other LAN machine,
 #      whose X-Forwarded-* must change nothing. A forged X-Forwarded-For is checked against the audit log.
 #   5. Runs bin/backup.sh in the postgres container (it has pg_dump, psql and bash) against 16 older backups and checks
-#      the dump with pg_restore --list, the stored file in the files archive, and that 14 of each are kept, newest first.
-#   6. Runs bin/backup.sh with REQ_STORAGE_DIR at a missing folder and at a folder with no attachment files: each must
-#      fail and leave the backups exactly as they were.
+#      the dump with pg_restore --list, the stored file in the files archive without imports/, that both are readable
+#      by their owner only, and that 14 of each are kept, newest first.
+#   6. Runs bin/backup.sh with REQ_STORAGE_DIR at a missing folder and at a folder with no attachment files, beside a
+#      backup holding the lock, and with no psql: each must fail with 백업 중단 and leave the backups exactly as they were.
 #   7. Moves data/files to another folder behind a symlink, as an admin moving it to a bigger disk would, and runs
 #      bin/backup.sh: it must back up the folder the symlink names.
 #   8. Restore drill (INSTALL §8): stops the server, restores the newest dump with pg_restore --exit-on-error
 #      --single-transaction into a fresh database owned and restored by a role that is no superuser (as req is at a
-#      site), unpacks the newest files archive into an empty folder, starts the bundle on the two, and through the
-#      bundled java (Drill) logs in, reads the 화면 list and downloads the file uploaded in step 4: same bytes.
+#      site), unpacks the newest files archive into an empty folder, starts the bundle on the two (it makes imports/,
+#      which the archive leaves out), and through the bundled java (Drill) logs in, reads the 화면 list and downloads
+#      the file uploaded in step 4: same bytes.
 # Checks after step 3 do not stop the run; it fails at the end listing every one that did not hold.
 # The pod is always removed at the end; no other container is touched.
 set -euo pipefail
@@ -329,6 +331,11 @@ podman exec -e BLOB="$blob" "$POD-db" bash -c '
   grep -qx "./${BLOB:0:2}/${BLOB:2:2}/$BLOB" <<<"$listing" || { echo "the stored file is not in the archive"; exit 1; }
   echo "files archive holds ./${BLOB:0:2}/${BLOB:2:2}/$BLOB"
   if grep -q "upload-inflight" <<<"$listing"; then echo "an in-flight upload temp file is in the archive"; exit 1; fi
+  if grep -q "^\./imports" <<<"$listing"; then echo "imports/ (Excel being imported) is in the archive"; exit 1; fi
+  echo "imports/ left out of the archive"
+  modes="$(stat -c "%a %n" "$dump" "$archive")"
+  [[ "$(cut -d" " -f1 <<<"$modes" | sort -u)" == 600 ]] || { echo "the backups are readable by others: $modes"; exit 1; }
+  echo "both readable by their owner only (600)"
   echo "kept: ${#dumps[@]} dumps, ${#files[@]} files archives"
   (( ${#dumps[@]} == 14 && ${#files[@]} == 14 )) || exit 1
   for gone in 01 02 03; do [[ ! -e req-202501$gone-0100.dump && ! -e req-202501$gone-0100-files.tar.gz ]] || { echo "kept the old $gone"; exit 1; }; done
@@ -348,6 +355,20 @@ for dir in /req/data/missing /req/data/stale; do
   check "backup.sh says why for REQ_STORAGE_DIR=$dir" grep -q '백업 중단' <<<"$msg"
   check "the 14 backups of each kind are untouched after REQ_STORAGE_DIR=$dir" test "$(snapshot)" == "$before"
 done
+
+echo "== bin/backup.sh beside a backup that holds the lock, and with no psql"
+# flock holds BACKUP_DIR's lock while it runs backup.sh, as a backup started by hand holds it while cron's starts.
+msg="$(podman exec -w /tmp -e BACKUP_DIR=/backup -e PG_BIN=/usr/lib/postgresql/16/bin -e PGHOST=127.0.0.1 -e PGUSER=req \
+  -e PGDATABASE=req -e PGPASSFILE=/smoke/pgpass "$POD-db" flock /backup/.req-backup.lock /req/bin/backup.sh 2>&1)" && rc=0 || rc=$?
+echo "beside another: exit $rc: $msg"
+check "backup.sh stops while another backup holds the lock" test "$rc" -ne 0
+check "backup.sh says another backup is running" grep -q '백업 중단: /backup 에 다른 백업이 돌고 있습니다' <<<"$msg"
+check "the 14 backups of each kind are untouched beside another backup" test "$(snapshot)" == "$before"
+msg="$(backup_sh PG_BIN=/usr/lib/postgresql/nowhere 2>&1)" && rc=0 || rc=$?
+echo "PG_BIN=/usr/lib/postgresql/nowhere: exit $rc: $msg"
+check "backup.sh fails with no psql" test "$rc" -ne 0
+check "backup.sh says psql is missing" grep -q '백업 중단: /usr/lib/postgresql/nowhere/psql 을 찾을 수 없습니다' <<<"$msg"
+check "the 14 backups of each kind are untouched with no psql" test "$(snapshot)" == "$before"
 
 echo "== bin/backup.sh with data/files moved to another disk and left behind a symlink"
 mv "$app/data/files" "$app/data/bigdisk"
@@ -386,6 +407,7 @@ podman run -d --pod "$POD" --name "$POD-app" --platform linux/amd64 -v "$app:/re
 podman exec "$POD-app" timeout "$START_TIMEOUT" bash -c 'until (echo > /dev/tcp/127.0.0.1/8080) 2>/dev/null; do sleep 1; done' \
   || fail "the restored server did not open port 8080 within ${START_TIMEOUT}s"
 check "the restored server is UP" test "$(podman exec "$POD-app" /req/runtime/bin/java -cp /smoke Health)" == UP
+check "the restored server made imports/ in the restored folder, which the archive leaves out" test -d "$app/data/restored/imports"
 item="$(sed -n 's/^uploaded to item: //p' <<<"$out")"
 drill="$(podman exec "$POD-app" /req/runtime/bin/java -cp /smoke Drill "${ADMIN_PW}x9" "$item" 2>&1)" || fail "Drill: $drill"
 echo "$drill"
