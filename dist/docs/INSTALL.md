@@ -401,17 +401,17 @@ sudo -u req env BACKUP_DIR=/backup/req REQ_STORAGE_DIR=/opt/req/data/files PG_BI
 아래 순서를 지킵니다. 이 절차는 묶음을 만들 때마다 그대로 시험합니다: 새 데이터베이스와 빈 폴더에 되살리고, 그 위에서 서버를 띄워 로그인하고, 목록을 읽고, 백업 전에 올린 첨부 파일을 내려받아 바이트까지 같은지 봅니다.
 
 1. 서버를 중지합니다. 되살리는 동안 사용자가 쓰면 그 내용은 사라집니다.
-2. 데이터베이스를 3장과 같은 로캘로 다시 만들고 되살립니다. `pg_restore` 는 `req` 의 DB 비밀번호를 묻습니다.
+2. 데이터베이스를 3장과 같은 로캘로 다시 만들고 되살립니다. `pg_restore` 는 `req` 의 DB 비밀번호를 묻습니다. 백업 파일은 `req` 만(Windows 는 관리자만) 읽을 수 있으니, Linux 는 `req` 로, Windows 는 관리자 권한 명령 프롬프트에서 실행합니다.
 
    ```bash
    # Linux
    sudo -u postgres dropdb req
    sudo -u postgres createdb -O req -E UTF8 --locale=ko_KR.UTF-8 -T template0 req
-   pg_restore -h localhost -U req -d req --no-owner --exit-on-error --single-transaction /backup/req/req-20261125-0200.dump
+   sudo -u req pg_restore -h localhost -U req -d req --no-owner --exit-on-error --single-transaction /backup/req/req-20261125-0200.dump
    ```
 
    ```bat
-   rem Windows (C:\Program Files\PostgreSQL\16\bin 에서)
+   rem Windows (관리자 권한 명령 프롬프트, C:\Program Files\PostgreSQL\16\bin 에서)
    dropdb -U postgres req
    createdb -U postgres -O req -E UTF8 -T template0 req
    pg_restore -h localhost -U req -d req --no-owner --exit-on-error --single-transaction D:\backup\req\req-20261125-0200.dump
