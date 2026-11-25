@@ -366,7 +366,8 @@ class SyncHubTest extends IntegrationTest {
         for (TestWs ws : List.of(reqs, ioOfS1)) {
             JsonNode m = ws.poll("links", WAIT);
             assertThat(ids(m.path("added"))).containsExactly(linkId);
-            assertThat(m.path("added").get(0).path("to").path("id").asLong()).isEqualTo(io);
+            assertThat(m.path("added").get(0).path("toId").asLong()).isEqualTo(io);
+            assertThat(ids(m.path("ends"))).containsExactlyInAnyOrder(req, io);
         }
         assertThat(ioOfS2.pollOrNull("links", Duration.ofMillis(200))).isNull();
 

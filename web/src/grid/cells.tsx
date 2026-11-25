@@ -1,4 +1,5 @@
-import type { ItemDto, ItemLabel, ItemRef, LinkView } from '../api/types'
+import type { ResolvedLink } from '../api/links'
+import type { ItemDto, ItemLabel } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import type { ItemKind, Meta } from '../meta'
 import { textOf } from '../richtext/value'
@@ -8,12 +9,12 @@ import { originLabel, ROW_NUM, type ColumnDef } from './columns'
 
 /** The other ends of each item's links, by link type and direction. */
 export interface LinkIndex {
-  ends(type: string, dir: 'out' | 'in', itemId: number): ItemRef[]
+  ends(type: string, dir: 'out' | 'in', itemId: number): ItemLabel[]
 }
 
-export function buildLinkIndex(links: LinkView[]): LinkIndex {
-  const m = new Map<string, ItemRef[]>()
-  const add = (k: string, ref: ItemRef) => {
+export function buildLinkIndex(links: readonly ResolvedLink[]): LinkIndex {
+  const m = new Map<string, ItemLabel[]>()
+  const add = (k: string, ref: ItemLabel) => {
     const list = m.get(k)
     if (list) list.push(ref)
     else m.set(k, [ref])
@@ -44,7 +45,7 @@ export interface CellContext {
   /** Codes of the items ITEM_REF values and a child's parent point to, as far as they are loaded (lookups.loadLabels). */
   refs: ReadonlyMap<number, ItemLabel>
   /** A link chip was clicked: the row's item and the item the chip shows. Without it, chips are plain text. */
-  onChip?: (rowId: number, ref: ItemRef) => void
+  onChip?: (rowId: number, ref: ItemLabel) => void
 }
 
 /** Attachments by item id; an item without any has no entry. */
@@ -61,7 +62,7 @@ const NO_FLAGS: ImpactCounts = new Map()
 export function makeCellContext(o: {
   kind: ItemKind
   meta: Meta
-  links: LinkView[]
+  links: readonly ResolvedLink[]
   bizList: BizItem[]
   users?: Map<number, string>
   systems?: Map<number, string>
@@ -69,7 +70,7 @@ export function makeCellContext(o: {
   impactCounts?: ImpactCounts
   commentCounts?: CommentCounts
   refs?: ReadonlyMap<number, ItemLabel>
-  onChip?: (rowId: number, ref: ItemRef) => void
+  onChip?: (rowId: number, ref: ItemLabel) => void
 }): CellContext {
   return {
     kind: o.kind,
@@ -137,7 +138,7 @@ export function isEmpty(v: unknown): boolean {
 }
 
 /** The other ends shown in a link column; a lateral type's one column lists both directions. */
-export function linkEnds(col: ColumnDef, item: ItemDto, ctx: CellContext): ItemRef[] {
+export function linkEnds(col: ColumnDef, item: ItemDto, ctx: CellContext): ItemLabel[] {
   const [, type, dir] = col.key.split(':')
   const ends = ctx.links.ends(type, dir as 'out' | 'in', item.id)
   return ctx.lateral.has(type) ? [...ends, ...ctx.links.ends(type, 'in', item.id)] : ends

@@ -1,4 +1,5 @@
-import type { ItemRef, LinkView } from '../api/types'
+import type { ResolvedLink } from '../api/links'
+import type { ItemRef } from '../api/types'
 import type { Meta } from '../meta'
 
 /** /api/meta as the server builds it (req.meta.LinkType, req.meta.ItemType), for panel tests. */
@@ -38,6 +39,6 @@ export function ref(id: number, type: string, code: string, over: Partial<ItemRe
   return { id, type, code, name: `${code} 이름`, origin: 'CURRENT', status: '작성중', bizId: null, ...over }
 }
 
-export function link(id: number, type: string, from: ItemRef, to: ItemRef, attrs: Record<string, unknown> = {}): LinkView {
+export function link(id: number, type: string, from: ItemRef, to: ItemRef, attrs: Record<string, unknown> = {}): ResolvedLink {
   return { id, type, from, to, attrs }
 }

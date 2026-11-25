@@ -52,7 +52,7 @@ const ITEM: ItemDto = {
   parentId: null, sortKey: 'a1', fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
 }
 const listApi = {
-  get: async <T,>(): Promise<T> => ({ templateVersion: 1, items: [ITEM], links: [], commentCounts: {}, attachmentCounts: {}, impactCounts: {} }) satisfies ListPayload as T,
+  get: async <T,>(): Promise<T> => ({ templateVersion: 1, items: [ITEM], links: [], ends: [], commentCounts: {}, attachmentCounts: {}, impactCounts: {} }) satisfies ListPayload as T,
 }
 
 /** An open, greeted socket and a loaded store on it. */

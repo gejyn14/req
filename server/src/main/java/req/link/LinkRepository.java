@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -13,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import req.item.ItemLabel;
 import req.meta.ItemType;
 import req.meta.LinkType;
 import tools.jackson.databind.DeserializationFeature;
@@ -33,23 +35,22 @@ class LinkRepository {
     /** One link met by the trace walk: {@code anchorId} is the end already in the walk, {@code other} the new one. */
     record TraceRow(long anchorId, long linkId, LinkType type, Map<String, Object> attrs, ItemRef other) {}
 
-    private static final String LIVE_ENDS = " and f.deleted_at is null and t.deleted_at is null "
-            + "and (f.parent_id is null or pf.deleted_at is null) and (t.parent_id is null or pt.deleted_at is null)";
-    private static final String VIEW_FROM = """
-            select l.id, l.project_id, l.link_type, l.attrs::text as attrs,
-              f.id as f_id, f.item_type as f_type, f.code as f_code, f.name as f_name, f.origin as f_origin, f.status as f_status, f.biz_id as f_biz,
-              t.id as t_id, t.item_type as t_type, t.code as t_code, t.name as t_name, t.origin as t_origin, t.status as t_status, t.biz_id as t_biz
-            from link l join item f on f.id = l.from_id join item t on t.id = l.to_id
-              left join item pf on pf.id = f.parent_id left join item pt on pt.id = t.parent_id
-            """;
+    private static final String VIEW_COLS = "l.id, l.link_type, l.from_id, l.to_id, l.attrs::text as attrs";
+    /** Live: not deleted, and a child's parent not deleted either. */
+    private static final String LIVE = " %1$s.deleted_at is null and (%1$s.parent_id is null or exists "
+            + "(select 1 from item p where p.id = %1$s.parent_id and p.deleted_at is null))";
 
-    private static final String FOR_LIST = VIEW_FROM + """
-            join (select l2.id from item i join link l2 on l2.from_id = i.id
-                    where i.project_id = ? and i.item_type = ? and i.deleted_at is null
-                  union
-                  select l3.id from item i join link l3 on l3.to_id = i.id
-                    where i.project_id = ? and i.item_type = ? and i.deleted_at is null) ids on ids.id = l.id
-            where true""" + LIVE_ENDS + " order by l.id";
+    /**
+     * Links with an end among the type's items that are not deleted, each once: from them (link_from), then to them
+     * (link_to) from an item of another type. Whether both ends are live is left to the ends' labels. Unordered: the
+     * list's store orders links by id.
+     */
+    private static final String FOR_LIST = """
+            select %1$s from item i join link l on l.from_id = i.id
+            where i.project_id = ? and i.item_type = ? and i.deleted_at is null
+            union all
+            select %1$s from item i join link l on l.to_id = i.id join item f on f.id = l.from_id
+            where i.project_id = ? and i.item_type = ? and i.deleted_at is null and f.item_type <> i.item_type""".formatted(VIEW_COLS);
 
     private final JdbcClient jdbc;
     private final ObjectReader mapReader;
@@ -70,7 +71,7 @@ class LinkRepository {
     }
 
     private Map<String, Object> attrs(String json) {
-        return json == null ? Map.of() : mapReader.readValue(json);
+        return json == null || json.equals("{}") ? Map.of() : mapReader.readValue(json);
     }
 
     private static ItemRef ref(ResultSet rs, String p) throws SQLException {
@@ -79,8 +80,12 @@ class LinkRepository {
     }
 
     private LinkView linkView(ResultSet rs, int n) throws SQLException {
-        return new LinkView(rs.getLong("id"), LinkType.valueOf(rs.getString("link_type")), ref(rs, "f_"), ref(rs, "t_"),
+        return new LinkView(rs.getLong("id"), LinkType.valueOf(rs.getString("link_type")), rs.getLong("from_id"), rs.getLong("to_id"),
                 attrs(rs.getString("attrs")));
+    }
+
+    private static ItemLabel label(ResultSet rs, int n) throws SQLException {
+        return new ItemLabel(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"));
     }
 
     // ---- locks and checks
@@ -163,29 +168,42 @@ class LinkRepository {
                 .optional();
     }
 
-    /** With its ends as they are now, deleted or not. */
     Optional<LinkView> view(long id) {
-        return jdbc.sql(VIEW_FROM + "where l.id = ?").param(id).query(this::linkView).optional();
+        return jdbc.sql("select " + VIEW_COLS + " from link l where l.id = ?").param(id).query(this::linkView).optional();
     }
 
     /** Links touching the item whose other end is live; the item itself must be live. */
-    List<LinkView> forItem(long itemId) {
-        return jdbc.sql(VIEW_FROM + "where (l.from_id = ? or l.to_id = ?)" + LIVE_ENDS + " order by l.id").param(itemId).param(itemId)
-                .query(this::linkView).list();
+    LinkSet forItem(long itemId) {
+        return liveOnly(jdbc.sql("select " + VIEW_COLS + " from link l where l.from_id = ? or l.to_id = ? order by l.id").param(itemId).param(itemId)
+                .query(this::linkView).list());
     }
 
-    /**
-     * Links where either end is a live item of the type and both ends are live. Two index-driven branches (live items of
-     * the type via item_list, then link_from or link_to) joined as a union, so a link with both ends of the type appears once.
-     */
-    List<LinkView> forList(long projectId, ItemType type) {
-        return jdbc.sql(FOR_LIST).param(projectId).param(type.name()).param(projectId).param(type.name()).query(this::linkView).list();
+    /** Links where either end is a live item of the type and both ends are live. */
+    LinkSet forList(long projectId, ItemType type) {
+        return liveOnly(jdbc.sql(FOR_LIST).param(projectId).param(type.name()).param(projectId).param(type.name()).query(this::linkView).list());
     }
 
-    /** The plan of {@link #forList}, for tests. */
+    /** The plan of {@link #forList}'s links, for tests. */
     List<String> explainForList(long projectId, ItemType type) {
         return jdbc.sql("explain " + FOR_LIST).param(projectId).param(type.name()).param(projectId).param(type.name())
                 .query(String.class).list();
+    }
+
+    /** The links whose ends are both live, with those ends' labels. */
+    private LinkSet liveOnly(List<LinkView> links) {
+        if (links.isEmpty()) return new LinkSet(List.of(), List.of());
+        Map<Long, ItemLabel> live = new HashMap<>();
+        for (ItemLabel l : jdbc.sql("select i.id, i.item_type, i.code, i.name from item i where i.id = any(?) and" + LIVE.formatted("i"))
+                .param(longs(LinkView.ends(links))).query(LinkRepository::label).list()) {
+            live.put(l.id(), l);
+        }
+        List<LinkView> kept = links.stream().filter(l -> live.containsKey(l.fromId()) && live.containsKey(l.toId())).toList();
+        return new LinkSet(kept, LinkView.ends(kept).stream().map(live::get).toList());
+    }
+
+    /** The labels of the items, live or deleted. */
+    List<ItemLabel> labels(Collection<Long> ids) {
+        return jdbc.sql("select i.id, i.item_type, i.code, i.name from item i where i.id = any(?)").param(longs(ids)).query(LinkRepository::label).list();
     }
 
     /** The live items reached in one step from {@code ids} along links of {@code types}, one query for the whole level. */

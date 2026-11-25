@@ -1,4 +1,5 @@
-import type { ItemRef, LinkView } from '../api/types'
+import type { ResolvedLink } from '../api/links'
+import type { ItemLabel } from '../api/types'
 import type { Meta } from '../meta'
 
 /** A link the item can take part in: one link type, one direction, one type at the other end. */
@@ -63,14 +64,14 @@ export function withAttr(attrs: Record<string, unknown>, key: string, value: str
 
 /** One of the item's links as the item sees it. */
 export interface ItemLink {
-  link: LinkView
+  link: ResolvedLink
   dir: 'out' | 'in'
-  other: ItemRef
+  other: ItemLabel
   label: string
 }
 
 /** The links touching item `itemId`, in link type order, then by the other end's code. */
-export function itemLinks(meta: Meta, links: readonly LinkView[], itemId: number): ItemLink[] {
+export function itemLinks(meta: Meta, links: readonly ResolvedLink[], itemId: number): ItemLink[] {
   const order = new Map(meta.linkTypes.map((t, i) => [t.code, i]))
   const out: ItemLink[] = []
   for (const l of links) {

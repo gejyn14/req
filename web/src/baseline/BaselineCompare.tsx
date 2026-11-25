@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError } from '../api/http'
-import type { ItemDto, LinkView } from '../api/types'
+import type { ResolvedLink } from '../api/links'
+import type { ItemDto } from '../api/types'
 import { cellText, type CellContext } from '../grid/cells'
 import { buildColumns, originLabel, ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { Meta } from '../meta'
@@ -22,7 +23,7 @@ export interface CompareRow {
 }
 
 const PICTURE_GONE = '삭제된 그림'
-const NO_LINKS: LinkView[] = []
+const NO_LINKS: ResolvedLink[] = []
 const STATE_NOTE: Record<BaselineDiff['state'], string> = {
   SAME: '기준선과 같습니다.',
   CHANGED: '',

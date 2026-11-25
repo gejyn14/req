@@ -22,6 +22,8 @@ export interface BaselineList {
   baseline: BaselineView
   items: ItemDto[]
   links: LinkView[]
+  /** The label of every item at the links' ends, each once. */
+  ends: ItemLabel[]
   /** Codes of the copied items the ITEM_REF cells and children's parents point to. */
   refs: ItemLabel[]
   names: FrozenNames

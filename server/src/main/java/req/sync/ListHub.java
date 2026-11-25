@@ -30,9 +30,9 @@ import req.flow.FlowChangedEvent;
 import req.impact.ImpactChangedEvent;
 import req.inbox.InboxChangedEvent;
 import req.item.ItemDto;
+import req.item.ItemLabel;
 import req.item.ItemService;
 import req.item.ItemsChangedEvent;
-import req.link.ItemRef;
 import req.link.LinkView;
 import req.link.LinksChangedEvent;
 import req.meta.ItemType;
@@ -181,14 +181,9 @@ public class ListHub {
     public void onLinks(LinksChangedEvent e) {
         try {
             Set<ListKey> keys = new HashSet<>();
-            for (List<LinkView> list : List.of(e.added(), e.removed())) {
-                for (LinkView l : list) {
-                    addLists(keys, e.projectId(), l.from());
-                    addLists(keys, e.projectId(), l.to());
-                }
-            }
+            for (ItemLabel end : e.ends()) addLists(keys, e.projectId(), end);
             if (keys.stream().allMatch(k -> subscriberCount(k) == 0)) return;
-            publish(keys, messages.links(e.added(), e.removed().stream().map(LinkView::id).toList()));
+            publish(keys, messages.links(e.added(), e.removed().stream().map(LinkView::id).toList(), e.ends()));
         } catch (RuntimeException ex) {
             log.error("Could not broadcast link changes in project {}", e.projectId(), ex);
         }
@@ -299,7 +294,7 @@ public class ListHub {
     }
 
     /** The end's type list, plus its parent's child list when the end is a child someone watches by parent. */
-    private void addLists(Set<ListKey> keys, long projectId, ItemRef end) {
+    private void addLists(Set<ListKey> keys, long projectId, ItemLabel end) {
         keys.add(new ListKey(projectId, end.type(), null));
         if (end.type().parent() == null || !watchedByParent(projectId, end.type())) return;
         try {

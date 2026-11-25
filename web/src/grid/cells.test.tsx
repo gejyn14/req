@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ItemRef, LinkView } from '../api/types'
+import type { ResolvedLink } from '../api/links'
+import type { ItemRef } from '../api/types'
 import type { Meta } from '../meta'
 import { CellContent, cellText, makeCellContext } from './cells'
 import type { ColumnDef } from './columns'
@@ -13,7 +14,7 @@ const META: Meta = {
 const ref = (id: number, type: string, code: string): ItemRef => ({ id, type, code, name: `${code} 이름`, origin: 'CURRENT', status: null, bizId: null })
 const S1 = ref(1, 'SCREEN', 'S1')
 const P1 = ref(2, 'PROGRAM', 'P1')
-const LINKS: LinkView[] = [{ id: 9, type: 'USES', from: S1, to: P1, attrs: {} }]
+const LINKS: ResolvedLink[] = [{ id: 9, type: 'USES', from: S1, to: P1, attrs: {} }]
 const col = (key: string, over: Partial<ColumnDef> = {}): ColumnDef =>
   ({ key, label: key, kind: 'core', fieldType: 'TEXT', readOnly: true, required: false, width: 100, ...over })
 

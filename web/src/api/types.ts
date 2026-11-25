@@ -68,23 +68,31 @@ export interface ItemRef {
   bizId: number | null
 }
 
-/** One typed link (req.link.LinkView). */
+/** One typed link (req.link.LinkView), its ends by id: their labels come beside it, each item once (`ends`). */
 export interface LinkView {
   id: number
   type: string
-  from: ItemRef
-  to: ItemRef
+  fromId: number
+  toId: number
   attrs: Record<string, unknown>
 }
 
+/** Links and the label of every item at their ends, each once (req.link.LinkSet): GET /api/items/{id}/links. */
+export interface LinkSet {
+  links: LinkView[]
+  ends: ItemLabel[]
+}
+
 /**
- * GET /api/projects/{p}/items (req.item.ListPayload). Map keys are item ids as JSON strings; `commentCounts` holds each
- * item's open comment threads by field address (`_row`: the row's own).
+ * GET /api/projects/{p}/items (req.item.ListPayload). `links`: those with an end in the list; `ends`: the label of every
+ * item at their ends, each once. Map keys are item ids as JSON strings; `commentCounts` holds each item's open comment
+ * threads by field address (`_row`: the row's own).
  */
 export interface ListPayload {
   templateVersion: number
   items: ItemDto[]
   links: LinkView[]
+  ends: ItemLabel[]
   commentCounts: Record<string, Record<string, number>>
   attachmentCounts: Record<string, number>
   /** Open 영향확인 flags by item id (items without any left out). */

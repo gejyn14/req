@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/http'
-import type { ItemDto, LinkView, ListPayload } from '../api/types'
+import type { ItemDto, LinkSet, ListPayload } from '../api/types'
 import { ListStore, type ListSnapshot } from './ListStore'
 import type { ClientMsg, ListKeyMsg, MsgOf, OutboxEntry, ServerMsg, SocketLike, SocketState } from './SyncSocket'
 
@@ -100,8 +100,8 @@ class FakeApi {
   private toHold = 0
   private held: (() => void)[] = []
 
-  constructor(items: ItemDto[], links: LinkView[] = []) {
-    this.payload = { templateVersion: 1, items, links, commentCounts: {}, attachmentCounts: {}, impactCounts: {} }
+  constructor(items: ItemDto[], links: LinkSet = linkSet()) {
+    this.payload = { templateVersion: 1, items, links: links.links, ends: links.ends, commentCounts: {}, attachmentCounts: {}, impactCounts: {} }
   }
 
   /** The next GET (one more per call) waits until release() is called. */
@@ -143,7 +143,7 @@ function ack(op: string, extra: Partial<MsgOf<'ack'>> = {}): ServerMsg {
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
-async function setup(items: ItemDto[], opts: { type?: string; parent?: number | null; links?: LinkView[] } = {}) {
+async function setup(items: ItemDto[], opts: { type?: string; parent?: number | null; links?: LinkSet } = {}) {
   const socket = new FakeSocket()
   const api = new FakeApi(items, opts.links)
   const store = new ListStore({ project: P, type: opts.type ?? 'SCREEN', parent: opts.parent ?? null, socket, api })
@@ -344,7 +344,7 @@ describe('ListStore', () => {
     socket.emit(itemsMsg([item({ id: 2, name: 'newer', version: 3 })]))
     socket.emit(itemsMsg([item({ id: 9, name: 'created', sortKey: 'a5' })]))
     socket.emit(itemsMsg([], [9]))
-    socket.emit({ t: 'links', added: [link(5, 'REQ_ITEM', 100, 2)], removed: [] })
+    socket.emit(linksMsg([link(5, 'REQ_ITEM', 100, 2)]))
     expect(store.getSnapshot().loaded).toBe(false)
     api.release()
     await loading
@@ -399,9 +399,10 @@ describe('ListStore', () => {
   })
 
   it('applies link changes that touch this type', async () => {
-    const { socket, store } = await setup([item({ id: 2 })], { links: [link(1, 'USES', 2, 300)] })
-    socket.emit({ t: 'links', added: [link(2, 'REQ_ITEM', 100, 2), link(3, 'USES', 400, 500, 'PROGRAM', 'TABLE')], removed: [1] })
+    const { socket, store } = await setup([item({ id: 2 })], { links: link(1, 'USES', 2, 300) })
+    socket.emit(linksMsg([link(2, 'REQ_ITEM', 100, 2), link(3, 'USES', 400, 500, 'PROGRAM', 'TABLE')], [1]))
     expect(store.getSnapshot().links.map((l) => l.id)).toEqual([2])
+    expect(store.getSnapshot().links[0].from).toEqual({ id: 100, type: 'BA_REQ', code: 'C100', name: null })
   })
 
   it('a template message updates templateVersion', async () => {
@@ -1047,7 +1048,7 @@ describe('ListStore for one item (the item page, a detail panel outside its list
   it('loads the item and its links alone, from its type\'s list messages for that id, and edits it as a list would', async () => {
     const socket = new FakeSocket()
     const api = routes({
-      '/api/items/5': item({ id: 5, name: '하나' }), '/api/items/5/links': [link(1, 'USES', 5, 300)],
+      '/api/items/5': item({ id: 5, name: '하나' }), '/api/items/5/links': link(1, 'USES', 5, 300),
       '/api/items/5/comment-counts': { 'fields.content': 2 }, '/api/items/5/attachment-count': { count: 3 }, '/api/items/5/impact-count': { count: 2 },
     })
     const store = new ListStore({ project: P, type: 'SCREEN', itemId: 5, socket, api })
@@ -1072,7 +1073,7 @@ describe('ListStore for one item (the item page, a detail panel outside its list
     expect(s.links.map((l) => l.id)).toEqual([1])
 
     socket.emit(itemsMsg([item({ id: 5, name: '바뀜', version: 2 }), item({ id: 6 })]))
-    socket.emit({ t: 'links', added: [link(2, 'USES', 5, 301), link(3, 'USES', 6, 302)], removed: [1] })
+    socket.emit(linksMsg([link(2, 'USES', 5, 301), link(3, 'USES', 6, 302)], [1]))
     s = store.getSnapshot()
     expect(s.items.map((i) => [i.id, i.name])).toEqual([[5, '바뀜']])
     expect(s.links.map((l) => l.id)).toEqual([2])
@@ -1103,7 +1104,7 @@ describe('ListStore for one item (the item page, a detail panel outside its list
       op: 'o1', project: P, list: LIST, sent: true, tempIds: [-900],
       batch: { creates: [{ type: 'SCREEN', parentId: null, afterId: 5, values: {} }], edits: [{ itemId: 5, field: 'name', value: '밖' }, { itemId: 6, field: 'name', value: '딴' }] },
     })
-    const api = routes({ '/api/items/5': item({ id: 5 }), '/api/items/5/links': [] })
+    const api = routes({ '/api/items/5': item({ id: 5 }), '/api/items/5/links': linkSet() })
     const store = new ListStore({ project: P, type: 'SCREEN', itemId: 5, socket, api })
     await store.load()
     const s = store.getSnapshot()
@@ -1112,10 +1113,22 @@ describe('ListStore for one item (the item page, a detail panel outside its list
   })
 })
 
-function link(id: number, type: string, from: number, to: number, fromType = 'BA_REQ', toType = 'SCREEN'): LinkView {
-  const ref = (rid: number, t: string) => ({ id: rid, type: t, code: `C${rid}`, name: null, origin: 'CURRENT', status: null, bizId: null })
-  if (type === 'USES' && fromType === 'BA_REQ') return { id, type, from: ref(from, 'SCREEN'), to: ref(to, 'PROGRAM'), attrs: {} }
-  return { id, type, from: ref(from, fromType), to: ref(to, toType), attrs: {} }
+/** One link as the server sends it, with the labels of its ends. */
+function link(id: number, type: string, from: number, to: number, fromType = 'BA_REQ', toType = 'SCREEN'): LinkSet {
+  const [f, t] = type === 'USES' && fromType === 'BA_REQ' ? ['SCREEN', 'PROGRAM'] : [fromType, toType]
+  const label = (rid: number, rt: string) => ({ id: rid, type: rt, code: `C${rid}`, name: null })
+  return { links: [{ id, type, fromId: from, toId: to, attrs: {} }], ends: [label(from, f), label(to, t)] }
+}
+
+/** Links sent together: each end once. */
+function linkSet(...sets: LinkSet[]): LinkSet {
+  const ends = new Map(sets.flatMap((s) => s.ends).map((e) => [e.id, e]))
+  return { links: sets.flatMap((s) => s.links), ends: [...ends.values()] }
+}
+
+function linksMsg(added: LinkSet[], removed: number[] = []): ServerMsg {
+  const s = linkSet(...added)
+  return { t: 'links', added: s.links, removed, ends: s.ends }
 }
 
 describe('ListStore: BUSY', () => {

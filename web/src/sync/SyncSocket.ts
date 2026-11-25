@@ -1,5 +1,5 @@
 import { api, ApiError, redirectToLogin } from '../api/http'
-import type { Batch, ItemDto, LinkView, NotificationView, Rejection } from '../api/types'
+import type { Batch, ItemDto, ItemLabel, LinkView, NotificationView, Rejection } from '../api/types'
 import { buildId } from '../buildId'
 
 /** A list on the wire: (project, type, parent); `parent` is set only for a child type scoped to one parent. */
@@ -50,7 +50,8 @@ export type ServerMsg =
   | { t: 'error'; op?: string; code: string; message: string }
   | ({ t: 'items'; by: number; batchId: string; items: ItemDto[]; deleted: number[] } & ListKeyMsg)
   | ({ t: 'reload' } & ListKeyMsg)
-  | { t: 'links'; added: LinkView[]; removed: number[] }
+  /** `ends`: the label of every end of the added links. */
+  | { t: 'links'; added: LinkView[]; removed: number[]; ends: ItemLabel[] }
   | ({ t: 'presence' } & PresenceChange & ListKeyMsg)
   | { t: 'template'; project: number; type: string; version: number }
   /** One item's open comment threads by field address (`_row`: the row's), replacing what the client had. */

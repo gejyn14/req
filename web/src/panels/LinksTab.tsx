@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
-import type { ItemDto, ItemRef, LinkView, SessionUser } from '../api/types'
+import type { ResolvedLink } from '../api/links'
+import type { ItemDto, ItemRef, SessionUser } from '../api/types'
 import { isImeKey } from '../keymap'
 import { HitLabel } from '../search/hits'
 import { useSearch } from '../search/useSearch'
@@ -18,7 +19,7 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청�
 export interface LinksTabProps {
   item: ItemDto
   /** The links the item's store holds (they follow the socket). */
-  links: LinkView[]
+  links: ResolvedLink[]
   meta: Meta
   projectId: number
   /** The signed-in user (null: not known yet): only one who may edit the item changes its links here. */

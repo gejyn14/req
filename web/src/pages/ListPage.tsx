@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { api } from '../api/http'
-import type { ItemRef, ResolvedTemplate, SessionUser } from '../api/types'
+import type { ItemLabel, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
@@ -136,7 +136,7 @@ export function ListPage() {
   // The detail drawer: Mod+Enter on a row, a chip (연결 보기 at the chip's item), 열기 on a trace node.
   const [drawerState, setDrawer] = useState<Drawer | null>(null)
   const drawer = drawerState?.listType === type ? drawerState : null
-  const onChip = useCallback((rowId: number, ref: ItemRef) => {
+  const onChip = useCallback((rowId: number, ref: ItemLabel) => {
     setDrawer({ listType: type, type, itemId: rowId, tab: 'links', traceRoot: ref.id, traceKey: Date.now() })
   }, [type])
   const onOpenDetail = useCallback((itemId: number, inWindow: boolean) => {

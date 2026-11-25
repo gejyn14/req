@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api, ApiError } from '../api/http'
+import { resolveLinks } from '../api/links'
 import type { ResolvedTemplate } from '../api/types'
 import { useBiz } from '../biz/BizContext'
 import type { GridList } from '../grid/actions'
@@ -69,7 +70,10 @@ export function BaselineListPage() {
     () => (meta && template && template.type === type ? frozenColumns(buildColumns(meta, template, type, bizId)) : null),
     [meta, template, type, bizId],
   )
-  const ctx = useMemo(() => (meta && typeMeta && data ? frozenContext(meta, typeMeta.kind, data) : null), [meta, typeMeta, data])
+  const ctx = useMemo(
+    () => (meta && typeMeta && data ? frozenContext(meta, typeMeta.kind, { ...data, links: resolveLinks(data.links, data.ends) }) : null),
+    [meta, typeMeta, data],
+  )
   const store = useMemo(() => (data ? frozenStore(data.items) : null), [data])
   const list = useMemo<GridList | null>(
     () => (typeMeta ? { type: typeMeta.code, parent: null, child: typeMeta.kind === 'CHILD', bizId } : null),

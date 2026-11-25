@@ -149,7 +149,10 @@ class BaselineApiTest extends IntegrationTest {
         JsonNode screens = list(b, ItemType.SCREEN);
         assertThat(names(screens)).containsExactly("남는 화면");
         assertThat(screens.path("links").size()).isEqualTo(1);
-        assertThat(screens.path("links").get(0).path("to").path("id").asLong()).isEqualTo(program);
+        assertThat(screens.path("links").get(0).path("toId").asLong()).isEqualTo(program);
+        List<Long> ends = new ArrayList<>();
+        screens.path("ends").forEach(e -> ends.add(e.path("id").asLong()));
+        assertThat(ends).containsExactlyInAnyOrder(kept, program);
         JsonNode columns = list(b, ItemType.TABLE_COLUMN);
         List<Long> columnIds = new ArrayList<>();
         columns.path("items").forEach(i -> columnIds.add(i.path("id").asLong()));

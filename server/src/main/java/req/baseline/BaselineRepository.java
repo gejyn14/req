@@ -7,6 +7,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,7 +16,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import req.item.ItemDto;
 import req.item.ItemLabel;
-import req.link.ItemRef;
 import req.link.LinkView;
 import req.matrix.LiveItems;
 import req.meta.ItemType;
@@ -39,8 +39,6 @@ class BaselineRepository {
             + "i.sort_key, i.fields, i.version, i.created_by, i.updated_by, i.updated_at";
     private static final String DTO_COLS = "i.item_id as id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, "
             + "i.parent_id, i.sort_key, i.fields::text as fields, i.version, i.created_by, i.updated_by, i.updated_at";
-    private static final String REF_COLS = "%1$s.item_id as %1$s_id, %1$s.item_type as %1$s_type, %1$s.code as %1$s_code, %1$s.name as %1$s_name, "
-            + "%1$s.origin as %1$s_origin, %1$s.status as %1$s_status, %1$s.biz_id as %1$s_biz";
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -68,11 +66,6 @@ class BaselineRepository {
                 rs.getObject("biz_id", Long.class), rs.getObject("system_id", Long.class), rs.getString("origin"),
                 rs.getObject("owner_id", Long.class), rs.getString("status"), rs.getObject("parent_id", Long.class), rs.getString("sort_key"),
                 fields, rs.getLong("version"), rs.getLong("created_by"), rs.getLong("updated_by"), instant(rs, "updated_at"));
-    }
-
-    private static ItemRef ref(ResultSet rs, String alias) throws SQLException {
-        return new ItemRef(rs.getLong(alias + "_id"), ItemType.valueOf(rs.getString(alias + "_type")), rs.getString(alias + "_code"),
-                rs.getString(alias + "_name"), rs.getString(alias + "_origin"), rs.getString(alias + "_status"), rs.getObject(alias + "_biz", Long.class));
     }
 
     // ---- taking one
@@ -177,22 +170,24 @@ class BaselineRepository {
                 .query(this::dto).optional();
     }
 
-    /** Copied links with an end of the type: two index-driven branches, so a link with both ends of the type comes once. */
+    /**
+     * Copied links with an end of the type, each once: from the type's items, then to them from an item of another type.
+     * In link id order: a frozen cell lists its chips in the order the links come.
+     */
     List<LinkView> links(long baselineId, ItemType type) {
-        return jdbc.sql("select l.link_id, l.link_type, l.attrs::text as attrs, " + REF_COLS.formatted("f") + ", " + REF_COLS.formatted("t") + """
-                 from baseline_link l
-                join baseline_item f on f.baseline_id = l.baseline_id and f.item_id = l.from_id
-                join baseline_item t on t.baseline_id = l.baseline_id and t.item_id = l.to_id
-                where l.baseline_id = ? and l.link_id in (
-                  select l2.link_id from baseline_item i join baseline_link l2 on l2.baseline_id = i.baseline_id and l2.from_id = i.item_id
-                    where i.baseline_id = ? and i.item_type = ?
-                  union
-                  select l3.link_id from baseline_item i join baseline_link l3 on l3.baseline_id = i.baseline_id and l3.to_id = i.item_id
-                    where i.baseline_id = ? and i.item_type = ?)
-                order by l.link_id""").param(baselineId).param(baselineId).param(type.name()).param(baselineId).param(type.name())
-                .query((rs, n) -> new LinkView(rs.getLong("link_id"), LinkType.valueOf(rs.getString("link_type")), ref(rs, "f"), ref(rs, "t"),
-                        mapReader.readValue(rs.getString("attrs"))))
-                .list();
+        return jdbc.sql("""
+                select l.link_id, l.link_type, l.from_id, l.to_id, l.attrs::text as attrs
+                from baseline_item i join baseline_link l on l.baseline_id = i.baseline_id and l.from_id = i.item_id
+                where i.baseline_id = ? and i.item_type = ?
+                union all
+                select l.link_id, l.link_type, l.from_id, l.to_id, l.attrs::text as attrs
+                from baseline_item i join baseline_link l on l.baseline_id = i.baseline_id and l.to_id = i.item_id
+                  join baseline_item f on f.baseline_id = l.baseline_id and f.item_id = l.from_id
+                where i.baseline_id = ? and i.item_type = ? and f.item_type <> i.item_type""")
+                .param(baselineId).param(type.name()).param(baselineId).param(type.name())
+                .query((rs, n) -> new LinkView(rs.getLong("link_id"), LinkType.valueOf(rs.getString("link_type")), rs.getLong("from_id"),
+                        rs.getLong("to_id"), mapReader.readValue(rs.getString("attrs"))))
+                .list().stream().sorted(Comparator.comparingLong(LinkView::id)).toList();
     }
 
     /** Code and name of the copied items among {@code ids}. */

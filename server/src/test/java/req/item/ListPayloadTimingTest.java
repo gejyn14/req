@@ -104,8 +104,8 @@ class ListPayloadTimingTest extends IntegrationTest {
         int rows = body.path("items").size();
         assertThat(rows).as("rows of the " + type + " list").isGreaterThan(1_000);
         Arrays.sort(ms);
-        out.add("LIST_TIMING GET %s rows=%,d links=%,d plain=%,d bytes gzip=%,d bytes cold=%d ms warm p50=%d p95=%d max=%d ms".formatted(type, rows,
-                body.path("links").size(), plain.length, gzip, cold, ms[RUNS / 2], ms[(int) Math.ceil(0.95 * RUNS) - 1], ms[RUNS - 1]));
+        out.add("LIST_TIMING GET %s rows=%,d links=%,d ends=%,d plain=%,d bytes gzip=%,d bytes cold=%d ms warm p50=%d p95=%d max=%d ms".formatted(type, rows,
+                body.path("links").size(), body.path("ends").size(), plain.length, gzip, cold, ms[RUNS / 2], ms[(int) Math.ceil(0.95 * RUNS) - 1], ms[RUNS - 1]));
     }
 
     /** Each part of building the answer, as the controller does it, warm: the medians and p95 of {@value #RUNS} runs. */
@@ -117,7 +117,7 @@ class ListPayloadTimingTest extends IntegrationTest {
             var cc = time(t[2], i, () -> comments.openCounts(p, type, null));
             var ac = time(t[3], i, () -> attachments.counts(p, type, null));
             var ic = time(t[4], i, () -> impact.counts(p, type, null));
-            var payload = new ListPayload(templates.resolve(p, type, null).version(), rows, ls, cc, ac, ic);
+            var payload = new ListPayload(templates.resolve(p, type, null).version(), rows, ls.links(), ls.ends(), cc, ac, ic);
             byte[] json = time(t[5], i, () -> jsonMapper.writeValueAsBytes(payload));
             time(t[6], i, () -> gzip(json));
             assertThat(GzipJson.of(jsonMapper, payload).gzip()).isNotEmpty();
@@ -133,7 +133,8 @@ class ListPayloadTimingTest extends IntegrationTest {
 
     /** The plain and gzipped bytes of each top-level part of the answer, and of the items' fields. */
     private void parts(long p, ItemType type) {
-        var payload = new ListPayload(templates.resolve(p, type, null).version(), items.list(p, type, null), links.forList(p, type),
+        var linked = links.forList(p, type);
+        var payload = new ListPayload(templates.resolve(p, type, null).version(), items.list(p, type, null), linked.links(), linked.ends(),
                 comments.openCounts(p, type, null), attachments.counts(p, type, null), impact.counts(p, type, null));
         JsonNode tree = jsonMapper.valueToTree(payload);
         var line = new StringBuilder("LIST_TIMING parts " + type + " (plain / gzip bytes):");

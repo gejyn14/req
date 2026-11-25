@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api/http'
-import type { ItemDto, LinkView, ResolvedTemplate } from '../api/types'
+import type { ResolvedLink } from '../api/links'
+import type { ItemDto, ResolvedTemplate } from '../api/types'
 import { useBiz } from '../biz/BizContext'
 import { makeCellContext, refIds, type CellContext } from '../grid/cells'
 import { buildColumns, type ColumnDef } from '../grid/columns'
@@ -11,7 +12,7 @@ import { useNames, useRefs } from '../useLookups'
  * The columns of one item as its own 업무 sees them (every field it may hold), and the cell context to show and edit
  * them: what the 정보 and 이력 tabs work from. `templateVersion` (the store's) fetches the template again.
  */
-export function usePanelCells(meta: Meta, projectId: number, item: ItemDto | undefined, links: LinkView[], templateVersion: number): {
+export function usePanelCells(meta: Meta, projectId: number, item: ItemDto | undefined, links: ResolvedLink[], templateVersion: number): {
   columns: ColumnDef[] | null
   ctx: CellContext | null
 } {

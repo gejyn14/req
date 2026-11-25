@@ -1,4 +1,5 @@
-import type { ItemDto, ItemLabel, LinkView } from '../api/types'
+import type { ResolvedLink } from '../api/links'
+import type { ItemDto, ItemLabel } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import type { GridStore } from '../grid/actions'
 import { makeCellContext, type CellContext } from '../grid/cells'
@@ -38,7 +39,7 @@ export function frozenColumns(columns: ColumnDef[]): ColumnDef[] {
 const byId = (names: Record<string, string>) => new Map(Object.entries(names).map(([id, name]) => [Number(id), name]))
 
 /** CellContext labels from a baseline instead of the live lookups: its 업무, system and user names, its codes. */
-export function frozenContext(meta: Meta, kind: ItemKind, frozen: { names: FrozenNames; links: LinkView[]; refs: ItemLabel[] }): CellContext {
+export function frozenContext(meta: Meta, kind: ItemKind, frozen: { names: FrozenNames; links: readonly ResolvedLink[]; refs: ItemLabel[] }): CellContext {
   const bizList: BizItem[] = Object.entries(frozen.names.biz).map(([id, name]) => ({ id: Number(id), code: '', name, active: true }))
   return makeCellContext({
     kind, meta, links: frozen.links, bizList, users: byId(frozen.names.users), systems: byId(frozen.names.systems),

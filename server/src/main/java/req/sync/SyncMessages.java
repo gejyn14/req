@@ -12,6 +12,7 @@ import req.inbox.NotificationView;
 import req.item.Batch;
 import req.item.BatchResult;
 import req.item.ItemDto;
+import req.item.ItemLabel;
 import req.link.LinkView;
 import req.meta.ItemType;
 import tools.jackson.databind.JsonNode;
@@ -103,10 +104,12 @@ public class SyncMessages {
         return message(list("reload", key));
     }
 
-    public TextMessage links(List<LinkView> added, List<Long> removed) {
+    /** {@code ends}: the label of every end of the added links (and of the removed ones). */
+    public TextMessage links(List<LinkView> added, List<Long> removed, List<ItemLabel> ends) {
         var m = typed("links");
         m.put("added", added);
         m.put("removed", removed);
+        m.put("ends", ends);
         return message(m);
     }
 

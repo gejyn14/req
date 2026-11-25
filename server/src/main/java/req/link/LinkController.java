@@ -43,7 +43,7 @@ public class LinkController {
     }
 
     @GetMapping("/api/items/{id}/links")
-    java.util.List<LinkView> forItem(@PathVariable long id) {
+    LinkSet forItem(@PathVariable long id) {
         return links.forItem(id);
     }
 

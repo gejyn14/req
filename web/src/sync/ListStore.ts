@@ -1,5 +1,6 @@
 import { ApiError } from '../api/http'
-import type { Batch, FieldEdit, ItemDto, LinkView, ListPayload, Move, NewItem } from '../api/types'
+import { resolveLinks, type ResolvedLink } from '../api/links'
+import type { Batch, FieldEdit, ItemDto, LinkSet, ListPayload, Move, NewItem } from '../api/types'
 import { fieldValue, withField } from './fields'
 import {
   BATCH_TOO_LARGE, BATCH_TOO_LARGE_MESSAGE, BUSY, BUSY_RETRY_MS, overBatchBudget, type ListKeyMsg, type MsgOf, type OutboxEntry, type ServerMsg,
@@ -24,7 +25,7 @@ export interface ListSnapshot {
   /** Live items in list order, with pending edits applied. Temp rows of unacked creates have negative ids. */
   items: ItemDto[]
   byId: Map<number, ItemDto>
-  links: LinkView[]
+  links: ResolvedLink[]
   /** The values of cells whose batch has not been acked yet. */
   pending: Map<CellKey, unknown>
   /** Cells the server refused, for 8 seconds. */
@@ -180,8 +181,8 @@ export class ListStore {
   private newIds = new Set<number>()
   private dirtyGroups = new Set<number | null>()
   private holes = false
-  private links = new Map<number, LinkView>()
-  private linksArr: LinkView[] = []
+  private links = new Map<number, ResolvedLink>()
+  private linksArr: ResolvedLink[] = []
   private linksDirty = false
   private readonly batches = new Map<string, PendingBatch>()
   private readonly rejected = new Map<CellKey, CellError>()
@@ -491,7 +492,7 @@ export class ListStore {
     if (id === null) return this.api.get<ListPayload>(this.listUrl())
     const [item, links, counts, files, flags] = await Promise.all([
       this.api.get<ItemDto>(`/api/items/${id}`),
-      this.api.get<LinkView[]>(`/api/items/${id}/links`).catch((e: unknown) => {
+      this.api.get<LinkSet>(`/api/items/${id}/links`).catch((e: unknown) => {
         if (e instanceof ApiError && e.status === 404) return null
         throw e
       }),
@@ -501,7 +502,8 @@ export class ListStore {
     ])
     if (links === null) throw new ApiError(404, 'NOT_FOUND', GONE)
     return {
-      templateVersion: this.templateVersion, items: [item], links, commentCounts: Object.keys(counts).length ? { [id]: counts } : {},
+      templateVersion: this.templateVersion, items: [item], links: links.links, ends: links.ends,
+      commentCounts: Object.keys(counts).length ? { [id]: counts } : {},
       attachmentCounts: files > 0 ? { [id]: files } : {}, impactCounts: flags > 0 ? { [id]: flags } : {},
     }
   }
@@ -629,7 +631,7 @@ export class ListStore {
     this.base = base
     this.order = order
     this.holes = false
-    this.links = new Map((p.links ?? []).map((l) => [l.id, l]))
+    this.links = new Map(resolveLinks(p.links ?? [], p.ends ?? []).map((l) => [l.id, l]))
     this.linksDirty = true
     this.templateVersion = p.templateVersion
     this.commentCounts = new Map(Object.entries(p.commentCounts ?? {}).map(([id, c]) => [Number(id), c]))
@@ -750,7 +752,7 @@ export class ListStore {
         for (const id of m.deleted) if (this.itemId === null || id === this.itemId) this.removeItem(id)
         break
       case 'links':
-        for (const l of m.added) if (this.touches(l)) this.links.set(l.id, l)
+        for (const l of resolveLinks(m.added, m.ends)) if (this.touches(l)) this.links.set(l.id, l)
         for (const id of m.removed) this.links.delete(id)
         this.linksDirty = true
         break
@@ -809,7 +811,7 @@ export class ListStore {
     return true
   }
 
-  private touches(l: LinkView): boolean {
+  private touches(l: ResolvedLink): boolean {
     return this.itemId === null ? l.from.type === this.type || l.to.type === this.type : l.from.id === this.itemId || l.to.id === this.itemId
   }
 

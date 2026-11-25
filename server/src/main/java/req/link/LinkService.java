@@ -86,7 +86,7 @@ public class LinkService {
             repo.insertHistory(UUID.randomUUID(), u.id(), now, type, from, to, true);
             changes.append(from.projectId(), Cause.user(u, now), List.of(new Change.Linked(type, fromId, toId, Change.LinkKind.ADDED)));
             LinkView view = repo.view(id).orElseThrow();
-            publishAfterCommit(new LinksChangedEvent(from.projectId(), List.of(view), List.of()));
+            publishAfterCommit(changed(from.projectId(), List.of(view), List.of()));
             return view;
         });
     }
@@ -103,7 +103,7 @@ public class LinkService {
             repo.insertHistory(UUID.randomUUID(), u.id(), now, first.type(), from, to, false);
             changes.append(first.projectId(), Cause.user(u, now),
                     List.of(new Change.Linked(first.type(), first.fromId(), first.toId(), Change.LinkKind.REMOVED)));
-            publishAfterCommit(new LinksChangedEvent(first.projectId(), List.of(), List.of(view)));
+            publishAfterCommit(changed(first.projectId(), List.of(), List.of(view)));
         });
     }
 
@@ -123,19 +123,19 @@ public class LinkService {
             changes.append(first.projectId(), Cause.user(u, now),
                     List.of(new Change.Linked(first.type(), first.fromId(), first.toId(), Change.LinkKind.ATTRS)));
             LinkView view = repo.view(linkId).orElseThrow();
-            publishAfterCommit(new LinksChangedEvent(first.projectId(), List.of(view), List.of()));
+            publishAfterCommit(changed(first.projectId(), List.of(view), List.of()));
             return view;
         });
     }
 
     /** Every link touching the item whose ends are both live. 404 when there is no such item. */
-    public List<LinkView> forItem(long itemId) {
+    public LinkSet forItem(long itemId) {
         if (repo.liveRef(itemId).isEmpty()) throw notFound();
         return repo.forItem(itemId);
     }
 
     /** Links where either end is a live item of {@code type} and both ends are live. */
-    public List<LinkView> forList(long projectId, ItemType type) {
+    public LinkSet forList(long projectId, ItemType type) {
         return repo.forList(projectId, type);
     }
 
@@ -193,6 +193,13 @@ public class LinkService {
         var sb = new StringBuilder();
         for (String x : List.of("C", "R", "U", "D")) if (seen.contains(x)) sb.append(x);
         return sb.toString();
+    }
+
+    /** The change with the labels of its links' ends, read now: an end deleted meanwhile still names its list. */
+    private LinksChangedEvent changed(long projectId, List<LinkView> added, List<LinkView> removed) {
+        List<LinkView> all = new ArrayList<>(added);
+        all.addAll(removed);
+        return new LinksChangedEvent(projectId, added, removed, repo.labels(LinkView.ends(all)));
     }
 
     private void publishAfterCommit(LinksChangedEvent e) {

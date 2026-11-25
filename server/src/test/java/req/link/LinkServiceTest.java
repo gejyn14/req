@@ -23,10 +23,12 @@ import req.common.ApiException;
 import req.item.HistoryEntry;
 import req.item.HistoryService;
 import req.item.ItemDto;
+import req.item.ItemLabel;
 import req.meta.ItemType;
 import req.meta.LinkType;
 import req.support.TestResponse;
 import req.support.TestSession;
+import tools.jackson.databind.JsonNode;
 
 @org.springframework.context.annotation.Import(LinkServiceTest.Recorder.class)
 class LinkServiceTest extends LinkTestSupport {
@@ -90,8 +92,8 @@ class LinkServiceTest extends LinkTestSupport {
         // normalised
         LinkView v = links.add(admin, LinkType.USES, pgm, tbl, Map.of("crud", "rc"));
         assertThat(v.attrs()).containsEntry("crud", "CR");
-        assertThat(v.from().id()).isEqualTo(pgm);
-        assertThat(v.to().type()).isEqualTo(ItemType.TABLE);
+        assertThat(v.fromId()).isEqualTo(pgm);
+        assertThat(v.toId()).isEqualTo(tbl);
         // duplicates
         expect(() -> links.add(admin, LinkType.USES, pgm, tbl, Map.of()), 409, "DUPLICATE_LINK");
         // ERD attrs
@@ -174,7 +176,7 @@ class LinkServiceTest extends LinkTestSupport {
         HistoryEntry removed = history.list(scr).stream().filter(x -> "link.REQ_ITEM".equals(x.field())).reduce((a, b) -> b).orElseThrow();
         assertThat(removed.newValue()).isNull();
         assertThat(removed.oldValue()).isEqualTo(Map.of("id", (int) ba, "code", items.get(ba).code()));
-        assertThat(links.forItem(scr)).isEmpty();
+        assertThat(links.forItem(scr).links()).isEmpty();
     }
 
     @Test
@@ -203,22 +205,24 @@ class LinkServiceTest extends LinkTestSupport {
     void deletedEndpointHiddenFromList() {
         long scr = item(ItemType.SCREEN), pgm = item(ItemType.PROGRAM);
         LinkView v = links.add(admin, LinkType.USES, scr, pgm, Map.of());
-        assertThat(links.forList(project, ItemType.SCREEN)).extracting(LinkView::id).containsExactly(v.id());
-        assertThat(links.forList(project, ItemType.PROGRAM)).extracting(LinkView::id).containsExactly(v.id());
-        assertThat(links.forList(project, ItemType.TABLE)).isEmpty();
+        assertThat(links.forList(project, ItemType.SCREEN).links()).extracting(LinkView::id).containsExactly(v.id());
+        assertThat(links.forList(project, ItemType.PROGRAM).links()).extracting(LinkView::id).containsExactly(v.id());
+        assertThat(links.forList(project, ItemType.TABLE).links()).isEmpty();
         delete(pgm);
-        assertThat(links.forList(project, ItemType.SCREEN)).isEmpty();
-        assertThat(links.forItem(scr)).isEmpty();
+        assertThat(links.forList(project, ItemType.SCREEN)).isEqualTo(new LinkSet(List.of(), List.of()));
+        assertThat(links.forItem(scr)).isEqualTo(new LinkSet(List.of(), List.of()));
         restore(pgm);
-        assertThat(links.forList(project, ItemType.SCREEN)).extracting(LinkView::id).containsExactly(v.id());
-        assertThat(links.forItem(pgm)).extracting(LinkView::id).containsExactly(v.id());
+        assertThat(links.forList(project, ItemType.SCREEN).links()).extracting(LinkView::id).containsExactly(v.id());
+        assertThat(links.forItem(pgm).links()).extracting(LinkView::id).containsExactly(v.id());
     }
 
     @Test
     void sameTypeLinkAppearsOnceAndUsesIndexes() {
         long a = item(ItemType.PROGRAM), b = item(ItemType.PROGRAM);
         LinkView v = links.add(admin, LinkType.USES, a, b, Map.of());
-        assertThat(links.forList(project, ItemType.PROGRAM)).extracting(LinkView::id).containsExactly(v.id());
+        LinkSet list = links.forList(project, ItemType.PROGRAM);
+        assertThat(list.links()).extracting(LinkView::id).containsExactly(v.id());
+        assertThat(list.ends()).extracting(ItemLabel::id).containsExactlyInAnyOrder(a, b);
         // plan with seqscans off: both branches must be able to use the link indexes
         String plan = jdbc.sql("select 1").query(Integer.class).single() == 1 ? explain() : "";
         System.out.println("FORLIST PLAN\n" + plan);
@@ -264,7 +268,16 @@ class LinkServiceTest extends LinkTestSupport {
         var ids = new ArrayList<Long>();
         r.json().path("links").forEach(n -> ids.add(n.path("id").asLong()));
         assertThat(ids).containsExactlyInAnyOrder(uses.id(), reqItem.id());
-        assertThat(r.json().path("links").get(0).path("from").path("code").asString()).isNotEmpty();
+        // The screen is an end of both links and comes once among the ends, with its code and name.
+        var ends = new ArrayList<Long>();
+        r.json().path("ends").forEach(n -> ends.add(n.path("id").asLong()));
+        assertThat(ends).containsExactlyInAnyOrder(scr, pgm, ba);
+        r.json().path("ends").forEach(n -> {
+            if (n.path("id").asLong() != scr) return;
+            assertThat(n.path("code").asString()).isEqualTo(items.get(scr).code());
+            assertThat(n.path("type").asString()).isEqualTo("SCREEN");
+        });
+        assertThat(r.json().path("links").get(0).has("fromId")).isTrue();
     }
 
     @Test
@@ -278,7 +291,9 @@ class LinkServiceTest extends LinkTestSupport {
         assertThat(admin.post("/api/links", Map.of("type", "BOGUS", "fromId", ba, "toId", scr)).status()).isEqualTo(400);
 
         TestSession viewer = user(Role.VIEWER);
-        assertThat(viewer.get("/api/items/" + scr + "/links").json().size()).isEqualTo(1);
+        JsonNode own = viewer.get("/api/items/" + scr + "/links").json();
+        assertThat(own.path("links").size()).isEqualTo(1);
+        assertThat(own.path("ends").size()).isEqualTo(2);
         assertThat(viewer.get("/api/items/" + scr + "/trace").status()).isEqualTo(200);
         assertThat(viewer.post("/api/links", Map.of("type", "TESTS", "fromId", scr, "toId", item(ItemType.UNIT_TEST))).status())
                 .isEqualTo(403);

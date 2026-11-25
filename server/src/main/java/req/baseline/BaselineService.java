@@ -25,6 +25,7 @@ import req.baseline.BaselineRepository.UserField;
 import req.common.ApiException;
 import req.item.ItemDto;
 import req.item.ItemLabel;
+import req.link.LinkView;
 import req.meta.FieldType;
 import req.meta.ItemType;
 import req.project.Permissions;
@@ -127,8 +128,9 @@ public class BaselineService {
         BaselineView view = find(projectId, baselineId);
         BaselineLabels labels = labels(projectId, baselineId);
         List<ItemDto> items = repo.items(baselineId, type);
-        return new BaselineList(view, items, repo.links(baselineId, type), repo.labels(baselineId, refIds(items, labels.templates().get(type))),
-                labels.names());
+        List<LinkView> links = repo.links(baselineId, type);
+        return new BaselineList(view, items, links, repo.labels(baselineId, LinkView.ends(links)),
+                repo.labels(baselineId, refIds(items, labels.templates().get(type))), labels.names());
     }
 
     @Transactional(readOnly = true)
