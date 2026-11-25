@@ -291,10 +291,11 @@ public final class ProjectSeed {
                 .param(p).update();
     }
 
-    /** Removes the project's links and items and the seed's people. */
+    /** Removes the project's flags, links, items and their history, and the seed's people. */
     public void delete() {
         jdbc.sql("delete from impact_flag where project_id = ?").param(p).update();
         jdbc.sql("delete from link where project_id = ?").param(p).update();
+        jdbc.sql("delete from item_history h using item i where h.item_id = i.id and i.project_id = ?").param(p).update();
         jdbc.sql("delete from item where project_id = ? and parent_id is not null").param(p).update();
         jdbc.sql("delete from item where project_id = ?").param(p).update();
         jdbc.sql("delete from app_user where login like ?").param("seed" + p + "b%").update();

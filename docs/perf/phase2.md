@@ -219,3 +219,28 @@ it is at most 21 items for any one person; the same hub at two hops gives one pe
 IMPORT_TIMING_50K=1 ./gradlew :server:test --tests 'req.impact.ImpactReachTimingTest'
 # About 25 s. Prints IMPACT_REACH lines (in the test's XML report under server/build/test-results/test/).
 ```
+
+## 영향확인 live: a rename to the 프로그램 list's mark (U4)
+
+`ImpactTimingTest`, on the same seed, with the lanes running as the e2e server runs them (`req.changes.background=true`)
+and the one-hop bound. A socket subscribed to the 프로그램 list renames a 신규 테이블 over the socket (a grid edit), then
+waits for the list's `impact` message. Timed from the rename's ack to that message: the IMPACT lane wakes on the
+commit, walks the source one hop, upserts the flags, and after its commit the counts reach the list's subscribers.
+40 tables, renamed one after another, evenly spaced over the 신규 테이블 a program uses: the first is the hub TBL-00002,
+which 2,491 programs use; the other 39 are used by 39 to 65 programs (median 55). 1-minute load average 5.5 to 6.4 while
+it ran.
+
+| renames | p50 | p95 | max |
+|---|---|---|---|
+| 40 | 10 ms | 12 ms | 104 ms (TBL-00002: 2,491 flags, all 2,491 programs in one message) |
+
+The 2 s bound holds with room: the hub's 2,491-row upsert is the slowest, at about a tenth of a second. The e2e
+`impact.spec.ts` checks the same 2 s in the browser on the small e2e seed, from ba1's Enter in the 테이블 grid to the
+mark on dev1's 프로그램 row.
+
+### How to run it
+
+```
+IMPORT_TIMING_50K=1 ./gradlew :server:test --tests 'req.impact.ImpactTimingTest'
+# About 30 s. Prints IMPACT_LIVE lines (in the test's XML report under server/build/test-results/test/).
+```
