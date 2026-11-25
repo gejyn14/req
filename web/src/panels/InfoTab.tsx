@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ItemDto } from '../api/types'
+import type { ItemDto, SessionUser } from '../api/types'
 import { cellText, type CellContext } from '../grid/cells'
 import { isImeKey } from '../keymap'
 import { choicesFor, currentChoices, editorKind, initialText, toEdit } from '../grid/CellEditor'
 import { ROW_NUM, type ColumnDef } from '../grid/columns'
+import { canEditCell } from '../permissions'
 import { cellKey, type CellEdit, type CellError } from '../sync/ListStore'
 
 export interface InfoTabProps {
@@ -12,12 +13,14 @@ export interface InfoTabProps {
   ctx: CellContext
   pending: ReadonlyMap<string, unknown>
   rejected: ReadonlyMap<string, CellError>
+  /** The signed-in user (null: not known yet): a field they may not change shows read-only. */
+  me: SessionUser | null
   /** The list store's applyBatch: the same write path as the grid. */
   onEdit: (edit: CellEdit) => void
 }
 
 /** 정보: every value column of the item as a form; each change is one edit through the list store. */
-export function InfoTab({ item, columns, ctx, pending, rejected, onEdit }: InfoTabProps) {
+export function InfoTab({ item, columns, ctx, pending, rejected, me, onEdit }: InfoTabProps) {
   const shown = columns.filter((c) => c.key !== ROW_NUM && c.kind !== 'link' && c.kind !== 'count')
   return (
     <form className="infoform" aria-label="정보" onSubmit={(e) => e.preventDefault()}>
@@ -25,7 +28,7 @@ export function InfoTab({ item, columns, ctx, pending, rejected, onEdit }: InfoT
         const k = cellKey(item.id, col.key)
         return (
           <Field key={col.key} col={col} item={item} ctx={ctx} pending={pending.has(k)} error={rejected.get(k)?.message ?? null}
-            onEdit={onEdit} />
+            editable={!col.readOnly && me !== null && canEditCell(me, item, col.key)} onEdit={onEdit} />
         )
       })}
     </form>
@@ -38,14 +41,18 @@ interface FieldProps {
   ctx: CellContext
   pending: boolean
   error: string | null
+  editable: boolean
   onEdit: (edit: CellEdit) => void
 }
 
 function Field(p: FieldProps) {
-  const { col, pending, error } = p
+  const { col, pending, error, editable } = p
   const kind = editorKind(col)
-  const control = col.readOnly
-    ? <input className="inp" aria-label={col.label} readOnly value={cellText(col, p.item, p.ctx)} />
+  const shown = cellText(col, p.item, p.ctx)
+  const control = !editable
+    ? kind === 'longtext'
+      ? <textarea className="inp" rows={4} aria-label={col.label} readOnly value={shown} />
+      : <input className="inp" aria-label={col.label} readOnly value={shown} />
     : kind === 'choice'
       ? <ChoiceField {...p} />
       : kind === 'multi'
@@ -53,7 +60,7 @@ function Field(p: FieldProps) {
         : <TextField {...p} long={kind === 'longtext'} />
   return (
     <div className={`ifield${pending ? ' pending' : ''}${error ? ' rejected' : ''}${col.kind === 'field' && col.fieldType === 'LONG_TEXT' ? ' wide' : ''}`}>
-      {kind === 'multi' && !col.readOnly ? control : (
+      {kind === 'multi' && editable ? control : (
         <label>
           <span className="ilabel">{col.label}{col.required && <span className="req" aria-hidden="true"> *</span>}</span>
           {control}

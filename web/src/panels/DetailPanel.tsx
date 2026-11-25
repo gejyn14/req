@@ -90,7 +90,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
     switch (current) {
       case 'info':
         return columns && ctx
-          ? <InfoTab item={item} columns={columns} ctx={ctx} pending={snap.pending} rejected={snap.rejected}
+          ? <InfoTab item={item} columns={columns} ctx={ctx} pending={snap.pending} rejected={snap.rejected} me={user ?? null}
               onEdit={(edit) => store.applyBatch({ edits: [edit] })} />
           : <p className="meta">불러오는 중…</p>
       case 'children':
