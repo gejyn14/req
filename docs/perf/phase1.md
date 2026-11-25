@@ -68,7 +68,7 @@ sign in, 50 at a time (`--watchers`, below):
 |---|---|---|
 | list loads of the signed-in users | p50 3,544 ms, p95 4,847 ms, max 4,945 ms (160) | p50 267 ms, p95 376 ms, max 514 ms (806) |
 | signing the 500 in | 24.7s | 40.3s |
-| server CPU | 780–920% of 1,000% | about 550% |
+| server CPU (1,000% is every core) | 470–920%, over 770% in 22 of 25 seconds | 450–580% |
 | connection pool | 20 active, 20 waiting | at most 2 active, none waiting |
 
 The cause, from two thread dumps 8s and 14s into the burst: all 10 carrier threads of the virtual threads were inside
