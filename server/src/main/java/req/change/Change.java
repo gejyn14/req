@@ -22,7 +22,8 @@ import req.meta.LinkType;
         @JsonSubTypes.Type(value = Change.RoundOpened.class, name = "RoundOpened"),
         @JsonSubTypes.Type(value = Change.Answered.class, name = "Answered"),
         @JsonSubTypes.Type(value = Change.AnswersReset.class, name = "AnswersReset"),
-        @JsonSubTypes.Type(value = Change.RecipientLeft.class, name = "RecipientLeft")})
+        @JsonSubTypes.Type(value = Change.RecipientLeft.class, name = "RecipientLeft"),
+        @JsonSubTypes.Type(value = Change.Assigned.class, name = "Assigned")})
 public sealed interface Change {
 
     /** Code, name or a template field changed. {@code parentId}: a child's parent, else null. */
@@ -66,6 +67,9 @@ public sealed interface Change {
 
     /** O5: a recipient the round still waits for was deactivated, so the round may be complete without them. */
     record RecipientLeft(long itemId, long userId) implements Change {}
+
+    /** The item's owner became {@code ownerId}, set by someone else (a create with an owner counts). */
+    record Assigned(long itemId, ItemType type, long ownerId) implements Change {}
 
     enum LinkKind { ADDED, REMOVED, ATTRS }
 

@@ -30,6 +30,7 @@ final class Lanes {
             case Change.Answered x -> lanes(false, Lane.NOTIFY);
             case Change.AnswersReset x -> lanes(false, Lane.NOTIFY);
             case Change.RecipientLeft x -> lanes(true);
+            case Change.Assigned x -> lanes(false, Lane.NOTIFY);
         };
         if (origin == Origin.IMPORT) lanes.retainAll(EnumSet.of(Lane.FLOW));
         return lanes;

@@ -74,7 +74,7 @@ class LiveQueueTest extends IntegrationTest {
             assertThat(left).as("rows left %d ms after the ack", ms).isZero();
             System.out.printf("LIVE_QUEUE change_queue of the project empty %d ms after the ack%n", ms);
         }
-        assertThat(jdbc.sql("select kind from notification where item_id = ? and user_id = ?").param(screen).param(owner).query(String.class).list())
-                .as("NOTIFY told the owner").containsExactly("CHANGE");
+        assertThat(jdbc.sql("select kind from notification where item_id = ? and user_id = ? order by id").param(screen).param(owner).query(String.class)
+                .list()).as("NOTIFY told the owner").containsExactly("ASSIGNED", "CHANGE");
     }
 }

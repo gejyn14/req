@@ -151,7 +151,7 @@ class NotifyReactorTest extends IntegrationTest {
         rename(ba, req);
         drain();
         assertThat(notes(biz1)).as("the author of the 현업 요구사항 it refines").containsExactly(note("CHANGE", req, ba, 1, Map.of()));
-        assertThat(notes(dev)).as("its owner").containsExactly(note("CHANGE", req, ba, 1, Map.of()));
+        assertThat(notes(dev)).as("its owner").containsExactly(note("ASSIGNED", req, ba, 1, Map.of()), note("CHANGE", req, ba, 1, Map.of()));
         assertThat(notes(ba)).as("its creator made the change").isEmpty();
         assertThat(notes(admin)).as("the screen's creator is linked by REQ_ITEM, not REFINES").isEmpty();
     }
@@ -263,7 +263,7 @@ class NotifyReactorTest extends IntegrationTest {
 
         rename(ba, column);
         drain();
-        assertThat(notes(dev)).containsExactly(note("CHANGE", table, ba, 1, Map.of()));
+        assertThat(notes(dev)).containsExactly(note("ASSIGNED", table, admin, 1, Map.of()), note("CHANGE", table, ba, 1, Map.of()));
     }
 
     @Test
@@ -274,7 +274,7 @@ class NotifyReactorTest extends IntegrationTest {
         clock.advance(Duration.ofSeconds(1));
         assertThat(items.apply(ba, p, new Batch(List.of(), List.of(), List.of(screen), List.of(), List.of())).rejected()).isEmpty();
         drain();
-        assertThat(notes(dev)).containsExactly(note("CHANGE", screen, ba, 1, Map.of("deleted", true)));
+        assertThat(notes(dev)).containsExactly(note("ASSIGNED", screen, admin, 1, Map.of()), note("CHANGE", screen, ba, 1, Map.of("deleted", true)));
         assertThat(notes(admin)).containsExactly(note("CHANGE", screen, ba, 1, Map.of("deleted", true)));
     }
 
@@ -290,13 +290,15 @@ class NotifyReactorTest extends IntegrationTest {
         rename(admin, screen);
         rename(ba, screen);
         drain();
-        assertThat(notes(dev)).containsExactly(note("CHANGE", screen, ba, 3, Map.of()));
+        N assigned = note("ASSIGNED", screen, admin, 1, Map.of());
+        assertThat(notes(dev)).containsExactly(assigned, note("CHANGE", screen, ba, 3, Map.of()));
 
-        long id = jdbc.sql("select id from notification where user_id = ? and project_id = ?").param(dev.id()).param(p).query(Long.class).single();
+        long id = jdbc.sql("select id from notification where user_id = ? and project_id = ? and kind = 'CHANGE'").param(dev.id()).param(p)
+                .query(Long.class).single();
         inbox.read(dev, id);
         rename(admin, screen);
         drain();
-        assertThat(notes(dev)).containsExactly(note("CHANGE", screen, ba, 3, Map.of()), note("CHANGE", screen, admin, 1, Map.of()));
+        assertThat(notes(dev)).containsExactly(assigned, note("CHANGE", screen, ba, 3, Map.of()), note("CHANGE", screen, admin, 1, Map.of()));
     }
 
     @Test
@@ -322,7 +324,7 @@ class NotifyReactorTest extends IntegrationTest {
         items.applyImport(admin, p, new Batch(List.of(), List.of(new FieldEdit(req, "name", "가져온 이름")), List.of(), List.of(), List.of()));
         drain();
         assertThat(notes(biz1)).isEmpty();
-        assertThat(notes(dev)).isEmpty();
+        assertThat(notes(dev)).as("only its assignment, from before").containsExactly(note("ASSIGNED", req, ba, 1, Map.of()));
         assertThat(notes(ba)).isEmpty();
     }
 
@@ -335,7 +337,7 @@ class NotifyReactorTest extends IntegrationTest {
         rename(admin, screen);
         comments.create(admin, screen, null, mention(dev));
         drain();
-        assertThat(notes(dev)).isEmpty();
+        assertThat(notes(dev)).as("only its assignment, from before").extracting(N::kind).containsExactly("ASSIGNED");
         assertThat(notes(ba)).as("the creator still hears of it").extracting(N::kind).containsExactly("CHANGE");
     }
 }

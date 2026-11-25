@@ -10,6 +10,7 @@ public enum NoteKind {
     REPLY(Repeat.NEW_ROW, Opens.COMMENTS),
     CONFIRM_REQUEST(Repeat.NEW_ROW, Opens.ITEM),
     CONFIRM_RESULT(Repeat.NEW_ROW, Opens.ITEM),
+    ASSIGNED(Repeat.NEW_ROW, Opens.ITEM),
     IMPACT(Repeat.REPLACE_COUNT, Opens.RECHECK),
     STATUS(Repeat.ADD_COUNT, Opens.ITEM),
     CHANGE(Repeat.ADD_COUNT, Opens.ITEM);

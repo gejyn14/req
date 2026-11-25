@@ -744,7 +744,8 @@ final class BatchRun {
 
     /**
      * What this try's history rows tell the reactors, in their order: a content change once per item, each status change,
-     * each delete and restore. Creates, moves and placement changes tell them nothing.
+     * each owner someone else was made (by a create too), each delete and restore. Moves and placement changes tell them
+     * nothing.
      */
     private List<Change> historyChanges() {
         List<Change> out = new ArrayList<>();
@@ -752,12 +753,14 @@ final class BatchRun {
         for (HistoryRow h : history) {
             ItemRow r = rows.get(h.itemId());
             switch (h.op()) {
+                case "CREATE" -> assigned(out, r, ((Map<?, ?>) h.newValue()).get(Core.OWNER.address));
                 case "UPDATE" -> {
                     switch (FieldAddress.parse(h.field()).changeKind()) {
                         case CONTENT -> {
                             if (content.add(r.id)) out.add(new Change.Content(r.id, r.type, r.parentId));
                         }
                         case STATUS -> out.add(new Change.Status(r.id, r.type, (String) h.oldValue(), (String) h.newValue()));
+                        case OWNER -> assigned(out, r, h.newValue());
                         case PLACEMENT -> { }
                     }
                 }
@@ -767,6 +770,10 @@ final class BatchRun {
             }
         }
         return out;
+    }
+
+    private void assigned(List<Change> out, ItemRow r, Object owner) {
+        if (owner instanceof Long id && id != actor) out.add(new Change.Assigned(r.id, r.type, id));
     }
 
     private void reject(Integer createIndex, Long itemId, String field, String code, String message) {

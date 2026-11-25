@@ -37,6 +37,7 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) 
                     Map.of("roundId", x.roundId(), "confirmed", x.confirmed(), "closed", x.roundClosed())));
             // P3a: the 확인 they gave no longer counts.
             case Change.AnswersReset x -> List.of(new Ask(NoteKind.CHANGE, x.itemId(), new Audience.Users(x.users()), Map.of("reset", true)));
+            case Change.Assigned x -> List.of(new Ask(NoteKind.ASSIGNED, x.itemId(), new Audience.Users(List.of(x.ownerId())), Map.of()));
             case Change.Restored x -> List.of();
             case Change.Linked x -> List.of();
             case Change.Resolved x -> List.of();

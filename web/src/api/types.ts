@@ -330,7 +330,7 @@ export interface GapList {
 }
 
 /** What a notification is about, in the order one outranks the next for a (user, item) (req.inbox.NoteKind). */
-export type NoteKind = 'MENTION' | 'REPLY' | 'CONFIRM_REQUEST' | 'CONFIRM_RESULT' | 'IMPACT' | 'STATUS' | 'CHANGE'
+export type NoteKind = 'MENTION' | 'REPLY' | 'CONFIRM_REQUEST' | 'CONFIRM_RESULT' | 'ASSIGNED' | 'IMPACT' | 'STATUS' | 'CHANGE'
 
 /**
  * One notification of the bell (req.inbox.NotificationView). `opens`: the item, its 댓글 tab, or the bell's 영향확인

@@ -79,4 +79,16 @@ class ImportNotifyTest extends ImportFixture {
 
         assertThat(notes(admin)).containsExactly(List.of("CHANGE", typed));
     }
+
+    @Test
+    void anImportThatSetsOwnersTellsNoOwner_aTypedOwnerIsTold() {
+        UserPrincipal dev = person(Role.DEV);
+        UUID up = upload(admin, ItemType.SCREEN, xlsx(row("화면ID", "화면명", "업무", "담당자"), row("IN0210", "가져온 화면", "IN", dev.login())));
+        imports.commit(admin, up, req(ItemType.SCREEN, map(0, "code"), map(1, "name"), map(2, "biz"), map(3, "owner")));
+        assertThat(byCode(ItemType.SCREEN, "IN0210").ownerId()).isEqualTo(dev.id());
+        long typed = create(ItemType.SCREEN, Map.of("code", "IN0220", "name", "입력한 화면", "biz", "IN", "owner", dev.login()));
+        drain();
+
+        assertThat(notes(dev)).containsExactly(List.of("ASSIGNED", typed));
+    }
 }
