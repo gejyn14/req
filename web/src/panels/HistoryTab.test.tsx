@@ -56,6 +56,14 @@ describe('HistoryTab', () => {
     expect(text(rows[0])).toEqual(['fields.gone', '지운 칸', ''])
   })
 
+  it('a 현행 시스템 change reads by name where the project shows no 현행 시스템 column', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue([entry(1, { field: 'system', oldValue: null, newValue: 2 })])
+    render(<HistoryTab item={gridItem(1)} columns={GRID_COLS.filter((c) => c.key !== 'system')} ctx={gridContext()} meta={TEST_META} me={ADMIN} />)
+    const table = await screen.findByRole('table', { name: '변경 이력' })
+    const row = within(table).getAllByRole('row')[1]
+    expect(within(row).getAllByRole('cell').slice(3, 6).map((c) => c.textContent)).toEqual(['현행 시스템', '', 'WINGS+'])
+  })
+
   it('a comment\'s file reads as 댓글 첨부 추가 / 삭제 / 복원 with its name, and has no 되돌리기', async () => {
     const file = { id: 9, fileName: '캡처.png', commentId: 40 }
     vi.spyOn(api, 'get').mockResolvedValue([

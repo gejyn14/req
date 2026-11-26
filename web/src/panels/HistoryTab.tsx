@@ -124,6 +124,7 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
       return `연결 · ${lt?.forwardLabel ?? h.field.slice(5)}`
     }
     if (h.field === 'origin') return '구분'
+    if (h.field === 'system') return '현행 시스템' // its column is left out below two systems
     if (h.field === 'attachments') return fileKind(h)
     if (h.field === 'document') return '문서'
     return colOf(h.field)?.label ?? h.field
@@ -139,6 +140,7 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
     if (h.field === 'attachments') return fileOf(v)?.fileName ?? ''
     if (h.field === 'document') return documentText(v, ctx)
     if (h.field === 'origin') return v === 'NEW' ? '신규' : '현행'
+    if (h.field === 'system') return typeof v === 'number' ? ctx.systems.get(v) ?? String(v) : String(v)
     const col = colOf(h.field)
     if (!col) return isRichValue(v) ? v.text : typeof v === 'object' ? JSON.stringify(v) : String(v)
     return cellText(col, withField(item, h.field, v), ctx)
