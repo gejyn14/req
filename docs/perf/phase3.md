@@ -366,7 +366,7 @@ the relay times (run 3's max 44 ms with 4 compactions; run 2's 93 ms with none).
 
 A body's `#` picker searches items with the top bar's search (`GET /api/projects/{p}/search?q=&comments=false&limit=8`)
 after each pause in typing; its chips ask `GET /api/projects/{p}/items/refs?ids=` once for every chip of a page; each
-write of a rich-text field replaces that field's `item_mention` rows (V29) in the writer's transaction.
+write of a rich-text field replaces that field's `item_mention` rows (V28) in the writer's transaction.
 
 `MentionTimingTest` (`IMPORT_TIMING_50K=1`) builds U1's `ProjectSeed` (50,050 items; every name is `<type> 증거금 일일
 정산 내역 조회 <n>` or `<type> 계좌별 거래 <n>`, so a few syllables match half the project), fills every item's
@@ -392,6 +392,6 @@ test fails past either. **Both met**, after one change to the search:
   bar's search takes the same path.
 - The slowest left is `SCR-0` (4,000 matches): the count's trigram bitmap and recheck, then the code walk.
 - 10 chips add about 1 ms to a write: one delete and one insert from arrays for the whole batch. The target has no
-  foreign key (V29's comment says why), so the insert takes no lock on the 화면.
+  foreign key (V28's comment says why), so the insert takes no lock on the 화면.
 - `LinkSuggestTimingTest` after V4a added mentions to 연결 추천's candidates: all 680 reads p50 11, p95 32, max 119 ms
   (load 4.82), as before.
