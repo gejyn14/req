@@ -112,7 +112,9 @@ abstract class CheckNoExternalUrls : DefaultTask() {
     private fun passes(match: MatchResult, text: String): Boolean {
         val hit = match.value.trimEnd('.', ',', ';', ':')
         if (hit !in allowed.get()) return false
-        if (!java.net.URI(hit).rawPath.isNullOrEmpty()) return true
+        // A template literal such as https://${e}flow.dev/… is no URI; on the list, it was read with its path.
+        val path = runCatching { java.net.URI(hit).rawPath }.getOrElse { hit }
+        if (!path.isNullOrEmpty()) return true
         val quote = text.getOrNull(match.range.first - 1)
         return hit == match.value && quote in listOf('"', '\'', '`') && text.getOrNull(match.range.last + 1) == quote
     }
@@ -148,6 +150,15 @@ val checkNoExternalUrls = tasks.register<CheckNoExternalUrls>("checkNoExternalUr
         "https://tiptap.dev/api/extensions/collaboration-caret",
         // marked (the lexer @tiptap/markdown brings): the text it appends to its own errors ("Please report this to …")
         "https://github.com/markedjs/marked",
+        // d3-selection (under @xyflow/react): the XHTML and xmlns namespace names, beside the SVG and XLink ones above
+        "http://www.w3.org/1999/xhtml",
+        "http://www.w3.org/2000/xmlns/",
+        // @xyflow/react: the help link at the end of its error 001 text, and the name it gives its dev warnings (a no-op in
+        // the production build)
+        "https://\${e}flow.dev/error#001",
+        "https://reactflow.dev/",
+        // @xyflow/react: the attribution link, drawn only without proOptions.hideAttribution; the canvas always sets it
+        "https://reactflow.dev?utm_source=attribution",
     )
 }
 
