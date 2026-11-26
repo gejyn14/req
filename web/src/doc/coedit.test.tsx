@@ -7,6 +7,7 @@ import type { ItemDto, SessionUser } from '../api/types'
 import { DocEditor, FIELD } from './DocEditor'
 import { DocProvider } from './DocProvider'
 import { DocTab } from './DocTab'
+import { TEST_META } from '../panels/testing'
 import { MemoryServer } from './memoryServer'
 
 beforeAll(() => {
@@ -149,7 +150,7 @@ describe('co-edited document', () => {
     const me = (displayName: string) => ({ id: 9, displayName }) as SessionUser
 
     as('viewer')
-    const reader = render(<DocTab item={item} me={me('조회')} />)
+    const reader = render(<DocTab item={item} me={me('조회')} meta={TEST_META} projectId={1} />)
     const tab = within(reader.container)
     await waitFor(() => expect(tab.getByRole('status').textContent).toBe('읽기 전용'))
     const box = tab.getByRole('textbox', { name: '문서' })
@@ -164,7 +165,7 @@ describe('co-edited document', () => {
     reader.unmount()
 
     as('ba2')
-    const writer = render(<DocTab item={item} me={me('ba2')} />)
+    const writer = render(<DocTab item={item} me={me('ba2')} meta={TEST_META} projectId={1} />)
     const tab2 = within(writer.container)
     await waitFor(() => expect(tab2.getByRole('status').textContent).toBe('저장됨'))
     expect(tab2.getByRole('textbox', { name: '문서' }).getAttribute('contenteditable')).toBe('true')
@@ -200,8 +201,10 @@ describe('co-edited document', () => {
       if (path === '/api/items/1/document/versions/7') return { arrayBuffer: async () => bytes.slice().buffer } as never
       throw new Error(`unexpected GET ${path}`)
     })
+    const post = vi.spyOn(api, 'post').mockResolvedValue(undefined as never)
 
-    const view = render(<DocTab item={{ id: 1, type: 'SCREEN', code: 'SCR-1' } as ItemDto} me={{ id: 1, displayName: '김민준' } as SessionUser} />)
+    const view = render(<DocTab item={{ id: 1, type: 'SCREEN', code: 'SCR-1' } as ItemDto} me={{ id: 1, displayName: '김민준' } as SessionUser}
+      meta={TEST_META} projectId={1} />)
     const tab = within(view.container)
     await waitFor(() => expect(tab.getByRole('status').textContent).toBe('저장됨'))
     const live = view.container.querySelector('.ProseMirror') as HTMLElement & { editor?: Editor }
@@ -226,5 +229,6 @@ describe('co-edited document', () => {
     expect(stored(server)).toContain('옛 내용')
     expect(stored(server)).not.toContain('새 내용')
     expect(versions.getByText('되돌렸습니다. 지금 내용은 Ctrl+Z로 다시 살릴 수 있습니다.')).toBeTruthy()
+    expect(post).toHaveBeenCalledWith('/api/items/1/document/versions/7/restored') // so thinning keeps it a week
   })
 })

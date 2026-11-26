@@ -25,13 +25,13 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   // Opened by keymap.comment in another item's 하위 항목: 댓글, with a composer for that cell.
   const state = useLocation().state as { comment?: CommentCompose; tab?: DetailTab } | null
   const opened = state?.comment
-  // Or by a comment hit of the search, or a notification of the bell (?tab=comments): its 댓글 tab.
+  // Or by a comment hit of the search, or a notification of the bell (?tab=comments, ?tab=document): that tab.
   const asked = useSearchParams()[0].get('tab')
   // A document hit of the search: its 문서 tab.
   const [tab, setTab] = useState<DetailTab>(opened || state?.tab === 'comments' || asked === 'comments' ? 'comments'
-    : state?.tab === 'document' ? 'document' : 'info')
+    : state?.tab === 'document' || asked === 'document' ? 'document' : 'info')
   useEffect(() => {
-    if (asked === 'comments') setTab('comments')
+    if (asked === 'comments' || asked === 'document') setTab(asked)
   }, [asked])
   const [comment, setComment] = useState(opened)
   useEffect(() => {

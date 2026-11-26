@@ -6,7 +6,7 @@ import type * as Y from 'yjs'
 import { filesOf } from '../attachments/files'
 import { richExtensions } from '../richtext/extensions'
 import { pictures, putPictures } from '../richtext/pictures'
-import { PLACEHOLDER, Toolbar } from '../richtext/RichEditor'
+import { PLACEHOLDER, Toolbar, useMentions } from '../richtext/RichEditor'
 import '../richtext/richtext.css'
 import type { DocProvider } from './DocProvider'
 
@@ -24,14 +24,17 @@ export interface DocEditorProps {
   upload?: (file: File) => Promise<number>
   onError?: (text: string) => void
   onEditor?: (editor: Editor | null) => void
+  /** The project whose items `#` finds and the chips name; without it, the app's current project. */
+  projectId?: number | null
 }
 
 /**
  * The document in TipTap, bound to the Y.Doc: everyone's changes merge there, and with a provider each person's caret
  * shows with their name. Undo takes back only one's own changes. Pictures pasted, dropped or picked go up as files of
- * the item, as in a rich field.
+ * the item, as in a rich field; `#` and `@` put chips as in every body; IO 항목 넣기 puts the live view of the 화면's IO
+ * 항목, which the page around the editor draws (screenIo.tsx).
  */
-export function DocEditor({ doc, provider, editable, label, user, upload, onError, onEditor }: DocEditorProps) {
+export function DocEditor({ doc, provider, editable, label, user, upload, onError, onEditor, projectId }: DocEditorProps) {
   const editorRef = useRef<Editor | null>(null)
   const latest = useRef({ upload, onError })
   latest.current = { upload, onError }
@@ -41,6 +44,7 @@ export function DocEditor({ doc, provider, editable, label, user, upload, onErro
     count.current += d
     setUploading(count.current)
   }
+  const mentions = useMentions(projectId, editable)
 
   const add = (files: File[], at: number | null, pasted: boolean) => {
     const up = latest.current.upload
@@ -50,7 +54,8 @@ export function DocEditor({ doc, provider, editable, label, user, upload, onErro
 
   const editor = useEditor({
     extensions: [
-      ...richExtensions(editable ? PLACEHOLDER : undefined, '없는 그림', undefined, true),
+      ...richExtensions({ placeholder: editable ? PLACEHOLDER : undefined, pictureGone: '없는 그림', mentions: mentions.hooks, shared: true,
+        document: true }),
       Collaboration.configure({ document: doc, field: FIELD }),
       ...(provider ? [CollaborationCaret.configure({ provider, user: user ?? { name: '', color: '#868e96' } })] : []),
     ],
@@ -71,7 +76,12 @@ export function DocEditor({ doc, provider, editable, label, user, upload, onErro
         add(files, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? null, false)
         return true
       },
+      handleKeyDown: (_view, event) => {
+        if (event.key === 'Escape' && mentions.picking()) event.stopPropagation() // the picker closes, and nothing around it
+        return false
+      },
     },
+    onBlur: () => mentions.close(),
   }, [doc, provider])
   editorRef.current = editor
 
@@ -86,8 +96,9 @@ export function DocEditor({ doc, provider, editable, label, user, upload, onErro
 
   return (
     <div className={editable ? 'rt doc' : 'rt ro doc'}>
-      {editable && <Toolbar editor={editor} uploading={uploading} onPick={upload ? (files) => add(files, null, false) : undefined} />}
+      {editable && <Toolbar editor={editor} uploading={uploading} io onPick={upload ? (files) => add(files, null, false) : undefined} />}
       <EditorContent editor={editor} />
+      {mentions.overlay}
     </div>
   )
 }

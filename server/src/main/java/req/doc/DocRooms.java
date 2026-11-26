@@ -41,7 +41,8 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>The server never merges Yjs data. When the updates since the latest snapshot pass a size or a count, or the
  * document has been still for a while, one writer is asked for its whole state (COMPACT_REQUEST); it is kept as the
  * next snapshot if it holds everything it would replace ({@link DocService#compact}). A few seconds after the last
- * update, one writer is asked for the readable copy (READABLE_REQUEST).
+ * update, one writer is asked for the readable copy (READABLE_REQUEST); should it leave before answering, the next
+ * writer is asked at once.
  */
 @Component
 public class DocRooms {
@@ -167,6 +168,7 @@ public class DocRooms {
         long ago = s.lastAt() == null ? Long.MAX_VALUE / 4 : Math.max(0, Duration.between(s.lastAt(), clock.instant()).toNanos());
         room.lastAppendNanos = now - Math.min(ago, Long.MAX_VALUE / 4);
         room.readableAsked = docs.readableSeq(room.itemId);
+        room.readableStored = room.readableAsked;
         room.loaded = true;
         return s;
     }
@@ -180,6 +182,10 @@ public class DocRooms {
             if (m == null) return;
             if (room.grant != null && room.grant.member() == m) room.grant = null;
             if (room.lastAppender == m) room.lastAppender = null;
+            if (room.readableFrom == m) {
+                room.readableFrom = null;
+                if (room.readableStored < room.readableAsked) askReadable(room);
+            }
             List<AwarenessEntry> gone = new ArrayList<>();
             for (long client : m.clients) {
                 Presence p = room.awareness.get(client);
@@ -336,10 +342,11 @@ public class DocRooms {
             room.lock.unlock();
         }
         if (r.seq() > head) return; // it cannot hold an update not stored yet
-        docs.saveReadable(room.itemId, r.seq(), r.json(), u.id(), clock.instant());
+        docs.saveReadable(room.itemId, room.facts.projectId(), r.seq(), r.json(), u.id(), clock.instant());
         room.lock.lock();
         try {
             room.readableAsked = Math.max(room.readableAsked, r.seq());
+            room.readableStored = Math.max(room.readableStored, r.seq());
         } finally {
             room.lock.unlock();
         }
@@ -360,6 +367,21 @@ public class DocRooms {
     private static void grant(DocRoom room, Member m, long now) {
         room.grant = new Grant(m, room.head, room.sinceBytes, room.sinceCount, now);
         m.out.send(binary(YProtocol.compactRequest(room.head)));
+    }
+
+    /**
+     * Asks a writer for the readable copy of everything stored. With none in the room, the stored copy is what is asked
+     * for, so the sweep asks the next writer who joins.
+     */
+    private static void askReadable(DocRoom room) {
+        Member w = writer(room);
+        room.readableFrom = w;
+        if (w == null) {
+            room.readableAsked = room.readableStored;
+            return;
+        }
+        w.out.send(binary(YProtocol.readableRequest(room.head)));
+        room.readableAsked = room.head;
     }
 
     /** The member to ask for a whole state or the readable copy: whoever wrote last, else any writer that has the stored state. */
@@ -389,13 +411,7 @@ public class DocRooms {
                         continue;
                     }
                     long idle = now - room.lastAppendNanos;
-                    if (room.head > room.readableAsked && idle >= readableIdleNanos) {
-                        Member w = writer(room);
-                        if (w != null) {
-                            w.out.send(binary(YProtocol.readableRequest(room.head)));
-                            room.readableAsked = room.head;
-                        }
-                    }
+                    if (room.head > room.readableAsked && idle >= readableIdleNanos && writer(room) != null) askReadable(room);
                     if (room.grant != null && now - room.grant.atNanos() >= grantTimeoutNanos) {
                         room.grant = null;
                         room.nextGrantNanos = now + retryNanos;

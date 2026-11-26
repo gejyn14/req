@@ -1,17 +1,13 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { api } from '../api/http'
-import type { ItemDto, ResolvedTemplate } from '../api/types'
+import { useMemo, useRef } from 'react'
+import type { ItemDto } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import type { GridList } from '../grid/actions'
-import { makeCellContext } from '../grid/cells'
-import { buildColumns } from '../grid/columns'
 import { Grid, type GridHandle } from '../grid/Grid'
 import type { ItemTypeMeta, Meta } from '../meta'
 import { listRights } from '../permissions'
-import { ListStore } from '../sync/ListStore'
 import { useNotify, useSync } from '../sync/SyncContext'
-import { useNames } from '../useLookups'
+import { useChildList } from './useChildList'
 
 /**
  * 하위 항목: the parent's child rows (화면 IO 항목 of a 화면…) in a nested grid over their own store, the list
@@ -23,43 +19,8 @@ export function ChildrenTab({ parent, childType, meta, projectId, onComment }: {
 }) {
   const socket = useSync()
   const notify = useNotify()
-  const [store, setStore] = useState<ListStore | null>(null)
-  useEffect(() => {
-    if (!socket) return
-    const s = new ListStore({ project: projectId, type: childType.code, parent: parent.id, socket, api })
-    setStore(s)
-    void s.load()
-    return () => {
-      s.dispose()
-      setStore(null)
-    }
-  }, [socket, projectId, childType.code, parent.id])
-  const snap = useSyncExternalStore(store?.subscribe ?? noSubscribe, store?.getSnapshot ?? noSnapshot)
-
-  // Child rows take their parent's 업무: the template as that 업무 sees it, again on a template push.
-  const [template, setTemplate] = useState<ResolvedTemplate | null>(null)
-  const version = snap?.templateVersion ?? 0
-  useEffect(() => {
-    let live = true
-    api.get<ResolvedTemplate>(`/api/projects/${projectId}/templates/${childType.code}?biz=${parent.bizId ?? ''}`)
-      .then((t) => live && setTemplate(t), () => {})
-    return () => {
-      live = false
-    }
-  }, [projectId, childType.code, parent.bizId, version])
-  const columns = useMemo(
-    () => template && template.type === childType.code
-      ? buildColumns(meta, template, childType.code, parent.bizId).filter((c) => c.key !== 'parent') // it is this item
-      : null,
-    [meta, template, childType.code, parent.bizId],
-  )
   const { bizList } = useBiz()
-  const { users, systems } = useNames(projectId)
-  const links = snap?.links
-  const ctx = useMemo(
-    () => (links ? makeCellContext({ kind: 'CHILD', meta, links, bizList, users, systems }) : null),
-    [meta, links, bizList, users, systems],
-  )
+  const { store, snap, columns, ctx } = useChildList({ socket, projectId, childType, parent, meta, bizList })
   const list = useMemo<GridList>(() => ({ type: childType.code, parent: parent.id, child: true, bizId: parent.bizId }), [childType.code, parent.id, parent.bizId])
   const { user } = useAuth()
   const rights = useMemo(() => (user ? listRights(user, childType.code) : undefined), [user, childType.code])
@@ -85,5 +46,3 @@ export function ChildrenTab({ parent, childType, meta, projectId, onComment }: {
   )
 }
 
-const noSubscribe = () => () => {}
-const noSnapshot = () => null

@@ -38,6 +38,11 @@ const CODE_NAME_LABELS: Record<string, [string, string]> = {
   UNIT_TEST: ['케이스ID', '케이스명'],
 }
 
+/** What a read-only table of items shows (개발 명세's children, a document's IO view): code, name, 구분 and the fields. */
+export function tableColumns(cols: ColumnDef[]): ColumnDef[] {
+  return cols.filter((c) => c.key === 'code' || c.key === 'name' || c.key === 'originLabel' || c.kind === 'field')
+}
+
 /** The 구분 column, exactly as req.link.OriginLabel: blank for requirements, then 신규, 변경 or 현행. */
 export function originLabel(kind: ItemKind, origin: string, incomingReqItemLinks: number): string {
   if (kind === 'REQUIREMENT') return ''

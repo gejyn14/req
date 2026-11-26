@@ -16,7 +16,8 @@ import req.support.IntegrationTest;
 import req.support.TestcontainersConfig;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"spring.datasource.hikari.maximum-pool-size=" + IntegrationTest.TEST_POOL, IntegrationTest.NO_LANES})
+        properties = {"spring.datasource.hikari.maximum-pool-size=" + IntegrationTest.TEST_POOL, IntegrationTest.NO_LANES,
+                IntegrationTest.NO_THINNING})
 @Import(TestcontainersConfig.class)
 class SpaFallbackTest {
 

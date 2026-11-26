@@ -34,7 +34,8 @@ export function noteLink(n: NotificationView): string {
     case 'my-items':
       return `/#${sectionAnchor('MY_ITEMS')}`
     case 'comments':
-      return `/items/${n.item.id}?tab=comments`
+    case 'document':
+      return `/items/${n.item.id}?tab=${n.opens}`
     case 'item':
       return `/items/${n.item.id}`
   }

@@ -143,6 +143,34 @@
 .rtbody img.ProseMirror-selectednode {
   outline: 2px solid var(--accent);
 }
+/* a document's IO view (screenIo.tsx): the 화면's IO 항목, drawn by the page, not written */
+.rtbody .rtio {
+  margin: 0 0 8px;
+  padding: 6px 8px 2px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface-2);
+  user-select: none;
+}
+.rtbody .rtio.on {
+  outline: 2px solid var(--accent);
+}
+.rtiohead {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.rtiohead a {
+  margin-left: auto;
+}
+.rtbody .rtio table {
+  margin: 0 0 4px;
+  background: var(--surface);
+}
 .rtbody table {
   border-collapse: collapse;
   margin: 0 0 8px;

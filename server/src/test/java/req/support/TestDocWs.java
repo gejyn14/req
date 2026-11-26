@@ -144,6 +144,11 @@ public class TestDocWs implements AutoCloseable {
         return closeCode.isDone();
     }
 
+    /** Drops the connection with no close handshake, as a crashed tab or a pulled cable does. */
+    public void drop() {
+        socket.abort();
+    }
+
     @Override
     public void close() {
         if (closeCode.isDone()) return;

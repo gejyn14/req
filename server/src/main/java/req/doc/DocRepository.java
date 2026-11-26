@@ -148,6 +148,47 @@ class DocRepository {
                 .query((rs, n) -> rs.getBytes(1)).optional();
     }
 
+    /** A restore took the version's content at {@code at}. False: the document has no such version. */
+    boolean markRestored(long itemId, long id, Instant at) {
+        return jdbc.sql("update doc_snapshot set restored_at = ? where item_id = ? and id = ?").param(utc(at)).param(itemId).param(id).update() == 1;
+    }
+
+    // ---- thinning the versions
+
+    /** A version as thinning reads it: {@code at} is what 버전 기록 shows, the time of its last update (else when it was kept). */
+    record VersionTime(long id, long seq, Instant at, Instant restoredAt) {}
+
+    record Deleted(int count, long bytes) {}
+
+    /** The documents after {@code afterItemId}, in item id order. */
+    List<Long> documentsAfter(long afterItemId, int limit) {
+        return jdbc.sql("select item_id from doc where item_id > ? order by item_id limit ?").param(afterItemId).param(limit).query(Long.class).list();
+    }
+
+    /** Each document's versions, oldest first. */
+    Map<Long, List<VersionTime>> versionTimes(Collection<Long> itemIds) {
+        Map<Long, List<VersionTime>> out = new LinkedHashMap<>();
+        jdbc.sql("""
+                select item_id, id, seq, coalesce(last_at, made_at) as at, restored_at from doc_snapshot
+                where item_id = any(?::bigint[]) order by item_id, seq""")
+                .param(arrayText(List.copyOf(itemIds)))
+                .query((rs, n) -> out.computeIfAbsent(rs.getLong("item_id"), k -> new ArrayList<>())
+                        .add(new VersionTime(rs.getLong("id"), rs.getLong("seq"), instant(rs, "at"), instant(rs, "restored_at"))))
+                .list();
+        return out;
+    }
+
+    /** Deletes those versions, except one a restore came from at or after {@code restoredSince}. */
+    Deleted deleteVersions(List<Long> ids, Instant restoredSince) {
+        return jdbc.sql("""
+                with gone as (
+                  delete from doc_snapshot where id = any(?::bigint[]) and (restored_at is null or restored_at < ?)
+                  returning length(data) + length(state_vector) as bytes)
+                select count(*), coalesce(sum(bytes), 0) from gone""")
+                .param(arrayText(ids)).param(utc(restoredSince))
+                .query((rs, n) -> new Deleted(rs.getInt(1), rs.getLong(2))).single();
+    }
+
     // ---- the readable copy
 
     /** Locks the document's row for the rest of the transaction. */

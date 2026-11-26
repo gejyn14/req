@@ -120,7 +120,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
         return (
           <StaleChunkBoundary>
             <Suspense fallback={<p className="meta">문서를 여는 중…</p>}>
-              <DocTab key={item.id} item={item} me={user ?? null} />
+              <DocTab key={item.id} item={item} me={user ?? null} meta={meta} projectId={projectId} bizList={bizList} />
             </Suspense>
           </StaleChunkBoundary>
         )

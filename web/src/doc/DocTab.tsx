@@ -1,12 +1,17 @@
 import type { Editor } from '@tiptap/react'
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import * as Y from 'yjs'
 import { api, ApiError } from '../api/http'
 import type { ItemDto, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
+import type { BizItem } from '../biz/BizContext'
+import type { Meta } from '../meta'
+import { IoViewContext, type IoViewRenderer } from '../richtext/ioView'
+import { useSync } from '../sync/SyncContext'
 import { seoulText } from '../time'
 import { DocEditor } from './DocEditor'
 import { DocProvider, type DocSnapshot } from './DocProvider'
+import { IoView } from './IoView'
 import './doc.css'
 
 /** GET /api/items/{id}/document/versions (req.doc.DocService.Version). */
@@ -24,6 +29,7 @@ export interface DocVersion {
 export const docUrl = (itemId: number) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/doc/${itemId}`
 
 const HUE = '#868e96'
+const NO_BIZ: BizItem[] = []
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
 
@@ -31,15 +37,27 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청�
  * 문서: the item's co-edited document. Everyone signed in reads it; who may change what the item says writes in it, at
  * the same time as others, each one's caret shown with their name. A refused change (rights taken away meanwhile)
  * opens it again from what is stored. 버전 기록 lists the kept versions; one opens read-only, and 이 버전으로 되돌리기
- * puts its content back as one more change.
+ * puts its content back as one more change. An IO view in it shows the 화면's IO 항목 as they are now.
  */
-export function DocTab({ item, me }: { item: ItemDto; me: SessionUser | null }) {
+export function DocTab({ item, me, meta, projectId, bizList = NO_BIZ }: {
+  item: ItemDto; me: SessionUser | null; meta: Meta; projectId: number; bizList?: BizItem[]
+}) {
   const [round, setRound] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
-  return <DocSession key={`${item.id}:${round}`} item={item} me={me} notice={notice} onDenied={(reason) => {
-    setNotice(`${reason} 저장된 내용으로 다시 열었습니다.`)
-    setRound((r) => r + 1)
-  }} />
+  const socket = useSync()
+  // The IO views draw the 화면's IO 항목 live, the same list 하위 항목 edits.
+  const io = useCallback<IoViewRenderer>(
+    (screen) => <IoView screenId={screen ?? item.id} own={item} socket={socket} projectId={projectId} meta={meta} bizList={bizList} />,
+    [item, socket, projectId, meta, bizList],
+  )
+  return (
+    <IoViewContext.Provider value={io}>
+      <DocSession key={`${item.id}:${round}`} item={item} me={me} notice={notice} onDenied={(reason) => {
+        setNotice(`${reason} 저장된 내용으로 다시 열었습니다.`)
+        setRound((r) => r + 1)
+      }} />
+    </IoViewContext.Provider>
+  )
 }
 
 interface Session {
@@ -220,6 +238,8 @@ function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; 
               if (!viewer.current) return
               onRestore(viewer.current.getJSON())
               setRestored(true)
+              // the mark keeps this version through the next week's thinning (req.doc.DocThinner); a failed one changes nothing shown
+              api.post(`/api/items/${itemId}/document/versions/${shown.v.id}/restored`).catch(() => {})
             }}>이 버전으로 되돌리기</button>
           )}
           {restored && <p className="meta" role="status">되돌렸습니다. 지금 내용은 Ctrl+Z로 다시 살릴 수 있습니다.</p>}

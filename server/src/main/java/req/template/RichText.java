@@ -38,6 +38,11 @@ public final class RichText {
             "horizontalRule", "table", "image");
     private static final Set<String> INLINE = Set.of("text", "hardBreak", "itemMention", "userMention");
     private static final Set<String> LEAF = Set.of();
+    /**
+     * Blocks only a co-edited document holds: {@code screenIo} is the live view of a 화면's IO 항목. It names the 화면
+     * (null: the document's own) and never holds rows, so a document never keeps a copy that goes stale.
+     */
+    private static final Set<String> DOCUMENT_BLOCKS = Set.of("screenIo");
 
     /** A chip: the item's or the person's id, and what the writer saw, which only the text reads. */
     private static final Map<String, Predicate<Object>> CHIP = Map.of("id", n -> whole(n, 1, Long.MAX_VALUE),
@@ -73,6 +78,7 @@ public final class RichText {
                     "width", RichText::size, "height", RichText::size))),
             Map.entry("itemMention", new Rule(LEAF, CHIP)),
             Map.entry("userMention", new Rule(LEAF, CHIP)),
+            Map.entry("screenIo", new Rule(LEAF, Map.of("screen", v -> v == null || whole(v, 1, Long.MAX_VALUE)))),
             Map.entry("text", new Rule(LEAF, Map.of())));
 
     private static final Map<String, Map<String, Predicate<Object>>> MARKS = Map.of(
@@ -92,7 +98,7 @@ public final class RichText {
     static Map<String, Object> coerce(Object raw) {
         if (raw instanceof Map<?, ?> m) {
             if (!(m.get("doc") instanceof Map<?, ?> doc)) throw invalid("본문은 {doc} 형식이어야 합니다.");
-            Map<String, Object> clean = node(doc, null);
+            Map<String, Object> clean = node(doc, null, false);
             return blank(clean) ? null : value(clean);
         }
         String s = FieldCoercer.text(raw);
@@ -121,12 +127,12 @@ public final class RichText {
     public static final int DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
 
     /**
-     * A co-edited document's ProseMirror JSON (the same editor nodes as a rich field) as a value {@code {doc, text}}, or
-     * refused like a field value. A blank document is a value too: it was emptied on purpose.
+     * A co-edited document's ProseMirror JSON (the nodes of a rich field and the {@link #DOCUMENT_BLOCKS}) as a value
+     * {@code {doc, text}}, or refused like a field value. A blank document is a value too: it was emptied on purpose.
      */
     public static Map<String, Object> document(Object rawDoc) {
         if (!(rawDoc instanceof Map<?, ?> doc)) throw invalid("문서는 {doc} 형식이어야 합니다.");
-        Map<String, Object> clean = node(doc, null);
+        Map<String, Object> clean = node(doc, null, true);
         if (JSON.writeValueAsBytes(clean).length > DOCUMENT_MAX_BYTES) {
             throw new FieldValueException("RICH_TEXT_TOO_LARGE", "문서가 너무 깁니다 (최대 " + DOCUMENT_MAX_BYTES / 1024 / 1024 + "MB).");
         }
@@ -189,12 +195,15 @@ public final class RichText {
 
     // ---- checking
 
-    /** A checked copy of one node: only what the rules name, so nothing unchecked is stored. */
-    private static Map<String, Object> node(Map<?, ?> raw, String parent) {
+    /** A checked copy of one node: only what the rules name, so nothing unchecked is stored. {@code document}: a co-edited one. */
+    private static Map<String, Object> node(Map<?, ?> raw, String parent, boolean document) {
         if (!(raw.get("type") instanceof String type)) throw invalid("본문 요소에 type이 없습니다.");
         Rule rule = NODES.get(type);
-        if (rule == null) throw new FieldValueException("RICH_TEXT_NODE", "본문에 쓸 수 없는 요소입니다: " + type);
-        if (parent == null ? !type.equals("doc") : !NODES.get(parent).children().contains(type)) {
+        boolean documentBlock = DOCUMENT_BLOCKS.contains(type);
+        if (rule == null || documentBlock && !document) throw new FieldValueException("RICH_TEXT_NODE", "본문에 쓸 수 없는 요소입니다: " + type);
+        boolean placed = parent == null ? type.equals("doc")
+                : documentBlock ? NODES.get(parent).children().equals(BLOCK) : NODES.get(parent).children().contains(type);
+        if (!placed) {
             throw invalid("본문 구조가 올바르지 않습니다: " + (parent == null ? "맨 위" : parent) + " 안의 " + type);
         }
         Set<String> keys = type.equals("text") ? Set.of("type", "text", "marks") : Set.of("type", "attrs", "content");
@@ -213,7 +222,7 @@ public final class RichText {
             List<Object> kids = new ArrayList<>();
             for (Object c : content) {
                 if (!(c instanceof Map<?, ?> child)) throw invalid("본문 요소 " + type + "의 내용이 올바르지 않습니다.");
-                kids.add(node(child, type));
+                kids.add(node(child, type, document));
             }
             out.put("content", kids);
         }
@@ -312,7 +321,7 @@ public final class RichText {
     private static void lines(Map<?, ?> node, List<String> out) {
         switch ((String) node.get("type")) {
             case "paragraph", "heading", "codeBlock" -> out.add(inline(node));
-            case "horizontalRule", "image" -> { }
+            case "horizontalRule", "image", "screenIo" -> { }
             case "table" -> {
                 for (Object row : children(node)) {
                     List<String> cells = new ArrayList<>();

@@ -5,6 +5,7 @@ import { Placeholder } from '@tiptap/extensions'
 import StarterKit from '@tiptap/starter-kit'
 import { fileUrl } from '../attachments/api'
 import { mentionExtensions, type MentionHooks } from './mention'
+import { ScreenIo } from './screenIo'
 import { allowedHref, allowedSchemeless, attachmentIdOf, attachmentSrc } from './value'
 
 /** The id of the file an <img> shows when it is one of this app's attachments (pasted from another body), else null. */
@@ -79,14 +80,25 @@ function pictureOr(gone: string) {
   })
 }
 
+/** How one editor's body is set up, beyond what every body may hold. */
+export interface RichOptions {
+  placeholder?: string
+  /** What a picture whose file cannot be loaded reads as (without it, a broken image). */
+  pictureGone?: string
+  /** How the chips draw live and the pickers open (without it, a chip is what the writer saw). */
+  mentions?: MentionHooks
+  /** A co-edited body, whose undo is Yjs's (each person undoes their own changes), not the editor's. */
+  shared?: boolean
+  /** A co-edited document (req.doc): it may hold the IO view too, which a rich field may not. */
+  document?: boolean
+}
+
 /**
  * What a body may hold, the same set req.template.RichText allows: headings 1 to 3, lists, quotes, code, rules, tables,
  * the item's images, `#` item and `@` person chips, and bold, italic, underline, strike, code and links that go where
- * the server lets them. `pictureGone`: what a picture whose file cannot be loaded reads as (without it, a broken image).
- * `mentions`: how the chips draw live and the pickers open (without it, a chip is what the writer saw). `shared`: the
- * body is a co-edited document, whose undo is Yjs's (each person undoes their own changes), not the editor's.
+ * the server lets them; a document, the IO view as well.
  */
-export function richExtensions(placeholder?: string, pictureGone?: string, mentions?: MentionHooks, shared = false): Extensions {
+export function richExtensions({ placeholder, pictureGone, mentions, shared = false, document = false }: RichOptions = {}): Extensions {
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
@@ -105,6 +117,7 @@ export function richExtensions(placeholder?: string, pictureGone?: string, menti
     pictureGone ? pictureOr(pictureGone) : AttachmentImage,
     TableKit.configure({ table: { resizable: false } }),
     ...mentionExtensions(mentions),
-    ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
+    ...(document ? [ScreenIo] : []),
+    ...(placeholder ?[Placeholder.configure({ placeholder })] : []),
   ]
 }

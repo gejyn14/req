@@ -66,6 +66,8 @@ export interface RowsContext {
   pinned?: ReadonlyMap<number, number | null>
   /** Only these rows (a 현황 count's 누락 점검 list); pinned rows pass it too. */
   only?: ReadonlySet<number> | null
+  /** Only the child rows of this item (a document's IO view's 목록에서 보기). */
+  parent?: number | null
 }
 
 /** A cell's value for `in` filters. */
@@ -473,6 +475,8 @@ function plan(items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsCon
   if (mine != null) tests.push((it) => it.ownerId === mine || it.createdBy === mine)
   const only = ctx.only
   if (only) tests.push((it) => only.has(it.id))
+  const parent = ctx.parent
+  if (parent != null) tests.push((it) => it.parentId === parent)
   const pinned = ctx.pinned?.size ? ctx.pinned : null
   const reorders = view.sort.length > 0 || !!view.groupBy
   const idx: number[] = []
@@ -651,28 +655,31 @@ function sameCells(a: CellContext, b: CellContext, view: ViewState, ctx: RowsCon
 export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsContext) => Row[] {
   let last: {
     items: ItemDto[]; sort: SortKey[]; filters: Filter[]; groupBy: string | null; cols: ColumnDef[]; cells: CellContext
-    bizId: number | null; mine: number | null; pinned: RowsContext['pinned']; only: RowsContext['only']; plan: Plan; rows: Row[]
+    bizId: number | null; mine: number | null; pinned: RowsContext['pinned']; only: RowsContext['only']; parent: number | null; plan: Plan
+    rows: Row[]
   } | null = null
   return (items, view, cols, ctx) => {
     const t0 = performance.now()
     const l = last
+    const parent = ctx.parent ?? null
     const same = l !== null && l.sort === view.sort && l.filters === view.filters && l.groupBy === view.groupBy && l.cols === cols
       && sameCells(l.cells, ctx.cells, view, ctx) && l.bizId === ctx.bizId && l.mine === (ctx.mine ?? null) && l.pinned === ctx.pinned
-      && l.only === (ctx.only ?? null)
+      && l.only === (ctx.only ?? null) && l.parent === parent
     if (same && l.items === items) {
       if (l.cells !== ctx.cells) last = { ...l, cells: ctx.cells }
       return l.rows
     }
     const mine = ctx.mine ?? null
     if (same && l.items.length === items.length
-      && (view.sort.length || view.filters.length || view.groupBy || ctx.bizId !== null || mine !== null || l.only !== null)) {
+      && (view.sort.length || view.filters.length || view.groupBy || ctx.bizId !== null || mine !== null || l.only !== null || parent !== null)) {
       const byKey = new Map(cols.map((c) => [c.key, c]))
       const deciding = decidingKeys(view, ctx).flatMap((k) => byKey.get(k) ?? [])
       let reuse = true
       for (let i = 0; i < items.length && reuse; i++) {
         const a = l.items[i]
         const b = items[i]
-        if (a !== b && (a.id !== b.id || decidingChange(a, b, deciding) || (mine !== null && a.ownerId !== b.ownerId))) reuse = false
+        if (a !== b && (a.id !== b.id || decidingChange(a, b, deciding) || (mine !== null && a.ownerId !== b.ownerId)
+          || (parent !== null && a.parentId !== b.parentId))) reuse = false
       }
       if (reuse) {
         const rows = toRows(l.plan, items)
@@ -685,7 +692,7 @@ export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: Colu
     const rows = toRows(p, items)
     last = {
       items, sort: view.sort, filters: view.filters, groupBy: view.groupBy, cols, cells: ctx.cells, bizId: ctx.bizId, mine: ctx.mine ?? null,
-      pinned: ctx.pinned, only: ctx.only ?? null, plan: p, rows,
+      pinned: ctx.pinned, only: ctx.only ?? null, parent, plan: p, rows,
     }
     measure(t0)
     return rows

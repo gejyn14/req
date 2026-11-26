@@ -145,7 +145,10 @@ export function ListPage() {
     [meta, template, type, bizId],
   )
   const { users, systems } = useNames(projectId)
-  const refIdList = useMemo(() => (columns ? refIds(snap.items, columns) : NO_IDS), [snap.items, columns])
+  const refIdList = useMemo(
+    () => (columns ? [...refIds(snap.items, columns), ...(scope.parent !== null ? [scope.parent] : [])] : NO_IDS),
+    [snap.items, columns, scope.parent],
+  )
   const refs = useRefs(projectId, refIdList, snap.byId)
 
   // The detail drawer: Mod+Enter on a row, a chip (연결 보기 at the chip's item), 열기 on a trace node.
@@ -177,10 +180,11 @@ export function ListPage() {
     () => (cells ? withImpact(withAttachments(withComments(cells, snap.commentCounts), snap.attachmentCounts), snap.impactCounts) : null),
     [cells, snap.commentCounts, snap.attachmentCounts, snap.impactCounts],
   )
-  // Rows created here: after the active row, under the selected 업무 (a child list's rows take their parent's).
+  // Rows created here: after the active row, under the selected 업무 (a child list's rows take their parent's), and under
+  // the parent the address names.
   const list = useMemo<GridList | null>(
-    () => typeMeta ? { type: typeMeta.code, parent: null, child: typeMeta.kind === 'CHILD', bizId } : null,
-    [typeMeta, bizId],
+    () => typeMeta ? { type: typeMeta.code, parent: typeMeta.kind === 'CHILD' ? scope.parent : null, child: typeMeta.kind === 'CHILD', bizId } : null,
+    [typeMeta, bizId, scope.parent],
   )
   // What the user may change and add here: the grid shows the rest read-only (the server checks again).
   const rights = useMemo(() => (user && typeMeta ? listRights(user, typeMeta.code) : undefined), [user, typeMeta])
@@ -203,8 +207,8 @@ export function ListPage() {
   const { pins, pin, hold } = usePins(store, [view.sort, view.filters, view.groupBy, bizId, mine, type, gapRows])
   const rowsMemo = useState(createRowsMemo)[0]
   const rctx = useMemo(
-    () => (ctx && gapRows !== undefined ? { cells: ctx, bizId, mine, pinned: pins, only: gapRows?.ids ?? null } : null),
-    [ctx, bizId, mine, pins, gapRows],
+    () => (ctx && gapRows !== undefined ? { cells: ctx, bizId, mine, pinned: pins, only: gapRows?.ids ?? null, parent: scope.parent } : null),
+    [ctx, bizId, mine, pins, gapRows, scope.parent],
   )
   const viewRows = columns && rctx ? rowsMemo(snap.items, view, columns, rctx) : null
   const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
@@ -302,6 +306,7 @@ export function ListPage() {
           biz: (id) => (id === null ? '업무 없음' : bizList.find((b) => b.id === id)?.name ?? String(id)),
           system: (id) => systems.get(id) ?? String(id),
           gap: gapRows?.label ?? null,
+          parent: (id) => refs.get(id)?.code ?? `#${id}`,
         }} />
         <button type="button" className="btn" aria-pressed={impactOnly} title="다른 항목이 바뀌어 다시 확인할 행만 (필터 영향 > 0)"
           onClick={() => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED))}>영향확인 필요</button>

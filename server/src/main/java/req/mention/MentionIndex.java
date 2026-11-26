@@ -19,6 +19,9 @@ import req.meta.ItemType;
 @Service
 public class MentionIndex {
 
+    /** The field key of an item's co-edited document (req.doc): its readable copy's chips, labelled 문서. */
+    public static final String DOCUMENT = "document";
+
     /** The most rows each direction of {@link #of} gives. */
     static final int LIMIT = 200;
 
@@ -86,14 +89,14 @@ public class MentionIndex {
     /** {@code shown}: the column of the item listed; {@code given}: the column that is {@code itemId}. The field is the source's. */
     private List<Ref> refs(String shown, String given, long itemId) {
         return jdbc.sql("""
-                select m.field_key, coalesce(tf.label, m.field_key) as field_label, i.id, i.item_type, i.code, i.name, i.origin, i.status,
+                select m.field_key, coalesce(tf.label, case when m.field_key = '%4$s' then '문서' end, m.field_key) as field_label, i.id, i.item_type, i.code, i.name, i.origin, i.status,
                   coalesce(i.biz_id, p.biz_id) as biz_id
                 from item_mention m join item i on i.id = %1$s left join item p on p.id = i.parent_id
                 join item s on s.id = m.source_id
                 left join template t on t.project_id = s.project_id and t.item_type = s.item_type
                 left join template_field tf on tf.template_id = t.id and tf.key = m.field_key
                 where %2$s = ? and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)
-                order by i.code, i.id, m.field_key limit %3$d""".formatted(shown, given, LIMIT))
+                order by i.code, i.id, m.field_key limit %3$d""".formatted(shown, given, LIMIT, DOCUMENT))
                 .param(itemId)
                 .query((rs, n) -> new Ref(ref(rs), rs.getString("field_key"), rs.getString("field_label")))
                 .list();

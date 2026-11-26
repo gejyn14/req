@@ -26,15 +26,16 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>The change queue's lanes do not drain in the background ({@link #NO_LANES}): every cached context shares the one
  * database, and a lane running in one would take the rows a test in another is looking at. A test drains with
- * {@code ChangeReactor.drainNow()}. The contexts that do not extend this class (SpaFallbackTest, StartupChecksTest) set
- * it too.
+ * {@code ChangeReactor.drainNow()}. Nor does 버전 기록 thin out on its nightly schedule ({@link #NO_THINNING}): a test
+ * thins its own documents. The contexts that do not extend this class (SpaFallbackTest, StartupChecksTest) set both too.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import({TestcontainersConfig.class, IntegrationTest.TestClockConfig.class})
-@TestPropertySource(properties = IntegrationTest.NO_LANES)
+@TestPropertySource(properties = {IntegrationTest.NO_LANES, IntegrationTest.NO_THINNING})
 public abstract class IntegrationTest {
 
     public static final String NO_LANES = "req.changes.background=false";
+    public static final String NO_THINNING = "req.doc.thin-cron=-";
 
     /** Password given to users the helpers create. */
     public static final String PW = "Passw0rd!test1";

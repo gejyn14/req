@@ -66,6 +66,10 @@ final class DocRoom {
     Member lastAppender;
     /** The highest update a readable copy was asked for (or is stored with). */
     long readableAsked;
+    /** The highest update a readable copy that came holds. */
+    long readableStored;
+    /** The member last asked for the readable copy; null once it left. */
+    Member readableFrom;
     Grant grant;
     long nextGrantNanos;
     long emptySinceNanos;

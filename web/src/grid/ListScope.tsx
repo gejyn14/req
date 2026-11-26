@@ -17,6 +17,8 @@ export interface ScopeNames {
   biz: (id: number | null) => string
   system: (id: number) => string
   gap: string | null
+  /** The parent's code. */
+  parent?: (id: number) => string
 }
 
 function Chip({ label, why, onClear }: { label: string; why: string; onClear: () => void }) {
@@ -43,6 +45,9 @@ export function ScopeButtons({ scope, onScope, names }: {
       )}
       {scope.gap && (
         <Chip label={`누락 점검 ${names?.gap ?? scope.gap}`} why="현황에서 연 목록입니다. 열었을 때의 추적표 기준입니다." onClear={() => onScope({ gap: null })} />
+      )}
+      {scope.parent !== null && (
+        <Chip label={`상위 항목 ${names?.parent?.(scope.parent) ?? scope.parent}`} why="문서의 IO 항목 표에서 연 조건입니다." onClear={() => onScope({ parent: null })} />
       )}
       <button type="button" className="btn scopebtn" aria-pressed={scope.mine} title="내가 담당자이거나 만든 행만"
         onClick={() => onScope({ mine: !scope.mine })}>내 것만</button>

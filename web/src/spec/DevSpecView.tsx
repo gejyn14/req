@@ -3,11 +3,12 @@ import { Link } from 'react-router'
 import type { DevSpec, ImpactReason, ItemDto, ItemLabel, SpecItem, SpecSection, SpecVia } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import { cellText, isEmpty, makeCellContext, rawValue, type CellContext } from '../grid/cells'
-import { buildColumns, originLabel, type ColumnDef } from '../grid/columns'
+import { buildColumns, originLabel, tableColumns, type ColumnDef } from '../grid/columns'
 import type { ItemTypeMeta, Meta } from '../meta'
 import { attrText, OriginPill } from '../panels/TraceTree'
 import { platform } from '../platform'
 import { RichBody } from '../richtext/RichBody'
+import { IoViewContext } from '../richtext/ioView'
 import { docOf, type RichNode } from '../richtext/value'
 import { seoulText } from '../time'
 import './spec.css'
@@ -33,6 +34,10 @@ interface SpecModel {
   via(v: SpecVia): string
   /** The readable copy of the item's co-edited document, when it has one. */
   document(id: number): { doc: RichNode; text: string } | undefined
+  /** An item of the page with its children; none when the page does not show it. */
+  spec(id: number): SpecItem | undefined
+  /** The item's children are printed in its document (an IO view of its own), so not again under it. */
+  inDocument(id: number): boolean
 }
 
 const templateKey = (type: string, bizId: number | null) => `${type}:${bizId ?? ''}`
@@ -44,7 +49,9 @@ function specModel(spec: DevSpec, meta: Meta, lookups: SpecLookups): SpecModel {
   const columns = new Map<string, ColumnDef[]>()
   const reqLinked = new Set(spec.reqLinked)
   const codes = new Map<number, string>()
+  const shown = new Map<number, SpecItem>()
   for (const s of [spec.root, ...spec.sections.flatMap((x) => x.items)]) {
+    if (!shown.has(s.item.id) || s.children.length) shown.set(s.item.id, s)
     codes.set(s.item.id, s.item.code)
     for (const c of s.children) codes.set(c.id, c.code)
   }
@@ -67,6 +74,13 @@ function specModel(spec: DevSpec, meta: Meta, lookups: SpecLookups): SpecModel {
     comments: (id) => spec.openComments[String(id)] ?? 0,
     code,
     document: (id) => spec.documents?.[String(id)],
+    spec: (id) => shown.get(id),
+    inDocument: (id) => {
+      const doc = spec.documents?.[String(id)]?.doc
+      const views = (n: RichNode): boolean =>
+        (n.type === 'screenIo' && (n.attrs?.screen == null || n.attrs.screen === id)) || (n.content ?? []).some(views)
+      return !!doc && views(doc)
+    },
     via(v) {
       const lt = linkTypes.get(v.type)
       const label = (v.up && !lt?.lateral ? lt?.reverseLabel : lt?.forwardLabel) ?? v.type
@@ -142,7 +156,7 @@ export function DevSpecView({ spec, meta, lookups }: { spec: DevSpec; meta: Meta
           </ul>
         )}
         <Fields item={root} m={m} />
-        <Children parent={root} rows={spec.root.children} m={m} />
+        {!m.inDocument(root.id) && <Children parent={root} rows={spec.root.children} m={m} />}
       </section>
       {rest.map((s) => <Section key={`${s.part}:${s.type}`} s={s} m={m} />)}
     </article>
@@ -184,7 +198,7 @@ function Card({ si, m }: { si: SpecItem; m: SpecModel }) {
       <Head si={si} m={m} />
       <div className="specline"><Facts item={si.item} m={m} /></div>
       <Fields item={si.item} m={m} />
-      <Children parent={si.item} rows={si.children} m={m} />
+      {!m.inDocument(si.item.id) && <Children parent={si.item} rows={si.children} m={m} />}
     </div>
   )
 }
@@ -249,7 +263,11 @@ function Fields({ item, m }: { item: ItemDto; m: SpecModel }) {
       {doc && (
         <div className="wide">
           <dt>문서</dt>
-          <dd><RichBody doc={doc.doc} text={doc.text} label="문서" editable={false} /></dd>
+          <dd>
+            <IoViewContext.Provider value={(screen) => <IoRows screen={m.spec(screen ?? item.id)} m={m} />}>
+              <RichBody doc={doc.doc} text={doc.text} label="문서" editable={false} document />
+            </IoViewContext.Provider>
+          </dd>
         </div>
       )}
     </dl>
@@ -265,12 +283,19 @@ function Value({ col, item, m, blank }: { col: ColumnDef; item: ItemDto; m: Spec
   return wide(col) ? <span className="speclong">{text}</span> : <>{text}</>
 }
 
+/** A document's IO view on the page: the 화면's IO 항목 as the page read them. */
+function IoRows({ screen, m }: { screen: SpecItem | undefined; m: SpecModel }) {
+  if (!screen) return <p className="meta">이 명세에 없는 화면의 IO 항목입니다.</p>
+  if (!screen.children.length) return <p className="meta">{screen.item.code} IO 항목 없음</p>
+  return <Children parent={screen.item} rows={screen.children} m={m} />
+}
+
 /** The children as one table with the child template's columns, its header kept in view while it scrolls. */
 function Children({ parent, rows, m }: { parent: ItemDto; rows: ItemDto[]; m: SpecModel }) {
   if (!rows.length) return null
   const type = rows[0].type
   const label = m.type(type)?.label ?? type
-  const cols = m.columns(type, parent.bizId).filter((c) => c.key === 'code' || c.key === 'name' || c.key === 'originLabel' || c.kind === 'field')
+  const cols = tableColumns(m.columns(type, parent.bizId))
   const state = rows.some((r) => m.impact(r.id).length > 0 || m.comments(r.id) > 0)
   return (
     <table className="tbl spectable" aria-label={`${parent.code} ${label}`}>

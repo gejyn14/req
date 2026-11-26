@@ -53,8 +53,9 @@ function mount(opts: { hidden: boolean; permission: NotifyPermission; wanted: bo
 }
 
 describe('noteLink', () => {
-  it('leads where the bell leads: the item, its 댓글, 영향확인 대기, or the home 내 담당 항목 for several assignments', () => {
+  it('leads where the bell leads: the item, its 댓글 or 문서, 영향확인 대기, or the home 내 담당 항목 for several assignments', () => {
     expect(noteLink({ ...NOTE, opens: 'item' })).toBe('/items/7')
+    expect(noteLink({ ...NOTE, kind: 'TEXT_MENTION', opens: 'document' })).toBe('/items/7?tab=document')
     expect(noteLink(NOTE)).toBe('/items/7?tab=comments')
     expect(noteLink({ ...NOTE, opens: 'recheck' })).toBe('/?inbox=recheck')
     expect(noteLink({ ...NOTE, kind: 'ASSIGNED', count: 3, opens: 'my-items' })).toBe('/#my-items')

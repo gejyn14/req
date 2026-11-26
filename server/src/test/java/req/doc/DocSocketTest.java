@@ -22,11 +22,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import req.ReqApplication;
 import req.auth.Role;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
+import req.change.LaneHandler;
+import req.change.RecordingLanes;
 import req.doc.YProtocol.Ack;
 import req.doc.YProtocol.Awareness;
 import req.doc.YProtocol.AwarenessEntry;
@@ -65,6 +68,8 @@ class DocSocketTest extends IntegrationTest {
     @Autowired UserDirectory directory;
     @Autowired DocRooms rooms;
     @Autowired DataSource dataSource;
+    @Autowired List<LaneHandler> lanes;
+    @Autowired ApplicationContext context;
 
     private final List<TestDocWs> sockets = new ArrayList<>();
     private UserPrincipal admin;
@@ -225,7 +230,7 @@ class DocSocketTest extends IntegrationTest {
         HikariDataSource db = (HikariDataSource) dataSource;
         try (ConfigurableApplicationContext second = SpringApplication.run(ReqApplication.class, "--server.port=0",
                 "--spring.datasource.url=" + db.getJdbcUrl(), "--spring.datasource.username=" + db.getUsername(),
-                "--spring.datasource.password=" + db.getPassword(), "--spring.datasource.hikari.maximum-pool-size=2", "--" + NO_LANES,
+                "--spring.datasource.password=" + db.getPassword(), "--spring.datasource.hikari.maximum-pool-size=2", "--" + NO_LANES, "--" + NO_THINNING,
                 "--req.storage.dir=" + TempStorage.dir())) {
             int port2 = second.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
             TestSession again = new TestSession(port2, jsonMapper);
@@ -397,6 +402,96 @@ class DocSocketTest extends IntegrationTest {
         JsonNode spec = s.get("/api/items/" + item + "/spec").json().path("documents").path(String.valueOf(item));
         assertThat(spec.path("text").asString()).isEqualTo("개요\n바뀐 " + word);
         assertThat(spec.path("doc").path("content").get(0).path("type").asString()).isEqualTo("heading");
+    }
+
+    @Test
+    void whenTheAskedWriterDropsBeforeAnsweringTheNextWriterIsAskedAtOnce() {
+        long item = screen();
+        TestSession s = writer();
+        TestDocWs a = open(s, item);
+        TestDocWs b = open(writer(), item);
+        a.poll(Synced.class, WAIT);
+        b.poll(Synced.class, WAIT);
+        write(a, log(0));
+        assertThat(a.poll(ReadableRequest.class, Duration.ofSeconds(8)).seq()).isEqualTo(1);
+        assertThat(b.pollOrNull(ReadableRequest.class, Duration.ofMillis(100))).as("one writer is asked").isNull();
+
+        a.drop();
+        assertThat(b.poll(ReadableRequest.class, Duration.ofSeconds(2)).seq()).as("asked with no new change").isEqualTo(1);
+        String word = "재요청" + UUID.randomUUID().toString().substring(0, 6);
+        b.send(YProtocol.readable(new Readable(1, readable(word))));
+        assertThat(search(s, word)).hasSize(1);
+        assertThat(b.pollOrNull(ReadableRequest.class, Duration.ofMillis(500))).as("answered: asked no more").isNull();
+    }
+
+    private static String chip(String type, long id, String label) {
+        return "{\"type\":\"" + type + "\",\"attrs\":{\"id\":" + id + ",\"label\":\"" + label + "\"}}";
+    }
+
+    private static String document(String... inline) {
+        return "{\"doc\":{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"화면 \"}"
+                + (inline.length == 0 ? "" : "," + String.join(",", inline)) + "]}]}}";
+    }
+
+    private void drain() {
+        clock.advance(Duration.ofSeconds(1));
+        RecordingLanes.with(context, lanes.toArray(LaneHandler[]::new)).drainNow();
+    }
+
+    private List<String> notes(long userId, long item) {
+        return jdbc.sql("select kind || ':' || actor_id from notification where user_id = ? and item_id = ? order by id")
+                .param(userId).param(item).query(String.class).list();
+    }
+
+    private List<Long> mentioned(long item) {
+        return jdbc.sql("select target_id from item_mention where source_id = ? and field_key = 'document' order by target_id").param(item)
+                .query(Long.class).list();
+    }
+
+    @Test
+    void aReadableCopysChipsAreRecordedAndOnlyPeopleItNewlyNamesHearOfIt() {
+        long item = screen();
+        long program = create(ItemType.PROGRAM);
+        TestSession s = writer();
+        TestSession dev = user(Role.DEV, biz);
+        TestSession dev2 = user(Role.DEV, biz);
+        long me = idOf(s);
+        long devId = idOf(dev);
+        long dev2Id = idOf(dev2);
+        TestDocWs a = open(s, item);
+        a.poll(Synced.class, WAIT);
+        drain();
+
+        write(a, log(0));
+        a.send(YProtocol.readable(new Readable(1, document(chip("itemMention", program, "PGM 처리"), chip("userMention", devId, "개발"),
+                chip("userMention", me, "나")))));
+        write(a, log(1)); // the socket's messages go in order: the copy before it is stored
+        assertThat(mentioned(item)).containsExactly(program);
+        drain();
+        assertThat(notes(devId, item)).containsExactly("TEXT_MENTION:" + me);
+        assertThat(notes(me, item)).as("the writer is never told").isEmpty();
+
+        JsonNode by = s.get("/api/items/" + program + "/mentions").json().path("mentionedBy");
+        assertThat(by).hasSize(1);
+        assertThat(by.get(0).path("item").path("id").asLong()).isEqualTo(item);
+        assertThat(by.get(0).path("field").asString()).isEqualTo("document");
+        assertThat(by.get(0).path("fieldLabel").asString()).isEqualTo("문서");
+        JsonNode note = dev.get("/api/projects/" + p + "/notifications").json().path("items").get(0);
+        assertThat(note.path("summary").asString()).isEqualTo(s.get("/api/auth/me").json().path("displayName").asString() + "님이 문서에서 언급했습니다");
+        assertThat(note.path("opens").asString()).isEqualTo("document");
+
+        a.send(YProtocol.readable(new Readable(2, document(chip("itemMention", program, "PGM 처리"), chip("userMention", devId, "개발"),
+                chip("userMention", dev2Id, "개발2")))));
+        write(a, log(2));
+        drain();
+        assertThat(notes(devId, item)).as("still named, not newly").hasSize(1);
+        assertThat(notes(dev2Id, item)).containsExactly("TEXT_MENTION:" + me);
+
+        a.send(YProtocol.readable(new Readable(3, document())));
+        write(a, log(3));
+        assertThat(mentioned(item)).as("the chips taken out, the rows go").isEmpty();
+        drain();
+        assertThat(notes(devId, item)).hasSize(1);
     }
 
     @Test

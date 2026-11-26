@@ -18,12 +18,17 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
+import req.change.Cause;
+import req.change.Change;
+import req.change.ChangeLog;
+import req.change.Origin;
 import req.common.ApiException;
 import req.doc.DocRepository.Facts;
 import req.doc.DocRepository.Logged;
 import req.doc.DocRepository.ReadableRow;
 import req.doc.DocRepository.Snapshot;
 import req.doc.DocRepository.Stored;
+import req.mention.MentionIndex;
 import req.project.Permissions;
 import req.template.RichText;
 import req.template.TemplateRepository;
@@ -44,14 +49,19 @@ public class DocService {
     private final TemplateRepository templates;
     private final Permissions permissions;
     private final UserDirectory users;
+    private final MentionIndex mentions;
+    private final ChangeLog changes;
     private final TransactionTemplate tx;
     private final TransactionTemplate readTx;
 
-    DocService(DocRepository repo, TemplateRepository templates, Permissions permissions, UserDirectory users, PlatformTransactionManager txManager) {
+    DocService(DocRepository repo, TemplateRepository templates, Permissions permissions, UserDirectory users, MentionIndex mentions,
+            ChangeLog changes, PlatformTransactionManager txManager) {
         this.repo = repo;
         this.templates = templates;
         this.permissions = permissions;
         this.users = users;
+        this.mentions = mentions;
+        this.changes = changes;
         this.tx = new TransactionTemplate(txManager);
         this.readTx = new TransactionTemplate(txManager);
         this.readTx.setReadOnly(true);
@@ -136,9 +146,12 @@ public class DocService {
 
     /**
      * Stores the readable copy a writer sent, unless one holding a later update is stored. A copy that differs from the
-     * stored one adds one history row: the document's length before and after, and who wrote the updates in between.
+     * stored one adds one history row (the document's length before and after, and who wrote the updates in between),
+     * makes the document's {@code item_mention} rows what its #chips name, and tells the people its @chips name that the
+     * stored copy did not. The writer who sent it is the actor, so they are never told. The document's row lock keeps
+     * two copies of one document from replacing its rows at once.
      */
-    void saveReadable(long itemId, long seq, String json, long userId, Instant at) {
+    void saveReadable(long itemId, long projectId, long seq, String json, long userId, Instant at) {
         Map<String, Object> value;
         try {
             Object raw = JSON.readValue(json, Map.class).get("doc");
@@ -158,6 +171,13 @@ public class DocService {
             List<Long> people = repo.authors(itemId, before.seq(), seq);
             String old = before.json() == null ? null : JSON.writeValueAsString(Map.of("chars", before.text().length()));
             repo.insertHistory(itemId, userId, at, old, JSON.writeValueAsString(Map.of("chars", text.length(), "people", people)));
+            RichText.Mentioned was = RichText.mentions(before.json() == null ? null : Map.of("doc", JSON.readValue(before.json(), Map.class)));
+            RichText.Mentioned now = RichText.mentions(value);
+            if (!was.items().isEmpty() || !now.items().isEmpty()) mentions.replace(itemId, MentionIndex.DOCUMENT, now.items());
+            List<Long> named = now.users().stream().filter(id -> !was.users().contains(id)).toList();
+            if (!named.isEmpty()) {
+                changes.append(projectId, new Cause(userId, Origin.USER, at), List.of(new Change.Mentioned(itemId, MentionIndex.DOCUMENT, named)));
+            }
         });
     }
 
@@ -178,6 +198,13 @@ public class DocService {
     byte[] version(long itemId, long versionId) {
         requireDocument(itemId);
         return repo.snapshotData(itemId, versionId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "버전을 찾을 수 없습니다."));
+    }
+
+    /** 이 버전으로 되돌리기 took the version's content: it outlives thinning for a while ({@link DocThinner}). */
+    void restored(UserPrincipal u, long itemId, long versionId, Instant at) {
+        Facts f = requireDocument(itemId);
+        if (!canWrite(u, f)) throw Permissions.forbidden();
+        if (!repo.markRestored(itemId, versionId, at)) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "버전을 찾을 수 없습니다.");
     }
 
     private UserRef user(long id) {

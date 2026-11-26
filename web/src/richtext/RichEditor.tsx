@@ -1,5 +1,5 @@
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useInRouterContext, useNavigate } from 'react-router'
 import { filesOf } from '../attachments/files'
 import { useProjectId } from '../biz/BizContext'
@@ -38,11 +38,12 @@ export interface RichEditorProps {
   pictureGone?: string
   /** The project whose items `#` finds and the chips name; without it, the app's current project. */
   projectId?: number | null
+  /** The readable copy of a co-edited document (개발 명세): it may hold the IO view. */
+  document?: boolean
 }
 
-/** A co-edited document's (it has no pickers yet). */
-export const PLACEHOLDER = '내용을 입력하세요. # 제목, - 목록, 1. 번호 목록; 그림은 붙여넣거나 끌어다 놓으세요.'
-const MENTIONABLE = '내용을 입력하세요. # 제목, - 목록, 1. 번호 목록, #항목, @사람; 그림은 붙여넣거나 끌어다 놓으세요.'
+/** What an empty body that can be written in says. */
+export const PLACEHOLDER = '내용을 입력하세요. # 제목, - 목록, 1. 번호 목록, #항목, @사람; 그림은 붙여넣거나 끌어다 놓으세요.'
 /** The `#` picker shows this many items. */
 const PICK_LIMIT = 8
 
@@ -53,23 +54,26 @@ interface Shown {
   hi: number
 }
 
+/** One editor's `#` and `@`: what its extensions take, and what is drawn beside its body. */
+export interface Mentions {
+  hooks: MentionHooks
+  /** The open picker, and the router's navigate for a chip's click. */
+  overlay: ReactNode
+  /** A picker is open: its Esc closes it and nothing around the body. */
+  picking: () => boolean
+  close: () => void
+}
+
 /**
- * A rich text body (req.template.RichText): TipTap with the extensions the server allows, Markdown shortcuts from the
- * starter kit, and a toolbar. Pictures pasted, dropped or picked go up as files of the item first and into the body as
- * `attachment:<id>`. `#` and `@` open a picker of items or people, whose pick becomes a chip; chips show the item's
- * live code, name and status. Read-only, it is the same body rendered, with no toolbar.
+ * The `#` item and `@` person pickers of one editor over `projectId` (null: the app's current project), and its chips'
+ * clicks: in a body being written (`editable`) the item opens in another window, so what is written stays as it is.
  */
-export function RichEditor(p: RichEditorProps) {
-  const latest = useRef(p)
-  latest.current = p
-  const dirty = useRef(false)
-  const editorRef = useRef<Editor | null>(null)
-  const uploads = useRef(0)
-  const [uploading, setUploading] = useState(0)
+export function useMentions(projectId: number | null | undefined, editable: boolean): Mentions {
   const appProject = useProjectId()
-  const projectId = p.projectId ?? appProject
-  const project = useRef(projectId)
-  project.current = projectId
+  const project = useRef<number | null>(null)
+  project.current = projectId ?? appProject
+  const writing = useRef(editable)
+  writing.current = editable
   const navigate = useRef<((path: string) => void) | null>(null)
   const shownRef = useRef<Shown | null>(null)
   const [shown, setShownState] = useState<Shown | null>(null)
@@ -82,8 +86,7 @@ export function RichEditor(p: RichEditorProps) {
     projectId: () => project.current,
     open: (id) => {
       const path = `/items/${id}`
-      // a body being written stays as it is: the item opens beside it
-      if (latest.current.editable || !navigate.current) platform.openWindow(path)
+      if (writing.current || !navigate.current) platform.openWindow(path)
       else navigate.current(path)
     },
     picker: (state) => {
@@ -120,6 +123,32 @@ export function RichEditor(p: RichEditorProps) {
     },
   }))
 
+  const overlay = (
+    <>
+      {useInRouterContext() && <RouterDoor to={navigate} />}
+      {shown && <MentionPicker shown={shown} onHover={(hi) => setShown({ ...shown, hi })} />}
+    </>
+  )
+  return { hooks, overlay, picking: () => shownRef.current !== null, close: () => setShown(null) }
+}
+
+/**
+ * A rich text body (req.template.RichText): TipTap with the extensions the server allows, Markdown shortcuts from the
+ * starter kit, and a toolbar. Pictures pasted, dropped or picked go up as files of the item first and into the body as
+ * `attachment:<id>`. `#` and `@` open a picker of items or people, whose pick becomes a chip; chips show the item's
+ * live code, name and status. Read-only, it is the same body rendered, with no toolbar.
+ */
+export function RichEditor(p: RichEditorProps) {
+  const latest = useRef(p)
+  latest.current = p
+  const dirty = useRef(false)
+  const editorRef = useRef<Editor | null>(null)
+  const uploads = useRef(0)
+  const [uploading, setUploading] = useState(0)
+  const appProject = useProjectId()
+  const projectId = p.projectId ?? appProject
+  const mentions = useMentions(projectId, p.editable)
+
   const commit = () => {
     const ed = editorRef.current
     if (!ed || ed.isDestroyed || !dirty.current) return
@@ -146,7 +175,8 @@ export function RichEditor(p: RichEditorProps) {
   }
 
   const editor = useEditor({
-    extensions: richExtensions(p.editable ? MENTIONABLE : undefined, p.pictureGone, hooks),
+    extensions: richExtensions({ placeholder: p.editable ? PLACEHOLDER : undefined, pictureGone: p.pictureGone, mentions: mentions.hooks,
+      document: p.document }),
     content: p.doc ?? EMPTY_DOC,
     editable: p.editable,
     autofocus: p.autoFocus ? 'end' : false,
@@ -176,7 +206,7 @@ export function RichEditor(p: RichEditorProps) {
           else commit()
           return true
         }
-        if (event.key === 'Escape' && shownRef.current) { // the picker's: it closes, and nothing around the body does
+        if (event.key === 'Escape' && mentions.picking()) { // the picker's: it closes, and nothing around the body does
           event.stopPropagation()
           return false
         }
@@ -194,7 +224,7 @@ export function RichEditor(p: RichEditorProps) {
       latest.current.onChange?.(ed.getJSON() as RichNode)
     },
     onBlur: () => {
-      setShown(null)
+      mentions.close()
       if (!latest.current.onSubmit) commit()
     },
   }, [])
@@ -220,8 +250,7 @@ export function RichEditor(p: RichEditorProps) {
     <div className={p.editable ? 'rt' : 'rt ro'}>
       {p.editable && <Toolbar editor={editor} uploading={uploading} onPick={p.upload ? (files) => void add(files, null, false) : undefined} />}
       <EditorContent editor={editor} />
-      {useInRouterContext() && <RouterDoor to={navigate} />}
-      {shown && <MentionPicker shown={shown} onHover={(hi) => setShown({ ...shown, hi })} />}
+      {mentions.overlay}
     </div>
   )
 }
@@ -285,10 +314,12 @@ export interface ToolbarProps {
   uploading: number
   /** Pictures chosen with 그림 넣기; absent: no picture can be added here. */
   onPick?: (files: File[]) => void
+  /** A 화면's document: IO 항목 넣기 puts the live view of its IO 항목 at the cursor. */
+  io?: boolean
 }
 
 /** Buttons keep the cursor in the body (they never take focus by mouse), so a click does not count as leaving it. */
-export function Toolbar({ editor, uploading, onPick }: ToolbarProps) {
+export function Toolbar({ editor, uploading, onPick, io }: ToolbarProps) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -349,6 +380,12 @@ export function Toolbar({ editor, uploading, onPick }: ToolbarProps) {
         </>
       )}
       {button('링크', '링크', s.link, openLink)}
+      {io && button('IO 항목 넣기', 'IO 항목', null, () => {
+        const sel = editor.state.selection
+        // a selected picture or IO view (as one just put in is) stays: the view goes after it
+        const at = 'node' in sel ? sel.to : { from: sel.from, to: sel.to }
+        chain().insertContentAt(at, { type: 'screenIo', attrs: { screen: null } }).run()
+      }, '이 화면의 IO 항목을 표로 넣기 (목록이 바뀌면 함께 바뀜)')}
       {onPick && (
         <>
           {button('그림 넣기', '그림', null, () => fileRef.current?.click())}

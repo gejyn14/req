@@ -37,6 +37,11 @@ describe('help sections', () => {
     for (const w of ['#', '@', '알림', '언급된 곳']) expect(mention).toContain(w)
   })
 
+  it('상세 → 문서 names the IO view, that it follows the list, and # and @', () => {
+    const doc = HELP.find((s) => s.id === 'detail')!.items.find((i) => i.term === '문서')!.text
+    for (const w of ['IO 항목', '목록이 바뀌면', '#', '@', '버전 기록']) expect(doc).toContain(w)
+  })
+
   it('상세 → 연결 says what 추천 lists and that one click links', () => {
     const links = HELP.find((s) => s.id === 'detail')!.items.find((i) => i.term === '연결')!.text
     for (const w of ['연결 추가', '추천', '이름이 비슷', '이웃', '바로']) expect(links).toContain(w)

@@ -19,6 +19,8 @@ export interface ListScope {
   system: number | null
   /** Only the rows of this 누락 점검 list (req.matrix.Gap), as the 현황 read it. */
   gap: string | null
+  /** Only the child rows of this item (a document's IO view's 목록에서 보기); a new row goes under it. */
+  parent: number | null
 }
 
 const id = (s: string): number | null => (/^\d+$/.test(s) ? Number(s) : null)
@@ -32,6 +34,7 @@ export function scopeOf(params: URLSearchParams): ListScope {
     biz: named.includes('all') ? 'all' : each.length ? each : null,
     system: id(params.get('system') ?? ''),
     gap: params.get('gap') || null,
+    parent: id(params.get('parent') ?? ''),
   }
 }
 
@@ -59,10 +62,14 @@ export function withScope(params: URLSearchParams, change: Partial<ListScope>): 
     if (change.gap) next.set('gap', change.gap)
     else next.delete('gap')
   }
+  if (change.parent !== undefined) {
+    if (change.parent !== null) next.set('parent', String(change.parent))
+    else next.delete('parent')
+  }
   return next
 }
 
-/** A list under a scope (내 할 일's counts and 더 보기, the 현황's counts). */
+/** A list under a scope (내 할 일's counts and 더 보기, the 현황's counts, a document's IO view). */
 export function listLink(type: string, scope: Partial<ListScope>): string {
   const s = withScope(new URLSearchParams(), scope).toString()
   return `/lists/${type}${s ? `?${s}` : ''}`

@@ -110,6 +110,17 @@ describe('computeRows', () => {
     expect(ids(memo(list, DEFAULT_VIEW, COLS, ctx))).toEqual([1, 2, 3, -1])
   })
 
+  it("one parent's rows: a row put under it later shows, the memo plans again when a row's parent changes", () => {
+    const list = [gridItem(1, { parentId: 5 }), gridItem(2, { parentId: 6 }), gridItem(3, { parentId: 5 })]
+    const ids = (rows: Row[]) => items(rows).map((i) => i.id)
+    expect(ids(computeRows(list, DEFAULT_VIEW, COLS, { ...ctx, parent: 5 }))).toEqual([1, 3])
+    const memo = createRowsMemo()
+    expect(ids(memo(list, DEFAULT_VIEW, COLS, { ...ctx, parent: 5 }))).toEqual([1, 3])
+    expect(ids(memo([list[0], gridItem(2, { parentId: 5 }), list[2]], DEFAULT_VIEW, COLS, { ...ctx, parent: 5 }))).toEqual([1, 2, 3])
+    expect(ids(memo(list, DEFAULT_VIEW, COLS, { ...ctx, parent: 6 }))).toEqual([2])
+    expect(ids(memo(list, DEFAULT_VIEW, COLS, ctx))).toEqual([1, 2, 3])
+  })
+
   it('filters and sorts 20,000 rows in under 200ms', () => {
     const syllables = '가나다라마바사아자차카타파하전표회계증거금화면'
     const list: ItemDto[] = Array.from({ length: 20_000 }, (_, i) => gridItem(i + 1, {

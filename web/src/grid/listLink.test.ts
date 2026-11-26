@@ -16,8 +16,8 @@ describe('a list scope', () => {
   })
 
   it('reads back from the address, and a change keeps the rest of it', () => {
-    expect(scopeOf(new URLSearchParams('mine=1&status=반려'))).toEqual({ mine: true, status: '반려', biz: null, system: null, gap: null })
-    expect(scopeOf(new URLSearchParams('tab=comments'))).toEqual({ mine: false, status: null, biz: null, system: null, gap: null })
+    expect(scopeOf(new URLSearchParams('mine=1&status=반려'))).toEqual({ mine: true, status: '반려', biz: null, system: null, gap: null, parent: null })
+    expect(scopeOf(new URLSearchParams('tab=comments'))).toEqual({ mine: false, status: null, biz: null, system: null, gap: null, parent: null })
     expect(withScope(new URLSearchParams('status=반려&x=1'), { mine: true }).toString()).toBe('status=%EB%B0%98%EB%A0%A4&x=1&mine=1')
     expect(withScope(new URLSearchParams('mine=1&status=반려'), { mine: false, status: null }).toString()).toBe('')
   })
@@ -53,7 +53,7 @@ describe('a list scope', () => {
     expect(listLink('SCREEN', { biz: [3, null], system: 7, gap: 'UNDOCUMENTED' })).toBe('/lists/SCREEN?biz=3&biz=none&system=7&gap=UNDOCUMENTED')
     expect(listLink('SCREEN', { biz: 'all' })).toBe('/lists/SCREEN?biz=all')
     expect(scopeOf(new URLSearchParams('biz=3&biz=none&system=7&gap=UNDOCUMENTED'))).toEqual({
-      mine: false, status: null, biz: [3, null], system: 7, gap: 'UNDOCUMENTED',
+      mine: false, status: null, biz: [3, null], system: 7, gap: 'UNDOCUMENTED', parent: null,
     })
     expect(scopeOf(new URLSearchParams('biz=all&biz=3')).biz).toBe('all')
     expect(scopeOf(new URLSearchParams('biz=x&system=y')).biz).toBeNull()
@@ -75,5 +75,13 @@ describe('a list scope', () => {
     const changed = ownView(setFilter(scopedView(VIEW, S), 'system', null), VIEW, S)
     expect(changed.drop).toEqual({ system: null })
     expect(changed.view.filters).toEqual(VIEW.filters)
+  })
+
+  it("a document's IO view opens the flat list of one parent's rows, under that parent's 업무", () => {
+    expect(listLink('SCREEN_IO', { biz: [3], parent: 5 })).toBe('/lists/SCREEN_IO?biz=3&parent=5')
+    expect(scopeOf(new URLSearchParams('biz=3&parent=5'))).toEqual({ mine: false, status: null, biz: [3], system: null, gap: null, parent: 5 })
+    expect(scopeOf(new URLSearchParams('parent=x')).parent).toBeNull()
+    expect(withScope(new URLSearchParams('parent=5&x=1'), { parent: null }).toString()).toBe('x=1')
+    expect(scopedView(VIEW, { parent: 5 })).toBe(VIEW) // rows are matched by their parent's id, not by a column
   })
 })

@@ -255,6 +255,44 @@ class RichTextTest {
         assertThat(RichText.mentions(null).users()).isEmpty();
     }
 
+    private static Map<String, Object> io(Object screen) {
+        Map<String, Object> attrs = new LinkedHashMap<>();
+        attrs.put("screen", screen);
+        return withAttrs(node("screenIo"), attrs);
+    }
+
+    private static String documentRefusal(Map<String, Object> doc) {
+        return assertThatThrownBy(() -> RichText.document(doc)).isInstanceOf(FieldValueException.class).actual() instanceof FieldValueException e
+                ? e.code() : null;
+    }
+
+    @Test
+    void aDocumentHoldsTheIoViewWhereverABlockGoesAndItAddsNoText() {
+        Map<String, Object> body = doc(p("화면 설명"), io(null), node("blockquote", io(42)),
+                node("bulletList", node("listItem", node("paragraph", text("목록")), io(null))),
+                node("table", node("tableRow", node("tableCell", io(7L)))), node("screenIo"));
+        Map<String, Object> v = RichText.document(body);
+        assertThat(v.get("doc")).isEqualTo(body);
+        assertThat(v.get("text")).isEqualTo("화면 설명\n목록");
+        assertThat(RichText.document(doc(io(null))).get("text")).as("a document of the view alone").isEqualTo("");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theIoViewNamesOnlyWhichScreenAndOnlyADocumentMayHoldIt() {
+        for (Object screen : new Object[] {0, -1, 1.5, "12", List.of(3), Map.of("id", 3)}) {
+            assertThat(documentRefusal(doc(io(screen)))).as(String.valueOf(screen)).isEqualTo("RICH_TEXT_INVALID");
+        }
+        Map<String, Object> rows = io(null);
+        ((Map<String, Object>) rows.get("attrs")).put("rows", List.of(Map.of("code", "SIO-1")));
+        assertThat(documentRefusal(doc(rows))).as("rows are never stored").isEqualTo("RICH_TEXT_INVALID");
+        Map<String, Object> filled = io(null);
+        filled.put("content", List.of(p("안")));
+        assertThat(documentRefusal(doc(filled))).isEqualTo("RICH_TEXT_INVALID");
+        assertThat(documentRefusal(doc(node("paragraph", io(null))))).as("not inline").isEqualTo("RICH_TEXT_INVALID");
+        assertThat(refusal(value(doc(p("본문"), io(null))))).as("a rich field refuses it").isEqualTo("RICH_TEXT_NODE");
+    }
+
     @Test
     void readsTheTextAndTheImagesOfAStoredValue() {
         Map<String, Object> v = co(value(doc(p("본문"), image("attachment:7"), node("bulletList", node("listItem", image("attachment:9"))))));
