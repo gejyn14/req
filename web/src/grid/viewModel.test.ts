@@ -98,6 +98,18 @@ describe('computeRows', () => {
     expect(ids({ ...ctx, mine: null })).toEqual([1, 2, 3, 4])
   })
 
+  it("a 현황 count's list keeps only its rows, with the rest of the view; a row created here stays; the memo plans again when it changes", () => {
+    const list = [gridItem(1, { name: 'b' }), gridItem(2, { name: 'a' }), gridItem(3, { name: 'c' }), gridItem(-1)]
+    const ids = (rows: Row[]) => items(rows).map((i) => i.id)
+    const sortedByName = view({ sort: [{ key: 'name', dir: 'asc' }] })
+    expect(ids(computeRows(list, sortedByName, COLS, { ...ctx, only: new Set([1, 2]) }))).toEqual([2, 1])
+    expect(ids(computeRows(list, DEFAULT_VIEW, COLS, { ...ctx, only: new Set([3]), pinned: new Map([[-1, 3]]) }))).toEqual([3, -1])
+    const memo = createRowsMemo()
+    expect(ids(memo(list, DEFAULT_VIEW, COLS, { ...ctx, only: new Set([1]) }))).toEqual([1])
+    expect(ids(memo(list, DEFAULT_VIEW, COLS, { ...ctx, only: new Set([2, 3]) }))).toEqual([2, 3])
+    expect(ids(memo(list, DEFAULT_VIEW, COLS, ctx))).toEqual([1, 2, 3, -1])
+  })
+
   it('filters and sorts 20,000 rows in under 200ms', () => {
     const syllables = '가나다라마바사아자차카타파하전표회계증거금화면'
     const list: ItemDto[] = Array.from({ length: 20_000 }, (_, i) => gridItem(i + 1, {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { listLink, ownView, scopedView, scopeOf, withScope } from './listLink'
+import { listBizId, listLink, ownView, scopedView, scopeOf, withScope } from './listLink'
 import { DEFAULT_VIEW, setFilter, toggleSort, type ViewState } from './viewModel'
 
 const VIEW: ViewState = {
@@ -16,33 +16,64 @@ describe('a list scope', () => {
   })
 
   it('reads back from the address, and a change keeps the rest of it', () => {
-    expect(scopeOf(new URLSearchParams('mine=1&status=반려'))).toEqual({ mine: true, status: '반려' })
-    expect(scopeOf(new URLSearchParams('tab=comments'))).toEqual({ mine: false, status: null })
+    expect(scopeOf(new URLSearchParams('mine=1&status=반려'))).toEqual({ mine: true, status: '반려', biz: null, system: null, gap: null })
+    expect(scopeOf(new URLSearchParams('tab=comments'))).toEqual({ mine: false, status: null, biz: null, system: null, gap: null })
     expect(withScope(new URLSearchParams('status=반려&x=1'), { mine: true }).toString()).toBe('status=%EB%B0%98%EB%A0%A4&x=1&mine=1')
     expect(withScope(new URLSearchParams('mine=1&status=반려'), { mine: false, status: null }).toString()).toBe('')
   })
 
   it("shows its status in place of the view's own status filter, and leaves the view itself alone", () => {
-    const shown = scopedView(VIEW, '반려')
+    const shown = scopedView(VIEW, { status: '반려' })
     expect(shown.filters).toEqual([{ key: 'name', op: 'contains', value: '조회' }, { key: 'status', op: 'in', value: ['반려'] }])
     expect(shown.sort).toBe(VIEW.sort)
     expect(VIEW.filters[1]).toEqual({ key: 'status', op: 'in', value: ['완료'] })
-    expect(scopedView(VIEW, null)).toBe(VIEW)
+    expect(scopedView(VIEW, { status: null })).toBe(VIEW)
+    expect(scopedView(VIEW, { biz: [3], mine: true })).toBe(VIEW)
   })
 
   it("a change made on the shown view keeps the view's own status filter, unless the change was to the status filter", () => {
-    const sorted = ownView(toggleSort(scopedView(VIEW, '반려'), 'name', false), VIEW, '반려')
-    expect(sorted.keepStatus).toBe(true)
+    const S = { status: '반려' }
+    const sorted = ownView(toggleSort(scopedView(VIEW, S), 'name', false), VIEW, S)
+    expect(sorted.drop).toEqual({})
     expect(sorted.view.filters).toContainEqual({ key: 'status', op: 'in', value: ['완료'] })
     expect(sorted.view.sort).toEqual([{ key: 'name', dir: 'asc' }])
 
-    const restatused = ownView(setFilter(scopedView(VIEW, '반려'), 'status', { key: 'status', op: 'in', value: ['작성중'] }), VIEW, '반려')
-    expect(restatused).toEqual({ view: expect.objectContaining({ filters: expect.arrayContaining([{ key: 'status', op: 'in', value: ['작성중'] }]) }), keepStatus: false })
-    const cleared = ownView(setFilter(scopedView(VIEW, '반려'), 'status', null), VIEW, '반려')
-    expect(cleared.keepStatus).toBe(false)
+    const restatused = ownView(setFilter(scopedView(VIEW, S), 'status', { key: 'status', op: 'in', value: ['작성중'] }), VIEW, S)
+    expect(restatused).toEqual({ view: expect.objectContaining({ filters: expect.arrayContaining([{ key: 'status', op: 'in', value: ['작성중'] }]) }), drop: { status: null } })
+    const cleared = ownView(setFilter(scopedView(VIEW, S), 'status', null), VIEW, S)
+    expect(cleared.drop).toEqual({ status: null })
     expect(cleared.view.filters.some((f) => f.key === 'status')).toBe(false)
 
     const noScope = setFilter(VIEW, 'name', null)
-    expect(ownView(noScope, VIEW, null)).toEqual({ view: noScope, keepStatus: true })
+    expect(ownView(noScope, VIEW, {})).toEqual({ view: noScope, drop: {} })
+  })
+
+  it('a 현황 count carries its 업무, 현행 시스템 and 누락 kind: several 업무 repeat, none is `none`, every one is `all`', () => {
+    expect(listLink('BIZ_REQ', { biz: [3], status: '제출' })).toBe('/lists/BIZ_REQ?status=%EC%A0%9C%EC%B6%9C&biz=3')
+    expect(listLink('SCREEN', { biz: [3, null], system: 7, gap: 'UNDOCUMENTED' })).toBe('/lists/SCREEN?biz=3&biz=none&system=7&gap=UNDOCUMENTED')
+    expect(listLink('SCREEN', { biz: 'all' })).toBe('/lists/SCREEN?biz=all')
+    expect(scopeOf(new URLSearchParams('biz=3&biz=none&system=7&gap=UNDOCUMENTED'))).toEqual({
+      mine: false, status: null, biz: [3, null], system: 7, gap: 'UNDOCUMENTED',
+    })
+    expect(scopeOf(new URLSearchParams('biz=all&biz=3')).biz).toBe('all')
+    expect(scopeOf(new URLSearchParams('biz=x&system=y')).biz).toBeNull()
+    expect(scopeOf(new URLSearchParams('biz=x&system=y')).system).toBeNull()
+    expect(withScope(new URLSearchParams('biz=3&biz=4&x=1'), { biz: null, system: null, gap: null }).toString()).toBe('x=1')
+  })
+
+  it("one 업무 stands in for the top bar's, several or none or every one leave it to the view's 업무 filter", () => {
+    expect(listBizId(null, 5)).toBe(5)
+    expect(listBizId([3], 5)).toBe(3)
+    expect(listBizId([3, 4], 5)).toBeNull()
+    expect(listBizId([null], 5)).toBeNull()
+    expect(listBizId('all', 5)).toBeNull()
+
+    expect(scopedView(VIEW, { biz: [3, null], system: 7 }).filters).toEqual([
+      ...VIEW.filters, { key: 'biz', op: 'in', value: [3, null] }, { key: 'system', op: 'in', value: [7] },
+    ])
+    const S = { biz: [3, null] as (number | null)[], system: 7 }
+    const changed = ownView(setFilter(scopedView(VIEW, S), 'system', null), VIEW, S)
+    expect(changed.drop).toEqual({ system: null })
+    expect(changed.view.filters).toEqual(VIEW.filters)
   })
 })

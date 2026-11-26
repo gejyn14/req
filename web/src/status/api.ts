@@ -1,0 +1,87 @@
+import { api } from '../api/http'
+import type { ItemLabel, TodoPerson } from '../api/types'
+
+/** One 업무 of a report; id null: the items with none. */
+export interface Place {
+  id: number | null
+  name: string
+}
+
+/** GET /api/projects/{p}/status (req.status.StatusView): the 현황 read at `at`, `trend` this week last. */
+export interface StatusView {
+  at: string
+  biz: Place[]
+  statuses: { bizId: number | null; type: string; status: string; count: number }[]
+  gaps: { gap: string; bizId: number | null; type: string; count: number }[]
+  /** Each 누락 점검 list's label, in the 추적표's tab order. */
+  gapLabels: Record<string, string>
+  trend: { monday: string; created: number; submitted: number; confirmed: number }[]
+}
+
+/** The kinds the 주간 보고 counts (req.status.Kind), in its column order. */
+export type Kind =
+  | 'CREATED_BIZ' | 'CREATED_BA' | 'SUBMITTED' | 'REJECTED' | 'CONFIRMED' | 'REVISION' | 'LINKED' | 'IMPACT_RAISED' | 'IMPACT_CLEARED'
+
+/** `detail`: a link's other end, a cleared 영향확인's sources, a raised one's source. */
+export interface Change {
+  kind: Kind
+  item: ItemLabel
+  bizId: number | null
+  deleted: boolean
+  at: string
+  by: TodoPerson | null
+  detail: string | null
+}
+
+/** `since`: the request, or the oldest open flag's start; `note`: who still has to confirm, the sources. */
+export interface Waiting {
+  item: ItemLabel
+  bizId: number | null
+  since: string
+  by: TodoPerson | null
+  note: string | null
+}
+
+/**
+ * GET /api/projects/{p}/status/weekly (req.status.WeeklyReport): the week from Monday `week` (Asia/Seoul) for the chosen 업무.
+ * `counts` per 업무 (a link in each end's), `totals` over them (a link once), `changes` per kind and 업무 at most 100,
+ * the waiting lists as they are now, and the kinds the record began too late to count for this week (`unrecorded`).
+ */
+export interface WeeklyReport {
+  week: string
+  from: string
+  to: string
+  at: string
+  kinds: Record<Kind, string>
+  biz: Place[]
+  counts: { kind: Kind; bizId: number | null; count: number }[]
+  totals: Record<Kind, number>
+  changes: Change[]
+  confirmWaiting: Waiting[]
+  impactWaiting: Waiting[]
+  unrecorded: { kind: Kind; since: string }[]
+}
+
+/** GET /api/projects/{p}/status/gaps/{gap}?type=: the ids a 현황 누락 count counts, of every 업무. */
+export interface GapIds {
+  at: string
+  label: string
+  ids: number[]
+}
+
+const params = (entries: [string, string | number | null | undefined][]) => {
+  const p = new URLSearchParams()
+  for (const [k, v] of entries) if (v !== null && v !== undefined && v !== '') p.append(k, String(v))
+  const s = p.toString()
+  return s ? `?${s}` : ''
+}
+
+export const statusApi = {
+  status: (p: number, biz: number[], system: number | null, weeks: number) =>
+    api.get<StatusView>(`/api/projects/${p}/status${params([...biz.map((b): [string, number] => ['biz', b]), ['system', system], ['weeks', weeks]])}`),
+  weekly: (p: number, week: string | null, biz: number[]) =>
+    api.get<WeeklyReport>(`/api/projects/${p}/status/weekly${params([['week', week], ...biz.map((b): [string, number] => ['biz', b])])}`),
+  weeklyExportUrl: (p: number, week: string, biz: number[]) =>
+    `/api/projects/${p}/status/weekly/export${params([['week', week], ...biz.map((b): [string, number] => ['biz', b])])}`,
+  gapIds: (p: number, gap: string, type: string) => api.get<GapIds>(`/api/projects/${p}/status/gaps/${encodeURIComponent(gap)}${params([['type', type]])}`),
+}

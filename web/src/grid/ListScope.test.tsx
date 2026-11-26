@@ -3,12 +3,14 @@ import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ScopeButtons, useListScope } from './ListScope'
 
+const NAMES = { biz: (id: number | null) => (id === null ? '업무 없음' : `업무${id}`), system: (id: number) => `시스템${id}`, gap: '문서화 미완료' }
+
 function Bar() {
   const [scope, setScope] = useListScope()
   const at = useLocation()
   return (
     <>
-      <ScopeButtons scope={scope} onScope={setScope} />
+      <ScopeButtons scope={scope} onScope={setScope} names={NAMES} />
       <p data-testid="at">{at.pathname + at.search}</p>
     </>
   )
@@ -36,5 +38,21 @@ describe('ScopeButtons', () => {
     fireEvent.click(screen.getByRole('button', { name: '상태 반려 조건 지우기' }))
     expect(at()).toBe('/lists/BIZ_REQ?mine=1')
     expect(screen.queryByRole('button', { name: /상태 반려/ })).toBeNull()
+  })
+
+  it("a 현황 count's 업무, 현행 시스템 and 누락 kind each show, and a click takes that one off", () => {
+    render(<MemoryRouter initialEntries={['/lists/SCREEN?biz=3&biz=none&system=7&gap=UNDOCUMENTED']}><Bar /></MemoryRouter>)
+    expect(screen.getByRole('button', { name: '업무 업무3, 업무 없음 조건 지우기' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '현행 시스템 시스템7 조건 지우기' }))
+    expect(at()).toBe('/lists/SCREEN?biz=3&biz=none&gap=UNDOCUMENTED')
+    fireEvent.click(screen.getByRole('button', { name: '누락 점검 문서화 미완료 조건 지우기' }))
+    expect(at()).toBe('/lists/SCREEN?biz=3&biz=none')
+    fireEvent.click(screen.getByRole('button', { name: '업무 업무3, 업무 없음 조건 지우기' }))
+    expect(at()).toBe('/lists/SCREEN')
+  })
+
+  it('every 업무 shows as 전체', () => {
+    render(<MemoryRouter initialEntries={['/lists/SCREEN?biz=all']}><Bar /></MemoryRouter>)
+    expect(screen.getByRole('button', { name: '업무 전체 조건 지우기' })).toBeTruthy()
   })
 })

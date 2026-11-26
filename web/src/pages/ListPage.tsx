@@ -13,7 +13,7 @@ import { Grid, type GridCursor, type GridHandle } from '../grid/Grid'
 import type { HeaderControls } from '../grid/HeaderRow'
 import { usePins } from '../grid/pins'
 import type { PresenceMark } from '../grid/PresenceLayer'
-import { ownView, scopedView } from '../grid/listLink'
+import { listBizId, ownView, scopedView } from '../grid/listLink'
 import { ScopeButtons, useListScope } from '../grid/ListScope'
 import { useListView } from '../grid/useListView'
 import { ViewPicker } from '../grid/ViewPicker'
@@ -28,6 +28,7 @@ import { listRights } from '../permissions'
 import { platform } from '../platform'
 import { ListStore, type CellKey, type ListSnapshot } from '../sync/ListStore'
 import { usePresence } from '../sync/presence'
+import { useGapRows } from '../status/useGapRows'
 import { useNotify, useSync, useSyncStatus } from '../sync/SyncContext'
 import { useNames, useRefs } from '../useLookups'
 import { exportList } from './exportList'
@@ -82,7 +83,19 @@ const canManageBiz = (user: SessionUser | null | undefined, bizId: number) =>
 export function ListPage() {
   const { type = '' } = useParams()
   const { user } = useAuth()
-  const { project, bizId, bizList } = useBiz()
+  const { project, bizId: barBizId, bizList } = useBiz()
+  // 내 것만, a link's status and a 현황 count's 업무, 현행 시스템 and 누락 kind live in the address (grid/listLink.ts): the
+  // list shows them over its view and never saves them into it. A 업무 picked in the top bar takes over from the address's.
+  const [scope, setScope] = useListScope()
+  const bizId = listBizId(scope.biz, barBizId)
+  // The top bar reads its stored 업무 once the 업무 list arrives: that first value is not a pick.
+  const barSeen = useRef<number | null | undefined>(undefined)
+  useEffect(() => {
+    if (bizList.length === 0) return
+    const before = barSeen.current
+    barSeen.current = barBizId
+    if (before !== undefined && before !== barBizId && scope.biz) setScope({ biz: null })
+  }, [barBizId, bizList.length, scope.biz, setScope])
   const socket = useSync()
   const status = useSyncStatus(socket)
   const [meta, setMeta] = useState<Meta | null>(null)
@@ -181,16 +194,17 @@ export function ListPage() {
   // (pins.ts): the cursor never ends up on another row by itself.
   const lv = useListView(type)
   const { view: ownedView, setView } = lv
-  // 내 것만 and a 내 할 일 link's status live in the address (?mine=1&status=…): the list shows them over its view and
-  // never saves them into it.
-  const [scope, setScope] = useListScope()
-  const view = useMemo(() => scopedView(ownedView, scope.status), [ownedView, scope.status])
+  const view = useMemo(() => scopedView(ownedView, scope), [ownedView, scope])
+  const gapRows = useGapRows(projectId, scope.gap, typeMeta?.code)
   const mine = scope.mine && user ? user.id : null
   const shown = useMemo(() => (columns ? applyView(columns, view) : null), [columns, view])
   const impactOnly = view.filters.some((f) => f.key === IMPACT && f.op === 'gt' && f.value === 0)
-  const { pins, pin, hold } = usePins(store, [view.sort, view.filters, view.groupBy, bizId, mine, type])
+  const { pins, pin, hold } = usePins(store, [view.sort, view.filters, view.groupBy, bizId, mine, type, gapRows])
   const rowsMemo = useState(createRowsMemo)[0]
-  const rctx = useMemo(() => (ctx ? { cells: ctx, bizId, mine, pinned: pins } : null), [ctx, bizId, mine, pins])
+  const rctx = useMemo(
+    () => (ctx && gapRows !== undefined ? { cells: ctx, bizId, mine, pinned: pins, only: gapRows?.ids ?? null } : null),
+    [ctx, bizId, mine, pins, gapRows],
+  )
   const viewRows = columns && rctx ? rowsMemo(snap.items, view, columns, rctx) : null
   const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
   const active = useRef<number | null>(null)
@@ -283,7 +297,11 @@ export function ListPage() {
             {others.map((u) => <li key={u.id} title={u.name} style={{ background: u.color }}>{u.name.slice(0, 1)}</li>)}
           </ul>
         )}
-        <ScopeButtons scope={scope} onScope={setScope} />
+        <ScopeButtons scope={scope} onScope={setScope} names={{
+          biz: (id) => (id === null ? '업무 없음' : bizList.find((b) => b.id === id)?.name ?? String(id)),
+          system: (id) => systems.get(id) ?? String(id),
+          gap: gapRows?.label ?? null,
+        }} />
         <button type="button" className="btn" aria-pressed={impactOnly} title="다른 항목이 바뀌어 다시 확인할 행만 (필터 영향 > 0)"
           onClick={() => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED))}>영향확인 필요</button>
         <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="한 줄 / 세 줄"
@@ -347,9 +365,9 @@ export function ListPage() {
       {menu && columns && shown && ctx && (
         <OpenColumnMenu menu={menu} columns={columns} shown={shown.columns} frozen={shown.frozen} view={view} items={snap.items}
           ctx={ctx} user={user} bizId={bizId} onView={(v) => {
-            const own = ownView(v, ownedView, scope.status)
+            const own = ownView(v, ownedView, scope)
             setView(() => own.view)
-            if (!own.keepStatus) setScope({ status: null })
+            if (Object.keys(own.drop).length) setScope(own.drop)
           }} onClose={closeMenu}
           onAdd={() => setDialog({ fieldKey: null })} onEdit={(key) => setDialog({ fieldKey: key })} />
       )}
