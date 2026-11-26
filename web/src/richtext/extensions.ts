@@ -1,7 +1,9 @@
-import type { Extensions } from '@tiptap/core'
+import { Extension, type Extensions } from '@tiptap/core'
 import Image from '@tiptap/extension-image'
 import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
+import { Plugin } from '@tiptap/pm/state'
+import type { EditorView } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
 import { fileUrl } from '../attachments/api'
 import { mentionExtensions, type MentionHooks } from './mention'
@@ -95,6 +97,28 @@ export interface RichOptions {
 }
 
 /**
+ * Keys act where the page shows the caret. The editor learns of a caret the browser moved (a click, an arrow key it
+ * leaves to the browser) from `selectionchange`, which a busy page may run after the next key, since the browser takes
+ * input first; Backspace right after a click then worked on the old caret, or did nothing. So before any key the
+ * editor reads the page's selection, with ProseMirror's own reader (DOMObserver.flush, which leaves a selection it set
+ * itself, a table's cells or a picture, as it is).
+ */
+const KeysAtCaret = Extension.create({
+  name: 'keysAtCaret',
+  priority: 10_000,
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      props: {
+        handleKeyDown: (view) => {
+          ;(view as EditorView & { domObserver?: { flush?: () => void } }).domObserver?.flush?.()
+          return false
+        },
+      },
+    })]
+  },
+})
+
+/**
  * What a body may hold, the same set req.template.RichText allows: headings 1 to 3, lists, quotes, code, rules, tables,
  * the item's images, `#` item and `@` person chips, and bold, italic, underline, strike, code and links that go where
  * the server lets them; a document, the IO view as well.
@@ -120,5 +144,6 @@ export function richExtensions({ placeholder, pictureGone, mentions, shared = fa
     ...mentionExtensions(mentions),
     ...(document ? [ScreenIo, ScreenDrawing] : []),
     ...(placeholder ?[Placeholder.configure({ placeholder })] : []),
+    KeysAtCaret,
   ]
 }

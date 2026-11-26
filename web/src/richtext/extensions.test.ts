@@ -1,4 +1,5 @@
 import { Editor } from '@tiptap/core'
+import { fireEvent } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { richExtensions } from './extensions'
 import { projectText, type RichNode } from './value'
@@ -34,5 +35,29 @@ describe('what the editor makes', () => {
     const doc = make(c.html)
     expect(doc).toEqual(c.doc)
     expect(projectText(doc)).toBe(c.text)
+  })
+})
+
+describe('keys', () => {
+  afterEach(() => {
+    editor?.destroy()
+    editor = null
+    document.body.replaceChildren()
+  })
+
+  // A browser runs input before the `selectionchange` a click or an arrow key made, when the page is busy: the key comes
+  // before the editor has heard where the caret went.
+  it('a key acts where the page shows the caret, even before the editor heard it move', () => {
+    const element = document.body.appendChild(document.createElement('div'))
+    editor = new Editor({ element, extensions: richExtensions(), content: '<p>화면 개요입니다.</p><p>주문일자는 영업일 기준으로 정합니다.</p>' })
+    const { view } = editor
+    view.focus()
+    expect(editor.state.selection.from).toBe(1)
+    document.getSelection()!.collapse(view.dom.querySelectorAll('p')[1].firstChild!, 0)
+
+    fireEvent.keyDown(view.dom, { key: 'Backspace', keyCode: 8 })
+    expect(editor.getJSON().content).toEqual([
+      { type: 'paragraph', content: [{ type: 'text', text: '화면 개요입니다.주문일자는 영업일 기준으로 정합니다.' }] },
+    ])
   })
 })
