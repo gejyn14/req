@@ -18,6 +18,8 @@ export interface ColumnDef {
   choices?: string[]
   /** A field column one 업무 added (열 추가): that 업무's id. */
   bizId?: number | null
+  /** Hidden until a view shows it (the column menu lists it with the other hidden columns). */
+  defaultHidden?: boolean
 }
 
 export const ROW_NUM = 'rowNum'
@@ -64,7 +66,7 @@ function choicesOf(options: Record<string, unknown>): string[] | undefined {
  * The columns of a list, in order: row number; code and name; a child's parent code; 업무, 현행 시스템, 구분, 담당자, 상태 (read-only
  * for a type with a workflow: its 진행 actions move it); the template fields
  * visible under the selected 업무 (null = 전체: project-wide fields only); one read-only column per link direction the
- * type takes part in; the 첨부 and 댓글 counts.
+ * type takes part in; the 첨부, 댓글 and 영향 counts.
  */
 export function buildColumns(meta: Meta, template: ResolvedTemplate, type: string, bizSelected: number | null): ColumnDef[] {
   const t = meta.itemTypes.find((x) => x.code === type)
@@ -118,8 +120,8 @@ export function buildColumns(meta: Meta, template: ResolvedTemplate, type: strin
     if (into) cols.push(link('in', lt.reverseLabel))
   }
 
-  cols.push({ key: 'count:attachments', label: '첨부', kind: 'count', readOnly: true, required: false, width: 56 })
-  cols.push({ key: 'count:comments', label: '댓글', kind: 'count', readOnly: true, required: false, width: 56 })
-  cols.push({ key: 'count:impact', label: '영향', kind: 'count', readOnly: true, required: false, width: 56 })
+  // The row number already marks open comments and 영향확인, so the counts wait in the column menu.
+  const count = (key: string, label: string): ColumnDef => ({ key, label, kind: 'count', readOnly: true, required: false, width: 56, defaultHidden: true })
+  cols.push(count('count:attachments', '첨부'), count('count:comments', '댓글'), count('count:impact', '영향'))
   return cols
 }

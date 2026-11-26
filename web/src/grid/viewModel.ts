@@ -134,7 +134,8 @@ function dataColumns(base: ColumnDef[]): ColumnDef[] {
 
 /**
  * Every data column's state in view order: the view's own entries (those of columns not in `data` too, so another
- * 업무's columns keep their place), and each column it lacks right after the column before it in `data`.
+ * 업무's columns keep their place), and each column it lacks right after the column before it in `data`, hidden if the
+ * column starts so.
  */
 function materialize(states: ColumnState[], data: ColumnDef[]): ColumnState[] {
   const out = states.slice()
@@ -143,7 +144,7 @@ function materialize(states: ColumnState[], data: ColumnDef[]): ColumnState[] {
   for (const c of data) {
     if (!known.has(c.key)) {
       const i = prev === null ? -1 : out.findIndex((s) => s.key === prev)
-      out.splice(i + 1, 0, { key: c.key, width: c.width, hidden: false })
+      out.splice(i + 1, 0, { key: c.key, width: c.width, hidden: c.defaultHidden === true })
       known.add(c.key)
     }
     prev = c.key
@@ -165,10 +166,11 @@ export function applyView(base: ColumnDef[], view: ViewState): { columns: Column
   return { columns, frozen: Math.max(0, Math.min(view.frozen, columns.length - lead.length)) }
 }
 
-/** The data columns the view hides. */
+/** The data columns the view hides, those it has not shown yet of the ones hidden by default too. */
 export function hiddenColumns(base: ColumnDef[], view: ViewState): ColumnDef[] {
-  const hidden = new Set(view.columns.filter((s) => s.hidden).map((s) => s.key))
-  return dataColumns(base).filter((c) => hidden.has(c.key))
+  const data = dataColumns(base)
+  const hidden = new Set(materialize(view.columns, data).filter((s) => s.hidden).map((s) => s.key))
+  return data.filter((c) => hidden.has(c.key))
 }
 
 const clampWidth = (w: number) => Math.round(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, w)))

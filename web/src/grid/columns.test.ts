@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { FieldDef, ResolvedTemplate } from '../api/types'
 import type { Meta } from '../meta'
 import { buildColumns, originLabel } from './columns'
+import { applyView, DEFAULT_VIEW, hiddenColumns, moveColumn, normalizeView, resizeColumn, setHidden, type ViewState } from './viewModel'
 
 const DELIVERABLES = ['ENTITY', 'SCREEN', 'PROGRAM', 'INTERFACE', 'TABLE', 'UNIT_TEST']
 const CHILDREN = ['ENTITY_ATTR', 'SCREEN_IO', 'PROGRAM_IO', 'TABLE_COLUMN']
@@ -125,6 +126,34 @@ describe('buildColumns', () => {
       ['link:REFINES:in', '현업 요구사항'],
       ['link:REQ_ITEM:out', '반영 항목'],
     ])
+  })
+})
+
+describe('첨부, 댓글 and 영향', () => {
+  const base = buildColumns(meta, screenTemplate, 'SCREEN', null)
+  const COUNTS = ['count:attachments', 'count:comments', 'count:impact']
+  const shown = (v: ViewState) => keys(applyView(base, v).columns)
+  const reload = (v: ViewState) => normalizeView(JSON.parse(JSON.stringify(v)))
+
+  it('start hidden, and the column menu lists them among the hidden columns', () => {
+    for (const k of COUNTS) expect(shown(DEFAULT_VIEW)).not.toContain(k)
+    expect(keys(hiddenColumns(base, DEFAULT_VIEW))).toEqual(COUNTS)
+  })
+
+  it('stay hidden when another column is resized or moved', () => {
+    const v = moveColumn(resizeColumn(DEFAULT_VIEW, base, 'name', 300), base, 'status', 'code')
+    for (const k of COUNTS) expect(shown(reload(v))).not.toContain(k)
+  })
+
+  it('one shown from the menu stays shown after a reload, the others stay hidden', () => {
+    const v = reload(setHidden(DEFAULT_VIEW, base, 'count:comments', false))
+    expect(shown(v).at(-1)).toBe('count:comments')
+    expect(keys(hiddenColumns(base, v))).toEqual(['count:attachments', 'count:impact'])
+  })
+
+  it('a view saved before they started hidden keeps them as it saved them', () => {
+    const saved = normalizeView({ columns: base.slice(1).map((c) => ({ key: c.key, width: c.width, hidden: false })) })
+    expect(shown(saved).slice(-3)).toEqual(COUNTS)
   })
 })
 
