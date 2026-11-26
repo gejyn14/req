@@ -171,6 +171,18 @@ let clipboard: { items: Copied[]; pasted: number } | null = null
 const snap = (v: number) => Math.round(v / GRID) * GRID
 
 /** The next free `<label> n` name among the rows. */
+/**
+ * A pasted widget's new row: the copied row's name and its plain field values, as batch addresses. People, item
+ * references and rich text are left for the person to fill, since they point at things a copy should not share.
+ */
+function copied(row: ItemDto): Record<string, unknown> {
+  const values: Record<string, unknown> = { name: row.name }
+  for (const [k, v] of Object.entries(row.fields)) {
+    if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') values[`fields.${k}`] = v
+  }
+  return values
+}
+
 function nextName(label: string, rows: readonly ItemDto[]): string {
   const re = new RegExp(`^${label} (\\d+)$`)
   let n = 0
@@ -252,7 +264,7 @@ function Live({ provider, drawing, item, me, list, notice }: Opened & { item: It
       return
     }
     if (!store || !rowsSnap) return
-    const op = store.applyBatch({ creates: [{ values: { name: nextName(spec.label, rowsSnap.items), io: spec.io } }] })
+    const op = store.applyBatch({ creates: [{ values: { name: nextName(spec.label, rowsSnap.items), 'fields.io': spec.io } }] })
     const temp = op ? store.tempIdsOf(op)[0] : undefined
     if (temp !== undefined) setWaiting((m) => new Map(m).set(temp, { kind, ...where }))
   }
@@ -344,7 +356,7 @@ function Live({ provider, drawing, item, me, list, notice }: Opened & { item: It
       items: chosenEls.map((e) => {
         const { id: _id, z: _z, ...draft } = e
         const row = 'item' in e ? rows?.get(e.item) : null
-        return { draft, values: row ? { ...row.fields, name: row.name } : null }
+        return { draft, values: row ? copied(row) : null }
       }),
     }
   }

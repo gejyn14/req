@@ -132,7 +132,7 @@ describe('DrawingTab', () => {
     fireEvent.click(palette().getByRole('button', { name: '입력칸' }))
     await waitFor(() => expect(batches()).toHaveLength(1))
     const [b] = batches()
-    expect(b.batch).toEqual({ creates: [{ type: 'SCREEN_IO', parentId: 5, afterId: null, values: { name: '입력칸 1', io: '입력' } }] })
+    expect(b.batch).toEqual({ creates: [{ type: 'SCREEN_IO', parentId: 5, afterId: null, values: { name: '입력칸 1', 'fields.io': '입력' } }] })
     expect(stored().elements()).toEqual([])
 
     answer(b.op, [io(31, '입력칸 1', { io: '입력' })], [31])
@@ -146,7 +146,7 @@ describe('DrawingTab', () => {
     await ready()
     fireEvent.click(palette().getByRole('button', { name: '출력' }))
     await waitFor(() => expect(batches()).toHaveLength(1))
-    expect(batches()[0].batch.creates?.[0].values).toEqual({ name: '출력 1', io: '출력' })
+    expect(batches()[0].batch.creates?.[0].values).toEqual({ name: '출력 1', 'fields.io': '출력' })
 
     fireEvent.click(palette().getByRole('button', { name: /SIO-13 합계/ }))
     await waitFor(() => expect(stored().elements()).toMatchObject([{ kind: 'output', item: 13 }]))
@@ -201,6 +201,24 @@ describe('DrawingTab', () => {
     await waitFor(() => expect(stored().elements()).toEqual([]))
     expect(batches().some((b) => b.batch.deletes?.length)).toBe(false)
     expect(palette().getByRole('button', { name: /SIO-11/ })).toBeTruthy()
+  })
+
+  it('a pasted widget makes a new row with the copied row’s name and plain fields, and lands beside the copy', async () => {
+    rows[0] = io(11, '주문번호', { io: '입력', mandatory: true, owner: { id: 7, name: '김민준' } })
+    seed((d) => d.add([newElement('input', { x: 40, y: 40 }, { item: 11 })]))
+    open()
+    await ready()
+    await waitFor(() => expect(widget('주문번호')).not.toBeNull())
+    fireEvent.click(node('주문번호'))
+    fireEvent.keyDown(await canvas(), { key: 'c', ctrlKey: true })
+    fireEvent.keyDown(await canvas(), { key: 'v', ctrlKey: true })
+    await waitFor(() => expect(batches()).toHaveLength(1))
+    const [b] = batches()
+    expect(b.batch.creates?.[0].values).toEqual({ name: '주문번호', 'fields.io': '입력', 'fields.mandatory': true })
+
+    answer(b.op, [io(32, '주문번호', { io: '입력', mandatory: true })], [32])
+    await waitFor(() => expect(stored().elements()).toHaveLength(2))
+    expect(stored().elements().find((e) => 'item' in e && e.item === 32)).toMatchObject({ x: 60, y: 60 })
   })
 
   it('shows who else has a widget chosen, by name', async () => {
