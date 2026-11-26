@@ -263,6 +263,24 @@ describe('ErdPage', () => {
     await waitFor(() => expect(putNodes().at(-1)).toEqual([{ itemId: 103, x: 0, y: 300, hidden: false }]))
   })
 
+  it('자동 정렬 lays every box out and stores it as one step, which 되돌리기 takes back', async () => {
+    open()
+    await canvas()
+    await waitFor(() => expect(box('상품')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: '자동 정렬' }))
+    await waitFor(() => expect(putNodes()).toHaveLength(1))
+    // 고객 stays at the top left; 고객 1:N 주문 puts 주문 a rank below it, and the lone 상품 beside them
+    const laid = putNodes()[0] as { itemId: number; x: number; y: number }[]
+    expect(laid.map((n) => n.itemId).sort()).toEqual([102, 103])
+    expect(laid.find((n) => n.itemId === 102)!.y).toBeGreaterThan(0)
+    expect(laid.find((n) => n.itemId === 103)!.y).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: '되돌리기' }))
+    await waitFor(() => expect(putNodes()).toHaveLength(2))
+    expect([...(putNodes()[1] as { itemId: number }[])].sort((a, b) => a.itemId - b.itemId)).toEqual([
+      { itemId: 102, x: 400, y: 0, hidden: false }, { itemId: 103, x: 0, y: 300, hidden: false },
+    ])
+  })
+
   it('taking a box off leaves the item in its list', async () => {
     const del = vi.spyOn(api, 'del')
     open()
