@@ -13,7 +13,6 @@ import { originLabel } from '../grid/columns'
 import { useSeenAndPinned } from '../home/useSeen'
 import { keymap, matches } from '../keymap'
 import type { Meta } from '../meta'
-import { platform } from '../platform'
 import { lazyChunk, StaleChunkBoundary } from '../staleChunk'
 import type { ListStore } from '../sync/ListStore'
 import { AttachmentsTab, type AttachmentsTabHandle } from './AttachmentsTab'
@@ -190,7 +189,7 @@ export function DetailPanel({
         {item && canResume(user, item) && <Link className="btn ghost sm" to={`/write/${itemId}`} title="요구사항 쓰기에서 이어서 씁니다">작성 계속</Link>}
         <Link className="btn ghost sm" to={`/items/${itemId}/spec`} title="개발 명세">명세</Link>
         {mode === 'drawer' && (
-          <button type="button" className="btn ghost sm" title="새 창에서 열기" onClick={() => platform.openWindow(`/items/${itemId}`)}>새 창</button>
+          <Link className="btn ghost sm" to={`/items/${itemId}`} title="이 항목을 페이지로 엽니다. Ctrl을 누르고 누르면 새 탭으로 엽니다.">크게 보기</Link>
         )}
         {onClose && <button type="button" className="btn sm" onClick={onClose}>닫기</button>}
       </header>

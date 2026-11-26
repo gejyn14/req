@@ -71,7 +71,8 @@ function setup(tab: DetailTab | null, mode: 'drawer' | 'page' = 'drawer', flags 
 }
 
 function Where() {
-  return <p data-testid="where">{useLocation().pathname}</p>
+  const at = useLocation()
+  return <p data-testid="where">{at.pathname + at.search}</p>
 }
 
 const shot = () => new File([new Uint8Array(4)], 'image.png', { type: 'image/png' })
@@ -117,6 +118,20 @@ describe('DetailPanel', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: /^문서/ }).textContent).toBe('문서 2'))
     expect(screen.getByRole('tab', { name: /^댓글/ }).textContent).toBe('댓글 4')
     expect(await screen.findByText('SCR-5의 문서 · 스레드 12')).toBeTruthy()
+  })
+
+  it('크게 보기 in the drawer is a link to the item page, for any type; the page has none, and there is no 새 창', async () => {
+    setup('info', 'drawer', 0, false, { ...ITEM, type: 'ENTITY', code: 'ENT-5' })
+    const big = within(screen.getByLabelText('항목 상세')).getByRole('link', { name: '크게 보기' })
+    expect(big.getAttribute('href')).toBe('/items/5')
+    expect(big.getAttribute('title')).toBe('이 항목을 페이지로 엽니다. Ctrl을 누르고 누르면 새 탭으로 엽니다.')
+    expect(screen.queryByRole('button', { name: '새 창' })).toBeNull()
+    fireEvent.click(big)
+    expect(screen.getByTestId('where').textContent).toBe('/items/5')
+    cleanup()
+    setup('info', 'page')
+    await screen.findByRole('tab', { name: '정보' })
+    expect(within(screen.getByLabelText('항목 상세')).queryByRole('link', { name: '크게 보기' })).toBeNull()
   })
 
   it('명세 in the header opens the item\'s 개발 명세, in the drawer and on the item page', async () => {

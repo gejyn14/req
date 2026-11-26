@@ -8,6 +8,7 @@ import type { CommentCompose } from '../panels/CommentsTab'
 import { DetailPanel, type DetailTab } from '../panels/DetailPanel'
 import { ListStore } from '../sync/ListStore'
 import { useSync } from '../sync/SyncContext'
+import type { ItemPageState } from './openDetail'
 
 /** /items/:id — one item on its own page (or window), live: a store of that item alone, never its whole list. */
 export function ItemPage() {
@@ -22,9 +23,10 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const [meta, setMeta] = useState<Meta | null>(null)
   const [type, setType] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // Opened by keymap.comment in another item's 하위 항목: 댓글, with a composer for that cell.
+  // Opened by keymap.comment in another item's 하위 항목: 댓글, with a composer for that cell. From a list (openDetail.ts):
+  // what the drawer was asked to show.
   const location = useLocation()
-  const state = location.state as { comment?: CommentCompose; tab?: DetailTab } | null
+  const state = location.state as (Partial<ItemPageState> & { comment?: CommentCompose }) | null
   const opened = state?.comment
   // Or by a comment hit of the search, or a notification of the bell (?tab=comments, ?tab=document), or the drawing in a
   // 화면설계서 (?tab=drawing): that tab.
@@ -33,7 +35,7 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const askedTab = asked === 'comments' || asked === 'document' || asked === 'drawing' ? asked : null
   // A document hit of the search: its 문서 tab.
   const [tab, setTab] = useState<DetailTab | null>(opened || state?.tab === 'comments' || askedTab === 'comments' ? 'comments'
-    : state?.tab === 'document' || askedTab === 'document' ? 'document' : askedTab)
+    : state?.tab === 'document' || askedTab === 'document' ? 'document' : askedTab ?? state?.tab ?? null)
   // Every visit that asks, even to the URL already shown: the drawing in 문서 links to this page's own ?tab=drawing.
   useEffect(() => {
     if (askedTab) setTab(askedTab)
@@ -76,6 +78,7 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   return (
     <div className="page itempage">
       <DetailPanel mode="page" store={store} itemId={itemId} meta={meta} projectId={projectId} tab={tab} comment={comment} thread={thread}
+        traceRoot={state?.traceRoot} traceKey={state?.traceKey}
         onTab={(t) => {
           setTab(t)
           setComment(undefined)

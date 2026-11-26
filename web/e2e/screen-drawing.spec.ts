@@ -188,3 +188,45 @@ test('ba1 draws a 화면, ba2 renames and marks one in the IO list, ba1 sees it 
   expect(await frames(a)).toEqual(end)
   await a.context().close()
 })
+
+test('그림 in the 화면 list\'s drawer opens the item page on 그림; ba1 types in 문서 while ba2 moves widgets in 그림, and search finds ba1\'s words with both still on the page', async ({ browser }) => {
+  const a = await person(browser, 'ba1')
+  const b = await person(browser, 'ba2')
+  await openDrawing(b)
+
+  await a.goto(`/lists/SCREEN?biz=${here.id}`)
+  const list = a.getByRole('grid', { name: '화면' })
+  await (await cell(list, 0, '화면명')).click()
+  await a.keyboard.press('ControlOrMeta+Enter')
+  const drawer = a.getByRole('complementary', { name: '항목 상세' })
+  await expect(drawer.locator('.tcode')).toHaveText(screen.code)
+  await drawer.getByRole('tab', { name: '그림' }).click()
+  await expect(a).toHaveURL(new RegExp(`/items/${screen.id}\\?tab=drawing$`))
+  await expect(a.getByRole('tab', { name: '그림' })).toHaveAttribute('aria-selected', 'true')
+  await expect(region(a)).toBeVisible()
+
+  await a.getByRole('tab', { name: '문서' }).click()
+  await expect(a.locator('.docstatus')).toHaveText('저장됨')
+  const body = a.getByRole('textbox', { name: '문서' })
+  await body.locator('p', { hasText: '주문을 등록' }).click()
+  await a.keyboard.press('End')
+
+  const word = `그림중${t}`
+  await a.keyboard.type(` ${word.slice(0, 4)}`)
+  await drag(b, await center(widget(b, '주문번호').locator('.dw')), { x: 30, y: 20 })
+  await a.keyboard.type(word.slice(4))
+  await expect(a.locator('.docstatus')).toHaveText('저장됨')
+  // ba2 writes last: the server asks the 그림 tab for the readable copy
+  await drag(b, await center(widget(b, '주문일자').locator('.dw')), { x: 20, y: 30 })
+  await expect(b.locator('.drawtab .docstatus')).toHaveText('저장됨')
+  const wrote = Date.now()
+  await expect.poll(async () => ((await ba1.get(`/api/projects/${projectId}/documents/search?q=${encodeURIComponent(word)}`)) as unknown[]).length,
+    { timeout: 15_000 }).toBe(1)
+  const found = Date.now() - wrote
+  test.info().annotations.push({ type: 'search', description: `found ${found} ms after ba2's last move` })
+  expect(found).toBeLessThan(10_000)
+  await expect(body).toContainText(word)
+  await expect(region(b)).toBeVisible()
+  await b.context().close()
+  await a.context().close()
+})

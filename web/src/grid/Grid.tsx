@@ -101,6 +101,18 @@ export interface GridHandle {
   focus(): void
   /** Makes a row's cell active and scrolls to it (key null: the row's first cell); nothing when the row is not shown. */
   goTo(itemId: number, key: string | null): void
+  /** The active cell and how far the grid is scrolled; null before it has a cell. */
+  spot(): GridSpot | null
+  /** Back to a spot: its cell active again where its row still shows, and the same scroll. */
+  restore(spot: GridSpot): void
+}
+
+/** Where a grid was: what the list keeps to come back to (pages/openDetail.ts). */
+export interface GridSpot {
+  id: number
+  key: string
+  top: number
+  left: number
 }
 
 interface Editing {
@@ -550,6 +562,19 @@ export function Grid({
       const c = Math.max(0, key === null ? 0 : latest.current.dataCols.findIndex((col) => col.key === key))
       setSel(single(r, c))
       ensureVisibleRef.current({ r, c })
+    },
+    spot: () => {
+      const { id, key } = posRef.current.focus
+      const el = scrollRef.current
+      return el && id !== null && key !== null ? { id, key, top: el.scrollTop, left: el.scrollLeft } : null
+    },
+    restore: (spot) => {
+      const r = latest.current.ix.rowOf.get(spot.id)
+      if (r !== undefined) setSel(single(r, Math.max(0, latest.current.dataCols.findIndex((col) => col.key === spot.key))))
+      const el = scrollRef.current
+      if (!el) return
+      el.scrollTop = spot.top
+      el.scrollLeft = spot.left
     },
   }), [actions, setSel]) // commit reads refs
 

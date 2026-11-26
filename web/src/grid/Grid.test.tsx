@@ -732,6 +732,27 @@ describe('Grid', () => {
       expect(notify).toHaveBeenCalledWith('저장된 행에만 댓글을 달 수 있습니다.')
     })
 
+    it('spot gives the active cell and the scroll; restore brings both back on a grid opened again', () => {
+      sizeGrids(1200, 400)
+      const rows = Array.from({ length: 80 }, (_, i) => gridItem(i + 1))
+      const first = renderWith(rows)
+      act(() => first.ref.current!.goTo(41, 'status'))
+      first.grid.scrollTop = 900
+      first.grid.scrollLeft = 40
+      const spot = first.ref.current!.spot()
+      expect(spot).toEqual({ id: 41, key: 'status', top: 900, left: 40 })
+      cleanup()
+      const again = renderWith(rows)
+      expect(again.grid.dataset.active).toBe('0:code')
+      act(() => again.ref.current!.restore(spot!))
+      expect(again.grid.dataset.active).toBe('40:status')
+      expect([again.grid.scrollTop, again.grid.scrollLeft]).toEqual([900, 40])
+      cleanup()
+      const fewer = renderWith(rows.slice(0, 10)) // its row is gone: only the scroll comes back
+      act(() => fewer.ref.current!.restore(spot!))
+      expect(fewer.grid.dataset.active).toBe('0:code')
+    })
+
     it('goTo selects a row\'s cell (the first one for a row thread)', () => {
       sizeGrids(1200, 400)
       const { ref, grid } = renderWith([gridItem(1), gridItem(2)])

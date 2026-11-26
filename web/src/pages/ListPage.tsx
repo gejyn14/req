@@ -23,8 +23,7 @@ import {
 } from '../grid/viewModel'
 import { loadMeta, type Meta } from '../meta'
 import { CommentsPanel } from '../panels/CommentsPanel'
-import type { CommentCompose } from '../panels/CommentsTab'
-import { DetailPanel, type DetailTab } from '../panels/DetailPanel'
+import { DetailPanel } from '../panels/DetailPanel'
 import { listRights } from '../permissions'
 import { platform } from '../platform'
 import { ListStore, type CellKey, type ListSnapshot } from '../sync/ListStore'
@@ -35,6 +34,7 @@ import { useNames, useRefs } from '../useLookups'
 import { exportDocuments, exportList } from './exportList'
 import { canImport } from './import/model'
 import { NewDocumentItem } from './NewDocumentItem'
+import { useListSpot, useOpenDetail, type DetailTarget } from './openDetail'
 import { TrashView } from './TrashView'
 
 const EMPTY: ListSnapshot = {
@@ -57,17 +57,9 @@ function pendingRows(pending: ReadonlyMap<CellKey, unknown>): number[] {
 }
 
 /** The detail drawer: which item (of this list's type, or another one opened from 연결 보기), on which tab. */
-interface Drawer {
+interface Drawer extends DetailTarget {
   /** The list it was opened on: another list shows none. */
   listType: string
-  type: string
-  itemId: number
-  tab: DetailTab | null
-  traceRoot?: number
-  /** Changes on every chip click, so 연결 보기 starts again at the chip's item. */
-  traceKey: number
-  /** keymap.comment: 댓글 with a composer for that cell or row. */
-  comment?: CommentCompose
 }
 
 /** Who may add columns to the selected 업무: ADMIN, and a BA of that 업무. */
@@ -152,16 +144,23 @@ export function ListPage() {
   )
   const refs = useRefs(projectId, refIdList, snap.byId)
 
-  // The detail drawer: Mod+Enter on a row, a chip (연결 보기 at the chip's item), 열기 on a trace node.
+  // The detail drawer: Mod+Enter on a row, a chip (연결 보기 at the chip's item), 열기 on a trace node. Every way in goes
+  // through openDetail, which opens an item with a document on its own page instead.
   const [drawerState, setDrawer] = useState<Drawer | null>(null)
   const drawer = drawerState?.listType === type ? drawerState : null
+  const grid = useRef<GridHandle>(null)
+  const keepSpot = useListSpot(grid, !!snap.loaded)
+  const openDetail = useOpenDetail({
+    projectId, listType: type, listDocument: template?.type === type ? template.document === true : null,
+    drawer: (t) => setDrawer({ listType: type, ...t }), leaving: keepSpot,
+  })
   const onChip = useCallback((rowId: number, ref: ItemLabel) => {
-    setDrawer({ listType: type, type, itemId: rowId, tab: 'links', traceRoot: ref.id, traceKey: Date.now() })
-  }, [type])
+    openDetail({ type, itemId: rowId, tab: 'links', traceRoot: ref.id, traceKey: Date.now() })
+  }, [type, openDetail])
   const onOpenDetail = useCallback((itemId: number, inWindow: boolean) => {
     if (inWindow) platform.openWindow(`/items/${itemId}`)
-    else setDrawer({ listType: type, type, itemId, tab: null, traceKey: 0 })
-  }, [type])
+    else openDetail({ type, itemId, tab: null, traceKey: 0 })
+  }, [type, openDetail])
   // A new item whose content is its document opens on 문서 once the server has given it its id.
   const createDocument = useCallback((name: string) => {
     if (!store) return
@@ -171,13 +170,13 @@ export function ListPage() {
     const off = store.onTempMapped((t, real) => {
       if (t !== temp) return
       off()
-      if (real !== null) setDrawer({ listType: type, type, itemId: real, tab: null, traceKey: 0 })
+      if (real !== null) openDetail({ type, itemId: real, tab: null, traceKey: 0 })
     })
-  }, [store, type, bizId])
+  }, [store, type, bizId, openDetail])
   const onComment = useCallback((itemId: number, field: string | null) => {
-    setDrawer({ listType: type, type, itemId, tab: 'comments', traceKey: 0, comment: { field, key: Date.now() } })
-  }, [type])
-  // The list's 댓글 panel; a thread picked there selects its cell and opens the drawer on 댓글.
+    openDetail({ type, itemId, tab: 'comments', traceKey: 0, comment: { field, key: Date.now() } })
+  }, [type, openDetail])
+  // The list's 댓글 panel; a thread picked there selects its cell and opens the item on 댓글.
   const [commentsFor, setCommentsFor] = useState<string | null>(null)
 
   // The cells' lookups and link index; comment, attachment and 영향확인 counts join them apart (withComments, withAttachments,
@@ -203,7 +202,6 @@ export function ListPage() {
   const rights = useMemo(() => (user && typeMeta ? listRights(user, typeMeta.code) : undefined), [user, typeMeta])
   const canAddRow = !!rights && !!list && rights.create(list.child ? null : list.bizId)
   const notify = useNotify()
-  const grid = useRef<GridHandle>(null)
   const [exporting, setExporting] = useState<string | null>(null)
   const [exportingDocs, setExportingDocs] = useState<string | null>(null)
 
@@ -377,14 +375,14 @@ export function ListPage() {
           <CommentsPanel projectId={projectId} type={typeMeta.code} columns={columns} items={snap.byId} watch={store.watchComments}
             onClose={() => setCommentsFor(null)} onPick={(t) => {
               grid.current?.goTo(t.item.id, t.field)
-              setDrawer({ listType: type, type, itemId: t.item.id, tab: 'comments', traceKey: 0 })
+              openDetail({ type, itemId: t.item.id, tab: 'comments', traceKey: 0 })
             }} />
         )}
         {drawer && drawerStore && projectId !== undefined && (
           <DetailPanel mode="drawer" store={drawerStore} itemId={drawer.itemId} meta={meta} projectId={projectId} tab={drawer.tab}
             onTab={(tab) => setDrawer({ ...drawer, tab, comment: undefined })} traceRoot={drawer.traceRoot} traceKey={drawer.traceKey}
             comment={drawer.comment}
-            onOpen={(ref, comment) => setDrawer({ listType: type, type: ref.type, itemId: ref.id, tab: comment ? 'comments' : null, traceKey: 0, comment })}
+            onOpen={(ref, comment) => openDetail({ type: ref.type, itemId: ref.id, tab: comment ? 'comments' : null, traceKey: 0, comment })}
             onClose={() => {
               setDrawer(null)
               grid.current?.focus()

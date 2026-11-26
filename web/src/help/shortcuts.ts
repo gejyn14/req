@@ -9,7 +9,7 @@ export const SHORTCUTS: Record<KeyAction, { where: string; what: string }> = {
   paste: { where: '목록, 화면 그림', what: '붙여넣기 (엑셀에서 복사한 표도 됩니다. 그림에서는 IO 항목도 새로 만듭니다)' },
   selectAll: { where: '목록, ERD, 화면 그림', what: '모두 고르기' },
   openDetail: { where: '목록', what: '행의 상세 열기' },
-  openDetailWindow: { where: '목록', what: '상세를 새 창으로 열기' },
+  openDetailWindow: { where: '목록', what: '항목을 새 탭에서 페이지로 열기' },
   insertRow: { where: '목록', what: '행 추가' },
   deleteRow: { where: '목록', what: '행 삭제 (휴지통으로 갑니다)' },
   search: { where: '어디서나', what: '검색창으로 가기' },

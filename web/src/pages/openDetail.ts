@@ -1,0 +1,92 @@
+import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react'
+import { useLocation, useNavigate } from 'react-router'
+import { api } from '../api/http'
+import type { ResolvedTemplate } from '../api/types'
+import type { GridHandle, GridSpot } from '../grid/Grid'
+import type { CommentCompose } from '../panels/CommentsTab'
+import type { DetailTab } from '../panels/DetailPanel'
+
+/** An item a list shows in detail: on which tab, 연결 보기 from which item, a composer for which cell. */
+export interface DetailTarget {
+  type: string
+  itemId: number
+  tab: DetailTab | null
+  traceRoot?: number
+  /** Changes on every chip click, so 연결 보기 starts again at the chip's item. */
+  traceKey: number
+  comment?: CommentCompose
+}
+
+/** What the item page reads of the state it was opened with (ItemPage). */
+export type ItemPageState = Pick<DetailTarget, 'tab' | 'traceRoot' | 'traceKey' | 'comment'>
+
+/**
+ * Where a list shows an item in detail. An item whose type has a document (화면, 프로세스명세서) opens on its own page
+ * in this window, which has every tab, 그림 too; any other opens in the list's drawer. `leaving` runs first, so going
+ * back returns to where the list was. `listDocument`: whether the list's own type has a document, null while unknown;
+ * another type's template is asked.
+ */
+export function useOpenDetail({ projectId, listType, listDocument, drawer, leaving }: {
+  projectId: number | undefined
+  listType: string
+  listDocument: boolean | null
+  drawer: (t: DetailTarget) => void
+  leaving: () => void
+}): (t: DetailTarget) => void {
+  const navigate = useNavigate()
+  const latest = useRef({ projectId, listType, listDocument, drawer, leaving })
+  latest.current = { projectId, listType, listDocument, drawer, leaving }
+  return useCallback((t: DetailTarget) => {
+    const { projectId: p, listType: own, listDocument: known } = latest.current
+    const go = (page: boolean) => {
+      if (!page) return latest.current.drawer(t)
+      latest.current.leaving()
+      const state: ItemPageState = { tab: t.tab, traceRoot: t.traceRoot, traceKey: t.traceKey, comment: t.comment }
+      navigate(`/items/${t.itemId}`, { state })
+    }
+    if (t.type === own && known !== null) return go(known)
+    if (p === undefined) return go(false)
+    api.get<ResolvedTemplate>(`/api/projects/${p}/templates/${t.type}?biz=`).then((x) => go(x.document === true), () => go(false))
+  }, [navigate])
+}
+
+const SPOT = 'req.listSpot:'
+
+/**
+ * A list's spot (its active cell and scroll) kept for its history entry: kept when the list is left, given back once
+ * its rows show again for that entry, as the browser's back opens it. Returns the keep, for a leave that starts here.
+ */
+export function useListSpot(grid: RefObject<GridHandle | null>, shown: boolean): () => void {
+  const location = useLocation()
+  const entry = `${location.key}|${location.pathname}${location.search}`
+  const entryRef = useRef(entry)
+  entryRef.current = entry
+  const pending = useRef<{ entry: string; spot: GridSpot | null } | null>(null)
+  if (pending.current?.entry !== entry) pending.current = { entry, spot: read(entry) }
+  useLayoutEffect(() => {
+    const spot = pending.current?.spot
+    if (!shown || !spot || !grid.current) return
+    pending.current = { entry: entryRef.current, spot: null }
+    grid.current.restore(spot)
+  })
+  const keep = useCallback(() => {
+    const spot = grid.current?.spot()
+    if (!spot) return
+    try {
+      sessionStorage.setItem(SPOT + entryRef.current, JSON.stringify(spot))
+    } catch {
+      // no storage: going back opens the list at its top
+    }
+  }, [grid])
+  useLayoutEffect(() => keep, [keep])
+  return keep
+}
+
+function read(entry: string): GridSpot | null {
+  try {
+    const s = sessionStorage.getItem(SPOT + entry)
+    return s ? (JSON.parse(s) as GridSpot) : null
+  } catch {
+    return null
+  }
+}
