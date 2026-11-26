@@ -109,6 +109,16 @@ function byStack(a: Element, b: Element): number {
   return a.z - b.z || a.id - b.id
 }
 
+/** Each row's widget: of two elements naming one row (placed by two people at once), the lower id. */
+function owners(elements: readonly Element[]): Map<number, number> {
+  const owner = new Map<number, number>()
+  for (const e of elements) if ('item' in e && (owner.get(e.item) ?? Infinity) > e.id) owner.set(e.item, e.id)
+  return owner
+}
+
+/** The origin of {@link Drawing.dedupe}'s writes: no one's undo takes a cleanup back. */
+const CLEANUP = Symbol('drawing cleanup')
+
 function newId(): number {
   return Math.floor(Math.random() * (Number.MAX_SAFE_INTEGER - 1)) + 1
 }
@@ -206,6 +216,20 @@ export class Drawing {
     }, this)
   }
 
+  /**
+   * Removes every element whose row a lower element names, in one transaction. Each writer removes the same ones, so
+   * two tabs cleaning at once end with the same drawing. False when there was none.
+   */
+  dedupe(): boolean {
+    const owner = owners(this.elements())
+    const extra = this.elements().filter((e) => 'item' in e && owner.get(e.item) !== e.id)
+    if (!extra.length) return false
+    this.doc.transact(() => {
+      for (const e of extra) this.map.delete(String(e.id))
+    }, CLEANUP)
+    return true
+  }
+
   /** To the front or back of everything, or one step up or down past the next element not chosen. */
   restack(ids: readonly number[], how: Restack): void {
     const chosen = new Set(ids)
@@ -250,8 +274,7 @@ export interface Shown {
  * elements name (placed by two people at once) shows once, by the lower id.
  */
 export function shown(elements: readonly Element[], rows: ReadonlyMap<number, ItemDto>): Shown[] {
-  const owner = new Map<number, number>()
-  for (const e of elements) if ('item' in e && (owner.get(e.item) ?? Infinity) > e.id) owner.set(e.item, e.id)
+  const owner = owners(elements)
   const out: Shown[] = []
   for (const e of elements) {
     if (!('item' in e)) out.push({ el: e, row: null })

@@ -236,6 +236,12 @@ function Live({ provider, drawing, item, me, list, notice }: Opened & { item: It
     provider.awareness.setLocalStateField('user', { name: me?.displayName ?? '', color: HUE })
   }, [provider, me])
 
+  // A second widget of one row is never drawn, so nobody could take it off: a writer removes it as soon as it is seen.
+  const live = status.status === 'live'
+  useEffect(() => {
+    if (live && editable) drawing.dedupe()
+  }, [drawing, elements, live, editable])
+
   useEffect(() => {
     const bump = () => setStack((n) => n + 1)
     drawing.undo.on('stack-item-added', bump)

@@ -164,4 +164,30 @@ describe('drawing model', () => {
     await live(late.provider)
     expect(late.drawing.elements().map(frame)).toEqual(end.map(frame))
   })
+
+  it('two people who placed one row at once end with its lowest widget only, though both clean at the same moment', async () => {
+    const server = new MemoryServer(new Set(['ba1', 'ba2']))
+    const one = side(server, 'ba1')
+    const two = side(server, 'ba2')
+    await live(one.provider, two.provider)
+    const [kept] = one.drawing.add([newElement('input', { x: 0, y: 0 }, { item: 1 })])
+    const [extra] = two.drawing.add([newElement('select', { x: 200, y: 0 }, { item: 1 })])
+    const [free] = one.drawing.add([newElement('text', { x: 0, y: 80 })])
+    await settled(server, one.provider, two.provider)
+    await expect.poll(() => [one.drawing.elements().length, two.drawing.elements().length]).toEqual([3, 3])
+    const lowest = Math.min(kept, extra)
+
+    const before = server.head()
+    one.drawing.dedupe()
+    two.drawing.dedupe()
+    await settled(server, one.provider, two.provider)
+
+    for (const d of [one.drawing, two.drawing]) expect(d.elements().map((e) => e.id).sort()).toEqual([lowest, free].sort())
+    expect(server.stored.slice(before).map((u) => u.user).sort()).toEqual(['ba1', 'ba2'])
+    expect(two.drawing.dedupe()).toBe(false)
+
+    one.drawing.undo.undo()
+    expect(one.drawing.elements().map((e) => e.id)).toEqual([lowest])
+  })
 })
+

@@ -276,4 +276,19 @@ describe('DrawingTab', () => {
     expect(copy.markdown).toMatch(/\| SIO-11 \| 주문번호 \|.*\| 입력 \|/)
     expect(copy.markdown).toMatch(/\| SIO-13 \| 합계 \|.*\| 출력 \|/)
   })
+
+  it('a writer who opens the drawing removes a second widget of one row in one change, keeping the lowest', async () => {
+    seed((d) => {
+      d.add([newElement('input', { x: 0, y: 0 }, { item: 11 }), newElement('select', { x: 300, y: 0 }, { item: 11 })])
+      d.add([newElement('date', { x: 0, y: 40 }, { item: 12 })])
+    })
+    const [a, b, c] = stored().elements().map((e) => e.id)
+    const lowest = Math.min(a, b)
+    open()
+    await ready()
+    await waitFor(() => expect(stored().elements().map((e) => e.id).sort()).toEqual([lowest, c].sort()))
+    expect(server.stored.filter((u) => u.user === 'ba1')).toHaveLength(1)
+    await waitFor(() => expect(widget('주문번호')).not.toBeNull())
+  })
 })
+
