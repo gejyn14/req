@@ -100,7 +100,8 @@ class TraceMatrixBuilderTest {
         TraceMatrixView v = build();
 
         assertThat(v.columns()).containsExactly(new Column(ItemType.ENTITY, "엔터티"), new Column(ItemType.SCREEN, "화면"),
-                new Column(ItemType.PROGRAM, "프로그램"), new Column(ItemType.INTERFACE, "인터페이스"), new Column(ItemType.TABLE, "테이블"));
+                new Column(ItemType.PROCESS, "프로세스명세서"), new Column(ItemType.PROGRAM, "프로그램"), new Column(ItemType.INTERFACE, "인터페이스"),
+                new Column(ItemType.TABLE, "테이블"));
         assertThat(v.rows()).hasSize(1);
         assertThat(v.rows().get(0).cells()).isEqualTo(Map.of(ItemType.SCREEN, List.of(s1, s2), ItemType.PROGRAM, List.of(p1),
                 ItemType.TABLE, List.of(t0, c1)));
@@ -131,6 +132,51 @@ class TraceMatrixBuilderTest {
 
         assertThat(r.tests()).containsExactly(ut1, ut2, ut3);
         assertThat(r.cells()).doesNotContainKey(ItemType.UNIT_TEST);
+    }
+
+    @Test
+    void aProcessSpecSitsBetweenItsRequirementAndTheProgramsItDescribesWhichBringTheirTests() {
+        long ba = current(ItemType.BA_REQ, "REQ-B-1");
+        long process = current(ItemType.PROCESS, "PRC-1");
+        long described = fresh(ItemType.PROGRAM, "PGM-2");
+        long both = current(ItemType.PROGRAM, "PGM-1");
+        long elsewhere = fresh(ItemType.PROGRAM, "PGM-9");
+        long ut = current(ItemType.UNIT_TEST, "UT-1");
+        link(LinkType.REQ_ITEM, ba, process);
+        link(LinkType.REQ_ITEM, ba, both);
+        link(LinkType.DESCRIBES, process, described);
+        link(LinkType.DESCRIBES, process, both);
+        link(LinkType.DESCRIBES, process, deleted());
+        link(LinkType.DESCRIBES, current(ItemType.PROCESS, "PRC-9"), elsewhere);
+        link(LinkType.TESTS, described, ut);
+
+        TraceMatrixView v = build();
+
+        Row r = v.rows().get(0);
+        assertThat(r.cells()).isEqualTo(Map.of(ItemType.PROCESS, List.of(process), ItemType.PROGRAM, List.of(both, described)));
+        assertThat(r.tests()).containsExactly(ut);
+        assertThat(gap(v, Gap.NEW_WITHOUT_REQ)).as("a 신규 프로그램 a row reaches through its 프로세스명세서 has its requirement there")
+                .doesNotContain(described).contains(elsewhere);
+        assertThat(v.items().get(both).origin()).isEqualTo("변경");
+        assertThat(v.items().get(described).origin()).isEqualTo("신규");
+    }
+
+    @Test
+    void aProcessSpecNeedsNoUnitTestOfItsOwnAndARequirementWithProgramsNeedsNoProcessSpec() {
+        long ba = current(ItemType.BA_REQ, "REQ-B-1");
+        long process = fresh(ItemType.PROCESS, "PRC-1");
+        long program = fresh(ItemType.PROGRAM, "PGM-1");
+        long onlyPrograms = current(ItemType.BA_REQ, "REQ-B-2");
+        long other = current(ItemType.PROGRAM, "PGM-2");
+        link(LinkType.REQ_ITEM, ba, process);
+        link(LinkType.DESCRIBES, process, program);
+        link(LinkType.REQ_ITEM, onlyPrograms, other);
+
+        TraceMatrixView v = build();
+
+        assertThat(gap(v, Gap.UNTESTED)).containsExactly(program, other);
+        assertThat(gap(v, Gap.BA_WITHOUT_DELIVERABLE)).isEmpty();
+        assertThat(gap(v, Gap.NEW_WITHOUT_REQ)).isEmpty();
     }
 
     @Test

@@ -25,9 +25,9 @@ import req.meta.LinkType;
 /** The 요구사항추적표 workbook, read back: what the page showed, in its order, from a fresh build. */
 class TraceMatrixExporterTest extends ExportFixture {
 
-    private static final List<String> MATRIX_GROUPS = List.of("원장 목표", "현업 요구사항", "", "", "BA 요구사항", "", "", "엔터티", "화면", "프로그램",
-            "인터페이스", "테이블", "단위테스트");
-    private static final List<String> MATRIX_LABELS = List.of("", "코드", "이름", "상태", "코드", "이름", "상태", "", "", "", "", "", "");
+    private static final List<String> MATRIX_GROUPS = List.of("원장 목표", "현업 요구사항", "", "", "BA 요구사항", "", "", "엔터티", "화면", "프로세스명세서",
+            "프로그램", "인터페이스", "테이블", "단위테스트");
+    private static final List<String> MATRIX_LABELS = List.of("", "코드", "이름", "상태", "코드", "이름", "상태", "", "", "", "", "", "", "");
 
     @Autowired TraceMatrixExporter matrixExporter;
 
@@ -108,10 +108,10 @@ class TraceMatrixExporterTest extends ExportFixture {
         var matrix = read(export(new Request(rows, Map.of(), null)), 0);
 
         assertThat(body(matrix, 3)).containsExactly(
-                List.of("", "REQ-H-2", "현업 둘", "작성중", "", "", "", "", "", "", "", "", ""),
-                List.of("GOAL-1", "REQ-H-1", "현업 하나", "작성중", "REQ-B-1", "BA 하나", "작성중", "", "SCR-1 (변경)\nSCR-2 (변경)",
+                List.of("", "REQ-H-2", "현업 둘", "작성중", "", "", "", "", "", "", "", "", "", ""),
+                List.of("GOAL-1", "REQ-H-1", "현업 하나", "작성중", "REQ-B-1", "BA 하나", "작성중", "", "SCR-1 (변경)\nSCR-2 (변경)", "",
                         "PGM-1 (변경)", "", "TBL-1 › COL-1 (신규)", "UT-1 (현행)"),
-                List.of("", "", "", "", "REQ-B-2", "BA 둘", "작성중", "", "", "", "", "", ""));
+                List.of("", "", "", "", "REQ-B-2", "BA 둘", "작성중", "", "", "", "", "", "", ""));
     }
 
     @Test

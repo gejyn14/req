@@ -1,8 +1,11 @@
 package req.matrix;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import req.meta.ItemType;
 import req.template.TemplateService.Required;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -19,15 +22,21 @@ public final class LiveItems {
 
     private LiveItems() {}
 
+    /** The types whose content is their document, as an SQL list. */
+    private static final String DOCUMENT_BODIES = Arrays.stream(ItemType.values()).filter(t -> t.body() == ItemType.Body.DOCUMENT)
+            .map(t -> "'" + t.name() + "'").collect(Collectors.joining(", ", "(", ")"));
+
     /**
      * {@code select <columns>} over the live items with a field empty that {@link req.template.TemplateService#required}
-     * names for their type and 업무; a {@code group by} may follow. Binds {@link #requiredKeys}, then the project.
+     * names for their type and 업무, or with no text in their document when it is their content; a {@code group by} may
+     * follow. Binds {@link #requiredKeys}, then the project.
      */
     public static String undocumented(String columns) {
         // jsonb_exists_all is the ?& operator, whose ? JDBC would take for a parameter.
-        return "select " + columns + " from item i join (select r.key as k, array(select jsonb_array_elements_text(r.value)) as keys "
+        return "select " + columns + " from item i left join (select r.key as k, array(select jsonb_array_elements_text(r.value)) as keys "
                 + "from jsonb_each(?::jsonb) r) req on req.k = i.item_type || ':' || coalesce(i.biz_id::text, '') "
-                + "left join item p on p.id = i.parent_id where " + WHERE + " and not jsonb_exists_all(i.fields, req.keys)";
+                + "left join item p on p.id = i.parent_id where " + WHERE + " and (not jsonb_exists_all(i.fields, req.keys) or i.item_type in "
+                + DOCUMENT_BODIES + " and not exists (select 1 from doc d where d.item_id = i.id and d.text <> ''))";
     }
 
     /** The first parameter of {@link #undocumented}. */

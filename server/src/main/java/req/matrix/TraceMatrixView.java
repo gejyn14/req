@@ -20,8 +20,9 @@ public record TraceMatrixView(Instant at, List<Column> columns, Map<Long, Item> 
 
     /**
      * One (현업, BA) pair; either side is null when the other has no partner. goal: the 현업's 원장 목표. cells: the BA's
-     * REQ_ITEM targets by column type, a child under its parent's type. tests: the 단위테스트, which are the BA's UNIT_TEST
-     * targets and the TESTS of its other targets (a child's through its parent).
+     * REQ_ITEM targets and the 프로그램 its 프로세스명세서 describe, by column type, a child under its parent's type. tests:
+     * the 단위테스트, which are the BA's UNIT_TEST targets and the TESTS of the other items of the row (a child's through its
+     * parent).
      */
     public record Row(Long goal, Long biz, Long ba, Map<ItemType, List<Long>> cells, List<Long> tests) {}
 

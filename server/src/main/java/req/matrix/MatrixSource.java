@@ -7,8 +7,8 @@ import req.meta.LinkType;
 
 /**
  * What the 추적표 is built from, read in one snapshot: the project's live items (a child only while its parent is
- * live), its GOAL_REQ, REFINES, REQ_ITEM and TESTS links (ends not yet checked), the items with a required field empty,
- * and the items with an open 영향확인 flag.
+ * live), its GOAL_REQ, REFINES, REQ_ITEM, TESTS and DESCRIBES links (ends not yet checked), the items with a required
+ * field empty or an empty document where the document is the content, and the items with an open 영향확인 flag.
  */
 record MatrixSource(List<ItemFact> items, List<LinkFact> links, Set<Long> undocumented, Set<Long> flagged) {}
 

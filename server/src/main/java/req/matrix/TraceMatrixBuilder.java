@@ -22,7 +22,9 @@ import req.meta.ItemType;
  * P6 as one pure function over one snapshot, in time linear in the items and links (plus the sorts).
  *
  * <p>Rows: per 현업 요구사항 in code order, one row per BA 요구사항 it is refined by (in code order), or one row with the BA
- * side blank when there is none; then each BA 요구사항 no 현업 요구사항 refines, with the 현업 side blank.
+ * side blank when there is none; then each BA 요구사항 no 현업 요구사항 refines, with the 현업 side blank. A row holds
+ * the BA's REQ_ITEM targets and the 프로그램 its 프로세스명세서 describe (DESCRIBES), so the chain reads requirement,
+ * 프로세스명세서, 프로그램.
  *
  * <p>Gaps:
  * <ul>
@@ -30,8 +32,8 @@ import req.meta.ItemType;
  *   <li>BA_WITHOUT_DELIVERABLE: a BA 요구사항 with no REQ_ITEM target.</li>
  *   <li>NEW_WITHOUT_REQ: a 신규 산출물 or child that no row names, a child also not through its parent. A 단위테스트 a row
  *       names through TESTS has its requirement there.</li>
- *   <li>UNTESTED: a 산출물 other than a 단위테스트 whose 구분, or a child's, is 변경 or 신규, with no TESTS to a 단위테스트.
- *       The 산출물 is listed, never the child.</li>
+ *   <li>UNTESTED: a {@linkplain ItemType#tested() tested} 산출물 whose 구분, or a child's, is 변경 or 신규, with no TESTS
+ *       to a 단위테스트. The 산출물 is listed, never the child.</li>
  *   <li>UNDOCUMENTED, IMPACT: the source's undocumented and flagged items.</li>
  * </ul>
  * Lists name items in the order of their 산출물 type, then code, a child right after its parent.
@@ -49,6 +51,7 @@ final class TraceMatrixBuilder {
     private final Map<Long, List<Long>> targetsOf = new HashMap<>();
     private final Map<Long, Integer> reqLinksInto = new HashMap<>();
     private final Map<Long, List<Long>> testsOf = new HashMap<>();
+    private final Map<Long, List<Long>> describedBy = new HashMap<>();
     private final Comparator<Long> byPlace = this::compare;
 
     private TraceMatrixBuilder(MatrixSource s) {
@@ -66,6 +69,7 @@ final class TraceMatrixBuilder {
                     reqLinksInto.merge(l.to(), 1, Integer::sum);
                 }
                 case TESTS -> testsOf.computeIfAbsent(l.from(), k -> new ArrayList<>()).add(l.to());
+                case DESCRIBES -> describedBy.computeIfAbsent(l.from(), k -> new ArrayList<>()).add(l.to());
                 default -> {}
             }
         }
@@ -102,7 +106,7 @@ final class TraceMatrixBuilder {
         }
         List<Long> untested = new ArrayList<>();
         for (long id : toTest) {
-            if (live.get(id).type() != ItemType.UNIT_TEST && !testsOf.containsKey(id)) untested.add(id);
+            if (live.get(id).type().tested() && !testsOf.containsKey(id)) untested.add(id);
         }
 
         Map<Gap, List<Long>> gaps = new EnumMap<>(Gap.class);
@@ -127,19 +131,26 @@ final class TraceMatrixBuilder {
     }
 
     private Row row(Long goal, Long biz, long ba) {
-        Map<ItemType, List<Long>> cells = new EnumMap<>(ItemType.class);
+        Map<ItemType, Set<Long>> cells = new EnumMap<>(ItemType.class);
         Set<Long> tests = new HashSet<>();
         for (long id : targetsOf.getOrDefault(ba, List.of())) {
-            ItemFact f = live.get(id);
-            if (f.type() == ItemType.UNIT_TEST) {
-                tests.add(id);
-                continue;
-            }
-            cells.computeIfAbsent(f.type().parent() == null ? f.type() : f.type().parent(), k -> new ArrayList<>()).add(id);
-            for (long t : testsOf.getOrDefault(f.parentId() == null ? id : f.parentId(), List.of())) tests.add(t);
+            place(id, cells, tests);
+            for (long d : describedBy.getOrDefault(id, List.of())) if (live.containsKey(d)) place(d, cells, tests);
         }
-        cells.replaceAll((type, ids) -> sorted(ids));
-        return new Row(goal, biz, ba, cells, sorted(tests));
+        Map<ItemType, List<Long>> out = new EnumMap<>(ItemType.class);
+        cells.forEach((type, ids) -> out.put(type, sorted(ids)));
+        return new Row(goal, biz, ba, out, sorted(tests));
+    }
+
+    /** A 단위테스트 goes to the row's tests; anything else to its column, with the tests of it (a child's, of its parent). */
+    private void place(long id, Map<ItemType, Set<Long>> cells, Set<Long> tests) {
+        ItemFact f = live.get(id);
+        if (f.type() == ItemType.UNIT_TEST) {
+            tests.add(id);
+            return;
+        }
+        cells.computeIfAbsent(f.type().parent() == null ? f.type() : f.type().parent(), k -> new HashSet<>()).add(id);
+        tests.addAll(testsOf.getOrDefault(f.parentId() == null ? id : f.parentId(), List.of()));
     }
 
     /** The item and, for a child, its parent go into the view's items. */
