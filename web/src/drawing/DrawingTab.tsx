@@ -450,12 +450,12 @@ function Live({ provider, drawing, item, me, list, notice }: Opened & { item: It
         <div className="drawbody">
           {editable && <Palette unplaced={unplaced} onKind={(k) => placeKind(k)} onRow={(r) => placeRow(r)} />}
           <div className="drawcanvas" onDragOver={onDragOver} onDrop={onDrop}>
-            {started ? (
+            {started && rowsSnap ? (
               <Canvas<Shown, null> label="화면 그림" boxes={boxes} lines={[]} renderBox={renderBox} renderLine={renderLine} editable={editable}
-                resizable grid={GRID} stacked history={history} handleRef={handle} onMoving={onMoving} onMoved={onMoved} onResized={onResized}
-                onRemove={takeOff} onSelect={onSelect} />
+                resizable grid={GRID} stacked settled history={history} handleRef={handle} onMoving={onMoving} onMoved={onMoved}
+                onResized={onResized} onRemove={takeOff} onSelect={onSelect} />
             ) : <p className="meta">그림을 여는 중…</p>}
-            {started && boxes.length === 0 && <p className="meta draw-empty">왼쪽에서 요소를 눌러 넣거나 끌어다 놓으세요.</p>}
+            {started && rowsSnap && boxes.length === 0 && <p className="meta draw-empty">왼쪽에서 요소를 눌러 넣거나 끌어다 놓으세요.</p>}
           </div>
           <aside className="drawside" aria-label="고른 요소">
             {one ? (

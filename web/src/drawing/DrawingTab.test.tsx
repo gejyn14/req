@@ -141,6 +141,18 @@ describe('DrawingTab', () => {
     expect(screen.getAllByText('입력칸 1', { selector: '.dw-label' })).toHaveLength(1)
   })
 
+  it('the first element put on an empty drawing stays where it is put: the view does not jump to it', async () => {
+    open()
+    await ready()
+    const viewport = () => document.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform
+    const was = viewport()
+    fireEvent.click(palette().getByRole('button', { name: '버튼' }))
+    await waitFor(() => expect(stored().elements()).toHaveLength(1))
+    await waitFor(() => expect(document.querySelector('.dw[data-kind="button"]')).not.toBeNull())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(viewport()).toBe(was)
+  })
+
   it('an output makes a row whose 입출력 is 출력, and a row off the drawing is placed by its kind', async () => {
     open()
     await ready()

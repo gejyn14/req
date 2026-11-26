@@ -107,6 +107,11 @@ export interface CanvasProps<D, L> {
   history?: CanvasHistory
   /** The box to show and choose once the boxes are drawn; otherwise every box is fitted in view. */
   initialFocus?: number | null
+  /**
+   * The boxes are all there from the first render. Empty then, the view is left as it is, so the first box put in later
+   * stays where it was put instead of the view jumping to it.
+   */
+  settled?: boolean
   /** A drag or nudge in progress, at most every 50 ms, and once more when it ends (`end`). */
   onMoving?: (boxes: BoxAt[], end: boolean) => void
   /** Boxes moved and let go: a drag, a nudge, [undo], [redo] or {@link CanvasHandle.move}. */
@@ -239,7 +244,7 @@ export function Canvas<D, L>(props: CanvasProps<D, L>) {
 
 function CanvasInner(props: CanvasProps<unknown, unknown>) {
   const {
-    boxes, lines, editable, connectable = false, resizable = false, grid, stacked = false, label, renderBox, renderLine, initialFocus, handleRef,
+    boxes, lines, editable, connectable = false, resizable = false, grid, stacked = false, label, renderBox, renderLine, initialFocus, settled = false, handleRef,
   } = props
   const rf = useReactFlow<BoxNode, LineEdge>()
   const wrap = useRef<HTMLDivElement>(null)
@@ -403,7 +408,12 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
   // Fitted once from the stored places, not after every box is measured: past MANY_BOXES only boxes in view ever are.
   const fitted = useRef(false)
   useEffect(() => {
-    if (fitted.current || nodes.length === 0 || !rf.viewportInitialized) return
+    if (fitted.current) return
+    if (settled && boxes.length === 0) {
+      fitted.current = true
+      return
+    }
+    if (nodes.length === 0 || !rf.viewportInitialized) return
     fitted.current = true
     const size = (n: BoxNode) => ({ width: n.width ?? n.measured?.width ?? GUESS.width, height: n.height ?? n.measured?.height ?? GUESS.height })
     const at = initialFocus != null ? nodes.find((n) => n.id === String(initialFocus)) : undefined
@@ -417,7 +427,7 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
       void rf.setViewport(getViewportForBounds(box, r?.width ?? 0, r?.height ?? 0, MIN_ZOOM, 1, 0.1))
     }
     latest.current.onDrawn?.()
-  }, [initialFocus, nodes, rf])
+  }, [initialFocus, nodes, rf, settled, boxes])
 
   useImperativeHandle(handleRef, (): CanvasHandle => ({
     move: (moves) => commit(moves, true),
