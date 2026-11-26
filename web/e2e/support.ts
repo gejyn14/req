@@ -46,3 +46,22 @@ export async function apiAs(login: string, password = SEED_PASSWORD): Promise<Ap
     },
   }
 }
+
+/**
+ * At least two 현행 시스템 in the project: with fewer, lists, 정보 and the filters leave it out. DevSeed makes one and
+ * other specs may add more, so a spec that reads it makes sure first.
+ */
+export async function ensureTwoSystems(projectId: number): Promise<void> {
+  const admin = await apiAs('admin')
+  const have = (await admin.get(`/api/projects/${projectId}/systems`)) as unknown[]
+  for (let n = have.length; n < 2; n++) await admin.post(`/api/admin/projects/${projectId}/systems`, { name: `E2E 시스템 ${n + 1}` })
+}
+
+/** A column hidden by default (첨부, 댓글, 영향) shown from the menu of the header `from`. */
+export async function showColumn(page: Page, from: string, label: string): Promise<void> {
+  await page.getByRole('columnheader', { name: from, exact: true }).hover()
+  await page.getByRole('button', { name: `${from} 열 메뉴` }).click()
+  const menu = page.getByRole('menu', { name: `${from} 열` })
+  await menu.getByRole('menuitem', { name: `${label} 표시` }).click()
+  await expect(menu).toBeHidden()
+}

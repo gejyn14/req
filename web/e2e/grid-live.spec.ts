@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, ensureTwoSystems, loginAs, type ApiClient } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -9,6 +9,7 @@ let projectId: number
 test.beforeAll(async () => {
   ba1 = await apiAs('ba1')
   projectId = ((await ba1.get('/api/projects')) as { id: number }[])[0].id
+  await ensureTwoSystems(projectId)
 })
 
 /** A new 화면 in ba1's 업무 (증거금), moved to the top of the list: row 0 however many screens earlier runs left. */

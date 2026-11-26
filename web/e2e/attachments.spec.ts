@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { apiAs, BASE_URL, loginAs, type ApiClient } from './support'
+import { apiAs, BASE_URL, loginAs, showColumn, type ApiClient } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -75,7 +75,9 @@ test('a screenshot pasted on a row attaches to its item: 첨부 shows 1 (live fo
   await openScreens(a)
   await openScreens(b)
   await expect(await cell(a, 0, '화면명')).toHaveText(name)
-  // Both see the count column: End brings the last columns (첨부, 댓글) in.
+  // Both show 첨부 (hidden at first); End brings the last column in.
+  await showColumn(a, '화면명', '첨부')
+  await showColumn(b, '화면명', '첨부')
   await (await cell(b, 0, '화면명')).click()
   await b.keyboard.press('End')
   const seenByB = await cell(b, 0, '첨부')

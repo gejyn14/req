@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, ensureTwoSystems, loginAs, type ApiClient } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -35,6 +35,7 @@ const link = (type: string, from: keyof typeof codes, to: keyof typeof codes) =>
 test.beforeAll(async () => {
   admin = await apiAs('admin')
   projectId = ((await (await apiAs('ba1')).get('/api/projects')) as { id: number }[])[0].id
+  await ensureTwoSystems(projectId)
   const biz = (code: string, name: string) =>
     admin.post(`/api/admin/projects/${projectId}/biz`, { code, name }) as Promise<{ id: number; name: string }>
   here = await biz(`M${t}`, `추적 ${t}`)

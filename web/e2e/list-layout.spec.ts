@@ -1,0 +1,95 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { apiAs, loginAs, showColumn } from './support'
+
+test.describe.configure({ mode: 'serial' })
+
+test.beforeAll(async () => {
+  const admin = await apiAs('admin')
+  const projectId = ((await admin.get('/api/projects')) as { id: number }[])[0].id
+  const r = (await admin.post(`/api/projects/${projectId}/batch`, {
+    creates: [{ type: 'BIZ_REQ', values: { name: `너비 요구사항 ${Date.now()}` } }],
+  })) as { createdIds: number[]; rejected: unknown[] }
+  expect(r.rejected).toEqual([])
+  await admin.post(`/api/projects/${projectId}/batch`, { moves: [{ itemId: r.createdIds[0], afterId: null }] })
+})
+
+const header = (page: Page, label: string) => page.getByRole('columnheader', { name: label, exact: true })
+
+async function openRequirements(page: Page): Promise<Locator> {
+  await page.goto('/lists/BIZ_REQ')
+  await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
+  const grid = page.getByRole('grid', { name: '현업 요구사항' })
+  await expect(grid).toBeVisible()
+  return grid
+}
+
+async function openDrawer(page: Page, grid: Locator): Promise<Locator> {
+  await grid.locator('[data-rh="0"]').getByRole('button', { name: '상세 열기' }).click()
+  const drawer = page.getByRole('complementary', { name: '항목 상세' })
+  await expect(drawer).toBeVisible()
+  return drawer
+}
+
+/** The grid draws only the columns in view: End on the first row brings the last ones in. */
+async function toLastColumn(page: Page, grid: Locator): Promise<void> {
+  await grid.locator('[role=gridcell][data-r="0"][data-col="name"]').click()
+  await page.keyboard.press('End')
+}
+
+const widthOf = async (el: Locator) => (await el.boundingBox())!.width
+
+/** 요구사항ID and 요구사항명 end inside the grid's box. */
+async function firstColumnsShown(page: Page, grid: Locator): Promise<void> {
+  const box = (await grid.boundingBox())!
+  for (const label of ['요구사항ID', '요구사항명']) {
+    const h = (await header(page, label).boundingBox())!
+    expect(h.x + h.width, label).toBeLessThanOrEqual(box.x + box.width)
+  }
+}
+
+for (const width of [1280, 1440]) {
+  test.describe(`at ${width} px`, () => {
+    test.use({ viewport: { width, height: 900 } })
+
+    test('첨부, 댓글 and 영향 start hidden; 댓글 shown from the column menu is still there after a reload', async ({ page }) => {
+      await loginAs(page, 'ba1')
+      const grid = await openRequirements(page)
+      await toLastColumn(page, grid)
+      await expect(header(page, 'BA 요구사항')).toHaveCount(1)
+      for (const label of ['첨부', '댓글', '영향']) await expect(header(page, label)).toHaveCount(0)
+
+      await showColumn(page, '요구사항명', '댓글')
+      await page.reload()
+      await toLastColumn(page, await openRequirements(page))
+      await expect(header(page, 'BA 요구사항')).toHaveCount(1)
+      await expect(header(page, '댓글')).toHaveCount(1)
+      for (const label of ['첨부', '영향']) await expect(header(page, label)).toHaveCount(0)
+    })
+
+    test('the drawer drags wider and keeps that width after a reload; the grid keeps its first two columns', async ({ page }) => {
+      await loginAs(page, 'ba1')
+      const grid = await openRequirements(page)
+      const drawer = await openDrawer(page, grid)
+      const opened = await widthOf(drawer)
+      expect(opened).toBeGreaterThan(Math.min(520, width * 0.46))
+
+      const edge = page.getByRole('separator', { name: '상세 너비' })
+      const e = (await edge.boundingBox())!
+      await page.mouse.move(e.x + e.width / 2, e.y + 200)
+      await page.mouse.down()
+      await page.mouse.move(e.x - 600, e.y + 200, { steps: 6 })
+      await page.mouse.up()
+      const dragged = await widthOf(drawer)
+      expect(dragged).toBeGreaterThan(opened)
+      await firstColumnsShown(page, grid)
+
+      await page.reload()
+      const again = await openDrawer(page, await openRequirements(page))
+      expect(Math.abs(await widthOf(again) - dragged)).toBeLessThanOrEqual(1)
+      await firstColumnsShown(page, grid)
+
+      await page.getByRole('separator', { name: '상세 너비' }).dblclick()
+      await expect.poll(() => widthOf(again)).toBeCloseTo(opened, 0)
+    })
+  })
+}

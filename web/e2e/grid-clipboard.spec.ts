@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, ensureTwoSystems, loginAs, type ApiClient } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -18,6 +18,7 @@ let projectId: number
 test.beforeAll(async () => {
   ba1 = await apiAs('ba1')
   projectId = ((await ba1.get('/api/projects')) as { id: number }[])[0].id
+  await ensureTwoSystems(projectId)
 })
 
 const batch = (b: unknown) => ba1.post(`/api/projects/${projectId}/batch`, b) as Promise<{ createdIds: (number | null)[]; rejected: unknown[] }>

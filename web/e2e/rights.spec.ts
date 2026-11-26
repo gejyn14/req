@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, ensureTwoSystems, loginAs, type ApiClient } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -12,6 +12,7 @@ test.beforeAll(async () => {
   ba1 = await apiAs('ba1')
   biz1 = await apiAs('biz1')
   projectId = ((await ba1.get('/api/projects')) as { id: number }[])[0].id
+  await ensureTwoSystems(projectId)
   mgId = ((await ba1.get(`/api/projects/${projectId}/biz`)) as { id: number; code: string }[]).find((b) => b.code === 'MG')!.id
 })
 
