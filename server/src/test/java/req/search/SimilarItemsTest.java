@@ -184,7 +184,10 @@ class SimilarItemsTest extends IntegrationTest {
     @Test
     void aRequirementNameIsLookedUpInTheNearestNamesIndex() {
         List<String> plan = tx.execute(st -> {
+            // This project is small and the database's statistics may make it look empty, so the planner may read it by
+            // item_list and sort; with sorting priced out, only the trigram index gives the nearest names in order.
             jdbc.sql("set local enable_seqscan = off").update();
+            jdbc.sql("set local enable_sort = off").update();
             return jdbc.sql("explain " + SearchRepository.similarSql(Set.of(ItemType.BIZ_REQ, ItemType.BA_REQ), true, 5)).param(p).param(0L)
                     .param("계좌 잔고").param("계좌 잔고").param("계좌 잔고 조회").query(String.class).list();
         });
