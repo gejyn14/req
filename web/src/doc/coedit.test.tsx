@@ -2,6 +2,7 @@ import { act, cleanup, render, waitFor, within } from '@testing-library/react'
 import type { Editor } from '@tiptap/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
+import { api } from '../api/http'
 import type { ItemDto, SessionUser } from '../api/types'
 import { DocEditor, FIELD } from './DocEditor'
 import { DocProvider } from './DocProvider'
@@ -21,6 +22,7 @@ afterEach(() => {
   cleanup()
   providers.splice(0).forEach((p) => p.destroy())
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 /** One person's side: a Y.Doc, its socket to the server, and the editor on it. */
@@ -177,5 +179,52 @@ describe('co-edited document', () => {
     expect(tab2.getByRole('textbox', { name: '문서' }).textContent).toBe('공지 바뀜')
     expect(server.head()).toBe(head)
     expect(stored(server)).not.toContain('거절될')
+  })
+
+  it('버전 기록 lists the kept versions with their people; one opens read-only, and 되돌리기 puts it back as one more change', async () => {
+    const server = new MemoryServer(new Set(['ba1']))
+    vi.stubGlobal('WebSocket', function socket() {
+      return server.connector('ba1')('')
+    })
+    const old = new Y.Doc()
+    const p = new Y.XmlElement('paragraph')
+    p.insert(0, [new Y.XmlText('옛 내용')])
+    old.getXmlFragment(FIELD).insert(0, [p])
+    const bytes = Y.encodeStateAsUpdate(old)
+    const version = {
+      id: 7, seq: 3, madeAt: '2026-11-26T01:00:00Z', madeBy: { id: 1, name: '김민준' }, people: [{ id: 1, name: '김민준' }, { id: 2, name: '이서연' }],
+      firstAt: '2026-11-26T00:50:00Z', lastAt: '2026-11-26T00:59:00Z', bytes: bytes.length,
+    }
+    const get = vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/api/items/1/document/versions') return [version] as never
+      if (path === '/api/items/1/document/versions/7') return { arrayBuffer: async () => bytes.slice().buffer } as never
+      throw new Error(`unexpected GET ${path}`)
+    })
+
+    const view = render(<DocTab item={{ id: 1, type: 'SCREEN', code: 'SCR-1' } as ItemDto} me={{ id: 1, displayName: '김민준' } as SessionUser} />)
+    const tab = within(view.container)
+    await waitFor(() => expect(tab.getByRole('status').textContent).toBe('저장됨'))
+    const live = view.container.querySelector('.ProseMirror') as HTMLElement & { editor?: Editor }
+    act(() => {
+      live.editor!.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '새 내용' }] }] })
+    })
+    await waitFor(() => expect(stored(server)).toContain('새 내용'))
+
+    act(() => tab.getByRole('button', { name: '버전 기록' }).click())
+    const versions = within(await tab.findByRole('complementary', { name: '버전 기록' }))
+    const entry = await versions.findByRole('button', { name: /김민준, 이서연/ })
+    act(() => entry.click())
+    const shown = await versions.findByRole('textbox', { name: /버전$/ })
+    await waitFor(() => expect(shown.textContent).toBe('옛 내용'))
+    expect(shown.getAttribute('contenteditable')).toBe('false')
+    expect(get).toHaveBeenCalledWith('/api/items/1/document/versions/7')
+
+    const head = server.head()
+    act(() => versions.getByRole('button', { name: '이 버전으로 되돌리기' }).click())
+    await waitFor(() => expect(tab.getByRole('textbox', { name: '문서' }).textContent).toBe('옛 내용'))
+    await waitFor(() => expect(server.head()).toBe(head + 1))
+    expect(stored(server)).toContain('옛 내용')
+    expect(stored(server)).not.toContain('새 내용')
+    expect(versions.getByText('되돌렸습니다. 지금 내용은 Ctrl+Z로 다시 살릴 수 있습니다.')).toBeTruthy()
   })
 })
