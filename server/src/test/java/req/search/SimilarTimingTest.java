@@ -29,8 +29,9 @@ import req.template.TemplateService;
 
 /**
  * 비슷한 요구사항 on U1's 50,050-item project, its 2,000 requirements written as the synthetic corpus writes them (each
- * body three of its bodies, 300 to 700 characters) and every item's search text filled: GET /items/similar as a 현업
- * types, p95 under 150 ms over 100 reads of 20 requirements being written, and over 20 reads of one at the text's bound.
+ * body three of its bodies) and every item's search text filled: GET /items/similar as a 현업 types, p95 under 150 ms
+ * over 100 reads of 20 requirements being written, over 20 reads of one at the text's bound, and over 100 reads of the
+ * 20 bodies without their names (every live requirement scored).
  * Prints SIMILAR_TIMING lines with the load average and the plan. Only with IMPORT_TIMING_50K=1.
  */
 @EnabledIfEnvironmentVariable(named = "IMPORT_TIMING_50K", matches = "1")
@@ -69,6 +70,9 @@ class SimilarTimingTest extends IntegrationTest {
             out.add(line("20 requirements, name and body", ms));
             long[] bound = time(s, List.of(atBound), 20);
             out.add(line("one at the 500-character bound", bound));
+            List<String> bodies = c.queries().stream().map(q -> path(p, "", q.body())).toList();
+            long[] nameless = time(s, bodies, RUNS);
+            out.add(line("20 bodies without a name", nameless));
             out.add("SIMILAR_TIMING load average (1 min) %.2f on %d cores".formatted(ManagementFactory.getOperatingSystemMXBean().getSystemLoadAverage(),
                     Runtime.getRuntime().availableProcessors()));
             String whole = q0.name() + "\n" + q0.body();
@@ -78,6 +82,7 @@ class SimilarTimingTest extends IntegrationTest {
             assertThat(String.join("\n", plan)).contains("Index Scan using item_req_name");
             assertThat(p95(ms)).as("ms for GET /items/similar on 2,000 requirements of 50,050 items").isLessThan(150);
             assertThat(p95(bound)).as("ms at the text's bound").isLessThan(150);
+            assertThat(p95(nameless)).as("ms for a body without a name, every live requirement scored").isLessThan(150);
         } finally {
             out.forEach(System.out::println);
             seed.delete();
