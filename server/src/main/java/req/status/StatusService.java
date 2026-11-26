@@ -14,6 +14,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import req.common.ApiException;
@@ -49,6 +53,8 @@ public class StatusService {
 
     private static final Map<Gap, String> GAP_LABELS = labels(Gap.class, Gap::label);
     private static final Map<Kind, String> KIND_LABELS = labels(Kind.class, Kind::label);
+    /** A virtual thread for each read that goes beside another. */
+    private static final Executor BESIDE = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("status-beside-", 0).factory());
 
     /** Which 업무 (empty: every 업무) and 현행 시스템 (null: every one). */
     public record Scope(Set<Long> bizIds, Long systemId) {
@@ -96,6 +102,9 @@ public class StatusService {
     public StatusView status(long projectId, Scope scope, int weeks) {
         if (weeks < 1 || weeks > MAX_WEEKS) throw invalid("기간은 1주에서 " + MAX_WEEKS + "주까지입니다.");
         Instant at = clock.instant();
+        // The trend's history read goes beside the gap lists' build, most of the time: one after the other, they took the
+        // 현황 to 558 ms at p95 in R1's launch day (docs/perf/phase4.md, 리허설).
+        CompletableFuture<List<Week>> trend = CompletableFuture.supplyAsync(() -> trend(projectId, scope, weeks, at), BESIDE);
         var statuses = repo.statuses(projectId, scope.bizIds(), scope.systemId());
         Map<GapPlace, Integer> byPlace = new LinkedHashMap<>();
         for (GapItem g : gapFacts(projectId).items()) {
@@ -106,7 +115,16 @@ public class StatusService {
         Set<Long> counted = new HashSet<>();
         statuses.forEach(s -> counted.add(s.bizId()));
         gaps.forEach(g -> counted.add(g.bizId()));
-        return new StatusView(at, places(projectId, scope, counted), statuses, gaps, GAP_LABELS, trend(projectId, scope, weeks, at));
+        return new StatusView(at, places(projectId, scope, counted), statuses, gaps, GAP_LABELS, joined(trend));
+    }
+
+    private static <T> T joined(CompletableFuture<T> read) {
+        try {
+            return read.join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RuntimeException r) throw r;
+            throw e;
+        }
     }
 
     /** One gap list's items of the type, for a list opened from a 현황 count. */

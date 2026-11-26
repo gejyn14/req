@@ -101,7 +101,7 @@ public class Marks {
         List<Marked> recent = new ArrayList<>();
         Set<Long> pins = new HashSet<>();
         jdbc.sql("select i.id, i.item_type, i.code, i.name, i.status, m.kind, m.at from user_item_mark m join item i on i.id = m.item_id"
-                + " left join item p on p.id = i.parent_id where m.user_id = ? and " + LiveItems.WHERE
+                + " " + LiveItems.PARENT_JOIN + " where m.user_id = ? and " + LiveItems.WHERE
                 + " order by m.kind = 'PIN' desc, m.at desc, m.item_id desc")
                 .param(u.id()).param(projectId)
                 .query(rs -> {

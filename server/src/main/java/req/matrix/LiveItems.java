@@ -10,15 +10,21 @@ import req.template.TemplateService.Required;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * SQL over a project's live items, alias {@code i} with its parent {@code p}: not deleted, and a child's parent not deleted
- * either. Both the 추적표 and the usage page read through it, so they count the same items and the same 문서화 미완료.
+ * SQL over a project's live items, alias {@code i}: not deleted, and a child's parent not deleted either ({@code p} is
+ * that parent when it is deleted). Both the 추적표 and the usage page read through it, so they count the same items and
+ * the same 문서화 미완료.
  */
 public final class LiveItems {
 
+    /**
+     * Only a deleted parent joins. Joined on every parent, a full read hashed all 71,000 items of R1's project: the
+     * 추적표's items read took 42 to 49 ms against 27 this way, and its 문서화 미완료 read about 12 ms more.
+     */
+    public static final String PARENT_JOIN = "left join item p on p.id = i.parent_id and p.deleted_at is not null";
     /** Binds nothing. */
-    public static final String FROM = "item i left join item p on p.id = i.parent_id";
+    public static final String FROM = "item i " + PARENT_JOIN;
     /** Binds the project. */
-    public static final String WHERE = "i.project_id = ? and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)";
+    public static final String WHERE = "i.project_id = ? and i.deleted_at is null and p.id is null";
 
     private LiveItems() {}
 
@@ -37,7 +43,7 @@ public final class LiveItems {
         // longer than the query. jsonb_exists_all is the ?& operator, whose ? JDBC would take for a parameter.
         return "with req as materialized (select r.key as k, array(select jsonb_array_elements_text(r.value)) as keys "
                 + "from jsonb_each(?::jsonb) r) select " + columns + " from item i join req on req.k = i.item_type || ':' || coalesce(i.biz_id::text, '') "
-                + "left join item p on p.id = i.parent_id left join doc d on d.item_id = i.id where " + WHERE
+                + PARENT_JOIN + " left join doc d on d.item_id = i.id where " + WHERE
                 + " and (not jsonb_exists_all(i.fields, req.keys) or i.item_type in " + DOCUMENT_BODIES + " and coalesce(d.text, '') = '')";
     }
 

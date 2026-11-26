@@ -59,6 +59,11 @@ class StatusRepository {
     /**
      * The history rows of [from, to) that a kind counts, oldest first: a 현업 or BA 요구사항 created or moved to a counted
      * status, a link added (keyed by its type and ends, so its two rows count once), 영향확인 cleared.
+     *
+     * <p>The window is written into the statement, not bound. Bound, PostgreSQL's generic plan (from a statement's sixth
+     * run on) takes any window for a few hundred rows and looks up the item of each history row one by one. When most of
+     * the history lies in the window, as in a project's first weeks, the 현황's 8 weeks took 136 ms that way against
+     * 41 ms planned for the window (docs/perf/phase4.md, 리허설).
      */
     List<Event> events(long projectId, Instant from, Instant to, Rows rows) {
         List<Event> out = new ArrayList<>();
@@ -71,10 +76,10 @@ class StatusRepository {
                   case when h.field like 'link.%%' then h.new_value ->> 'code' end as other_code,
                   case when h.op = 'EVENT' then (select string_agg(s, ', ') from jsonb_array_elements_text(h.old_value -> 'sources') s) end as sources
                 from item_history h join item i on i.id = h.item_id join app_user u on u.id = h.changed_by
-                where h.changed_at >= ? and h.changed_at < ? and %s and i.project_id = ?
+                where h.changed_at >= %s and h.changed_at < %s and %s and i.project_id = ?
                   and (h.op <> 'CREATE' and h.field is distinct from 'status' or i.item_type in ('BIZ_REQ', 'BA_REQ'))
-                order by h.id""".formatted(rows.where))
-                .param(utc(from)).param(utc(to)).param(projectId)
+                order by h.id""".formatted(literal(from), literal(to), rows.where))
+                .param(projectId)
                 .query(rs -> {
                     ItemType type = ItemType.valueOf(rs.getString("item_type"));
                     Kind kind = Kind.of(rs.getString("op"), rs.getString("field"), type, rs.getString("status"), rs.getBoolean("linked"));
@@ -171,5 +176,11 @@ class StatusRepository {
 
     private static OffsetDateTime utc(Instant t) {
         return t.atOffset(ZoneOffset.UTC);
+    }
+
+    /** A whole second (a week's bound) as SQL that the planner folds to a constant. */
+    private static String literal(Instant t) {
+        if (t.getNano() != 0) throw new IllegalArgumentException("not a whole second: " + t);
+        return "to_timestamp(" + t.getEpochSecond() + ")";
     }
 }

@@ -221,7 +221,7 @@ class BaselineRepository {
     Optional<ItemDto> liveItem(long itemId) {
         return jdbc.sql("select i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, i.parent_id, i.sort_key, "
                 + "i.fields::text as fields, i.version, i.created_by, i.updated_by, i.updated_at from " + LiveItems.FROM
-                + " where i.id = ? and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)")
+                + " where i.id = ? and i.deleted_at is null and p.id is null")
                 .param(itemId).query(this::dto).optional();
     }
 }
