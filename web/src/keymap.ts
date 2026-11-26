@@ -9,6 +9,8 @@ export type KeyAction =
   | 'find' | 'replace' | 'findNext' | 'findPrevious' | 'columnMenu'
   | 'closePanel' | 'closeViewer'
   | 'nudge' | 'nudgeFine' | 'fitView' | 'removeBoxes'
+  | 'bringForward' | 'sendBackward' | 'bringToFront' | 'sendToBack'
+  | 'alignLeft' | 'alignRight' | 'alignTop' | 'alignBottom'
 
 /** Every keyboard shortcut of the app. `Mod` is Ctrl on Windows/Linux and Meta on macOS. */
 export const keymap: Record<KeyAction, string | string[]> = {
@@ -55,12 +57,24 @@ export const keymap: Record<KeyAction, string | string[]> = {
   fitView: 'F',
   /** On a diagram: takes the chosen boxes off it; the items stay in their list. */
   removeBoxes: ['Delete', 'Backspace'],
+  /** On a 화면 drawing: the chosen elements one step over or under the next, or over or under everything. */
+  bringForward: 'Mod+]',
+  sendBackward: 'Mod+[',
+  bringToFront: 'Mod+Shift+]',
+  sendToBack: 'Mod+Shift+[',
+  /** On a 화면 drawing: the chosen elements lined up on the edge of what they span. */
+  alignLeft: 'Alt+Shift+ArrowLeft',
+  alignRight: 'Alt+Shift+ArrowRight',
+  alignTop: 'Alt+Shift+ArrowUp',
+  alignBottom: 'Alt+Shift+ArrowDown',
 }
 
-// Shift+= produces '+' on most layouts, so the two are interchangeable under Shift.
+/** What Shift turns these keys into on most layouts: under Shift the two are interchangeable. */
+const SHIFTED: Record<string, string> = { '=': '+', ']': '}', '[': '{' }
+
 function sameKey(eventKey: string, bindingKey: string, shift: boolean): boolean {
   if (eventKey.toLowerCase() === bindingKey.toLowerCase()) return true
-  return shift && bindingKey === '=' && eventKey === '+'
+  return shift && SHIFTED[bindingKey] === eventKey
 }
 
 /** A binding's modifiers and key: `Mod+Shift+=` is Mod and Shift, then `=`. */

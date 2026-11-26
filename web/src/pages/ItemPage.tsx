@@ -25,15 +25,17 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   // Opened by keymap.comment in another item's 하위 항목: 댓글, with a composer for that cell.
   const state = useLocation().state as { comment?: CommentCompose; tab?: DetailTab } | null
   const opened = state?.comment
-  // Or by a comment hit of the search, or a notification of the bell (?tab=comments, ?tab=document): that tab.
+  // Or by a comment hit of the search, or a notification of the bell (?tab=comments, ?tab=document), or the drawing in a
+  // 화면설계서 (?tab=drawing): that tab.
   const [params] = useSearchParams()
   const asked = params.get('tab')
+  const askedTab = asked === 'comments' || asked === 'document' || asked === 'drawing' ? asked : null
   // A document hit of the search: its 문서 tab.
-  const [tab, setTab] = useState<DetailTab | null>(opened || state?.tab === 'comments' || asked === 'comments' ? 'comments'
-    : state?.tab === 'document' || asked === 'document' ? 'document' : null)
+  const [tab, setTab] = useState<DetailTab | null>(opened || state?.tab === 'comments' || askedTab === 'comments' ? 'comments'
+    : state?.tab === 'document' || askedTab === 'document' ? 'document' : askedTab)
   useEffect(() => {
-    if (asked === 'comments' || asked === 'document') setTab(asked)
-  }, [asked])
+    if (askedTab) setTab(askedTab)
+  }, [askedTab])
   // A note of the bell on a thread of the document's text: that thread, shown on 문서.
   const thread = Number(params.get('thread')) || undefined
   const [comment, setComment] = useState(opened)

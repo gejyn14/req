@@ -90,6 +90,16 @@ describe('keymap', () => {
     expect(matches(kd({ key: 'Enter' }), keymap.searchTrace)).toBe(false)
   })
 
+  it('the drawing’s front and back keys take the bracket Shift makes on the layout', () => {
+    setPlatform('Win32')
+    expect(matches(kd({ key: ']', ctrlKey: true }), keymap.bringForward)).toBe(true)
+    expect(matches(kd({ key: '}', ctrlKey: true, shiftKey: true }), keymap.bringToFront)).toBe(true)
+    expect(matches(kd({ key: '}', ctrlKey: true, shiftKey: true }), keymap.bringForward)).toBe(false)
+    expect(matches(kd({ key: '{', ctrlKey: true, shiftKey: true }), keymap.sendToBack)).toBe(true)
+    expect(matches(kd({ key: 'ArrowLeft', altKey: true, shiftKey: true }), keymap.alignLeft)).toBe(true)
+    expect(matches(kd({ key: 'ArrowLeft', altKey: true, shiftKey: true }), keymap.nudgeFine)).toBe(false)
+  })
+
   it('clearCells is Delete or Backspace with no modifier', () => {
     setPlatform('Win32')
     expect(matches(kd({ key: 'Delete' }), keymap.clearCells)).toBe(true)

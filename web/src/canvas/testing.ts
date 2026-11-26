@@ -1,7 +1,7 @@
-import type { ClientMsg, MsgOf, ServerMsg, SocketState } from '../sync/SyncSocket'
+import type { ClientMsg, MsgOf, OutboxEntry, ServerMsg, SocketLike, SocketState } from '../sync/SyncSocket'
 
-/** An in-memory socket for boards and diagram stores: records what is sent and delivers server messages on demand. */
-export class FakeBoardSocket {
+/** An in-memory socket for boards, diagram stores and list stores: records what is sent and delivers server messages on demand. */
+export class FakeBoardSocket implements SocketLike {
   state: SocketState = 'open'
   sent: ClientMsg[] = []
   private handlers = new Map<string, Set<(m: ServerMsg) => void>>()
@@ -30,6 +30,13 @@ export class FakeBoardSocket {
     if (this.state !== 'open') return Promise.reject(new Error('closed'))
     this.sent.push({ t: 'ping' })
     return Promise.resolve()
+  }
+
+  track(): void {}
+  untrack(): void {}
+  adopt(): void {}
+  pendingFor(): OutboxEntry[] {
+    return []
   }
 
   emit(m: ServerMsg): void {

@@ -1,0 +1,214 @@
+.drawtab {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.drawtools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+.drawbody {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr) 280px;
+  gap: 8px;
+  height: calc(100vh - 260px);
+  min-height: 520px;
+}
+.drawbody:not(:has(.drawpalette)) {
+  grid-template-columns: minmax(0, 1fr) 280px;
+}
+.drawcanvas {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.draw-empty {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 4px 10px;
+  background: var(--surface);
+  border-radius: var(--r);
+  pointer-events: none;
+}
+.drawpalette,
+.drawside {
+  overflow: auto;
+  min-height: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.drawpalette h4,
+.drawside h4 {
+  margin: 4px 0 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.drawkinds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.drawkind {
+  padding: 6px 4px;
+  font: inherit;
+  font-size: 12.5px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  cursor: grab;
+}
+.drawkind:hover {
+  border-color: var(--accent);
+}
+.drawrows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.drawrows button {
+  width: 100%;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  cursor: grab;
+}
+.drawrows button:hover {
+  background: var(--accent-weak);
+}
+.drawside .infoform {
+  margin-bottom: 8px;
+}
+
+/* A widget fills the box the canvas sized for it. */
+.drawcanvas .cbox,
+.drawpreview .dwat {
+  width: 100%;
+  height: 100%;
+}
+.dw {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--fg);
+  overflow: hidden;
+}
+.dw-field-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dw-name {
+  flex: 0 0 auto;
+  max-width: 45%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dw-must {
+  margin-left: 2px;
+  color: var(--danger, #c92a2a);
+  font-weight: 700;
+}
+.dw-field {
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 8px;
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: #fff;
+}
+.dw-field.dw-input {
+  justify-content: flex-start;
+}
+.dw.out .dw-field {
+  border-style: dashed;
+  background: var(--bg, #f5f6f7);
+}
+.dw-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dw-tick {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: #fff;
+}
+.dw-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--accent);
+  border-radius: var(--r);
+  background: var(--accent-weak);
+  font-weight: 600;
+}
+.dw-plain {
+  display: flex;
+  align-items: center;
+}
+.dw-box {
+  position: relative;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  background: rgba(255, 255, 255, 0.5);
+}
+.dw-title {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  font-weight: 600;
+}
+.dw-table table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  background: #fff;
+}
+.dw-table th,
+.dw-table td {
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.dw-table th {
+  background: var(--accent-weak);
+}
+.dw-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--line-strong);
+  background: #fff;
+}
+.dw-image img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}

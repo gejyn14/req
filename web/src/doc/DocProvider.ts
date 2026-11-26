@@ -49,6 +49,9 @@ export interface ReadableCopy {
   markdown: string
 }
 
+/** The socket of an item's document (req.doc.DocSocket). */
+export const docUrl = (itemId: number) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/doc/${itemId}`
+
 const BACKOFF = [500, 1000, 2000, 4000, 10_000]
 
 /**

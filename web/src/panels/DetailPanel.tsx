@@ -25,15 +25,17 @@ import { LinksTab } from './LinksTab'
 import { OriginPill } from './TraceTree'
 import { usePanelCells } from './usePanelCells'
 
-export type DetailTab = 'info' | 'document' | 'children' | 'links' | 'comments' | 'attachments' | 'history' | 'baseline'
+export type DetailTab = 'info' | 'document' | 'drawing' | 'children' | 'links' | 'comments' | 'attachments' | 'history' | 'baseline'
 
 const TAB_LABELS: Record<DetailTab, string> = {
-  info: '정보', document: '문서', children: '하위 항목', links: '연결', comments: '댓글', attachments: '첨부', history: '이력',
+  info: '정보', document: '문서', drawing: '그림', children: '하위 항목', links: '연결', comments: '댓글', attachments: '첨부', history: '이력',
   baseline: '기준선 비교',
 }
 
 /** Yjs and the editor's collaboration come with the first 문서 opened. */
 const DocTab = lazyChunk(() => import('../doc/DocTab').then((m) => ({ default: m.DocTab })))
+/** The drawing surface comes with the first 그림 opened. */
+const DrawingTab = lazyChunk(() => import('../drawing/DrawingTab').then((m) => ({ default: m.DrawingTab })))
 
 export interface DetailPanelProps {
   /** The store that holds the item: its list's own (never a second store on that list), or one for the item alone. */
@@ -87,6 +89,8 @@ export function DetailPanel({
   // Such a type's template always has the document, so the tab need not wait for the template to open on it.
   if (documentBody) tabs.unshift('document')
   else if (hasDocument) tabs.splice(1, 0, 'document')
+  // A 화면 is drawn on its item page, where there is room: its IO 항목 are the drawing's inputs.
+  if (mode === 'page' && hasDocument && childType?.code === 'SCREEN_IO') tabs.splice(tabs.indexOf('document') + 1, 0, 'drawing')
   if (baselines?.length) tabs.push('baseline')
   const openComments = openOnRow(snap.commentCounts, itemId)
   const openOnText = snap.commentCounts.get(itemId)?.[DOC_THREAD] ?? 0
@@ -132,6 +136,14 @@ export function DetailPanel({
             <Suspense fallback={<p className="meta">문서를 여는 중…</p>}>
               <DocTab key={item.id} item={item} me={user ?? null} meta={meta} projectId={projectId} bizList={bizList} watch={store.watchComments}
                 focus={thread ?? null} />
+            </Suspense>
+          </StaleChunkBoundary>
+        )
+      case 'drawing':
+        return (
+          <StaleChunkBoundary>
+            <Suspense fallback={<p className="meta">그림을 여는 중…</p>}>
+              <DrawingTab key={item.id} item={item} me={user ?? null} meta={meta} projectId={projectId} bizList={bizList} />
             </Suspense>
           </StaleChunkBoundary>
         )

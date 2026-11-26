@@ -18,7 +18,7 @@ import { seoulText } from '../time'
 import { DocComments, inFilter, SelectionButton, selectedRange, useRangeThreads, type NoteFilter } from './DocComments'
 import { exportDocument, fileSafe, importedDoc, markdownOut, putImported, readImport, type Imported } from './docMarkdown'
 import { DocEditor } from './DocEditor'
-import { DocProvider, type DocSnapshot } from './DocProvider'
+import { DocProvider, docUrl, type DocSnapshot } from './DocProvider'
 import { IoView } from './IoView'
 import { RangeMarks, setMarks } from './rangeMarks'
 import { anchorOf } from './ranges'
@@ -35,8 +35,6 @@ export interface DocVersion {
   lastAt: string | null
   bytes: number
 }
-
-export const docUrl = (itemId: number) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/doc/${itemId}`
 
 const HUE = '#868e96'
 const NO_BIZ: BizItem[] = []
