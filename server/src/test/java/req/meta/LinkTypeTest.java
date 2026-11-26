@@ -9,7 +9,7 @@ class LinkTypeTest {
 
     @Test
     void impactTravelsDownRequirementsAndUpUses() {
-        for (LinkType t : List.of(LinkType.GOAL_REQ, LinkType.REFINES, LinkType.REQ_ITEM, LinkType.MAPS, LinkType.TESTS)) {
+        for (LinkType t : List.of(LinkType.GOAL_REQ, LinkType.REFINES, LinkType.REQ_ITEM, LinkType.MAPS, LinkType.TESTS, LinkType.DESCRIBES)) {
             assertThat(t.impact()).as(t.name()).isEqualTo(LinkType.Impact.DOWNSTREAM);
         }
         assertThat(LinkType.USES.impact()).isEqualTo(LinkType.Impact.UPSTREAM);
@@ -35,6 +35,18 @@ class LinkTypeTest {
     void testsRejectsUnitTestOnUnitTest() {
         assertThat(LinkType.TESTS.allows(ItemType.UNIT_TEST, ItemType.UNIT_TEST)).isFalse();
         assertThat(LinkType.TESTS.allows(ItemType.SCREEN, ItemType.UNIT_TEST)).isTrue();
+    }
+
+    @Test
+    void aBaRequirementNamesAProcessSpecWhichDescribesProgramsAndIsNotUnitTested() {
+        assertThat(LinkType.REQ_ITEM.allows(ItemType.BA_REQ, ItemType.PROCESS)).isTrue();
+        assertThat(LinkType.DESCRIBES.allowedPairs()).containsExactly(new LinkType.Pair(ItemType.PROCESS, ItemType.PROGRAM));
+        assertThat(LinkType.DESCRIBES.lateral()).isFalse();
+        assertThat(LinkType.DESCRIBES.forwardLabel()).isEqualTo("구현 프로그램");
+        assertThat(LinkType.DESCRIBES.reverseLabel()).isEqualTo("프로세스명세서");
+        assertThat(LinkType.USES.allows(ItemType.PROCESS, ItemType.PROGRAM)).isFalse();
+        assertThat(LinkType.TESTS.allows(ItemType.PROCESS, ItemType.UNIT_TEST)).isFalse();
+        assertThat(LinkType.TESTS.allows(ItemType.PROGRAM, ItemType.UNIT_TEST)).isTrue();
     }
 
     @Test

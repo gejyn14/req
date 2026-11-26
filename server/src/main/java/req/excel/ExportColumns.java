@@ -36,6 +36,7 @@ final class ExportColumns {
             ItemType.BIZ_REQ, new String[] {"요구사항ID", "요구사항명"},
             ItemType.BA_REQ, new String[] {"요구사항ID", "요구사항명"},
             ItemType.SCREEN_IO, new String[] {"항목ID", "항목명"},
+            ItemType.PROCESS, new String[] {"프로세스ID", "프로세스명"},
             ItemType.PROGRAM_IO, new String[] {"항목ID", "항목명"},
             ItemType.TABLE, new String[] {"테이블 물리명", "테이블 논리명"},
             ItemType.TABLE_COLUMN, new String[] {"컬럼 물리명", "컬럼 논리명"},

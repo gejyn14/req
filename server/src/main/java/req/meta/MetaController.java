@@ -11,7 +11,8 @@ import req.auth.Role;
 import req.config.WebConfig.BuildId;
 
 /**
- * The vocabulary the SPA needs: item types (with {@code workflow}: status moves only through 흐름 actions), link types,
+ * The vocabulary the SPA needs: item types (with {@code workflow}: status moves only through 흐름 actions; {@code body}:
+ * FIELDS, or DOCUMENT when the co-edited document is the item's content), link types,
  * roles, field types, the build id, and the largest attachment in bytes ({@code maxAttachmentSize}, so a file over it is
  * refused before it is sent).
  */
@@ -48,6 +49,7 @@ public class MetaController {
         m.put("kind", t.kind().name());
         m.put("defaultStatuses", t.defaultStatuses());
         m.put("workflow", t.hasWorkflow());
+        m.put("body", t.body().name());
         return m;
     }
 

@@ -36,6 +36,11 @@
     "kind" : "CHILD",
     "parent" : "SCREEN"
   }, {
+    "code" : "PROCESS",
+    "label" : "프로세스명세서",
+    "kind" : "DELIVERABLE",
+    "parent" : null
+  }, {
     "code" : "PROGRAM",
     "label" : "프로그램",
     "kind" : "DELIVERABLE",
@@ -83,7 +88,7 @@
     "forwardLabel" : "반영 항목",
     "reverseLabel" : "관련 요구사항",
     "lateral" : false,
-    "pairs" : [ [ "BA_REQ", "ENTITY" ], [ "BA_REQ", "ENTITY_ATTR" ], [ "BA_REQ", "SCREEN" ], [ "BA_REQ", "SCREEN_IO" ], [ "BA_REQ", "PROGRAM" ], [ "BA_REQ", "PROGRAM_IO" ], [ "BA_REQ", "INTERFACE" ], [ "BA_REQ", "TABLE" ], [ "BA_REQ", "TABLE_COLUMN" ], [ "BA_REQ", "UNIT_TEST" ] ]
+    "pairs" : [ [ "BA_REQ", "ENTITY" ], [ "BA_REQ", "ENTITY_ATTR" ], [ "BA_REQ", "SCREEN" ], [ "BA_REQ", "SCREEN_IO" ], [ "BA_REQ", "PROCESS" ], [ "BA_REQ", "PROGRAM" ], [ "BA_REQ", "PROGRAM_IO" ], [ "BA_REQ", "INTERFACE" ], [ "BA_REQ", "TABLE" ], [ "BA_REQ", "TABLE_COLUMN" ], [ "BA_REQ", "UNIT_TEST" ] ]
   }, {
     "code" : "USES",
     "forwardLabel" : "사용",
@@ -102,6 +107,12 @@
     "reverseLabel" : "테스트 대상",
     "lateral" : false,
     "pairs" : [ [ "ENTITY", "UNIT_TEST" ], [ "SCREEN", "UNIT_TEST" ], [ "PROGRAM", "UNIT_TEST" ], [ "INTERFACE", "UNIT_TEST" ], [ "TABLE", "UNIT_TEST" ] ]
+  }, {
+    "code" : "DESCRIBES",
+    "forwardLabel" : "구현 프로그램",
+    "reverseLabel" : "프로세스명세서",
+    "lateral" : false,
+    "pairs" : [ [ "PROCESS", "PROGRAM" ] ]
   }, {
     "code" : "ERD_REL",
     "forwardLabel" : "관계",
@@ -431,6 +442,58 @@
       "label" : "영향"
     } ]
   }, {
+    "type" : "PROCESS",
+    "statuses" : true,
+    "fields" : [ {
+      "key" : "summary",
+      "label" : "개요",
+      "type" : "LONG_TEXT",
+      "bizId" : null
+    } ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "프로세스ID"
+    }, {
+      "key" : "name",
+      "label" : "프로세스명"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "originLabel",
+      "label" : "구분"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "status",
+      "label" : "상태"
+    }, {
+      "key" : "fields.summary",
+      "label" : "개요"
+    }, {
+      "key" : "link:REQ_ITEM:in",
+      "label" : "관련 요구사항"
+    }, {
+      "key" : "link:DESCRIBES:out",
+      "label" : "구현 프로그램"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
+    } ]
+  }, {
     "type" : "PROGRAM",
     "statuses" : true,
     "fields" : [ ],
@@ -470,6 +533,9 @@
     }, {
       "key" : "link:TESTS:out",
       "label" : "단위테스트"
+    }, {
+      "key" : "link:DESCRIBES:in",
+      "label" : "프로세스명세서"
     }, {
       "key" : "count:attachments",
       "label" : "첨부"

@@ -12,6 +12,7 @@ public enum LinkType {
     USES(usesPairs(), "사용", "사용처", false, null, Impact.UPSTREAM, "crud"),
     MAPS(pairs(ItemType.ENTITY, ItemType.TABLE), "물리 테이블", "논리 엔터티", false, null, Impact.DOWNSTREAM),
     TESTS(testsPairs(), "단위테스트", "테스트 대상", false, null, Impact.DOWNSTREAM),
+    DESCRIBES(pairs(ItemType.PROCESS, ItemType.PROGRAM), "구현 프로그램", "프로세스명세서", false, null, Impact.DOWNSTREAM),
     ERD_REL(List.of(new Pair(ItemType.ENTITY, ItemType.ENTITY), new Pair(ItemType.TABLE, ItemType.TABLE)),
             "관계", "관계", true, null, Impact.NONE, "cardinality", "label");
 
@@ -66,7 +67,7 @@ public enum LinkType {
     private static List<Pair> testsPairs() {
         var out = new ArrayList<Pair>();
         for (ItemType t : ItemType.values()) {
-            if (t.kind() == ItemType.Kind.DELIVERABLE && t != ItemType.UNIT_TEST) out.add(new Pair(t, ItemType.UNIT_TEST));
+            if (t.tested()) out.add(new Pair(t, ItemType.UNIT_TEST));
         }
         return List.copyOf(out);
     }

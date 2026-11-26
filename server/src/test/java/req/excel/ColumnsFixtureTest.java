@@ -46,6 +46,7 @@ class ColumnsFixtureTest {
             new Case(ItemType.ENTITY_ATTR, false, List.of()),
             new Case(ItemType.ENTITY, true, List.of(f("description", "설명", FieldType.LONG_TEXT, null))),
             new Case(ItemType.TABLE, true, List.of()),
+            new Case(ItemType.PROCESS, true, List.of(f("summary", "개요", FieldType.LONG_TEXT, null))),
             new Case(ItemType.PROGRAM, true, List.of()),
             new Case(ItemType.UNIT_TEST, true, List.of(f("tested_on", "수행일", FieldType.DATE, null))),
             new Case(ItemType.GOAL, true, List.of()),
@@ -86,7 +87,12 @@ class ColumnsFixtureTest {
                 return o;
             }).toList());
             var cols = new ArrayList<Map<String, String>>();
-            ExportColumns.available(c.type(), c.fields(), c.statuses()).forEach((k, col) -> cols.add(Map.of("key", k, "label", col.label())));
+            ExportColumns.available(c.type(), c.fields(), c.statuses()).forEach((k, col) -> {
+                var o = new LinkedHashMap<String, String>(); // Map.of's order changes from run to run, and with it the file
+                o.put("key", k);
+                o.put("label", col.label());
+                cols.add(o);
+            });
             m.put("columns", cols);
             cases.add(m);
         }

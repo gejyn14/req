@@ -29,6 +29,7 @@ final class DefaultTemplates {
                 sel("functions", "기능 구분", MULTI_SELECT, false, "조회", "등록", "수정", "삭제", "관리", "출력", "기타"));
         put(ItemType.SCREEN_IO, sel("io", "입출력", SELECT, true, "입력", "출력", "입출력"), f("data_type", "데이터 타입", TEXT, false),
                 f("length", "길이", NUMBER, false), f("mandatory", "필수", BOOLEAN, false), f("description", "설명", TEXT, false));
+        put(ItemType.PROCESS, f("summary", "개요", LONG_TEXT, false));
         put(ItemType.PROGRAM, sel("program_type", "프로그램 유형", SELECT, true, "온라인", "배치", "공통", "인터페이스"),
                 f("description", "설명", LONG_TEXT, true), f("source_path", "소스 위치", TEXT, false));
         put(ItemType.PROGRAM_IO, sel("io", "입출력", SELECT, true, "입력", "출력"), f("data_type", "데이터 타입", TEXT, false),
@@ -49,9 +50,12 @@ final class DefaultTemplates {
         return FIELDS.get(type);
     }
 
-    /** Whether items of the type start with a co-edited document (V27__documents.sql turns it on for the same types). */
+    /**
+     * Whether items of the type start with a co-edited document: the 화면 (V27__documents.sql turns it on for projects made
+     * before it) and the types whose content is one.
+     */
     static boolean document(ItemType type) {
-        return type == ItemType.SCREEN;
+        return type == ItemType.SCREEN || type.body() == ItemType.Body.DOCUMENT;
     }
 
     private static void put(ItemType type, FieldDef... defs) {

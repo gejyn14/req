@@ -2,7 +2,10 @@ package req.meta;
 
 import java.util.List;
 
-/** The thirteen kinds of item. Children (parent != null) live inside their parent item. */
+/**
+ * The fourteen kinds of item. Children (parent != null) live inside their parent item. The order is the order of the
+ * lists in the menu and of the 산출물 columns of the 추적표.
+ */
 public enum ItemType {
     GOAL("원장 목표", "GOAL-", null, Kind.REQUIREMENT, "진행중", "완료"),
     BIZ_REQ("현업 요구사항", "REQ-H-", null, Kind.REQUIREMENT, BizReqStatus.labels()),
@@ -11,6 +14,7 @@ public enum ItemType {
     ENTITY_ATTR("속성", "ATTR-", ENTITY, Kind.CHILD),
     SCREEN("화면", "TMP-SCR-", null, Kind.DELIVERABLE, "작성중", "검토중", "작성완료"),
     SCREEN_IO("화면 IO 항목", "SIO-", SCREEN, Kind.CHILD),
+    PROCESS("프로세스명세서", "PRC-", null, Kind.DELIVERABLE, "작성중", "검토중", "작성완료"),
     PROGRAM("프로그램", "TMP-PGM-", null, Kind.DELIVERABLE, "작성중", "검토중", "작성완료"),
     PROGRAM_IO("모듈 IO 항목", "PIO-", PROGRAM, Kind.CHILD),
     INTERFACE("인터페이스", "IF-", null, Kind.DELIVERABLE, "작성중", "검토중", "작성완료"),
@@ -19,6 +23,9 @@ public enum ItemType {
     UNIT_TEST("단위테스트 케이스", "UT-", null, Kind.DELIVERABLE, "작성중", "작성완료");
 
     public enum Kind { REQUIREMENT, DELIVERABLE, CHILD }
+
+    /** What an item says: its fields, or its co-edited document. */
+    public enum Body { FIELDS, DOCUMENT }
 
     private final String label;
     private final String autoPrefix;
@@ -41,6 +48,29 @@ public enum ItemType {
     /** P1: status moves only through 흐름 actions and their automatic rules, never by a cell edit; the labels are fixed. */
     public boolean hasWorkflow() {
         return this == BIZ_REQ || this == BA_REQ;
+    }
+
+    /**
+     * DOCUMENT: the item's content is its co-edited document. It opens on 문서, an empty one is 문서화 미완료, and its
+     * template starts with a document.
+     */
+    public Body body() {
+        return switch (this) {
+            case PROCESS -> Body.DOCUMENT;
+            case GOAL, BIZ_REQ, BA_REQ, ENTITY, ENTITY_ATTR, SCREEN, SCREEN_IO, PROGRAM, PROGRAM_IO, INTERFACE, TABLE, TABLE_COLUMN, UNIT_TEST ->
+                    Body.FIELDS;
+        };
+    }
+
+    /**
+     * A 산출물 a 단위테스트 tests: a TESTS link starts at one, and a 변경 or 신규 one without a test is a gap. Not a
+     * 프로세스명세서: the 프로그램 it describes are tested.
+     */
+    public boolean tested() {
+        return switch (this) {
+            case ENTITY, SCREEN, PROGRAM, INTERFACE, TABLE -> true;
+            case GOAL, BIZ_REQ, BA_REQ, ENTITY_ATTR, SCREEN_IO, PROCESS, PROGRAM_IO, TABLE_COLUMN, UNIT_TEST -> false;
+        };
     }
 
     public String label() {
