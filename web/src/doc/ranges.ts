@@ -78,8 +78,25 @@ function unseen(doc: Y.Doc, rel: Y.RelativePosition): boolean {
   return id !== null && Y.getState(doc.store, id.client) <= id.clock
 }
 
+/**
+ * Each document's answers, as one change asks for all threads several times (the change, the highlights, the panel)
+ * and y-tiptap walks every paragraph before the words for each. A document stands for one state of the Y.Doc: y-sync
+ * makes a new one for each change it writes or receives, and nothing asks about a change before y-sync writes it.
+ */
+const answers = new WeakMap<PMNode, WeakMap<RangeAnchor, Where>>()
+
 /** Where the anchor's words are in the live document now, from its relative positions. */
 export function whereOf(state: EditorState, anchor: RangeAnchor): Where {
+  let known = answers.get(state.doc)
+  const hit = known?.get(anchor)
+  if (hit !== undefined) return hit
+  const w = resolve(state, anchor)
+  if (!known) answers.set(state.doc, (known = new WeakMap()))
+  known.set(anchor, w)
+  return w
+}
+
+function resolve(state: EditorState, anchor: RangeAnchor): Where {
   const y = yState(state)
   const p = positions(anchor)
   if (!y || !p) return 'gone'
