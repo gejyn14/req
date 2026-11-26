@@ -67,7 +67,7 @@ export function CommentsTab({ item, columns, watch, projectId, me, compose }: Co
   // CommentService.setResolved: the thread's starter, or one who may edit the item.
   const editsItem = me !== null && canEdit(me, item.type, item.bizId, item.createdBy)
   const card = (t: ThreadView) => (
-    <ThreadCard key={t.id} thread={t} anchor={anchorLabel(t.field, columns)} meId={me?.id ?? null}
+    <ThreadCard key={t.id} thread={t} anchor={anchorLabel(t, columns)} meId={me?.id ?? null}
       mayResolve={editsItem || t.createdBy === me?.id} users={users} onChanged={reload} />
   )
 

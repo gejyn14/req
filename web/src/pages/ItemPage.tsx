@@ -26,13 +26,16 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const state = useLocation().state as { comment?: CommentCompose; tab?: DetailTab } | null
   const opened = state?.comment
   // Or by a comment hit of the search, or a notification of the bell (?tab=comments, ?tab=document): that tab.
-  const asked = useSearchParams()[0].get('tab')
+  const [params] = useSearchParams()
+  const asked = params.get('tab')
   // A document hit of the search: its 문서 tab.
   const [tab, setTab] = useState<DetailTab | null>(opened || state?.tab === 'comments' || asked === 'comments' ? 'comments'
     : state?.tab === 'document' || asked === 'document' ? 'document' : null)
   useEffect(() => {
     if (asked === 'comments' || asked === 'document') setTab(asked)
   }, [asked])
+  // A note of the bell on a thread of the document's text: that thread, shown on 문서.
+  const thread = Number(params.get('thread')) || undefined
   const [comment, setComment] = useState(opened)
   useEffect(() => {
     loadMeta().then(setMeta, () => setError('메타 정보를 불러오지 못했습니다.'))
@@ -68,7 +71,7 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   if (!store || !meta || projectId === undefined) return <p className="meta">불러오는 중…</p>
   return (
     <div className="page itempage">
-      <DetailPanel mode="page" store={store} itemId={itemId} meta={meta} projectId={projectId} tab={tab} comment={comment}
+      <DetailPanel mode="page" store={store} itemId={itemId} meta={meta} projectId={projectId} tab={tab} comment={comment} thread={thread}
         onTab={(t) => {
           setTab(t)
           setComment(undefined)

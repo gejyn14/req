@@ -1,11 +1,12 @@
 import type { Editor } from '@tiptap/react'
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import * as Y from 'yjs'
 import { api, ApiError } from '../api/http'
 import type { ItemDto, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
 import type { BizItem } from '../biz/BizContext'
+import type { RangeAnchor } from '../comments/types'
 import { loadUsers, type UserRef } from '../lookups'
 import type { Meta } from '../meta'
 import { platform } from '../platform'
@@ -14,10 +15,13 @@ import { toMarkdown, type IoTable, type MarkdownOut } from '../richtext/markdown
 import type { RichNode } from '../richtext/value'
 import { useSync } from '../sync/SyncContext'
 import { seoulText } from '../time'
+import { DocComments, inFilter, SelectionButton, selectedRange, useRangeThreads, type NoteFilter } from './DocComments'
 import { exportDocument, fileSafe, importedDoc, markdownOut, putImported, readImport, type Imported } from './docMarkdown'
 import { DocEditor } from './DocEditor'
 import { DocProvider, type DocSnapshot } from './DocProvider'
 import { IoView } from './IoView'
+import { RangeMarks, setMarks } from './rangeMarks'
+import { anchorOf } from './ranges'
 import './doc.css'
 
 /** GET /api/items/{id}/document/versions (req.doc.DocService.Version). */
@@ -36,6 +40,7 @@ export const docUrl = (itemId: number) => `${location.protocol === 'https:' ? 'w
 
 const HUE = '#868e96'
 const NO_BIZ: BizItem[] = []
+const NO_WATCH = () => () => {}
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
 
@@ -44,10 +49,14 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청�
  * the same time as others, each one's caret shown with their name. A refused change (rights taken away meanwhile)
  * opens it again from what is stored. 버전 기록 lists the kept versions; one opens read-only, and 이 버전으로 되돌리기
  * puts its content back as one more change. An IO view in it shows the 화면's IO 항목 as they are now. 내보내기 saves it
- * as markdown with its pictures; 가져오기 puts a markdown (or a zip of one and its pictures) in as one change.
+ * as markdown with its pictures; 가져오기 puts a markdown (or a zip of one and its pictures) in as one change. Words
+ * selected take a comment (댓글 by the selection, or keymap.comment); 문서 댓글 beside the document lists those threads,
+ * and each open one is highlighted on its words wherever others' typing moves them. `focus`: a thread to show (a note
+ * of the bell); `watch`: the item's comments messages, ListStore.watchComments.
  */
-export function DocTab({ item, me, meta, projectId, bizList = NO_BIZ }: {
+export function DocTab({ item, me, meta, projectId, bizList = NO_BIZ, watch = NO_WATCH, focus = null }: {
   item: ItemDto; me: SessionUser | null; meta: Meta; projectId: number; bizList?: BizItem[]
+  watch?: (cb: (itemId: number) => void) => () => void; focus?: number | null
 }) {
   const [round, setRound] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
@@ -74,10 +83,11 @@ export function DocTab({ item, me, meta, projectId, bizList = NO_BIZ }: {
   const out = useCallback(() => markdownOut(projectId, item.id, () => users.current, tables.current), [projectId, item.id])
   return (
     <IoViewContext.Provider value={io}>
-      <DocSession key={`${item.id}:${round}`} item={item} me={me} notice={notice} out={out} onDenied={(reason) => {
-        setNotice(`${reason} 저장된 내용으로 다시 열었습니다.`)
-        setRound((r) => r + 1)
-      }} />
+      <DocSession key={`${item.id}:${round}`} item={item} me={me} notice={notice} out={out} notes={{ projectId, watch, focus }}
+        onDenied={(reason) => {
+          setNotice(`${reason} 저장된 내용으로 다시 열었습니다.`)
+          setRound((r) => r + 1)
+        }} />
     </IoViewContext.Provider>
   )
 }
@@ -87,8 +97,15 @@ interface Session {
   provider: DocProvider
 }
 
-function DocSession({ item, me, notice, out, onDenied }: {
-  item: ItemDto; me: SessionUser | null; notice: string | null; out: () => MarkdownOut; onDenied: (reason: string) => void
+/** What the comments on the text need from the page. */
+interface NotesProps {
+  projectId: number
+  watch: (cb: (itemId: number) => void) => () => void
+  focus: number | null
+}
+
+function DocSession({ item, me, notice, out, notes, onDenied }: {
+  item: ItemDto; me: SessionUser | null; notice: string | null; out: () => MarkdownOut; notes: NotesProps; onDenied: (reason: string) => void
 }) {
   const [session, setSession] = useState<Session | null>(null)
   const editor = useRef<Editor | null>(null)
@@ -119,7 +136,7 @@ function DocSession({ item, me, notice, out, onDenied }: {
     }
   }, [item.id])
   if (!session) return <p className="meta">문서를 여는 중…</p>
-  return <Live session={session} item={item} me={me} notice={notice} editor={editor} out={out} />
+  return <Live session={session} item={item} me={me} notice={notice} editor={editor} out={out} notes={notes} />
 }
 
 function statusText(s: DocSnapshot): string {
@@ -161,12 +178,87 @@ function usePeople(provider: DocProvider): { name: string; color: string }[] {
   return people
 }
 
-function Live({ session, item, me, notice, editor, out }: { session: Session; item: ItemDto; me: SessionUser | null; notice: string | null;
-  editor: RefObject<Editor | null>; out: () => MarkdownOut }) {
+function Live({ session, item, me, notice, editor, out, notes }: { session: Session; item: ItemDto; me: SessionUser | null;
+  notice: string | null; editor: RefObject<Editor | null>; out: () => MarkdownOut; notes: NotesProps }) {
   const snap = useSyncExternalStore(session.provider.subscribe, session.provider.getSnapshot)
   const people = usePeople(session.provider)
-  const [versions, setVersions] = useState(false)
+  const [side, setSide] = useState<'versions' | 'comments' | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  const [ed, setEd] = useState<Editor | null>(null)
+  const onEditor = useCallback((e: Editor | null) => {
+    editor.current = e
+    setEd(e)
+  }, [editor])
+  const { threads, error: threadsError, reload } = useRangeThreads(item.id, notes.watch)
+  const [filter, setFilter] = useState<NoteFilter>('open')
+  const [active, setActive] = useState<number | null>(null)
+  /** The document scrolls to the active thread's words once they are drawn. */
+  const [revealing, setRevealing] = useState(false)
+  const [draft, setDraft] = useState<{ anchor: RangeAnchor; key: number } | null>(null)
+  const openCount = threads?.filter((t) => t.resolvedAt === null).length ?? 0
+
+  const show = (id: number, reveal: boolean) => {
+    const t = threads?.find((x) => x.id === id)
+    setSide('comments')
+    if (t && !inFilter(t, filter, me)) setFilter(t.resolvedAt ? 'resolved' : 'open')
+    setActive(id)
+    setRevealing(reveal)
+  }
+  const startDraft = () => {
+    const e = editor.current
+    if (!e || e.isDestroyed) return
+    const r = selectedRange(e)
+    const anchor = r && anchorOf(e.state, r.from, r.to)
+    if (!anchor) {
+      setNote('댓글을 달 글을 먼저 고르세요.')
+      return
+    }
+    setNote(null)
+    setDraft({ anchor, key: Date.now() })
+    setSide('comments')
+    setFilter('open')
+  }
+  const actions = useRef({ show, startDraft })
+  actions.current = { show, startDraft }
+  const extensions = useMemo(() => [RangeMarks.configure({
+    onOpen: (id) => actions.current.show(id, false),
+    onComment: () => actions.current.startDraft(),
+  })], [])
+
+  useEffect(() => {
+    if (!ed || ed.isDestroyed) return
+    setMarks(ed.view, { marks: (threads ?? []).filter((t) => t.resolvedAt === null || t.id === active), active })
+  }, [ed, threads, active])
+  useEffect(() => {
+    if (ed && !ed.isDestroyed) setMarks(ed.view, { draft: draft?.anchor ?? null })
+  }, [ed, draft])
+  useEffect(() => {
+    if (!ed || active === null || !revealing) return
+    const reveal = () => {
+      const el = ed.isDestroyed ? null : ed.view.dom.querySelector(`[data-thread="${active}"]`)
+      if (!el) return
+      el.scrollIntoView?.({ block: 'center' })
+      setRevealing(false)
+    }
+    reveal()
+    ed.on('transaction', reveal)
+    return () => {
+      ed.off('transaction', reveal)
+    }
+  }, [ed, active, revealing])
+  // The panel opens by itself once, when the document has open threads, and on the thread a note of the bell names.
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current || !threads) return
+    opened.current = true
+    if (threads.some((t) => t.resolvedAt === null)) setSide((s) => s ?? 'comments')
+  }, [threads])
+  const shownFocus = useRef<number | null>(null)
+  useEffect(() => {
+    if (notes.focus === null || !threads || shownFocus.current === notes.focus) return
+    shownFocus.current = notes.focus
+    actions.current.show(notes.focus, true)
+  }, [notes.focus, threads])
   const [busy, setBusy] = useState<string | null>(null)
   const [asking, setAsking] = useState<Imported | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -254,22 +346,39 @@ function Live({ session, item, me, notice, editor, out }: { session: Session; it
         )}
         <button type="button" className="btn ghost sm" disabled={busy !== null || !started} title="문서를 .md 파일과 그림을 담은 zip으로 받기"
           onClick={() => void exportIt()}>내보내기</button>
-        <button type="button" className="btn ghost sm" aria-expanded={versions} onClick={() => setVersions((v) => !v)}>버전 기록</button>
+        <button type="button" className="btn ghost sm" aria-expanded={side === 'comments'} title="문서의 글에 단 댓글"
+          onClick={() => setSide((s) => (s === 'comments' ? null : 'comments'))}>
+          댓글{openCount > 0 && <span className="tcount"> {openCount}</span>}
+        </button>
+        <button type="button" className="btn ghost sm" aria-expanded={side === 'versions'}
+          onClick={() => setSide((s) => (s === 'versions' ? null : 'versions'))}>버전 기록</button>
       </div>
       {asking && <ImportChoice onClose={() => setAsking(null)} onChoose={(how) => void put(asking, how)} />}
       {notice && <p className="meta" role="status">{notice}</p>}
       {note && <p className="error" role="alert">{note}</p>}
       {snap.status === 'gone' ? null : (
-        <div className={versions ? 'docsplit' : 'docone'}>
-          {started
-            ? <DocEditor doc={session.doc} provider={session.provider} editable={editable} label="문서"
-                user={me ? { name: me.displayName, color: HUE } : undefined} upload={upload} onError={setNote}
-                onEditor={(e) => {
-                  editor.current = e
-                }} />
-            : <p className="meta">문서를 여는 중…</p>}
-          {versions && (
-            <Versions itemId={item.id} canRestore={editable} onClose={() => setVersions(false)} onRestore={(json) => {
+        <div className={side ? 'docsplit' : 'docone'}>
+          {started ? (
+            <div className="docmain">
+              <DocEditor doc={session.doc} provider={session.provider} editable={editable} label="문서"
+                user={me ? { name: me.displayName, color: HUE } : undefined} upload={upload} onError={setNote} extensions={extensions}
+                onEditor={onEditor} />
+              {ed && !draft && <SelectionButton editor={ed} onComment={startDraft} />}
+            </div>
+          ) : <p className="meta">문서를 여는 중…</p>}
+          {side === 'comments' && (
+            <DocComments item={item} me={me} projectId={notes.projectId} editor={ed} threads={threads} error={threadsError}
+              filter={filter} onFilter={setFilter} active={active} onPick={(id) => show(id, true)} draft={draft}
+              onDraftDone={(made) => {
+                setDraft(null)
+                if (made === null) return
+                reload()
+                setActive(made)
+              }}
+              onChanged={reload} onClose={() => setSide(null)} />
+          )}
+          {side === 'versions' && (
+            <Versions itemId={item.id} canRestore={editable} onClose={() => setSide(null)} onRestore={(json) => {
               const ed = editor.current
               if (!ed || ed.isDestroyed) return
               ed.commands.setContent(json)

@@ -42,6 +42,11 @@ describe('help sections', () => {
     for (const w of ['IO 항목', '목록이 바뀌면', '#', '@', '버전 기록']) expect(doc).toContain(w)
   })
 
+  it('상세 → 문서 says how to comment on selected words, that the comment follows them, and what a deleted one shows', () => {
+    const doc = HELP.find((s) => s.id === 'detail')!.items.find((i) => i.term === '문서')!.text
+    for (const w of ['글을 골라', '[comment]', '따라갑니다', '원문이 지워졌습니다']) expect(doc).toContain(w)
+  })
+
   it('상세 → 문서 says what 가져오기 and 내보내기 take and give', () => {
     const doc = HELP.find((s) => s.id === 'detail')!.items.find((i) => i.term === '문서')!.text
     for (const w of ['가져오기', '.md', 'zip', '끝에 붙이기', '바꾸기', '내보내기', '문서 내보내기']) expect(doc).toContain(w)

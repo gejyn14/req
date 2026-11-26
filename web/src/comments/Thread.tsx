@@ -12,8 +12,10 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청�
 
 export interface ThreadCardProps {
   thread: ThreadView
-  /** What the thread is on: 행 전체, or the column's label. */
+  /** What the thread is on: 행 전체, the column's label, or 문서. */
   anchor: string
+  /** A thread on the document's text whose words were deleted: its quote shows struck through. */
+  gone?: boolean
   meId: number | null
   /** May 해결 or 다시 열기 the thread. */
   mayResolve: boolean
@@ -26,7 +28,7 @@ export interface ThreadCardProps {
  * One thread: its comments in order (a deleted one as 삭제된 댓글입니다), 해결 / 다시 열기 for who may, a reply composer, and
  * 수정 and 삭제 on the reader's own comments. A refusal shows here.
  */
-export function ThreadCard({ thread, anchor, meId, mayResolve, users, onChanged }: ThreadCardProps) {
+export function ThreadCard({ thread, anchor, gone = false, meId, mayResolve, users, onChanged }: ThreadCardProps) {
   const [replying, setReplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const resolved = thread.resolvedAt !== null
@@ -54,6 +56,9 @@ export function ThreadCard({ thread, anchor, meId, mayResolve, users, onChanged 
           </button>
         )}
       </header>
+      {thread.anchor && (gone ? (
+        <p className="cquote gone"><del>{thread.anchor.quote}</del> <span className="meta">원문이 지워졌습니다</span></p>
+      ) : <p className="cquote">{thread.anchor.quote}</p>)}
       <ol className="ccomments">
         {thread.comments.map((c) => (
           <CommentRow key={c.id} comment={c} own={c.authorId === meId} users={users} onChanged={onChanged} />

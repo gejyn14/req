@@ -1,5 +1,5 @@
 import { api } from '../api/http'
-import type { CommentView, PanelFilter, ThreadView } from './types'
+import type { CommentView, PanelFilter, RangeAnchor, ThreadView } from './types'
 
 /** The comment endpoints (req.comment.CommentController). */
 export const commentApi = {
@@ -10,6 +10,9 @@ export const commentApi = {
   ),
   /** `field` null: a row thread. */
   create: (itemId: number, field: string | null, body: string) => api.post<ThreadView>(`/api/items/${itemId}/comments`, { field, body }),
+  /** A thread on a text range of the item's document. */
+  createOnRange: (itemId: number, anchor: RangeAnchor, body: string) =>
+    api.post<ThreadView>(`/api/items/${itemId}/comments`, { field: null, body, anchor }),
   reply: (threadId: number, body: string) => api.post<CommentView>(`/api/threads/${threadId}/comments`, { body }),
   edit: (commentId: number, body: string) => api.patch<CommentView>(`/api/comments/${commentId}`, { body }),
   remove: (commentId: number) => api.del<{ ok: boolean }>(`/api/comments/${commentId}`),

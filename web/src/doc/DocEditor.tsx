@@ -1,5 +1,6 @@
 import Collaboration from '@tiptap/extension-collaboration'
 import CollaborationCaret from '@tiptap/extension-collaboration-caret'
+import type { AnyExtension } from '@tiptap/core'
 import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import { useEffect, useRef, useState } from 'react'
 import type * as Y from 'yjs'
@@ -15,6 +16,8 @@ import { MentionClaims } from './mentionClaims'
 /** The Yjs fragment the document lives in. */
 export const FIELD = 'default'
 
+const NONE: AnyExtension[] = []
+
 export interface DocEditorProps {
   doc: Y.Doc
   /** The live document's socket; absent for a version, which only shows. */
@@ -28,6 +31,8 @@ export interface DocEditorProps {
   onEditor?: (editor: Editor | null) => void
   /** The project whose items `#` finds and the chips name; without it, the app's current project. */
   projectId?: number | null
+  /** More of the page's own (the highlights of comments on the text); the same array for the editor's life. */
+  extensions?: AnyExtension[]
 }
 
 /**
@@ -37,7 +42,7 @@ export interface DocEditorProps {
  * the server credits its mention to them); IO 항목 넣기 puts the live view of the 화면's IO 항목, which the page around the
  * editor draws (screenIo.tsx). Pasted markdown goes in converted.
  */
-export function DocEditor({ doc, provider, editable, label, user, upload, onError, onEditor, projectId }: DocEditorProps) {
+export function DocEditor({ doc, provider, editable, label, user, upload, onError, onEditor, projectId, extensions = NONE }: DocEditorProps) {
   const editorRef = useRef<Editor | null>(null)
   const latest = useRef({ upload, onError })
   latest.current = { upload, onError }
@@ -64,6 +69,7 @@ export function DocEditor({ doc, provider, editable, label, user, upload, onErro
         CollaborationCaret.configure({ provider, user: user ?? { name: '', color: '#868e96' } }),
         MentionClaims.configure({ claim: (users) => provider.claim(users) }),
       ] : []),
+      ...extensions,
     ],
     editable,
     editorProps: {

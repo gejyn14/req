@@ -15,11 +15,26 @@ export interface CommentView {
   attachments: AttachmentView[]
 }
 
-/** One thread (req.comment.ThreadView): on the item's row (`field` null) or one of its cells (`field`: its address). */
+/**
+ * Where a thread on a text range of the item's document sits (req.comment.RangeAnchor). `start` and `end` are Yjs
+ * relative positions in base64, tied to the first and the last character; `quote` is the words when it was made.
+ */
+export interface RangeAnchor {
+  kind: 'range'
+  start: string
+  end: string
+  quote: string
+}
+
+/**
+ * One thread (req.comment.ThreadView): on the item's row (`field` and `anchor` null), one of its cells (`field`: its
+ * address) or a text range of its document (`anchor`).
+ */
 export interface ThreadView {
   id: number
   item: ItemLabel
   field: string | null
+  anchor: RangeAnchor | null
   resolvedAt: string | null
   resolvedBy: number | null
   createdBy: number

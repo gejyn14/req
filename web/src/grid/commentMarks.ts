@@ -3,12 +3,14 @@ import type { ColumnDef } from './columns'
 import { range, type Sel } from './selection'
 
 /**
- * Comment marks in the grid: the open threads of each item by field address (`_row` for row threads), as the list
- * store holds them. Every lookup is O(1) for a cell and O(fields with threads) for a row: nothing scans the list.
+ * Comment marks in the grid: the open threads of each item by field address (`_row` for row threads, `_doc` for those on
+ * a text range of its document), as the list store holds them. Every lookup is O(1) for a cell and O(fields with threads) for a row: nothing scans the list.
  */
 export type CommentCounts = ReadonlyMap<number, ItemCommentCounts>
 
 export const ROW_THREAD = '_row'
+/** The address of threads on the document's text. */
+export const DOC_THREAD = '_doc'
 
 const CORE_CELLS = new Set(['code', 'name', 'biz', 'system', 'owner', 'status'])
 

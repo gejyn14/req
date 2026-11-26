@@ -14,7 +14,9 @@ import type { ListSnapshot, ListStore } from '../sync/ListStore'
 import { DetailPanel, type DetailTab } from './DetailPanel'
 import { TEST_META } from './testing'
 
-vi.mock('../doc/DocTab', () => ({ DocTab: ({ item }: { item: ItemDto }) => <p>{item.code}의 문서</p> }))
+vi.mock('../doc/DocTab', () => ({
+  DocTab: ({ item, focus }: { item: ItemDto; focus?: number | null }) => <p>{item.code}의 문서{focus ? ` · 스레드 ${focus}` : ''}</p>,
+}))
 
 const ITEM: ItemDto = {
   id: 5, type: 'SCREEN', code: 'SCR-5', name: '주문 화면', bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, status: '작성중',
@@ -23,10 +25,10 @@ const ITEM: ItemDto = {
 const ME: SessionUser = { id: 8, login: 'ba1', displayName: '김민준', role: 'BA', roleLabel: 'BA', bizIds: [3], mustChangePassword: false }
 
 /** What DetailPanel reads of its store: one loaded item, no links, no counts. */
-function fakeStore(flags = 0, item = ITEM): ListStore {
+function fakeStore(flags = 0, item = ITEM, counts: Record<string, number> = {}): ListStore {
   const snap = {
     byId: new Map([[5, item]]), links: [], templateVersion: 1, loaded: true, error: null, pending: new Map(), rejected: new Map(),
-    commentCounts: new Map(), attachmentCounts: new Map(), impactCounts: new Map(flags > 0 ? [[5, flags]] : []),
+    commentCounts: new Map(Object.keys(counts).length ? [[5, counts]] : []), attachmentCounts: new Map(), impactCounts: new Map(flags > 0 ? [[5, flags]] : []),
   } as unknown as ListSnapshot
   return {
     type: item.type, subscribe: () => () => {}, getSnapshot: () => snap, applyBatch: () => 'op',
@@ -34,7 +36,8 @@ function fakeStore(flags = 0, item = ITEM): ListStore {
   } as unknown as ListStore
 }
 
-function setup(tab: DetailTab | null, mode: 'drawer' | 'page' = 'drawer', flags = 0, pinned = false, item = ITEM, me = ME, withDocument = false) {
+function setup(tab: DetailTab | null, mode: 'drawer' | 'page' = 'drawer', flags = 0, pinned = false, item = ITEM, me = ME, withDocument = false,
+  more: { counts?: Record<string, number>; thread?: number } = {}) {
   vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
     if (path === '/api/auth/me') return structuredClone(me)
     if (withDocument && path.startsWith(`/api/projects/1/templates/${item.type}?`)) {
@@ -57,8 +60,8 @@ function setup(tab: DetailTab | null, mode: 'drawer' | 'page' = 'drawer', flags 
     <MemoryRouter>
       <AuthProvider>
         <BizProvider>
-          <DetailPanel store={fakeStore(flags, item)} itemId={5} meta={TEST_META} projectId={1} mode={mode} tab={tab} onTab={() => {}} onOpen={() => {}}
-            onClose={() => {}} />
+          <DetailPanel store={fakeStore(flags, item, more.counts)} itemId={5} meta={TEST_META} projectId={1} mode={mode} tab={tab} onTab={() => {}}
+            onOpen={() => {}} onClose={() => {}} thread={more.thread} />
           <Where />
         </BizProvider>
       </AuthProvider>
@@ -107,6 +110,13 @@ describe('DetailPanel', () => {
     setup(null, 'drawer', 0, false, ITEM, ME, true)
     await waitFor(() => expect(tabs()).toEqual(['정보', '문서', '하위 항목', '연결', '댓글', '첨부', '이력']))
     expect(screen.getByRole('tab', { name: '정보' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('문서 counts the open threads on the document\'s text and 댓글 every open thread; a thread a note names goes to the document', async () => {
+    setup('document', 'page', 0, false, ITEM, ME, true, { counts: { _doc: 2, _row: 1, name: 1 }, thread: 12 })
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^문서/ }).textContent).toBe('문서 2'))
+    expect(screen.getByRole('tab', { name: /^댓글/ }).textContent).toBe('댓글 4')
+    expect(await screen.findByText('SCR-5의 문서 · 스레드 12')).toBeTruthy()
   })
 
   it('명세 in the header opens the item\'s 개발 명세, in the drawer and on the item page', async () => {

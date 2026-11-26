@@ -657,6 +657,18 @@ main > .meta {
   align-items: center;
   gap: 2px;
 }
+/* The words a thread on the document's text was made on. */
+.cquote {
+  margin: 0;
+  padding: 1px 8px;
+  border-left: 3px solid #e2b04a;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.cquote.gone del {
+  text-decoration-thickness: 1px;
+}
 .cbody {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

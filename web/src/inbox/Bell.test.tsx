@@ -30,7 +30,7 @@ class FakeSocket {
 function note(id: number, over: Partial<NotificationView> = {}): NotificationView {
   return {
     id, kind: 'CHANGE', item: { id: 100 + id, type: 'SCREEN', code: `SCR-${id}`, name: `화면 ${id}` },
-    summary: `김민준님이 SCR-${id} 내용을 바꿨습니다`, count: 1, at: '2026-11-25T01:00:00Z', read: false, opens: 'item', ...over,
+    summary: `김민준님이 SCR-${id} 내용을 바꿨습니다`, count: 1, at: '2026-11-25T01:00:00Z', read: false, opens: 'item', thread: null, ...over,
   }
 }
 

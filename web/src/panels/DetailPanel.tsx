@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { canResume } from '../compose/draft'
 import { FlowStrip } from '../flow/FlowStrip'
-import { openOnRow } from '../grid/commentMarks'
+import { DOC_THREAD, openOnRow } from '../grid/commentMarks'
 import { originLabel } from '../grid/columns'
 import { useSeenAndPinned } from '../home/useSeen'
 import { keymap, matches } from '../keymap'
@@ -51,6 +51,8 @@ export interface DetailPanelProps {
   traceKey?: number
   /** keymap.comment from the list: 댓글 opens with a focused composer for a thread on that cell or row. */
   comment?: CommentCompose
+  /** A thread on the document's text to show on 문서 (a note of the bell). */
+  thread?: number
   /**
    * 열기 on a node of 연결 보기: that item's own detail; keymap.comment in 하위 항목: the child's, on 댓글 with a
    * composer for that cell (`comment`).
@@ -67,7 +69,9 @@ export interface DetailPanelProps {
  * 기준선 비교 once the project has a baseline. Each tab loads what it shows; every item edit goes through
  * `store.applyBatch`, as in the grid.
  */
-export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, onOpen, onClose }: DetailPanelProps) {
+export function DetailPanel({
+  store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, thread, onOpen, onClose,
+}: DetailPanelProps) {
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const { user } = useAuth()
   const { bizList } = useBiz()
@@ -85,6 +89,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
   else if (hasDocument) tabs.splice(1, 0, 'document')
   if (baselines?.length) tabs.push('baseline')
   const openComments = openOnRow(snap.commentCounts, itemId)
+  const openOnText = snap.commentCounts.get(itemId)?.[DOC_THREAD] ?? 0
   const files = snap.attachmentCounts.get(itemId) ?? 0
   const flagged = (snap.impactCounts.get(itemId) ?? 0) > 0
   const current = tab && tabs.includes(tab) ? tab : tabs[0]
@@ -125,7 +130,8 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
         return (
           <StaleChunkBoundary>
             <Suspense fallback={<p className="meta">문서를 여는 중…</p>}>
-              <DocTab key={item.id} item={item} me={user ?? null} meta={meta} projectId={projectId} bizList={bizList} />
+              <DocTab key={item.id} item={item} me={user ?? null} meta={meta} projectId={projectId} bizList={bizList} watch={store.watchComments}
+                focus={thread ?? null} />
             </Suspense>
           </StaleChunkBoundary>
         )
@@ -184,6 +190,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
           <button key={t} type="button" role="tab" id={`dtab-${t}`} aria-selected={t === current} aria-controls="dtab-panel"
             className={t === current ? 'on' : undefined} onClick={() => onTab(t)}>
             {TAB_LABELS[t]}{t === 'comments' && openComments > 0 && <span className="tcount"> {openComments}</span>}
+            {t === 'document' && openOnText > 0 && <span className="tcount"> {openOnText}</span>}
             {t === 'attachments' && files > 0 && <span className="tcount"> {files}</span>}
           </button>
         ))}

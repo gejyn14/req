@@ -38,7 +38,7 @@ function comment(id: number, threadId: number, authorId: number, body: string | 
 
 function thread(id: number, field: string | null, comments: CommentView[], over: Partial<ThreadView> = {}): ThreadView {
   return {
-    id, item: { id: 5, type: 'SCREEN', code: 'SCR-5', name: '주문 화면' }, field, resolvedAt: null, resolvedBy: null, createdBy: 3,
+    id, item: { id: 5, type: 'SCREEN', code: 'SCR-5', name: '주문 화면' }, field, anchor: null, resolvedAt: null, resolvedBy: null, createdBy: 3,
     createdAt: '2026-11-24T01:00:00Z', lastActivityAt: '2026-11-24T01:00:00Z', comments, ...over,
   }
 }
@@ -90,6 +90,17 @@ describe('CommentsTab', () => {
     expect(within(resolved).getByText('해결됨')).toBeTruthy()
     expect(within(resolved).getByRole('button', { name: '다시 열기' })).toBeTruthy()
     expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['댓글 스레드 · 화면명', '댓글 스레드 · 행 전체'])
+  })
+
+  it('lists a thread on the document\'s text as 문서, with the words it was made on', async () => {
+    const onText = thread(3, null, [comment(30, 3, 3, '기준을 적어 주세요')], {
+      anchor: { kind: 'range', start: 'AQLSj4P5BgIA', end: 'AQLSj4P5Bgr/', quote: '주문일자는 영업일 기준으로' },
+    })
+    routeGets({ '/api/items/5/comments': [onText], '/api/users': USERS })
+    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={ME} />)
+    const card = await screen.findByRole('article', { name: '댓글 스레드 · 문서' })
+    expect(within(card).getByText('주문일자는 영업일 기준으로')).toBeTruthy()
+    expect(within(card).getByText('기준을 적어 주세요')).toBeTruthy()
   })
 
   it('해결 and 다시 열기 for the thread\'s starter and for who may edit the item; the others read and reply', async () => {

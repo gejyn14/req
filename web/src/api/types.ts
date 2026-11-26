@@ -362,6 +362,8 @@ export interface NotificationView {
   at: string
   read: boolean
   opens: 'item' | 'comments' | 'document' | 'recheck' | 'my-items'
+  /** The thread of a MENTION or REPLY; with `opens` 'document', the one to show on the document. */
+  thread: number | null
 }
 
 /** GET /api/projects/{p}/notifications: newest first, 50 a page; `next` is the next page's `before`, null on the last. */

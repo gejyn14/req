@@ -98,7 +98,7 @@ export function CommentsPanel({ projectId, type, columns, items, watch, onPick, 
                       <span className="tcode">{t.item.code}</span>
                       {t.item.name && <span className="cpname">{t.item.name}</span>}
                     </span>
-                    <span className="canchor">{anchorLabel(t.field, columns)}</span>
+                    <span className="canchor">{anchorLabel(t, columns)}</span>
                     {head?.body && <span className="cpbody"><MentionText body={head.body} users={users} /></span>}
                     <span className="meta">
                       {head ? users.get(head.authorId) ?? `#${head.authorId}` : ''} · {seoulText(t.lastActivityAt)}

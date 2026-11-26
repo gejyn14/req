@@ -25,7 +25,10 @@ export const keymap: Record<KeyAction, string | string[]> = {
   search: 'Mod+K',
   /** In the search box: 연결 보기 of the highlighted hit (Enter alone opens it). */
   searchTrace: 'Shift+Enter',
-  /** A comment thread on the active cell (on the row from the row number), in the detail drawer's 댓글 tab. */
+  /**
+   * A comment thread on the active cell (on the row from the row number), in the detail drawer's 댓글 tab; in a
+   * document, on the selected words.
+   */
   comment: 'Shift+F2',
   /** In a comment composer: send, and close it (Enter alone is a line break; @-picker keys come first). */
   commentSubmit: 'Mod+Enter',
