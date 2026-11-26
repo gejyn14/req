@@ -118,6 +118,34 @@ class SearchServiceTest extends IntegrationTest {
     }
 
     @Test
+    void aQueryTooManyItemsMatchComesBackByCodeExactCodeFirst_fewerAreRankedByCloseness() {
+        long proj = projects.createProject("SM" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(), "많이 맞음", null);
+        long uid = admin.id();
+        try {
+            // the closest text has the last code; every item holds 계좌별
+            jdbc.sql("""
+                    insert into item (project_id, item_type, code, name, sort_key, search_text, created_by, updated_by)
+                    select ?, 'SCREEN', 'M-' || lpad(n::text, 5, '0'), case when n = ? then '계좌별' else '계좌별 거래 내역 조회 화면 ' || n end,
+                      lpad(n::text, 8, '0'), lower('m-' || lpad(n::text, 5, '0') || ' ' || case when n = ? then '계좌별' else '계좌별 거래 내역 조회 화면 ' || n end),
+                      ?, ?
+                    from generate_series(1, ?) n""")
+                    .param(proj).param(SearchService.SCORED_MATCHES + 1).param(SearchService.SCORED_MATCHES + 1).param(uid).param(uid)
+                    .param(SearchService.SCORED_MATCHES + 1).update();
+            jdbc.sql("analyze item").update();
+            assertThat(search.search(proj, "계좌별", Set.of(), 3, false).items()).extracting(h -> h.item().code())
+                    .containsExactly("M-00001", "M-00002", "M-00003");
+            assertThat(search.search(proj, "m-00500", Set.of(), 2, false).items().getFirst().item().code()).isEqualTo("M-00500");
+
+            jdbc.sql("delete from item where project_id = ? and code <> ? and code > 'M-00010'").param(proj)
+                    .param("M-" + String.format("%05d", SearchService.SCORED_MATCHES + 1)).update();
+            assertThat(search.search(proj, "계좌별", Set.of(), 3, false).items().getFirst().item().code())
+                    .isEqualTo("M-" + String.format("%05d", SearchService.SCORED_MATCHES + 1));
+        } finally {
+            jdbc.sql("delete from item where project_id = ?").param(proj).update();
+        }
+    }
+
+    @Test
     void wildcardsAreLiteral() {
         long pct = screen(null, tag + "100%달성");
         long plain = screen(null, tag + "100달성");

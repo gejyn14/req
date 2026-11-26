@@ -99,10 +99,10 @@ class SearchRepository {
     }
 
     /**
-     * One or two characters: the exact code, then the codes that start with it, then the rest by code, each part asked
-     * only for what the limit still needs, so a query every item matches reads about the limit's worth of items instead of
-     * every live item of the project (V12__short_search.sql). The order is the one statement's before: exact code, code
-     * prefix, then code.
+     * One or two characters, or a query too many items match: the exact code, then the codes that start with it, then the
+     * rest by code, each part asked only for what the limit still needs, so a query every item matches reads about the
+     * limit's worth of items instead of every live item of the project (V12__short_search.sql). The order is the one
+     * statement's before: exact code, code prefix, then code.
      */
     List<ItemRow> shortItems(long projectId, String like, String exact, String prefixLike, Set<ItemType> types, int limit) {
         List<ItemRow> out = new ArrayList<>(rows(jdbc.sql(shortItemSql(Part.EXACT, types, limit)).param(projectId).param(like).param(exact)));
@@ -114,6 +114,13 @@ class SearchRepository {
             out.addAll(rows(jdbc.sql(shortItemSql(Part.REST, types, limit - out.size())).param(projectId).param(like).param(prefixLike)));
         }
         return out;
+    }
+
+    /** Whether more than {@code n} live items of the types match; it reads at most {@code n + 1} of them. */
+    boolean matchesMoreThan(long projectId, String like, Set<ItemType> types, int n) {
+        return jdbc.sql("select count(*) from (select 1 from item i left join item p on p.id = i.parent_id where i.project_id = ?"
+                        + " and i.search_text ilike ? escape '\\' and " + LIVE + typeFilter(types) + " limit " + (n + 1) + ") m")
+                .param(projectId).param(like).query(Long.class).single() > n;
     }
 
     /** How many of the nearest names {@link #similarSql} scores. */

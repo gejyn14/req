@@ -17,7 +17,8 @@ import req.meta.LinkType;
  * Everyone who is signed in may search (spec 6.13). Items order by exact code, then code prefix, then (three or more
  * characters) closeness of the text, then code. Three or more characters use the pg_trgm GIN indexes; one or two
  * characters cannot, so they skip closeness, which would be worked out for every match, and take each part of that order
- * in code order up to the limit ({@link SearchRepository#shortItems}). The queries run in one read-only transaction that
+ * in code order up to the limit ({@link SearchRepository#shortItems}). So does a query more than {@link #SCORED_MATCHES}
+ * items match (an item picker's first syllables). The queries run in one read-only transaction that
  * plans them for the text at hand (see {@link SearchRepository#planForTheseValues}).
  */
 @Service
@@ -27,6 +28,11 @@ public class SearchService {
     public static final int MAX_LIMIT = 200;
     /** Queries shorter than this (in characters) order by code alone. */
     static final int SHORT = 3;
+    /**
+     * A query more live items match than this orders by code alone too: scoring every match's closeness sorted the 46,000
+     * matches of 계좌별 in 210 ms on the 50,000-item seed (docs/perf/phase3.md, 멘션), and so many are alike anyway.
+     */
+    static final int SCORED_MATCHES = 1_000;
 
     private final SearchRepository repo;
     private final TransactionTemplate tx;
@@ -55,7 +61,8 @@ public class SearchService {
         boolean brief = text.codePointCount(0, text.length()) < SHORT;
         Rows rows = tx.execute(s -> {
             repo.planForTheseValues();
-            return new Rows(brief ? repo.shortItems(projectId, like, text, escaped + "%", only, n) : repo.items(projectId, like, text, escaped + "%", text,
+            boolean byCode = brief || repo.matchesMoreThan(projectId, like, only, SCORED_MATCHES);
+            return new Rows(byCode ? repo.shortItems(projectId, like, text, escaped + "%", only, n) : repo.items(projectId, like, text, escaped + "%", text,
                     only, n), withComments ? repo.comments(projectId, like, only, n) : List.of());
         });
         List<ItemHit> items = new ArrayList<>();
