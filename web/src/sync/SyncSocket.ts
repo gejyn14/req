@@ -1,5 +1,5 @@
 import { api, ApiError, redirectToLogin } from '../api/http'
-import type { Batch, ItemDto, ItemLabel, LinkView, NotificationView, Rejection } from '../api/types'
+import type { Batch, DiagramNode, ItemDto, ItemLabel, LinkView, NotificationView, Rejection } from '../api/types'
 import { buildId } from '../buildId'
 
 /** A list on the wire: (project, type, parent); `parent` is set only for a child type scoped to one parent. */
@@ -41,6 +41,10 @@ export type ClientMsg =
   | ({ t: 'sub' | 'unsub' } & ListKeyMsg)
   | ({ t: 'focus'; item: number | null; field: string | null } & ListKeyMsg)
   | { t: 'batch'; op: string; project: number; batch: Batch }
+  /** Opens or closes a diagram: its stored changes and others' drags arrive while open. */
+  | { t: 'dsub' | 'dunsub'; diagram: number }
+  /** Boxes this user is dragging, where they are now; `end`: the drag ended there. */
+  | { t: 'drag'; diagram: number; nodes: DragNode[]; end: boolean }
   | { t: 'ping' }
 
 /** What the server sends (req.sync.SyncMessages). The sender gets its own `items` echo before its `ack`. */
@@ -64,9 +68,20 @@ export type ServerMsg =
   | { t: 'impact'; project: number; type: string; counts: Record<string, number> }
   /** The user's unread notifications in the project now, after any of them changed; `note` their newest, after one was written. */
   | { t: 'inbox'; project: number; unread: number; note?: NotificationView }
+  /** Someone else is dragging boxes of an open diagram; `end`: the drag ended there (the stored place follows as `diagram`). */
+  | { t: 'drag'; diagram: number; by: number; name: string; color: string; nodes: DragNode[]; end: boolean }
+  /** An open diagram's nodes as stored now, its new name, or that it was deleted. */
+  | { t: 'diagram'; diagram: number; by: number; nodes: DiagramNode[]; name?: string; deleted?: boolean }
   | { t: 'pong' }
 
 export type MsgOf<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>
+
+/** One box of a drag: the item it shows and where it is. */
+export interface DragNode {
+  item: number
+  x: number
+  y: number
+}
 
 export type SocketState = 'connecting' | 'open' | 'closed'
 

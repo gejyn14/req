@@ -1,0 +1,105 @@
+.ccanvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.ccanvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.ccanvas .react-flow {
+  --xy-node-border-radius: var(--r);
+  font-family: var(--font-ui);
+  background: transparent;
+}
+.ccanvas .react-flow__node-box {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  width: auto;
+  border-radius: var(--r);
+}
+.ccanvas .react-flow__node-box.selected,
+.ccanvas .react-flow__node-box:focus-visible {
+  box-shadow: none;
+  outline: none;
+}
+
+.cbox {
+  position: relative;
+  border-radius: var(--r);
+}
+.cbox.sel {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cbox.moving {
+  outline: 2px dashed var(--mover);
+  outline-offset: 2px;
+}
+.cbox-mover {
+  position: absolute;
+  top: -22px;
+  left: 0;
+  padding: 0 6px;
+  font-size: 11.5px;
+  line-height: 18px;
+  border-radius: 4px;
+  color: #fff;
+  background: var(--mover);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The connector: a dot on the right edge to drag onto another box. */
+.ccanvas .react-flow__handle.cbox-out {
+  width: 12px;
+  height: 12px;
+  right: -7px;
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+.ccanvas .react-flow__node-box:hover .react-flow__handle.cbox-out,
+.ccanvas .react-flow__node-box.selected .react-flow__handle.cbox-out {
+  opacity: 1;
+}
+.ccanvas .react-flow__handle.cbox-out:not(.connectable) {
+  display: none;
+}
+/* The whole box takes a connection while one is being drawn, and nothing otherwise. */
+.ccanvas .react-flow__handle.cbox-in {
+  inset: 0;
+  width: auto;
+  height: auto;
+  transform: none;
+  border: 0;
+  border-radius: var(--r);
+  background: transparent;
+  pointer-events: none;
+}
+.ccanvas.connecting .react-flow__handle.cbox-in.connectable {
+  pointer-events: all;
+}
+.ccanvas.connecting .react-flow__handle.cbox-in.connectable:hover {
+  background: rgba(29, 92, 138, 0.08);
+  outline: 2px solid var(--accent);
+}
+
+.ccanvas .react-flow__minimap {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.ccanvas .react-flow__controls {
+  box-shadow: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  overflow: hidden;
+}

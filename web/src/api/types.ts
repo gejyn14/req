@@ -158,6 +158,15 @@ export interface Rejection {
   message: string
 }
 
+/** Where an item sits in a diagram (req.diagram.NodeView); `hidden`: taken off it, its place kept. */
+export interface DiagramNode {
+  itemId: number
+  x: number
+  y: number
+  hidden: boolean
+  version: number
+}
+
 /** Code, name and status of a live item (GET /api/projects/{p}/items/refs, req.link.ItemRef). */
 export interface ItemLabel {
   id: number

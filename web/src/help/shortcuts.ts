@@ -2,12 +2,12 @@ import type { KeyAction } from '../keymap'
 
 /** Where each shortcut of keymap.ts works and what it does, as 도움말's table reads it: one row per keymap entry. */
 export const SHORTCUTS: Record<KeyAction, { where: string; what: string }> = {
-  undo: { where: '목록', what: '되돌리기' },
-  redo: { where: '목록', what: '다시 하기' },
+  undo: { where: '목록, ERD', what: '되돌리기' },
+  redo: { where: '목록, ERD', what: '다시 하기' },
   fillDown: { where: '목록', what: '고른 칸을 맨 위 칸의 값으로 채우기' },
   copy: { where: '목록', what: '복사' },
   paste: { where: '목록', what: '붙여넣기 (엑셀에서 복사한 표도 됩니다)' },
-  selectAll: { where: '목록', what: '모두 고르기' },
+  selectAll: { where: '목록, ERD', what: '모두 고르기' },
   openDetail: { where: '목록', what: '행의 상세 열기' },
   openDetailWindow: { where: '목록', what: '상세를 새 창으로 열기' },
   insertRow: { where: '목록', what: '행 추가' },
@@ -26,4 +26,8 @@ export const SHORTCUTS: Record<KeyAction, { where: string; what: string }> = {
   columnMenu: { where: '목록', what: '열 메뉴 (정렬, 필터, 그룹, 고정, 숨기기)' },
   closePanel: { where: '상세', what: '상세 닫기' },
   closeViewer: { where: '첨부', what: '크게 본 그림 닫기' },
+  nudge: { where: 'ERD', what: '고른 상자를 10만큼 옮기기' },
+  nudgeFine: { where: 'ERD', what: '고른 상자를 1만큼 옮기기' },
+  fitView: { where: 'ERD', what: '상자를 모두 화면에 보이기' },
+  removeBoxes: { where: 'ERD', what: '고른 상자를 다이어그램에서 빼기 (목록에는 남습니다)' },
 }

@@ -8,6 +8,7 @@ export type KeyAction =
   | 'search' | 'searchTrace' | 'comment' | 'commentSubmit' | 'commentCancel' | 'editCell' | 'clearCells'
   | 'find' | 'replace' | 'findNext' | 'findPrevious' | 'columnMenu'
   | 'closePanel' | 'closeViewer'
+  | 'nudge' | 'nudgeFine' | 'fitView' | 'removeBoxes'
 
 /** Every keyboard shortcut of the app. `Mod` is Ctrl on Windows/Linux and Meta on macOS. */
 export const keymap: Record<KeyAction, string | string[]> = {
@@ -47,6 +48,13 @@ export const keymap: Record<KeyAction, string | string[]> = {
   closePanel: 'Escape',
   /** Closes an attachment image shown full size (before the drawer's Esc). */
   closeViewer: 'Escape',
+  /** On a diagram: moves the chosen boxes 10 points, or 1 with Shift. */
+  nudge: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'],
+  nudgeFine: ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowUp', 'Shift+ArrowDown'],
+  /** On a diagram: every box in view. */
+  fitView: 'F',
+  /** On a diagram: takes the chosen boxes off it; the items stay in their list. */
+  removeBoxes: ['Delete', 'Backspace'],
 }
 
 // Shift+= produces '+' on most layouts, so the two are interchangeable under Shift.
