@@ -148,8 +148,9 @@ public class DocService {
      * Stores the readable copy a writer sent, unless one holding a later update is stored. A copy that differs from the
      * stored one adds one history row (the document's length before and after, and who wrote the updates in between),
      * makes the document's {@code item_mention} rows what its #chips name, and tells the people its @chips name that the
-     * stored copy did not. The writer who sent it is the actor, so they are never told. The document's row lock keeps
-     * two copies of one document from replacing its rows at once.
+     * stored copy did not. The writer who sent it is the actor, so they are never told. It is also a content change of the
+     * item, as a field edit is: 영향확인 and the bell follow it. The document's row lock keeps two copies of one document
+     * from replacing its rows at once.
      */
     void saveReadable(long itemId, long projectId, long seq, String json, long userId, Instant at) {
         Map<String, Object> value;
@@ -178,6 +179,8 @@ public class DocService {
             if (!named.isEmpty()) {
                 changes.append(projectId, new Cause(userId, Origin.USER, at), List.of(new Change.Mentioned(itemId, MentionIndex.DOCUMENT, named)));
             }
+            repo.facts(itemId).ifPresent(f -> changes.append(f.projectId(), new Cause(userId, Origin.USER, at),
+                    List.of(new Change.Content(itemId, f.type(), null))));
         });
     }
 
