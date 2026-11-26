@@ -29,6 +29,7 @@ test('Ctrl+K focuses the top-bar search; a two-syllable Hangul substring finds t
   await loginAs(page, 'ba1')
   await page.goto('/')
   const box = page.getByRole('combobox', { name: '검색' })
+  await expect(box).toBeVisible() // the shell has started: a key pressed before that has no listener yet
   await page.keyboard.press('ControlOrMeta+k')
   await expect(box).toBeFocused()
   await box.fill(s)
