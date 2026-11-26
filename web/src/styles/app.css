@@ -665,6 +665,37 @@ main > .meta {
   padding: 0 3px;
   font-weight: 600;
 }
+/* A #item or @person chip, in a body or a comment. */
+.mchip {
+  display: inline;
+  color: var(--accent);
+  background: var(--accent-weak);
+  border-radius: 3px;
+  padding: 0 4px;
+  text-decoration: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+a.mchip[href] {
+  cursor: pointer;
+}
+a.mchip[href]:hover {
+  text-decoration: underline;
+}
+.mchip .tcode {
+  font-weight: 600;
+}
+.mchip .tstatus {
+  margin-left: 2px;
+}
+.mchip.user {
+  font-weight: 600;
+}
+.mchip.wait,
+.mchip.gone {
+  color: var(--muted);
+  background: var(--grey-weak);
+}
 .cresolved summary {
   cursor: pointer;
   color: var(--muted);

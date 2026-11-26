@@ -119,7 +119,7 @@ function CommentRow({ comment: c, own, users, onChanged }: {
           onChanged()
         }} />
       ) : (
-        <p className="cbody"><MentionText body={c.body} users={users} /></p>
+        <p className="cbody"><MentionText body={c.body} users={users} links /></p>
       )}
       {!c.deleted && (
         <CommentFiles files={c.attachments ?? []} onRemove={own ? (a) => {

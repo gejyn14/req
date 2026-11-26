@@ -3,7 +3,7 @@ import { api, ApiError } from '../api/http'
 import type { ItemRef } from '../api/types'
 import type { LinkOption } from './linkOptions'
 
-export type Why = 'NAME' | 'SAME_BIZ' | 'NEIGHBOUR'
+export type Why = 'MENTION' | 'NAME' | 'SAME_BIZ' | 'NEIGHBOUR'
 
 /** One of GET /api/items/{id}/link-suggestions (req.search.LinkSuggestion): a likely other end, best first. */
 export interface LinkSuggestion {
@@ -12,7 +12,7 @@ export interface LinkSuggestion {
   why: Why[]
 }
 
-export const WHY: Record<Why, string> = { NAME: '이름이 비슷함', SAME_BIZ: '같은 업무', NEIGHBOUR: '이웃이 연결함' }
+export const WHY: Record<Why, string> = { MENTION: '본문에서 언급', NAME: '이름이 비슷함', SAME_BIZ: '같은 업무', NEIGHBOUR: '이웃이 연결함' }
 
 export function suggestionsPath(itemId: number, o: Pick<LinkOption, 'type' | 'dir' | 'otherType'>): string {
   return `/api/items/${itemId}/link-suggestions?${new URLSearchParams({ type: o.type, dir: o.dir, other: o.otherType })}`

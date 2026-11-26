@@ -81,6 +81,11 @@ export function BizProvider({ children }: { children: ReactNode }) {
   return <BizContext.Provider value={value}>{children}</BizContext.Provider>
 }
 
+/** The current project's id; null before it is known or outside the app's pages. */
+export function useProjectId(): number | null {
+  return useContext(BizContext)?.project?.id ?? null
+}
+
 export function useBiz(): BizState {
   const ctx = useContext(BizContext)
   if (!ctx) throw new Error('useBiz must be used inside BizProvider')

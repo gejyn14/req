@@ -4,6 +4,7 @@ import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import StarterKit from '@tiptap/starter-kit'
 import { fileUrl } from '../attachments/api'
+import { mentionExtensions, type MentionHooks } from './mention'
 import { allowedHref, allowedSchemeless, attachmentIdOf, attachmentSrc } from './value'
 
 /** The id of the file an <img> shows when it is one of this app's attachments (pasted from another body), else null. */
@@ -80,11 +81,12 @@ function pictureOr(gone: string) {
 
 /**
  * What a body may hold, the same set req.template.RichText allows: headings 1 to 3, lists, quotes, code, rules, tables,
- * the item's images, and bold, italic, underline, strike, code and links that go where the server lets them.
- * `pictureGone`: what a picture whose file cannot be loaded reads as (without it, a broken image). `shared`: the body
- * is a co-edited document, whose undo is Yjs's (each person undoes their own changes), not the editor's.
+ * the item's images, `#` item and `@` person chips, and bold, italic, underline, strike, code and links that go where
+ * the server lets them. `pictureGone`: what a picture whose file cannot be loaded reads as (without it, a broken image).
+ * `mentions`: how the chips draw live and the pickers open (without it, a chip is what the writer saw). `shared`: the
+ * body is a co-edited document, whose undo is Yjs's (each person undoes their own changes), not the editor's.
  */
-export function richExtensions(placeholder?: string, pictureGone?: string, shared = false): Extensions {
+export function richExtensions(placeholder?: string, pictureGone?: string, mentions?: MentionHooks, shared = false): Extensions {
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
@@ -102,6 +104,7 @@ export function richExtensions(placeholder?: string, pictureGone?: string, share
     }),
     pictureGone ? pictureOr(pictureGone) : AttachmentImage,
     TableKit.configure({ table: { resizable: false } }),
+    ...mentionExtensions(mentions),
     ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
   ]
 }

@@ -1,10 +1,18 @@
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useInRouterContext, useNavigate } from 'react-router'
 import { filesOf } from '../attachments/files'
+import { useProjectId } from '../biz/BizContext'
+import { askLabels, noteLabel, searchUsers, type UserRef } from '../lookups'
+import { loadMeta, type Meta } from '../meta'
+import { platform } from '../platform'
+import { searchProject, type ItemHit } from '../search/api'
+import { hitCode } from '../search/hits'
 import { richExtensions } from './extensions'
+import type { MentionHooks, PickerState } from './mention'
 import { PICTURE_TYPES, pictures, putPictures } from './pictures'
 import './richtext.css'
-import { allowedHref, EMPTY_DOC, sameDoc, type RichNode } from './value'
+import { allowedHref, EMPTY_DOC, itemMentionIds, sameDoc, type RichNode } from './value'
 
 export interface RichEditorProps {
   /** The body shown (null: none). A new one shows unless the user has changes not yet committed, or `hold`. */
@@ -28,14 +36,28 @@ export interface RichEditorProps {
   autoFocus?: boolean
   /** What a picture whose file cannot be shown reads as instead of a broken image (a copy kept after its files went). */
   pictureGone?: string
+  /** The project whose items `#` finds and the chips name; without it, the app's current project. */
+  projectId?: number | null
 }
 
+/** A co-edited document's (it has no pickers yet). */
 export const PLACEHOLDER = '내용을 입력하세요. # 제목, - 목록, 1. 번호 목록; 그림은 붙여넣거나 끌어다 놓으세요.'
+const MENTIONABLE = '내용을 입력하세요. # 제목, - 목록, 1. 번호 목록, #항목, @사람; 그림은 붙여넣거나 끌어다 놓으세요.'
+/** The `#` picker shows this many items. */
+const PICK_LIMIT = 8
+
+/** The open picker as shown: its hits stay while the next ones load, `hi` is the one Enter picks. */
+interface Shown {
+  state: PickerState
+  hits: PickerState['hits']
+  hi: number
+}
 
 /**
  * A rich text body (req.template.RichText): TipTap with the extensions the server allows, Markdown shortcuts from the
  * starter kit, and a toolbar. Pictures pasted, dropped or picked go up as files of the item first and into the body as
- * `attachment:<id>`. Read-only, it is the same body rendered, with no toolbar.
+ * `attachment:<id>`. `#` and `@` open a picker of items or people, whose pick becomes a chip; chips show the item's
+ * live code, name and status. Read-only, it is the same body rendered, with no toolbar.
  */
 export function RichEditor(p: RichEditorProps) {
   const latest = useRef(p)
@@ -44,6 +66,59 @@ export function RichEditor(p: RichEditorProps) {
   const editorRef = useRef<Editor | null>(null)
   const uploads = useRef(0)
   const [uploading, setUploading] = useState(0)
+  const appProject = useProjectId()
+  const projectId = p.projectId ?? appProject
+  const project = useRef(projectId)
+  project.current = projectId
+  const navigate = useRef<((path: string) => void) | null>(null)
+  const shownRef = useRef<Shown | null>(null)
+  const [shown, setShownState] = useState<Shown | null>(null)
+  const setShown = (s: Shown | null) => {
+    shownRef.current = s
+    setShownState(s)
+  }
+
+  const [hooks] = useState<MentionHooks>(() => ({
+    projectId: () => project.current,
+    open: (id) => {
+      const path = `/items/${id}`
+      // a body being written stays as it is: the item opens beside it
+      if (latest.current.editable || !navigate.current) platform.openWindow(path)
+      else navigate.current(path)
+    },
+    picker: (state) => {
+      const prev = shownRef.current
+      if (!state) return setShown(null)
+      const same = prev?.state.kind === state.kind
+      const hits = state.loading && same && state.hits.length === 0 ? prev.hits : state.hits
+      setShown({ state, hits, hi: same && prev.state.query === state.query ? Math.min(prev.hi, Math.max(0, hits.length - 1)) : 0 })
+    },
+    key: (event) => {
+      const s = shownRef.current
+      if (!s || event.isComposing || event.keyCode === 229) return false
+      if (event.key === 'Escape') return true // the picker closes; what was typed stays
+      const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      if (!plain) return false
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (s.hits.length) setShown({ ...s, hi: (s.hi + (event.key === 'ArrowDown' ? 1 : s.hits.length - 1)) % s.hits.length })
+        return true
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        const hit = s.hits[s.hi]
+        if (hit) s.state.choose(hit)
+        return !!hit || s.state.loading
+      }
+      return false
+    },
+    items: (q) => {
+      const pid = project.current
+      return pid === null ? Promise.resolve([]) : searchProject(pid, q, { comments: false, limit: PICK_LIMIT }).then((r) => r.items)
+    },
+    users: (q) => searchUsers(q),
+    picked: (hit) => {
+      if (project.current !== null) noteLabel(project.current, hit.item)
+    },
+  }))
 
   const commit = () => {
     const ed = editorRef.current
@@ -71,7 +146,7 @@ export function RichEditor(p: RichEditorProps) {
   }
 
   const editor = useEditor({
-    extensions: richExtensions(p.editable ? PLACEHOLDER : undefined, p.pictureGone),
+    extensions: richExtensions(p.editable ? MENTIONABLE : undefined, p.pictureGone, hooks),
     content: p.doc ?? EMPTY_DOC,
     editable: p.editable,
     autofocus: p.autoFocus ? 'end' : false,
@@ -101,6 +176,10 @@ export function RichEditor(p: RichEditorProps) {
           else commit()
           return true
         }
+        if (event.key === 'Escape' && shownRef.current) { // the picker's: it closes, and nothing around the body does
+          event.stopPropagation()
+          return false
+        }
         if (event.key === 'Escape' && !latest.current.onSubmit && dirty.current) { // a second Esc goes on to the panel
           event.stopPropagation()
           dirty.current = false
@@ -115,10 +194,16 @@ export function RichEditor(p: RichEditorProps) {
       latest.current.onChange?.(ed.getJSON() as RichNode)
     },
     onBlur: () => {
+      setShown(null)
       if (!latest.current.onSubmit) commit()
     },
   }, [])
   editorRef.current = editor
+
+  // one request for every chip of the body, and of every other body drawn with it
+  useEffect(() => {
+    if (projectId !== null) askLabels(projectId, itemMentionIds(p.doc))
+  }, [projectId, p.doc])
 
   useEffect(() => {
     if (!editor.isDestroyed && editor.isEditable !== p.editable) editor.setEditable(p.editable)
@@ -135,8 +220,64 @@ export function RichEditor(p: RichEditorProps) {
     <div className={p.editable ? 'rt' : 'rt ro'}>
       {p.editable && <Toolbar editor={editor} uploading={uploading} onPick={p.upload ? (files) => void add(files, null, false) : undefined} />}
       <EditorContent editor={editor} />
+      {useInRouterContext() && <RouterDoor to={navigate} />}
+      {shown && <MentionPicker shown={shown} onHover={(hi) => setShown({ ...shown, hi })} />}
     </div>
   )
+}
+
+/** Hands the router's navigate to code outside React (a chip's click). */
+function RouterDoor({ to }: { to: RefObject<((path: string) => void) | null> }) {
+  const go = useNavigate()
+  useEffect(() => {
+    to.current = (path) => void go(path)
+    return () => {
+      to.current = null
+    }
+  }, [go, to])
+  return null
+}
+
+/** The `#` or `@` picker, under what is being typed. Its rows never take the focus, so the body keeps the caret. */
+function MentionPicker({ shown, onHover }: { shown: Shown; onHover: (i: number) => void }) {
+  const { state: s, hits, hi } = shown
+  const [meta, setMeta] = useState<Meta | null>(null)
+  useEffect(() => {
+    if (s.kind === 'item') loadMeta().then(setMeta, () => {})
+  }, [s.kind])
+  const typeLabel = (type: string) => meta?.itemTypes.find((t) => t.code === type)?.label ?? type
+  const item = s.kind === 'item'
+  const empty = !s.query.trim()
+    ? (item ? '코드나 이름을 입력하세요.' : '이름을 입력하세요.')
+    : hits.length === 0 ? (s.loading ? '찾는 중…' : item ? '일치하는 항목이 없습니다.' : '일치하는 사람이 없습니다.') : null
+  const style = s.rect && (s.rect.width || s.rect.height || s.rect.top) ? { top: s.rect.bottom + 4, left: s.rect.left } : undefined
+  return (
+    <ul className={style ? 'mentionpick rtpick' : 'mentionpick'} role="listbox" aria-label={item ? '항목 선택' : '사용자 선택'} style={style}
+      onMouseDown={(e) => e.preventDefault()}>
+      {empty !== null ? <li className="empty">{empty}</li> : hits.map((h, i) => (
+        <li key={'item' in h ? h.item.id : h.id} role="option" aria-selected={i === hi} className={i === hi ? 'hi' : undefined}
+          onMouseEnter={() => onHover(i)} onMouseDown={(e) => {
+            e.preventDefault()
+            s.choose(h)
+          }}>
+          {'item' in h ? <ItemRow hit={h} type={typeLabel(h.item.type)} /> : <UserRow user={h} />}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function ItemRow({ hit, type }: { hit: ItemHit; type: string }) {
+  return (
+    <>
+      <span className="tcode">{hitCode(hit)}</span> {hit.item.name} <span className="pill">{type}</span>
+      {hit.item.status && <> <span className="tstatus">{hit.item.status}</span></>}
+    </>
+  )
+}
+
+function UserRow({ user }: { user: UserRef }) {
+  return <><span className="who">{user.displayName}</span> <span className="meta">{user.department} · {user.login}</span></>
 }
 
 export interface ToolbarProps {

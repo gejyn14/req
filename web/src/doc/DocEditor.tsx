@@ -50,7 +50,7 @@ export function DocEditor({ doc, provider, editable, label, user, upload, onErro
 
   const editor = useEditor({
     extensions: [
-      ...richExtensions(editable ? PLACEHOLDER : undefined, '없는 그림', true),
+      ...richExtensions(editable ? PLACEHOLDER : undefined, '없는 그림', undefined, true),
       Collaboration.configure({ document: doc, field: FIELD }),
       ...(provider ? [CollaborationCaret.configure({ provider, user: user ?? { name: '', color: '#868e96' } })] : []),
     ],

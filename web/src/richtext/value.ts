@@ -111,8 +111,26 @@ function inline(block: RichNode): string {
   for (const n of block.content ?? []) {
     if (n.type === 'text') s += n.text ?? ''
     else if (n.type === 'hardBreak') s += '\n'
+    else if (n.type in CHIPS) s += CHIPS[n.type] + (typeof n.attrs?.label === 'string' ? n.attrs.label : '')
   }
   return s
+}
+
+/** What the chip of a trashed or missing item reads as, in a body or a comment. */
+export const GONE_ITEM = '삭제된 항목'
+
+/** A chip's node type and the character its text starts with (`#` an item, `@` a person). */
+const CHIPS: Record<string, string> = { itemMention: '#', userMention: '@' }
+
+/** The ids of the items a body's chips name, each once. */
+export function itemMentionIds(doc: RichNode | null): number[] {
+  const out = new Set<number>()
+  const walk = (n: RichNode) => {
+    if (n.type === 'itemMention' && typeof n.attrs?.id === 'number') out.add(n.attrs.id)
+    n.content?.forEach(walk)
+  }
+  if (doc) walk(doc)
+  return [...out]
 }
 
 /** The body with every match of `re` (global) replaced inside each text node; a match across two nodes is not seen. */

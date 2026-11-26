@@ -35,8 +35,9 @@ export interface LinksTabProps {
 }
 
 /**
- * 연결: the item's links (add, remove, CRUD and ERD attributes, for one who may edit the item), then 연결 보기 from it,
- * hop by hop. The server takes a link change from one who may edit either end; here the item shown decides.
+ * 연결: the item's links (add, remove, CRUD and ERD attributes, for one who may edit the item), the items its text
+ * mentions and the texts that mention it, then 연결 보기 from it, hop by hop. The server takes a link change from one who
+ * may edit either end; here the item shown decides.
  */
 export function LinksTab({ item, links, meta, projectId, me, bizList = [], traceRoot, onOpen }: LinksTabProps) {
   const mine = useMemo(() => itemLinks(meta, links, item.id), [meta, links, item.id])
@@ -47,6 +48,7 @@ export function LinksTab({ item, links, meta, projectId, me, bizList = [], trace
     <div className="linkstab">
       <LinkEditor item={item} meta={meta} projectId={projectId} mine={mine} bizList={bizList}
         editable={me !== null && canEdit(me, item.type, item.bizId, item.createdBy)} />
+      <Mentions item={item} meta={meta} onOpen={onOpen} />
       <TraceTree trace={t.trace} meta={meta} trail={t.nav.trail} depth={t.depth} onDepth={t.setDepth} onReroot={t.reroot} onOpen={onOpen}
         onBack={t.back} error={t.error}
         actions={<Link className="btn ghost sm" to={`/items/${t.nav.root}/trace`} state={{ trail: t.nav.trail satisfies TrailStep[] }}>전체 화면</Link>} />
@@ -237,6 +239,53 @@ function Suggestions({ itemId, option, meta, bizList, taken, busy, again, onLink
         </ul>
       )}
     </section>
+  )
+}
+
+/** One end of a mention (req.mention.MentionIndex.Ref): the other item, and the field of the text that holds it. */
+interface MentionRef {
+  item: ItemRef
+  field: string
+  fieldLabel: string
+}
+
+/**
+ * 본문에서 언급 and 언급된 곳 (GET /api/items/{id}/mentions): asked again when the item changes; each list shows only when
+ * it has a row. A mention is not a link: it changes no 영향, and 연결 추가's 추천 offers to make it one.
+ */
+function Mentions({ item, meta, onOpen }: { item: ItemDto; meta: Meta; onOpen: (ref: ItemRef) => void }) {
+  const [view, setView] = useState<{ mentions: MentionRef[]; mentionedBy: MentionRef[] } | null>(null)
+  useEffect(() => {
+    let live = true
+    api.get<{ mentions: MentionRef[]; mentionedBy: MentionRef[] }>(`/api/items/${item.id}/mentions`).then((v) => live && setView(v), () => {})
+    return () => {
+      live = false
+    }
+  }, [item.id, item.version])
+  const typeLabel = (type: string) => meta.itemTypes.find((t) => t.code === type)?.label ?? type
+  const list = (title: string, refs: MentionRef[]) => refs.length > 0 && (
+    <section className="mentionrefs">
+      <h4>{title}</h4>
+      <ul className="suggestlist" aria-label={title}>
+        {refs.map((r) => (
+          <li key={`${r.item.id}:${r.field}`}>
+            <span className="pill">{typeLabel(r.item.type)}</span>
+            <button type="button" className="tgo" onClick={() => onOpen(r.item)}>
+              <span className="tcode">{r.item.code}</span>
+              <span className="tname">{r.item.name}</span>
+            </button>
+            {r.item.status && <span className="tstatus">{r.item.status}</span>}
+            <span className="nmeta">{r.fieldLabel}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+  return (
+    <>
+      {list('본문에서 언급', view?.mentions ?? [])}
+      {list('언급된 곳', view?.mentionedBy ?? [])}
+    </>
   )
 }
 

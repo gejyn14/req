@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { insertMention, mentionQuery, mentionToken, segments } from './mentions'
+import { insertMention, itemToken, mentionQuery, mentionToken, segments } from './mentions'
 
 describe('mentions', () => {
   it('splits a body into text and mention segments, by user id only', () => {
@@ -9,6 +9,14 @@ describe('mentions', () => {
     expect(segments('')).toEqual([])
   })
 
+  it('an item token is a segment of its own, with what the writer saw', () => {
+    expect(segments('#[SCR-1 로그인 화면](item:5) 확인 @[김](user:3)')).toEqual([
+      { itemId: 5, label: 'SCR-1 로그인 화면' }, { text: ' 확인 ' }, { userId: 3 },
+    ])
+    expect(itemToken(5, 'SCR-1 [로그인] (화면)\n')).toBe('#[SCR-1 로그인 화면](item:5)')
+    expect(segments('#[a](item:) #[b](user:2)')).toEqual([{ text: '#[a](item:) #[b](user:2)' }])
+  })
+
   it('a token carries a cleaned name, so brackets or line breaks in a name cannot break it', () => {
     expect(mentionToken(7, '김민준')).toBe('@[김민준](user:7)')
     expect(mentionToken(8, 'a]b[c(d)\ne')).toBe('@[abcde](user:8)')
@@ -16,17 +24,27 @@ describe('mentions', () => {
   })
 
   it('finds the @word being typed at the caret, not an email, a token or text after a space', () => {
-    expect(mentionQuery('확인 @김', 5)).toEqual({ start: 3, query: '김' })
-    expect(mentionQuery('@', 1)).toEqual({ start: 0, query: '' })
+    expect(mentionQuery('확인 @김', 5)).toEqual({ start: 3, query: '김', char: '@' })
+    expect(mentionQuery('@', 1)).toEqual({ start: 0, query: '', char: '@' })
     expect(mentionQuery('a@b', 3)).toBeNull()
     expect(mentionQuery('@김 민', 4)).toBeNull()
     expect(mentionQuery('@[김민준](user:1)', 14)).toBeNull()
-    expect(mentionQuery('@김민준 더', 4)).toEqual({ start: 0, query: '김민준' })
+    expect(mentionQuery('@김민준 더', 4)).toEqual({ start: 0, query: '김민준', char: '@' })
+  })
+
+  it('finds the #word being typed the same way', () => {
+    expect(mentionQuery('화면 #로그', 6)).toEqual({ start: 3, query: '로그', char: '#' })
+    expect(mentionQuery('a#b', 3)).toBeNull()
+    expect(mentionQuery('#[SCR-1](item:1)', 16)).toBeNull()
+    expect(mentionQuery('@김 #로', 5)).toEqual({ start: 3, query: '로', char: '#' })
   })
 
   it('a pick replaces the @word with the token and a space, caret after it', () => {
-    expect(insertMention('확인 @김 끝', { start: 3, query: '김' }, 5, { id: 3, displayName: '김민준' })).toEqual({
+    expect(insertMention('확인 @김 끝', { start: 3, query: '김', char: '@' }, 5, mentionToken(3, '김민준'))).toEqual({
       text: '확인 @[김민준](user:3)  끝', caret: 18,
+    })
+    expect(insertMention('#로', { start: 0, query: '로', char: '#' }, 2, itemToken(9, 'SCR-9 로그인'))).toEqual({
+      text: '#[SCR-9 로그인](item:9) ', caret: 21,
     })
   })
 })

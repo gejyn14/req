@@ -1,10 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/http'
 import { attachmentApi } from '../attachments/api'
 import type { AttachmentView } from '../attachments/types'
-import type { UserRef } from '../lookups'
+import { resetLookups, type UserRef } from '../lookups'
 import { resetMetaCache } from '../meta'
+import type { ItemHit } from '../search/api'
 import { Composer } from './Composer'
 import { MentionText } from './MentionText'
 
@@ -13,16 +14,22 @@ const USERS: UserRef[] = [
   { id: 4, login: 'ba9', displayName: '김서윤', department: '회계운영팀', active: true },
 ]
 
+const ITEMS: ItemHit[] = [
+  { item: { id: 21, type: 'SCREEN', code: 'SCR-21', name: '로그인 화면', origin: 'NEW', status: '작성중', bizId: 3 }, parentCode: null, snippet: '' },
+]
+
 function setup(props: Partial<Parameters<typeof Composer>[0]> = {}) {
   const search = vi.fn(async (q: string) => USERS.filter((u) => u.displayName.includes(q)))
+  const items = vi.fn(async (q: string) => ITEMS.filter((h) => h.item.name!.includes(q)))
   const onSubmit = vi.fn(async () => {})
   const onCancel = vi.fn()
-  render(<Composer label="댓글 입력" submitLabel="등록" onSubmit={onSubmit} onCancel={onCancel} searchUsers={search} autoFocus {...props} />)
+  render(<Composer label="댓글 입력" submitLabel="등록" onSubmit={onSubmit} onCancel={onCancel} searchUsers={search} searchItems={items}
+    autoFocus {...props} />)
   const box = screen.getByLabelText('댓글 입력') as HTMLTextAreaElement
   const type = (text: string) => {
     fireEvent.change(box, { target: { value: text, selectionStart: text.length, selectionEnd: text.length } })
   }
-  return { box, type, search, onSubmit, onCancel }
+  return { box, type, search, items, onSubmit, onCancel }
 }
 
 /** Past the picker's debounce, and its fetch. */
@@ -79,6 +86,20 @@ describe('Composer', () => {
     fireEvent.keyDown(box, { key: 'Enter' })
     expect(box.value).toBe('검토 @[김서윤](user:4) ')
     expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('# offers items by code or name the same way, and Enter inserts the item token', async () => {
+    vi.useFakeTimers()
+    const { box, type, items, search } = setup()
+    type('화면 #로그')
+    await settle()
+    expect(items).toHaveBeenCalledWith('로그')
+    expect(search).not.toHaveBeenCalled()
+    const option = within(screen.getByRole('listbox', { name: '항목 선택' })).getByRole('option')
+    expect(option.textContent).toContain('SCR-21')
+    expect(option.textContent).toContain('작성중')
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(box.value).toBe('화면 #[SCR-21 로그인 화면](item:21) ')
   })
 
   it('an Enter that ends a Korean composition picks nothing; Esc closes the picker before the composer', async () => {
@@ -192,5 +213,14 @@ describe('MentionText', () => {
     expect(container.textContent).toBe('<img src=x onerror=alert(1)> @김민준 와 @#99')
     const chips = [...container.querySelectorAll('.mention')]
     expect(chips.map((c) => c.textContent)).toEqual(['@김민준', '@#99'])
+  })
+
+  it('an item token is the item\'s chip with its live code, name and status, or 삭제된 항목', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue([{ id: 5, type: 'SCREEN', code: 'SCR-5', name: '새 이름', origin: 'NEW', status: '검토중', bizId: null }])
+    const { container } = render(<p><MentionText body={'#[SCR-5 옛 이름](item:5) 와 #[SCR-6 지운 것](item:6)'} users={new Map()} projectId={1} /></p>)
+    await waitFor(() => expect(container.textContent).toBe('SCR-5 새 이름 검토중 와 삭제된 항목'))
+    expect(api.get).toHaveBeenCalledWith('/api/projects/1/items/refs?ids=5,6')
+    vi.restoreAllMocks()
+    resetLookups()
   })
 })

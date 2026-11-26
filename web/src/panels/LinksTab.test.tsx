@@ -124,6 +124,13 @@ describe('LinksTab', () => {
       expect(screen.getByRole('button', { name: 'SCR-5 연결' })).toBeTruthy()
     })
 
+    it('an item a body mentions comes first, because of the mention', async () => {
+      answer([suggestion(8, 'SCR-8', ['MENTION']), suggestion(5, 'SCR-5', ['NAME'])])
+      show()
+      const rows = within(await screen.findByRole('list', { name: '추천 항목' })).getAllByRole('listitem')
+      expect(rows.map((r) => r.textContent)).toEqual(['화면SCR-8SCR-8 화면수신 업무 · 본문에서 언급연결', '화면SCR-5SCR-5 화면수신 업무 · 이름이 비슷함연결'])
+    })
+
     it('with nothing to suggest it says so and points to the search', async () => {
       answer([])
       show()
@@ -139,6 +146,44 @@ describe('LinksTab', () => {
       )
       expect(screen.queryByRole('region', { name: '추천' })).toBeNull()
       expect(get.mock.calls.some(([p]) => String(p).includes('/link-suggestions'))).toBe(false)
+    })
+  })
+
+  describe('언급', () => {
+    const SCR = gridItem(21, { type: 'SCREEN', code: 'SCR-21', name: '로그인 화면', bizId: 3 })
+    const BA = ref(20, 'BA_REQ', 'REQ-B-20', { name: '로그인 개선', status: '작성중' })
+    const PGM = ref(30, 'PROGRAM', 'PGM-30', { name: '로그인 처리', status: '개발중' })
+
+    function shown(view: { mentions: unknown[]; mentionedBy: unknown[] }) {
+      const get = vi.spyOn(api, 'get').mockImplementation(((path: string) =>
+        path === '/api/items/21/mentions' ? Promise.resolve(view) : new Promise(() => {})) as typeof api.get)
+      const onOpen = vi.fn()
+      render(
+        <MemoryRouter>
+          <LinksTab item={SCR} links={[]} meta={TEST_META} projectId={1} me={testUser(7, 'VIEWER')} onOpen={onOpen} />
+        </MemoryRouter>,
+      )
+      return { get, onOpen }
+    }
+
+    it('shows what the body mentions and where the item is mentioned, with code, name, status and the field; a click opens it', async () => {
+      const { onOpen } = shown({
+        mentions: [{ item: PGM, field: 'body', fieldLabel: '화면 설명' }],
+        mentionedBy: [{ item: BA, field: 'body', fieldLabel: '요구 내용' }],
+      })
+      const by = await screen.findByRole('list', { name: '언급된 곳' })
+      expect(within(by).getByRole('listitem').textContent).toBe('BA 요구사항REQ-B-20로그인 개선작성중요구 내용')
+      const mine = screen.getByRole('list', { name: '본문에서 언급' })
+      expect(within(mine).getByRole('listitem').textContent).toBe('프로그램PGM-30로그인 처리개발중화면 설명')
+      fireEvent.click(within(by).getByRole('button', { name: /REQ-B-20/ }))
+      expect(onOpen).toHaveBeenCalledWith(BA)
+    })
+
+    it('says nothing when no body mentions the item and it mentions none', async () => {
+      const { get } = shown({ mentions: [], mentionedBy: [] })
+      await waitFor(() => expect(get).toHaveBeenCalledWith('/api/items/21/mentions'))
+      expect(screen.queryByRole('list', { name: '언급된 곳' })).toBeNull()
+      expect(screen.queryByRole('list', { name: '본문에서 언급' })).toBeNull()
     })
   })
 })

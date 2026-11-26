@@ -1,19 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, ApiError } from '../api/http'
+import { ApiError } from '../api/http'
 import { attachmentApi, useAttachmentLimit } from '../attachments/api'
 import { FilePicker } from '../attachments/DropZone'
 import { dragsFiles, filesOf } from '../attachments/files'
 import { UploadList } from '../attachments/UploadList'
 import { useUploads } from '../attachments/useUploads'
 import { isImeKey, keymap, matches } from '../keymap'
-import type { UserRef } from '../lookups'
-import { insertMention, mentionQuery, type MentionQuery } from './mentions'
+import { useProjectId } from '../biz/BizContext'
+import { searchUsers, type UserRef } from '../lookups'
+import { searchProject, type ItemHit } from '../search/api'
+import { hitCode } from '../search/hits'
+import { insertMention, itemToken, mentionQuery, mentionToken, type MentionQuery } from './mentions'
 
 const SEARCH_MS = 200
 export const MAX_BODY = 10_000
+/** The `#` picker shows this many items. */
+const ITEM_LIMIT = 8
 
-/** GET /api/users?q=: up to 20 active users matching login or name. */
-export const searchUsers = (q: string) => api.get<UserRef[]>(`/api/users?q=${encodeURIComponent(q)}`)
 
 export interface ComposerProps {
   /** The textarea's accessible name. */
@@ -37,23 +40,34 @@ export interface ComposerProps {
   /** keymap.commentCancel; without it Esc goes on to the drawer. */
   onCancel?: () => void
   searchUsers?: (q: string) => Promise<UserRef[]>
+  /** Items for `#`; without it, the app's current project by code or name. */
+  searchItems?: (q: string) => Promise<ItemHit[]>
 }
 
 interface Picker {
   q: MentionQuery
   caret: number
-  users: UserRef[]
+  /** People for `@`, items for `#`. */
+  hits: UserRef[] | ItemHit[]
   hi: number
 }
 
+const tokenOf = (hit: UserRef | ItemHit) => ('item' in hit
+  ? itemToken(hit.item.id, `${hit.item.code} ${hit.item.name ?? ''}`.trim())
+  : mentionToken(hit.id, hit.displayName))
+
 /**
  * A comment textarea. keymap.commentSubmit sends, keymap.commentCancel closes. Typing `@` and a name offers users after a
- * pause (↑/↓ choose, Enter or Tab inserts the mention token, Esc closes the list); while an IME composition is open
- * (Korean), no key picks or sends.
+ * pause, `#` and a code or name items (↑/↓ choose, Enter or Tab inserts the token, Esc closes the list); while an IME
+ * composition is open (Korean), no key picks or sends.
  */
 export function Composer({
-  label, submitLabel, placeholder, initial = '', autoFocus, onSubmit, onCancel, searchUsers: search = searchUsers, attachments = false, onSaved,
+  label, submitLabel, placeholder, initial = '', autoFocus, onSubmit, onCancel, searchUsers: search = searchUsers, searchItems, attachments = false,
+  onSaved,
 }: ComposerProps) {
+  const projectId = useProjectId()
+  const items = searchItems ?? ((q: string) => (projectId === null ? Promise.resolve([])
+    : searchProject(projectId, q, { comments: false, limit: ITEM_LIMIT }).then((r) => r.items)))
   const [text, setText] = useState(initial)
   const files = useUploads(useAttachmentLimit())
   const fileInput = useRef<HTMLInputElement>(null)
@@ -98,15 +112,16 @@ export function Composer({
     const n = asked.current
     timer.current = setTimeout(() => {
       timer.current = null
-      search(q.query).then((users) => {
+      const found: Promise<UserRef[] | ItemHit[]> = q.char === '#' ? items(q.query) : search(q.query)
+      found.then((hits) => {
         if (n !== asked.current) return // typed on meanwhile
-        setPicker(users.length ? { q, caret, users, hi: 0 } : null)
+        setPicker(hits.length ? { q, caret, hits, hi: 0 } : null)
       }, () => {})
     }, SEARCH_MS)
   }
 
-  const pick = (p: Picker, u: UserRef) => {
-    const next = insertMention(text, p.q, p.caret, u)
+  const pick = (p: Picker, hit: UserRef | ItemHit) => {
+    const next = insertMention(text, p.q, p.caret, tokenOf(hit))
     caretAfter.current = next.caret
     setText(next.text)
     closePicker()
@@ -161,13 +176,13 @@ export function Composer({
     if (picker) {
       if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && plain) {
         e.preventDefault()
-        const hi = Math.max(0, Math.min(picker.users.length - 1, picker.hi + (e.key === 'ArrowDown' ? 1 : -1)))
+        const hi = Math.max(0, Math.min(picker.hits.length - 1, picker.hi + (e.key === 'ArrowDown' ? 1 : -1)))
         setPicker({ ...picker, hi })
         return
       }
       if ((e.key === 'Enter' || e.key === 'Tab') && plain) {
         e.preventDefault()
-        pick(picker, picker.users[picker.hi])
+        pick(picker, picker.hits[picker.hi])
         return
       }
       if (e.key === 'Escape') {
@@ -201,14 +216,16 @@ export function Composer({
         disabled={savedId !== null} aria-expanded={picker !== null} aria-autocomplete="list" onChange={onChange} onKeyDown={onKeyDown}
         onBlur={closePicker} onPaste={onPaste} />
       {picker && (
-        <ul className="mentionpick" role="listbox" aria-label="사용자 선택">
-          {picker.users.map((u, i) => (
-            <li key={u.id} role="option" aria-selected={i === picker.hi} className={i === picker.hi ? 'hi' : undefined}
+        <ul className="mentionpick" role="listbox" aria-label={picker.q.char === '#' ? '항목 선택' : '사용자 선택'}>
+          {picker.hits.map((h, i) => (
+            <li key={'item' in h ? h.item.id : h.id} role="option" aria-selected={i === picker.hi} className={i === picker.hi ? 'hi' : undefined}
               onMouseDown={(e) => {
                 e.preventDefault() // keeps the focus in the textarea
-                pick(picker, u)
+                pick(picker, h)
               }}>
-              <span className="who">{u.displayName}</span> <span className="meta">{u.department} · {u.login}</span>
+              {'item' in h
+                ? <><span className="tcode">{hitCode(h)}</span> {h.item.name} {h.item.status && <span className="tstatus">{h.item.status}</span>}</>
+                : <><span className="who">{h.displayName}</span> <span className="meta">{h.department} · {h.login}</span></>}
             </li>
           ))}
         </ul>
@@ -220,7 +237,7 @@ export function Composer({
       )}
       {failedAfterSave && <p className="meta">댓글은 등록되었습니다. 올리지 못한 파일은 다시 시도하거나 빼세요.</p>}
       <div className="composerbar">
-        <span className="meta">@이름으로 언급{attachments ? ' · 파일 붙여넣기' : ''} · Ctrl+Enter 등록</span>
+        <span className="meta">@이름, #항목으로 언급{attachments ? ' · 파일 붙여넣기' : ''} · Ctrl+Enter 등록</span>
         {attachments && savedId === null && (
           <>
             <button type="button" className="btn ghost sm" onClick={() => fileInput.current?.click()}>파일 첨부</button>

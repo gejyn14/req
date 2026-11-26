@@ -30,6 +30,9 @@ export function loadUsers(): Promise<UserRef[]> {
   return users
 }
 
+/** GET /api/users?q=: up to 20 active users matching login or name. */
+export const searchUsers = (q: string) => api.get<UserRef[]>(`/api/users?q=${encodeURIComponent(q)}`)
+
 /** The project's 현행 시스템, fetched once per page and project; a failed fetch is not cached. */
 export function loadSystems(projectId: number): Promise<SystemRef[]> {
   let p = systems.get(projectId)
@@ -58,6 +61,9 @@ interface LabelEntry {
 /** By project, then id. */
 const labels = new Map<number, Map<number, LabelEntry>>()
 const labelLoads = new Map<string, Promise<void>>()
+/** Told each time a label changes (a body's chips draw from what is known). */
+const labelListeners = new Set<() => void>()
+const labelsChanged = () => labelListeners.forEach((f) => f())
 
 function labelsOf(projectId: number): Map<number, LabelEntry> {
   let m = labels.get(projectId)
@@ -98,6 +104,7 @@ export async function loadLabels(projectId: number, ids: Iterable<number>): Prom
         // The same label object when nothing changed, so the cells that show it do not draw again.
         cache.set(id, { at, label: old && l && sameLabel(old, l) ? old : l })
       }
+      labelsChanged()
     }).finally(() => {
       for (const id of chunk) labelLoads.delete(key(id))
     })
@@ -114,6 +121,49 @@ export async function loadLabels(projectId: number, ids: Iterable<number>): Prom
 }
 
 const sameLabel = (a: ItemLabel, b: ItemLabel) => a.code === b.code && a.name === b.name && a.type === b.type
+  && (a.status ?? null) === (b.status ?? null)
+
+/** What is known of an item's label: undefined, not asked yet; null, no live item. */
+export function knownLabel(projectId: number, id: number): ItemLabel | null | undefined {
+  return labels.get(projectId)?.get(id)?.label
+}
+
+/** `listener` runs whenever a label is learned or changes; returns the remover. */
+export function onLabels(listener: () => void): () => void {
+  labelListeners.add(listener)
+  return () => {
+    labelListeners.delete(listener)
+  }
+}
+
+const asked = new Map<number, Set<number>>()
+
+/**
+ * {@link loadLabels} for these ids, together with every other id asked for before the next microtask: the chips of a
+ * page draw one by one but cost one request.
+ */
+export function askLabels(projectId: number, ids: Iterable<number>): void {
+  let set = asked.get(projectId)
+  if (!set) {
+    const mine = new Set<number>()
+    asked.set(projectId, (set = mine))
+    queueMicrotask(() => {
+      asked.delete(projectId)
+      // told even when all were known: a chip drawn before its project was known draws now
+      void loadLabels(projectId, mine).then(labelsChanged)
+    })
+  }
+  for (const id of ids) set.add(id)
+}
+
+/** A label this client just read elsewhere (a picker's hit), known at once. */
+export function noteLabel(projectId: number, l: ItemLabel): void {
+  const cache = labelsOf(projectId)
+  const old = cache.get(l.id)?.label
+  const label = old && sameLabel(old, l) ? old : l
+  cache.set(l.id, { at: Date.now(), label })
+  if (label !== old) labelsChanged()
+}
 
 /**
  * The items a store of this client holds are as new as it gets: each label already asked for takes their code and
@@ -123,12 +173,16 @@ export function noteItems(projectId: number, byId: ReadonlyMap<number, ItemDto>)
   const cache = labels.get(projectId)
   if (!cache) return
   const at = Date.now()
+  let changed = false
   for (const [id, hit] of cache) {
     const it = byId.get(id)
     if (!it) continue
-    const l = { id, type: it.type, code: it.code, name: it.name }
-    cache.set(id, { at, label: hit.label && sameLabel(hit.label, l) ? hit.label : l })
+    const l = { id, type: it.type, code: it.code, name: it.name, status: it.status }
+    const label = hit.label && sameLabel(hit.label, l) ? hit.label : l
+    changed ||= label !== hit.label
+    cache.set(id, { at, label })
   }
+  if (changed) labelsChanged()
 }
 
 /** Forgets what was loaded, so the next call fetches again. */
@@ -137,4 +191,5 @@ export function resetLookups(): void {
   systems.clear()
   labels.clear()
   labelLoads.clear()
+  asked.clear()
 }

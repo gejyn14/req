@@ -187,3 +187,20 @@
   border-radius: 4px;
   color: var(--muted);
 }
+.rt {
+  position: relative;
+}
+/* The picker sits under the # or @ being typed, above any panel or dialog edge around the body. */
+.mentionpick.rtpick {
+  position: fixed;
+  z-index: 30;
+  max-width: min(520px, calc(100vw - 32px));
+}
+.mentionpick li.empty {
+  color: var(--muted);
+  cursor: default;
+}
+.mentionpick li .pill,
+.mentionpick li .tstatus {
+  margin-left: 4px;
+}
