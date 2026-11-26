@@ -1,3 +1,4 @@
+import { cpus, loadavg } from 'node:os'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { apiAs, loginAs, type ApiClient } from './support'
 
@@ -167,4 +168,158 @@ test('a thread whose words were deleted stays, with its words struck through', a
   await expect(thread).toContainText('원문이 지워졌습니다')
   await a.screenshot({ path: test.info().outputPath('range-comment-deleted-1440.png') })
   await a.context().close()
+})
+
+/** A synthetic 화면설계서 of `pages` pages: each a heading, 20 paragraphs of about 90 characters and a 3-item list. */
+function longDocument(pages: number) {
+  const text = (s: string) => [{ type: 'text', text: s }]
+  const content: object[] = []
+  for (let p = 1; p <= pages; p++) {
+    content.push({ type: 'heading', attrs: { level: 2 }, content: text(`${p}. 주문 처리 단계 ${p}`) })
+    for (let i = 1; i <= 20; i++) {
+      content.push({
+        type: 'paragraph',
+        content: text(`문단 ${p}-${i}: 주문일자는 영업일 기준으로 정하고, 접수 시각이 마감 뒤이면 다음 영업일로 넘깁니다. 금액은 원 단위로 반올림합니다.`),
+      })
+    }
+    content.push({
+      type: 'bulletList',
+      content: ['고객 번호', '주문 수량', '결제 수단'].map((s) => ({ type: 'listItem', content: [{ type: 'paragraph', content: text(`${s} 확인 ${p}`) }] })),
+    })
+  }
+  return { type: 'doc', content }
+}
+
+type EditorEl = HTMLElement & {
+  editor: {
+    state: { doc: { descendants(f: (n: { isText: boolean; text?: string }, pos: number) => void): void } }
+    commands: { setContent(c: object): void }
+    chain(): { focus(): { setTextSelection(r: { from: number; to: number }): { run(): void } } }
+  }
+}
+
+/** From now on, keystroke to the paint after it, in ms, for each character typed into the document. */
+async function timeKeystrokes(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { lat: number[] }
+    w.lat = []
+    document.querySelector('.ProseMirror')!.addEventListener('beforeinput', (e) => {
+      const t0 = e.timeStamp
+      requestAnimationFrame(() => {
+        const ch = new MessageChannel()
+        ch.port1.onmessage = () => w.lat.push(performance.now() - t0)
+        ch.port2.postMessage(0)
+      })
+    }, { capture: true })
+  })
+}
+const latencies = (page: Page) => page.evaluate(() => (window as unknown as { lat: number[] }).lat)
+const pct = (xs: number[], p: number) => [...xs].sort((x, y) => x - y)[Math.min(xs.length - 1, Math.ceil((p / 100) * xs.length) - 1)]
+const fmt = (xs: number[]) => `n ${xs.length}, p50 ${pct(xs, 50).toFixed(1)}, p95 ${pct(xs, 95).toFixed(1)}, max ${Math.max(...xs).toFixed(1)} ms`
+
+/**
+ * V4b's bounds on a 30-page document with 200 open threads on its text: a keystroke paints in under 50 ms (p95) while
+ * another person types in it too, and the 문서 tab opens (the text, every highlight and the panel's 200 threads drawn)
+ * in under 1 s. The same typing is timed before the threads exist, for the difference. Run with
+ * `PERF=1 npx playwright test e2e/range-comment.spec.ts --grep @perf` against any e2e server; it needs no seed.
+ */
+test('a 30-page document with 200 open threads: keystroke to paint under 50 ms (p95), the 문서 tab open under 1 s @perf', async ({ browser }) => {
+  test.setTimeout(600_000)
+  const load = () => loadavg().map((l) => l.toFixed(2)).join(' ')
+  const id = await screen(`문서 댓글 성능 ${Date.now()}`)
+  const a = await person(browser, 'ba1')
+  const b = await person(browser, 'ba2')
+  await openDocument(a, id)
+  await a.evaluate((doc) => (document.querySelector('.ProseMirror') as EditorEl).editor.commands.setContent(doc), longDocument(30))
+  await expect(a.locator('.docstatus')).toHaveText('저장됨', { timeout: 30_000 })
+  const chars = await a.evaluate(() => document.querySelector('.ProseMirror')!.textContent!.length)
+  await openDocument(b, id)
+  await expect(paragraph(b, 600)).toBeVisible()
+
+  /** a types 300 characters into page 15 while b types 300 into page 16, each about 15 a second. */
+  const typeTogether = async () => {
+    await paragraph(a, 300).click()
+    await paragraph(b, 320).click()
+    await timeKeystrokes(a)
+    const words = 'order date is set by business day '.repeat(9).slice(0, 300)
+    await Promise.all([a.keyboard.type(words, { delay: 66 }), b.keyboard.type(words, { delay: 66 })])
+    return latencies(a)
+  }
+  const before = await typeTogether()
+  const loadBefore = load()
+
+  // 200 threads, each made as a person does: words selected, keymap.comment, a body, commentSubmit
+  const ranges = await a.evaluate(() => {
+    const out: { from: number; to: number }[] = []
+    let n = 0
+    ;(document.querySelector('.ProseMirror') as EditorEl).editor.state.doc.descendants((node, pos) => {
+      if (node.isText && node.text!.startsWith('문단') && n++ % 3 === 0 && out.length < 200) out.push({ from: pos + 9, to: pos + 24 })
+    })
+    return out
+  })
+  expect(ranges).toHaveLength(200)
+  const made = Date.now()
+  for (const [i, r] of ranges.entries()) {
+    await a.evaluate((r) => (document.querySelector('.ProseMirror') as EditorEl).editor.chain().focus().setTextSelection(r).run(), r)
+    await expect(body(a)).toBeFocused() // the editor takes the focus a frame later
+    await a.keyboard.press('Shift+F2')
+    const draft = notes(a).getByRole('region', { name: '새 문서 댓글' })
+    await draft.getByRole('textbox', { name: '새 댓글' }).fill(`확인 ${i + 1}`)
+    await a.keyboard.press('ControlOrMeta+Enter')
+    await expect(draft).toHaveCount(0)
+  }
+  console.log(`200 threads made in ${((Date.now() - made) / 1000).toFixed(0)} s`)
+  await expect(a.getByRole('tab', { name: /^문서/ })).toHaveText('문서 200', { timeout: 10_000 })
+  await expect(highlights(b)).toHaveCount(200, { timeout: 10_000 })
+  await expect(notes(a).locator('.docnote')).toHaveCount(200)
+
+  await a.reload()
+  await a.getByRole('tab', { name: /^문서/ }).click()
+  await expect(highlights(a)).toHaveCount(200)
+  const after = await typeTogether()
+  const loadAfter = load()
+
+  // 문서 from 정보: the click to the text, all 200 highlights and the panel's 200 threads on screen
+  const opens: number[] = []
+  for (let i = 0; i < 6; i++) {
+    await a.getByRole('tab', { name: '정보' }).click()
+    await expect(body(a)).toHaveCount(0)
+    const ms = await a.evaluate(() => new Promise<number>((resolve) => {
+      const t0 = performance.now()
+      ;([...document.querySelectorAll('[role=tab]')].find((t) => t.textContent!.startsWith('문서')) as HTMLElement).click()
+      const check = () => {
+        const ids = new Set([...document.querySelectorAll('.ProseMirror [data-thread]')].map((e) => e.getAttribute('data-thread')))
+        if (ids.size === 200 && document.querySelectorAll('.docnote').length === 200) requestAnimationFrame(() => resolve(performance.now() - t0))
+        else requestAnimationFrame(check)
+      }
+      check()
+    }))
+    if (i > 0) opens.push(ms) // the first also loads the tab's code
+  }
+  // and the bell's way in: a new page on /items/{id}?tab=document, from navigation start
+  await a.addInitScript(() => {
+    const check = () => {
+      const ids = new Set([...document.querySelectorAll('.ProseMirror [data-thread]')].map((e) => e.getAttribute('data-thread')))
+      if (ids.size === 200 && document.querySelectorAll('.docnote').length === 200) {
+        requestAnimationFrame(() => ((window as unknown as { drawn: number }).drawn = performance.now()))
+      } else requestAnimationFrame(check)
+    }
+    requestAnimationFrame(check)
+  })
+  const loads: number[] = []
+  for (let i = 0; i < 3; i++) {
+    await a.goto(`/items/${id}?tab=document`)
+    loads.push(await (await a.waitForFunction(() => (window as unknown as { drawn?: number }).drawn, null, { timeout: 10_000 })).jsonValue() as number)
+  }
+  const loadOpen = load()
+
+  console.log(`document: ${chars} characters; ${cpus().length} cores`)
+  console.log(`keystroke to paint, no threads: ${fmt(before)}; load ${loadBefore}`)
+  console.log(`keystroke to paint, 200 threads: ${fmt(after)}; load ${loadAfter}`)
+  console.log(`문서 tab open, 200 threads: ${opens.map((x) => x.toFixed(0)).join(', ')} ms; load ${loadOpen}`)
+  console.log(`page load on 문서, 200 threads: ${loads.map((x) => x.toFixed(0)).join(', ')} ms`)
+  expect(pct(after, 95)).toBeLessThan(50)
+  expect(Math.max(...opens)).toBeLessThan(1_000)
+  await a.context().close()
+  await b.context().close()
 })

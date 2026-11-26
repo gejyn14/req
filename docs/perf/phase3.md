@@ -499,3 +499,47 @@ load than either (4.5 to 6.1 against about 4).
 - Running `StatusTimingTest` right after `TraceMatrixTimingTest` in one Gradle run made /status 30 to 40 ms slower
   (p50 232 to 240 ms). The first test deletes its project, and the status test does not vacuum `link`, so the deleted
   rows stay in the way. That is the likely cause; it was not checked further. The tables above ran each test alone.
+
+## 문서 댓글 (V4b)
+
+V4b highlights each open thread on the words it was made on, as a ProseMirror decoration. The plugin draws every
+highlight again from the threads' Yjs relative positions on each change y-sync applies (another person's keystroke,
+an undo, the first render), and maps them through this person's own keystrokes. The panel beside the document lists
+the threads in document order and reads where they are at most every 300 ms while the text changes. The question: does
+that keep typing and opening fast on a long document with many threads?
+
+```bash
+# the e2e server on 18180 (any seed), then:
+PERF=1 E2E_PORT=18180 npx playwright test e2e/range-comment.spec.ts --grep @perf
+```
+
+The test makes a 화면 whose document has 30 pages: each a heading, 20 paragraphs of about 90 characters and a 3-item
+list, 45,945 characters in all. ba1 then makes 200 threads the way a person does: select 15 characters of every third
+paragraph, Shift+F2, a body, Ctrl+Enter. That took 22 s. The steps it times, in Chromium at 1440 px:
+
+- **Keystroke to paint.** ba1 types 300 characters into page 15 while ba2 types 300 into page 16, each one every 66 ms.
+  A sample runs from a character's `beforeinput` to the frame after it: a `requestAnimationFrame`, then a message.
+  The same typing is timed once before the threads exist and once with all 200 open, highlighted, and in the open
+  panel. ba1's page reloads between the two.
+- **Opening 문서.** From the click on the 문서 tab (from 정보) until the text, all 200 highlights and the panel's 200
+  threads are on screen. The tab opens a new socket and syncs the whole document each time. 6 opens; the first is
+  dropped because it also loads the tab's code.
+- **A new page on `/items/{id}?tab=document`**, as the bell opens one: from navigation start until the same is on screen.
+
+| run | keystroke, no threads: p50 / p95 / max | keystroke, 200 threads: p50 / p95 / max | 문서 tab open (5) | new page (3) | load (1 min, 10 cores) |
+|---|---|---|---|---|---|
+| 1 | 5.2 / 18.3 / 21.3 | 9.9 / **20.1** / 23.3 | 55 to **67** | | 6.19, 5.59 |
+| 2 | 6.1 / 18.4 / 22.1 | 10.0 / **19.5** / 26.7 | 53 to **67** | 440 to 461 | 3.76, 5.63, 5.42 |
+
+All in ms. The load column is the 1-minute load average after the typing without threads, after the typing with them,
+and after the opens. Bounds: keystroke to paint p95 under 50 ms with 200 threads, and the 문서 tab open under 1 s. The
+test fails past either. **Both met** with a wide margin.
+
+- The threads add about 4 to 5 ms at p50 and 1 to 2 ms at p95. The p95 is about one frame (16.7 ms) in both cases: the
+  frame a keystroke waits for costs more than the highlights do.
+- Most of the added cost comes from ba2's keystrokes. Each one makes ba1's editor resolve all 200 relative positions
+  again. ba1's own keystrokes only map the decorations.
+- A new page takes about 0.45 s: the app, the session, the item, the document's sync and the 200 threads. That is half
+  the tab's bound, though the bound is for the tab alone.
+- What was not measured: a slower machine, and Korean typed through an IME (Playwright types text without a
+  composition). Composition events take the same path through the editor, so the plugin's cost per change is the same.
