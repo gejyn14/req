@@ -1,6 +1,8 @@
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness'
 import * as Y from 'yjs'
+import type { MarkdownOut } from '../richtext/markdown'
 import { encode, MAX_MENTIONS, readFrame, type ServerMessage } from './protocol'
+import { readableCopy } from './readable'
 
 /** What a document's socket needs of a WebSocket; the tests give an in-memory one. */
 export interface DocSocketLike {
@@ -33,20 +35,14 @@ export interface DocProviderOptions {
   url: string
   doc: Y.Doc
   connect?: (url: string) => DocSocketLike
-  /** The readable copy: the document as ProseMirror JSON and as markdown; null while there is no editor. */
-  readable?: () => ReadableCopy | null
+  /** How the readable copy writes its markdown: chips as they read now, IO views as the page shows their rows. */
+  markdown: () => MarkdownOut
   /** The server refused a change: the document must be opened again from what is stored. */
   onDenied?: (reason: string) => void
   /** Waits between tries to reconnect; the last repeats. */
   backoffMs?: number[]
   awarenessMs?: number
   reconnectedMs?: number
-}
-
-/** What READABLE carries (req.doc.DocService.saveReadable). */
-export interface ReadableCopy {
-  doc: unknown
-  markdown: string
 }
 
 /** The socket of an item's document (req.doc.DocSocket). */
@@ -59,7 +55,8 @@ const BACKOFF = [500, 1000, 2000, 4000, 10_000]
  * vector and SYNCED; until then what comes is held and applied in one transaction. Then a writer sends what the server
  * lacks (changes made offline, or sent and never answered), and from then on each change as it happens. Awareness goes
  * out at most every `awarenessMs`. A closed socket is opened again after a wait that grows; local edits stay in the
- * doc meanwhile and go out with the next sync.
+ * doc meanwhile and go out with the next sync. Whatever page holds it, a writer answers the server's requests for the
+ * whole state and for the readable copy from the Y.Doc alone, so the server may ask any writer.
  */
 export class DocProvider {
   readonly doc: Y.Doc
@@ -263,10 +260,8 @@ export class DocProvider {
   }
 
   private sendReadable() {
-    const copy = this.o.readable?.()
-    if (copy == null) return
     this.editedSinceReadable = false
-    this.send(encode.readable(this.knownSeq, JSON.stringify(copy)))
+    this.send(encode.readable(this.knownSeq, JSON.stringify(readableCopy(this.doc, this.o.markdown()))))
   }
 
   /**

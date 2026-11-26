@@ -1,9 +1,10 @@
 import type { Editor } from '@tiptap/core'
 import { yUndoPluginKey } from '@tiptap/y-tiptap'
+import { useCallback, useEffect, useRef } from 'react'
 import type { UndoManager } from 'yjs'
 import { api } from '../api/http'
 import { fileUrl } from '../attachments/api'
-import { knownLabel, type UserRef } from '../lookups'
+import { knownLabel, loadUsers, type UserRef } from '../lookups'
 import { fromMarkdown, itemIdOfHref, picturesIn, toMarkdown, type IoTable, type MarkdownOut } from '../richtext/markdown'
 import type { RichNode } from '../richtext/value'
 import { makeZip, readZip } from './zip'
@@ -27,6 +28,29 @@ export function markdownOut(projectId: number, ownId: number, users: () => reado
     userName: (id, label) => users()?.find((u) => u.id === id)?.displayName ?? label ?? '',
     ioTable: (screen) => tables.get(screen ?? ownId) ?? null,
   }
+}
+
+/**
+ * A page's way of writing the document of `itemId` out: `out` reads the people (loaded once) and the IO views' rows as
+ * the page last gave them through `onTable`, so both are current whenever the copy is made.
+ */
+export function useMarkdownOut(projectId: number, itemId: number): { out: () => MarkdownOut; onTable: (screen: number, table: IoTable) => void } {
+  const tables = useRef(new Map<number, IoTable>())
+  const users = useRef<UserRef[] | null>(null)
+  useEffect(() => {
+    let live = true
+    loadUsers().then((list) => {
+      if (live) users.current = list
+    }, () => {})
+    return () => {
+      live = false
+    }
+  }, [])
+  const onTable = useCallback((screen: number, table: IoTable) => {
+    tables.current.set(screen, table)
+  }, [])
+  const out = useCallback(() => markdownOut(projectId, itemId, () => users.current, tables.current), [projectId, itemId])
+  return { out, onTable }
 }
 
 /** `<base>.zip`: `<base>.md` and the pictures it links under images/. A picture whose file is gone is left out. */

@@ -6,9 +6,12 @@ import type { BizItem } from '../biz/BizContext'
 import { Canvas, type BoxAt, type BoxFrame, type CanvasBox, type CanvasHandle, type CanvasHistory } from '../canvas/Canvas'
 import type { XY } from '../canvas/geometry'
 import type { Move } from '../canvas/history'
+import { useMarkdownOut } from '../doc/docMarkdown'
 import { DocProvider, docUrl, type DocSnapshot } from '../doc/DocProvider'
+import { ioTableOf } from '../doc/IoView'
 import { isImeKey, keymap, matches, type KeyAction } from '../keymap'
 import type { Meta } from '../meta'
+import type { MarkdownOut } from '../richtext/markdown'
 import { InfoTab } from '../panels/InfoTab'
 import { useChildList, type ChildList } from '../panels/useChildList'
 import { useSync } from '../sync/SyncContext'
@@ -53,13 +56,19 @@ export function DrawingTab(props: DrawingTabProps) {
 
 function WithRows({ item, me, meta, projectId, bizList, socket, childType }: DrawingTabProps & { childType: Meta['itemTypes'][number] }) {
   const list = useChildList({ socket: socket ?? null, projectId, childType, parent: item, meta, bizList })
+  // Asked for the readable copy, this tab writes the 화면설계서's IO view from the rows it already has.
+  const { out, onTable } = useMarkdownOut(projectId, item.id)
+  const { snap, columns, ctx } = list
+  useEffect(() => {
+    if (snap?.loaded && columns && ctx) onTable(item.id, ioTableOf(snap.items, columns, ctx))
+  }, [onTable, snap, columns, ctx, item.id])
   const [round, setRound] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   const denied = useCallback((reason: string) => {
     setNotice(`${reason} 저장된 그림으로 다시 열었습니다.`)
     setRound((r) => r + 1)
   }, [])
-  return <Session key={`${item.id}:${round}`} item={item} me={me} list={list} notice={notice} onDenied={denied} />
+  return <Session key={`${item.id}:${round}`} item={item} me={me} list={list} notice={notice} out={out} onDenied={denied} />
 }
 
 interface Opened {
@@ -67,14 +76,16 @@ interface Opened {
   drawing: Drawing
 }
 
-function Session({ item, me, list, notice, onDenied }: { item: ItemDto; me: SessionUser | null; list: ChildList; notice: string | null;
-  onDenied: (reason: string) => void }) {
+function Session({ item, me, list, notice, out, onDenied }: { item: ItemDto; me: SessionUser | null; list: ChildList; notice: string | null;
+  out: () => MarkdownOut; onDenied: (reason: string) => void }) {
   const [opened, setOpened] = useState<Opened | null>(null)
   const denied = useRef(onDenied)
   denied.current = onDenied
+  const outRef = useRef(out)
+  outRef.current = out
   useEffect(() => {
     const doc = new Y.Doc()
-    const provider = new DocProvider({ url: docUrl(item.id), doc, onDenied: (r) => denied.current(r) })
+    const provider = new DocProvider({ url: docUrl(item.id), doc, markdown: () => outRef.current(), onDenied: (r) => denied.current(r) })
     const drawing = new Drawing(doc)
     setOpened({ provider, drawing })
     const away = () => provider.leave()

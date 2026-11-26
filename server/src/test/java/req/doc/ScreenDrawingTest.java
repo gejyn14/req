@@ -2,6 +2,8 @@ package req.doc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -16,6 +18,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import req.auth.Role;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
@@ -25,6 +28,8 @@ import req.doc.YProtocol.CompactRequest;
 import req.doc.YProtocol.Compacted;
 import req.doc.YProtocol.Message;
 import req.doc.YProtocol.PermissionDenied;
+import req.doc.YProtocol.Readable;
+import req.doc.YProtocol.ReadableRequest;
 import req.doc.YProtocol.SyncStep2;
 import req.doc.YProtocol.Synced;
 import req.doc.YProtocol.Update;
@@ -56,6 +61,7 @@ class ScreenDrawingTest extends IntegrationTest {
     @Autowired ItemService items;
     @Autowired UserDirectory directory;
     @Autowired DocRooms rooms;
+    @Value("${req.doc.readable-idle}") Duration readableIdle;
 
     private final List<TestDocWs> sockets = new ArrayList<>();
     private long p;
@@ -208,5 +214,98 @@ class ScreenDrawingTest extends IntegrationTest {
                 Map.of("name", "입력칸 2", "fields.io", "입력"))), List.of(), List.of(), List.of(), List.of()));
         assertThat(refused.createdIds()).containsOnlyNulls();
         assertThat(refused.rejected()).isNotEmpty();
+    }
+
+    /** A readable copy as web/src/doc/readable.ts builds it from the Y.Doc: the text, then the drawing block. */
+    private static String copyOf(String text) {
+        return "{\"doc\":{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"" + text
+                + "\"}]},{\"type\":\"screenDrawing\"}]},\"markdown\":\"" + text + "\\n\"}";
+    }
+
+    /** The copy of a document nobody has written in: the empty paragraph an editor shows. */
+    private static final String BLANK = "{\"doc\":{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]},\"markdown\":\"\"}";
+
+    private JsonNode search(TestSession s, String q) {
+        long deadline = System.nanoTime() + WAIT.toNanos();
+        JsonNode hits;
+        do {
+            hits = s.get("/api/projects/" + p + "/documents/search?q=" + URLEncoder.encode(q, StandardCharsets.UTF_8)).json();
+        } while (hits.isEmpty() && System.nanoTime() < deadline);
+        return hits;
+    }
+
+    private List<JsonNode> documentRows(TestSession s, long item) {
+        List<JsonNode> out = new ArrayList<>();
+        for (JsonNode h : s.get("/api/items/" + item + "/history").json()) if ("document".equals(h.path("field").asString())) out.add(h);
+        return out;
+    }
+
+    @Test
+    void theDrawingTabThatWroteLastIsAskedForTheReadableCopyAndTheWordsTypedInTheDocumentReachSearchInTime() {
+        TestSession ba1 = user(Role.BA, biz);
+        TestSession ba2 = user(Role.BA, biz);
+        long item = screen(principal(ba1));
+        TestDocWs document = open(ba1, item);
+        TestDocWs drawing = open(ba2, item);
+        document.poll(Synced.class, WAIT);
+        drawing.poll(Synced.class, WAIT);
+        assertThat(write(document, bytes("text"))).isEqualTo(1);
+        assertThat(write(drawing, bytes("drawing"))).isEqualTo(2);
+        long wroteLast = System.nanoTime();
+
+        Duration bound = readableIdle.plusSeconds(1);
+        assertThat(drawing.poll(ReadableRequest.class, bound).seq()).as("the 그림 member wrote last: it is asked").isEqualTo(2);
+        assertThat(document.pollOrNull(ReadableRequest.class, Duration.ofMillis(100))).as("one member is asked").isNull();
+        String word = "첫판" + UUID.randomUUID().toString().substring(0, 6);
+        drawing.send(YProtocol.readable(new Readable(2, copyOf("첫 판 " + word))));
+        JsonNode hits = search(ba1, word);
+        Duration took = Duration.ofNanos(System.nanoTime() - wroteLast);
+        assertThat(hits).hasSize(1);
+        assertThat(hits.get(0).path("item").path("id").asLong()).isEqualTo(item);
+        assertThat(took).as("found within readable-idle plus one second of the last write").isLessThanOrEqualTo(bound);
+
+        List<JsonNode> rows = documentRows(ba1, item);
+        assertThat(rows).hasSize(1);
+        assertThat(rows.getFirst().path("newValue").path("people")).extracting(JsonNode::asLong)
+                .as("the people who wrote it, the 문서 writer among them").contains(principal(ba1).id(), principal(ba2).id());
+    }
+
+    @Test
+    void whenTheDrawingTabLeavesBeforeAnsweringTheDocumentTabIsAskedAtOnce() {
+        TestSession ba1 = user(Role.BA, biz);
+        long item = screen(principal(ba1));
+        TestDocWs document = open(ba1, item);
+        TestDocWs drawing = open(user(Role.BA, biz), item);
+        document.poll(Synced.class, WAIT);
+        drawing.poll(Synced.class, WAIT);
+        write(document, bytes("text"));
+        write(drawing, bytes("drawing"));
+        assertThat(drawing.poll(ReadableRequest.class, readableIdle.plusSeconds(1)).seq()).isEqualTo(2);
+
+        drawing.drop();
+        assertThat(document.poll(ReadableRequest.class, Duration.ofSeconds(2)).seq()).as("asked with no new change").isEqualTo(2);
+        String word = "남은쪽" + UUID.randomUUID().toString().substring(0, 6);
+        document.send(YProtocol.readable(new Readable(2, copyOf(word))));
+        assertThat(search(ba1, word)).hasSize(1);
+    }
+
+    @Test
+    void aDrawnScreensFirstCopyOfABlankDocumentAddsNoHistoryRow() {
+        TestSession ba1 = user(Role.BA, biz);
+        long item = screen(principal(ba1));
+        TestDocWs drawing = open(ba1, item);
+        drawing.poll(Synced.class, WAIT);
+        write(drawing, bytes("drawing"));
+        assertThat(drawing.poll(ReadableRequest.class, readableIdle.plusSeconds(1)).seq()).isEqualTo(1);
+        drawing.send(YProtocol.readable(new Readable(1, BLANK)));
+        write(drawing, bytes("move")); // the socket's messages go in order: the copy before it is done
+        assertThat(jdbc.sql("select readable_seq from doc where item_id = ?").param(item).query(Long.class).single()).isEqualTo(1);
+        assertThat(documentRows(ba1, item)).as("drawing alone wrote nothing in the document").isEmpty();
+
+        assertThat(drawing.poll(ReadableRequest.class, readableIdle.plusSeconds(1)).seq()).isEqualTo(2);
+        String word = "처음글" + UUID.randomUUID().toString().substring(0, 6);
+        drawing.send(YProtocol.readable(new Readable(2, copyOf(word))));
+        assertThat(search(ba1, word)).hasSize(1);
+        assertThat(documentRows(ba1, item)).as("the first words do").hasSize(1);
     }
 }

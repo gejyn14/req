@@ -9,7 +9,7 @@ import { TEST_META } from '../panels/testing'
 import { DocEditor } from './DocEditor'
 import { DocProvider } from './DocProvider'
 import { DocTab } from './DocTab'
-import { MemoryServer } from './memoryServer'
+import { MemoryServer, PLAIN_OUT } from './memoryServer'
 import { RangeMarks, setMarks } from './rangeMarks'
 import { anchorOf } from './ranges'
 
@@ -34,7 +34,7 @@ function open(server: MemoryServer, user: string) {
   const doc = new Y.Doc()
   let editor: Editor | null = null
   const provider = new DocProvider({
-    url: 'ws://test/ws/doc/1', doc, connect: server.connector(user), backoffMs: [10], awarenessMs: 0, readable: () => null,
+    url: 'ws://test/ws/doc/1', doc, connect: server.connector(user), backoffMs: [10], awarenessMs: 0, markdown: () => PLAIN_OUT,
   })
   providers.push(provider)
   const view = render(<DocEditor doc={doc} provider={provider} editable label={user} extensions={[RangeMarks]} onEditor={(e) => {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 import type { ItemDto } from '../api/types'
 import { DocProvider } from '../doc/DocProvider'
-import { MemoryServer } from '../doc/memoryServer'
+import { MemoryServer, PLAIN_OUT } from '../doc/memoryServer'
 import { aligned, Drawing, KINDS, newElement, placedRows, shown, type Element } from './model'
 
 const providers: DocProvider[] = []
@@ -15,7 +15,7 @@ const row = (id: number, name = `항목 ${id}`): ItemDto => ({
 
 function side(server: MemoryServer, user: string) {
   const doc = new Y.Doc()
-  const provider = new DocProvider({ url: 'ws://test/ws/doc/5', doc, connect: server.connector(user), backoffMs: [10], awarenessMs: 0 })
+  const provider = new DocProvider({ url: 'ws://test/ws/doc/5', doc, connect: server.connector(user), backoffMs: [10], awarenessMs: 0, markdown: () => PLAIN_OUT })
   providers.push(provider)
   return { doc, provider, drawing: new Drawing(doc) }
 }

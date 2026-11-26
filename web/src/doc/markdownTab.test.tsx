@@ -8,10 +8,10 @@ import { attachmentApi } from '../attachments/api'
 import { TEST_META } from '../panels/testing'
 import { platform } from '../platform'
 import type { RichNode } from '../richtext/value'
-import { FIELD } from './DocEditor'
+import { FIELD } from './readable'
 import { DocProvider } from './DocProvider'
 import { DocTab } from './DocTab'
-import { MemoryServer } from './memoryServer'
+import { MemoryServer, PLAIN_OUT } from './memoryServer'
 import { makeZip, readZip } from './zip'
 
 beforeAll(() => {
@@ -59,7 +59,7 @@ async function tab(server: MemoryServer) {
 /** ba2 in the same room, with no editor: what the room hands out. */
 function other(server: MemoryServer) {
   const doc = new Y.Doc()
-  providers.push(new DocProvider({ url: 'ws://test/ws/doc/1', doc, connect: server.connector('ba2'), backoffMs: [10], awarenessMs: 0 }))
+  providers.push(new DocProvider({ url: 'ws://test/ws/doc/1', doc, connect: server.connector('ba2'), backoffMs: [10], awarenessMs: 0, markdown: () => PLAIN_OUT }))
   return () => doc.getXmlFragment(FIELD).toString()
 }
 

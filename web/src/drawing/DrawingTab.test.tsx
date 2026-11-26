@@ -1,4 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { getSchema } from '@tiptap/core'
+import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
@@ -6,10 +8,11 @@ import { api } from '../api/http'
 import type { ItemDto, ListPayload, ResolvedTemplate, SessionUser } from '../api/types'
 import { FakeBoardSocket, mockFlowDom } from '../canvas/testing'
 import { DocProvider } from '../doc/DocProvider'
-import { MemoryServer } from '../doc/memoryServer'
+import { MemoryServer, PLAIN_OUT } from '../doc/memoryServer'
 import { resetLookups } from '../lookups'
 import { resetMetaCache } from '../meta'
 import { TEST_META } from '../panels/testing'
+import { richExtensions } from '../richtext/extensions'
 import type { ClientMsg } from '../sync/SyncSocket'
 import { DrawingTab } from './DrawingTab'
 import { Drawing, newElement } from './model'
@@ -77,6 +80,13 @@ function seed(build: (d: Drawing) => void) {
   const doc = new Y.Doc()
   build(new Drawing(doc))
   server.stored.push({ seq: 1, update: Y.encodeStateAsUpdate(doc), user: 'ba2' })
+}
+
+/** The 화면설계서's text as someone wrote it in 문서 before this user opens the 그림 tab. */
+function seedText(json: object) {
+  const doc = new Y.Doc()
+  prosemirrorJSONToYXmlFragment(getSchema(richExtensions({ shared: true, document: true })), json, doc.getXmlFragment('default'))
+  server.stored.push({ seq: server.head() + 1, update: Y.encodeStateAsUpdate(doc), user: 'ba2' })
 }
 
 function open() {
@@ -241,10 +251,29 @@ describe('DrawingTab', () => {
     const id = stored().elements()[0].id
 
     const doc = new Y.Doc()
-    const other = new DocProvider({ url: 'ws://test/ws/doc/5', doc, connect: server.connector('ba2'), awarenessMs: 0 })
+    const other = new DocProvider({ url: 'ws://test/ws/doc/5', doc, connect: server.connector('ba2'), awarenessMs: 0, markdown: () => PLAIN_OUT })
     providers.push(other)
     await waitFor(() => expect(other.getSnapshot().status).toBe('live'))
     act(() => other.awareness.setLocalState({ user: { name: '이서연', color: '#7048e8' }, drawing: { sel: [id], drag: null } }))
     await waitFor(() => expect(within(node('주문번호')).getByText('이서연')).toBeTruthy())
+  })
+
+  it('answers the server\'s request for the readable copy: the 화면설계서\'s words, and its IO view as the 화면\'s rows', async () => {
+    seedText({ type: 'doc', content: [
+      { type: 'paragraph', content: [{ type: 'text', text: '주문을 등록하는 화면' }] },
+      { type: 'screenIo', attrs: { screen: null } },
+    ] })
+    seed((d) => d.add([newElement('input', { x: 0, y: 0 }, { item: 11 })]))
+    open()
+    await ready()
+    await waitFor(() => expect(widget('주문번호')).not.toBeNull())
+
+    server.askReadable('ba1')
+    await waitFor(() => expect(server.readables).toHaveLength(1))
+    const copy = JSON.parse(server.readables[0].json) as { doc: { content: { type: string }[] }; markdown: string }
+    expect(copy.doc.content.map((n) => n.type)).toEqual(['paragraph', 'screenIo'])
+    expect(copy.markdown).toContain('주문을 등록하는 화면')
+    expect(copy.markdown).toMatch(/\| SIO-11 \| 주문번호 \|.*\| 입력 \|/)
+    expect(copy.markdown).toMatch(/\| SIO-13 \| 합계 \|.*\| 출력 \|/)
   })
 })

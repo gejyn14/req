@@ -3,7 +3,7 @@ import Collaboration from '@tiptap/extension-collaboration'
 import StarterKit from '@tiptap/starter-kit'
 import { describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
-import { FIELD } from '../doc/DocEditor'
+import { FIELD } from '../doc/readable'
 import { Drawing, newElement } from './model'
 
 /**

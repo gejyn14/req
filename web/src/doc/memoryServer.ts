@@ -1,8 +1,17 @@
 import * as decoding from 'lib0/decoding'
 import * as encoding from 'lib0/encoding'
 import * as Y from 'yjs'
+import type { MarkdownOut } from '../richtext/markdown'
 import type { DocSocketLike } from './DocProvider'
 import { ACK, AUTH, AWARENESS, COMPACT, MENTIONS, message, READABLE, READABLE_REQUEST, SYNC, SYNCED } from './protocol'
+
+/** A page's markdown out for tests: chips by their label, no IO view's rows. */
+export const PLAIN_OUT: MarkdownOut = {
+  itemUrl: (id) => `http://req.test/items/${id}`,
+  itemText: (_id, label) => label ?? '',
+  userName: (_id, label) => label ?? '',
+  ioTable: () => null,
+}
 
 /**
  * The document server's protocol in memory, for tests: numbers and stores each writer's update, relays it, answers

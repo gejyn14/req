@@ -12,9 +12,7 @@ import { PLACEHOLDER, Toolbar, useMentions } from '../richtext/RichEditor'
 import '../richtext/richtext.css'
 import type { DocProvider } from './DocProvider'
 import { MentionClaims } from './mentionClaims'
-
-/** The Yjs fragment the document lives in. */
-export const FIELD = 'default'
+import { FIELD } from './readable'
 
 const NONE: AnyExtension[] = []
 

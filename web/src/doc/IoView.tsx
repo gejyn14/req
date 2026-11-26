@@ -56,9 +56,7 @@ function Live({ screen, childType, socket, projectId, meta, bizList, onTable }: 
 }) {
   const { snap, columns, ctx } = useChildList({ socket, projectId, childType, parent: screen, meta, bizList })
   useEffect(() => {
-    if (!onTable || !snap?.loaded || !columns || !ctx) return
-    const cols = tableColumns(columns)
-    onTable(screen.id, { columns: cols.map((c) => c.label), rows: snap.items.map((r) => cols.map((c) => cellText(c, r, ctx))) })
+    if (onTable && snap?.loaded && columns && ctx) onTable(screen.id, ioTableOf(snap.items, columns, ctx))
   }, [onTable, snap, columns, ctx, screen.id])
   const link = listLink(childType.code, { biz: [screen.bizId], parent: screen.id })
   const head = (
@@ -78,6 +76,12 @@ function Live({ screen, childType, socket, projectId, meta, bizList, onTable }: 
       <IoTable label={childType.label} rows={snap.items} cols={tableColumns(columns)} ctx={ctx} />
     </>
   )
+}
+
+/** The rows as the IO view shows them, as text: what the document's markdown writes for the view. */
+export function ioTableOf(rows: readonly ItemDto[], columns: ColumnDef[], ctx: CellContext): IoTableText {
+  const cols = tableColumns(columns)
+  return { columns: cols.map((c) => c.label), rows: rows.map((r) => cols.map((c) => cellText(c, r, ctx))) }
 }
 
 /** The rows as a plain table with the list's columns: what the IO view shows, and what 개발 명세 and exports print. */

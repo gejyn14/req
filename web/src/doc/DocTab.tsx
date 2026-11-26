@@ -7,18 +7,18 @@ import type { ItemDto, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
 import type { BizItem } from '../biz/BizContext'
 import type { RangeAnchor, ThreadView } from '../comments/types'
-import { loadUsers, type UserRef } from '../lookups'
+import { loadUsers } from '../lookups'
 import type { Meta } from '../meta'
 import { platform } from '../platform'
 import { DrawingPreview } from '../drawing/DrawingPreview'
 import { DrawingViewContext, type DrawingViewRenderer } from '../richtext/drawingView'
 import { IoViewContext, type IoViewRenderer } from '../richtext/ioView'
-import { toMarkdown, type IoTable, type MarkdownOut } from '../richtext/markdown'
+import type { MarkdownOut } from '../richtext/markdown'
 import type { RichNode } from '../richtext/value'
 import { useSync } from '../sync/SyncContext'
 import { seoulText } from '../time'
 import { DocComments, inFilter, SelectionButton, selectedRange, useRangeThreads, type NoteFilter } from './DocComments'
-import { exportDocument, fileSafe, importedDoc, markdownOut, putImported, readImport, type Imported } from './docMarkdown'
+import { exportDocument, fileSafe, importedDoc, putImported, readImport, useMarkdownOut, type Imported } from './docMarkdown'
 import { DocEditor } from './DocEditor'
 import { DocProvider, docUrl, type DocSnapshot } from './DocProvider'
 import { IoView } from './IoView'
@@ -63,20 +63,7 @@ export function DocTab({ item, me, meta, projectId, bizList = NO_BIZ, watch = NO
   const [round, setRound] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   const socket = useSync()
-  const tables = useRef(new Map<number, IoTable>())
-  const users = useRef<UserRef[] | null>(null)
-  useEffect(() => {
-    let live = true
-    loadUsers().then((list) => {
-      if (live) users.current = list
-    }, () => {})
-    return () => {
-      live = false
-    }
-  }, [])
-  const onTable = useCallback((screen: number, table: IoTable) => {
-    tables.current.set(screen, table)
-  }, [])
+  const { out, onTable } = useMarkdownOut(projectId, item.id)
   // The IO views draw the 화면's IO 항목 live, the same list 하위 항목 edits.
   const io = useCallback<IoViewRenderer>(
     (screen) => <IoView screenId={screen ?? item.id} own={item} socket={socket} projectId={projectId} meta={meta} bizList={bizList} onTable={onTable} />,
@@ -86,7 +73,6 @@ export function DocTab({ item, me, meta, projectId, bizList = NO_BIZ, watch = NO
     (doc) => <DrawingPreview doc={doc} screen={item} socket={socket} projectId={projectId} meta={meta} bizList={bizList} />,
     [item, socket, projectId, meta, bizList],
   )
-  const out = useCallback(() => markdownOut(projectId, item.id, () => users.current, tables.current), [projectId, item.id])
   return (
     <IoViewContext.Provider value={io}>
       <DrawingViewContext.Provider value={drawn}>
@@ -126,12 +112,7 @@ function DocSession({ item, me, notice, out, notes, onDenied }: {
     const provider = new DocProvider({
       url: docUrl(item.id),
       doc,
-      readable: () => {
-        const ed = editor.current
-        if (!ed || ed.isDestroyed) return null
-        const json = ed.getJSON() as RichNode
-        return { doc: json, markdown: toMarkdown(json, outRef.current()).markdown }
-      },
+      markdown: () => outRef.current(),
       onDenied: (reason) => denied.current(reason),
     })
     setSession({ doc, provider })

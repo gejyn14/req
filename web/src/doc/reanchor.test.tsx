@@ -7,7 +7,7 @@ import { fromMarkdown } from '../richtext/markdown'
 import { putImported } from './docMarkdown'
 import { DocEditor } from './DocEditor'
 import { DocProvider } from './DocProvider'
-import { MemoryServer } from './memoryServer'
+import { MemoryServer, PLAIN_OUT } from './memoryServer'
 import { RangeMarks, setMarks } from './rangeMarks'
 import { anchorOf, undone, whereOf } from './ranges'
 
@@ -68,7 +68,7 @@ function open(server: MemoryServer, threads: Threads, user: string): Side {
   const doc = new Y.Doc()
   let editor: Editor | null = null
   const provider = new DocProvider({
-    url: 'ws://test/ws/doc/1', doc, connect: server.connector(user), backoffMs: [10], awarenessMs: 0, readable: () => null,
+    url: 'ws://test/ws/doc/1', doc, connect: server.connector(user), backoffMs: [10], awarenessMs: 0, markdown: () => PLAIN_OUT,
   })
   providers.push(provider)
   const view = render(<DocEditor doc={doc} provider={provider} editable label={user}

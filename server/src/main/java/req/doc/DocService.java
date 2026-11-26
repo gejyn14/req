@@ -173,9 +173,10 @@ public class DocService {
         tx.executeWithoutResult(s -> {
             ReadableRow before = repo.lockReadable(itemId).orElse(null);
             if (before == null || seq < before.seq()) return;
-            boolean same = before.json() != null && Objects.equals(JSON.readTree(before.json()), JSON.readTree(doc));
-            repo.saveReadable(itemId, Math.max(seq, before.seq()), same ? before.json() : doc, text, text.toLowerCase(Locale.ROOT), markdown,
-                    userId, at);
+            // a drawing alone (P4b) is a change of the Y.Doc; the first copy it brings is of a document nobody wrote in
+            boolean same = before.json() == null ? blank(value.get("doc")) : Objects.equals(JSON.readTree(before.json()), JSON.readTree(doc));
+            repo.saveReadable(itemId, Math.max(seq, before.seq()), same && before.json() != null ? before.json() : doc, text,
+                    text.toLowerCase(Locale.ROOT), markdown, userId, at);
             if (same) return;
             List<Long> people = repo.authors(itemId, before.seq(), seq);
             String old = before.json() == null ? null : JSON.writeValueAsString(Map.of("chars", before.text().length()));
@@ -194,6 +195,14 @@ public class DocService {
             repo.facts(itemId).ifPresent(f -> changes.append(f.projectId(), new Cause(userId, Origin.USER, at),
                     List.of(new Change.Content(itemId, f.type(), null))));
         });
+    }
+
+    /** A document with nothing in it: no block, or the one empty paragraph an editor shows. */
+    private static boolean blank(Object doc) {
+        Object content = doc instanceof Map<?, ?> m ? m.get("content") : null;
+        if (!(content instanceof List<?> blocks) || blocks.isEmpty()) return true;
+        return blocks.size() == 1 && blocks.getFirst() instanceof Map<?, ?> b && "paragraph".equals(b.get("type"))
+                && !(b.get("content") instanceof List<?> inline && !inline.isEmpty());
     }
 
     /** The markdown of a copy: text up to {@link #MARKDOWN_MAX_CHARS}; none is empty (a page from before markdown). */

@@ -4,11 +4,12 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
 import { api } from '../api/http'
 import type { ItemDto, SessionUser } from '../api/types'
-import { DocEditor, FIELD } from './DocEditor'
+import { DocEditor } from './DocEditor'
+import { FIELD } from './readable'
 import { DocProvider } from './DocProvider'
 import { DocTab } from './DocTab'
 import { TEST_META } from '../panels/testing'
-import { MemoryServer } from './memoryServer'
+import { MemoryServer, PLAIN_OUT } from './memoryServer'
 
 beforeAll(() => {
   // ProseMirror measures the selection to scroll it into view; jsdom has no layout.
@@ -32,7 +33,7 @@ function open(server: MemoryServer, user: string) {
   let editor: Editor | null = null
   const provider = new DocProvider({
     url: 'ws://test/ws/doc/1', doc, connect: server.connector(user), backoffMs: [10], awarenessMs: 0,
-    readable: () => (editor ? { doc: editor.getJSON(), markdown: '' } : null),
+    markdown: () => PLAIN_OUT,
   })
   providers.push(provider)
   render(<DocEditor doc={doc} provider={provider} editable label={user} user={{ name: user, color: '#1971c2' }}
