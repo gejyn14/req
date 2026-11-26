@@ -15,7 +15,9 @@ import req.flow.Flow.Facts;
 import req.flow.Flow.Outcome;
 import req.meta.BaReqStatus;
 import req.meta.BizReqStatus;
+import req.meta.FieldType;
 import req.meta.ItemType;
+import req.template.FieldDef;
 
 /** P2 and P3 as tables: every action against every state and role fact, the settle pair and a round's outcome. */
 class FlowTest {
@@ -24,20 +26,24 @@ class FlowTest {
 
     /** Everyone at once: author, admin, an editing BA, a rewriter, waiting in an open round, with recipients. */
     private static Facts all(ItemType type, String label, boolean roundOpen) {
-        return new Facts(type, label, true, true, true, true, true, roundOpen, roundOpen ? Answer.WAITING : null, 2);
+        return new Facts(type, label, true, true, true, true, true, roundOpen, roundOpen ? Answer.WAITING : null, 2, List.of());
     }
 
     private static Facts with(ItemType type, String label, boolean admin, boolean author, boolean editingBa, boolean rewriter) {
-        return new Facts(type, label, true, admin, author, editingBa, rewriter, false, null, 1);
+        return new Facts(type, label, true, admin, author, editingBa, rewriter, false, null, 1, List.of());
     }
 
     private static Facts recipient(Answer mine, boolean roundOpen) {
-        return new Facts(ItemType.BA_REQ, "확인요청", true, false, false, false, false, roundOpen, mine, 0);
+        return new Facts(ItemType.BA_REQ, "확인요청", true, false, false, false, false, roundOpen, mine, 0, List.of());
+    }
+
+    private static Optional<String> reason(Action a, Facts f) {
+        return Flow.refusal(a, f).map(Flow.Refusal::reason);
     }
 
     private static List<String> allowedFrom(Action a, List<String> labels, boolean roundOpen) {
         List<String> out = new ArrayList<>();
-        for (String l : labels) if (Flow.refusal(a, all(a.type(), l, roundOpen)).isEmpty()) out.add(l);
+        for (String l : labels) if (reason(a, all(a.type(), l, roundOpen)).isEmpty()) out.add(l);
         return out;
     }
 
@@ -112,46 +118,74 @@ class FlowTest {
             cases.add(new Case(x.a, x.label, other, Optional.of(byBa)));
         }
         for (Case c : cases) {
-            Facts f = new Facts(c.f.type(), c.label, true, c.f.admin(), c.f.author(), c.f.editingBa(), c.f.rewriter(), false, null, 0);
-            assertThat(Flow.refusal(c.a, f)).as("%s from %s by %s", c.a, c.label, c.f).isEqualTo(c.refusal);
+            Facts f = new Facts(c.f.type(), c.label, true, c.f.admin(), c.f.author(), c.f.editingBa(), c.f.rewriter(), false, null, 0, List.of());
+            assertThat(reason(c.a, f)).as("%s from %s by %s", c.a, c.label, c.f).isEqualTo(c.refusal);
         }
     }
 
     /** P3: anyone who may rewrite the BA 요구사항 asks and cancels; only a recipient answers, for themself. */
     @Test
     void whoMayTakeEachBaAction() {
-        Facts rewriter = new Facts(ItemType.BA_REQ, "작성중", true, false, false, true, true, false, null, 1);
-        Facts reader = new Facts(ItemType.BA_REQ, "작성중", true, false, true, true, false, false, null, 1);
-        assertThat(Flow.refusal(Action.REQUEST_CONFIRM, rewriter)).isEmpty();
-        assertThat(Flow.refusal(Action.REQUEST_CONFIRM, reader)).contains("이 요구사항을 고칠 수 있는 사람만 할 수 있습니다.");
-        Facts asked = new Facts(ItemType.BA_REQ, "확인요청", true, false, false, true, true, true, null, 0);
-        assertThat(Flow.refusal(Action.CANCEL_REQUEST, asked)).isEmpty();
-        assertThat(Flow.refusal(Action.CONFIRM, asked)).as("not a recipient, though a rewriter").contains("확인을 요청받은 사람만 답할 수 있습니다.");
-        assertThat(Flow.refusal(Action.ASK_REVISION, asked)).contains("확인을 요청받은 사람만 답할 수 있습니다.");
-        Facts adminNotAsked = new Facts(ItemType.BA_REQ, "확인요청", true, true, false, false, true, true, null, 0);
-        assertThat(Flow.refusal(Action.CONFIRM, adminNotAsked)).as("nobody answers for another, ADMIN neither").isPresent();
+        Facts rewriter = new Facts(ItemType.BA_REQ, "작성중", true, false, false, true, true, false, null, 1, List.of());
+        Facts reader = new Facts(ItemType.BA_REQ, "작성중", true, false, true, true, false, false, null, 1, List.of());
+        assertThat(reason(Action.REQUEST_CONFIRM, rewriter)).isEmpty();
+        assertThat(reason(Action.REQUEST_CONFIRM, reader)).contains("이 요구사항을 고칠 수 있는 사람만 할 수 있습니다.");
+        Facts asked = new Facts(ItemType.BA_REQ, "확인요청", true, false, false, true, true, true, null, 0, List.of());
+        assertThat(reason(Action.CANCEL_REQUEST, asked)).isEmpty();
+        assertThat(reason(Action.CONFIRM, asked)).as("not a recipient, though a rewriter").contains("확인을 요청받은 사람만 답할 수 있습니다.");
+        assertThat(reason(Action.ASK_REVISION, asked)).contains("확인을 요청받은 사람만 답할 수 있습니다.");
+        Facts adminNotAsked = new Facts(ItemType.BA_REQ, "확인요청", true, true, false, false, true, true, null, 0, List.of());
+        assertThat(reason(Action.CONFIRM, adminNotAsked)).as("nobody answers for another, ADMIN neither").isPresent();
 
-        assertThat(Flow.refusal(Action.CONFIRM, recipient(Answer.WAITING, true))).isEmpty();
-        assertThat(Flow.refusal(Action.CONFIRM, recipient(Answer.CONFIRMED, true))).contains("이미 확인했습니다.");
-        assertThat(Flow.refusal(Action.ASK_REVISION, recipient(Answer.WAITING, true))).isEmpty();
-        assertThat(Flow.refusal(Action.ASK_REVISION, recipient(Answer.CONFIRMED, true))).as("O5: 확인 may become 보완요청").isEmpty();
-        assertThat(Flow.refusal(Action.CONFIRM, recipient(Answer.WAITING, false))).as("the round closed").isPresent();
+        assertThat(reason(Action.CONFIRM, recipient(Answer.WAITING, true))).isEmpty();
+        assertThat(reason(Action.CONFIRM, recipient(Answer.CONFIRMED, true))).contains("이미 확인했습니다.");
+        assertThat(reason(Action.ASK_REVISION, recipient(Answer.WAITING, true))).isEmpty();
+        assertThat(reason(Action.ASK_REVISION, recipient(Answer.CONFIRMED, true))).as("O5: 확인 may become 보완요청").isEmpty();
+        assertThat(reason(Action.CONFIRM, recipient(Answer.WAITING, false))).as("the round closed").isPresent();
     }
 
     @Test
     void aRequestWithNobodyToAskIsRefusedWithWhy() {
-        Facts none = new Facts(ItemType.BA_REQ, "작성중", true, false, false, true, true, false, null, 0);
-        assertThat(Flow.refusal(Action.REQUEST_CONFIRM, none)).contains(Flow.NO_RECIPIENT);
+        Facts none = new Facts(ItemType.BA_REQ, "작성중", true, false, false, true, true, false, null, 0, List.of());
+        assertThat(reason(Action.REQUEST_CONFIRM, none)).contains(Flow.NO_RECIPIENT);
         assertThat(Flow.offered(none)).extracting(FlowView.ActionView::action, FlowView.ActionView::refusal)
                 .containsExactly(tuple(Action.REQUEST_CONFIRM, Flow.NO_RECIPIENT));
     }
 
+    /** 제출, 재제출 and 확인요청 wait for the required parts; the actions that take a requirement back or answer it do not. */
+    @Test
+    void anEmptyRequiredPartStopsOnlyTheActionsThatHandTheRequirementOver() {
+        List<FieldDef> fields = List.of(new FieldDef("content", "요구 내용", FieldType.RICH_TEXT, Map.of(), true, null),
+                new FieldDef("requester_dept", "요청 부서", FieldType.TEXT, Map.of(), false, null),
+                new FieldDef("basis", "요청 근거", FieldType.TEXT, Map.of(), true, 7L));
+        List<Flow.Blank> blank = Flow.blanks(ItemType.BIZ_REQ, null, fields, Set.of("requester_dept"));
+        assertThat(blank).containsExactly(new Flow.Blank("biz", "업무"), new Flow.Blank("fields.content", "요구 내용"),
+                new Flow.Blank("fields.basis", "요청 근거"));
+        assertThat(Flow.blanks(ItemType.BIZ_REQ, 7L, fields, Set.of("content", "basis"))).isEmpty();
+        assertThat(Flow.blanks(ItemType.BA_REQ, null, fields, Set.of("content", "basis"))).as("a BA 요구사항 may lack 업무").isEmpty();
+
+        Facts draft = new Facts(ItemType.BIZ_REQ, "작성중", true, false, true, false, true, false, null, 0, blank);
+        assertThat(Flow.refusal(Action.SUBMIT, draft)).contains(new Flow.Refusal("필수 항목이 비어 있습니다: 업무, 요구 내용, 요청 근거", blank));
+        Facts rejected = new Facts(ItemType.BIZ_REQ, "반려", true, false, true, false, true, false, null, 0, blank);
+        assertThat(reason(Action.RESUBMIT, rejected)).contains("필수 항목이 비어 있습니다: 업무, 요구 내용, 요청 근거");
+        Facts submitted = new Facts(ItemType.BIZ_REQ, "제출", true, false, true, false, true, false, null, 0, blank);
+        assertThat(reason(Action.WITHDRAW, submitted)).isEmpty();
+        Facts stranger = new Facts(ItemType.BIZ_REQ, "작성중", true, false, false, false, false, false, null, 0, blank);
+        assertThat(Flow.refusal(Action.SUBMIT, stranger)).as("who comes first").contains(new Flow.Refusal("작성자나 관리자만 할 수 있습니다.", List.of()));
+
+        List<Flow.Blank> body = List.of(new Flow.Blank("fields.content", "요구사항"));
+        Facts ba = new Facts(ItemType.BA_REQ, "작성중", true, false, false, true, true, false, null, 0, body);
+        assertThat(reason(Action.REQUEST_CONFIRM, ba)).as("the text before whom to ask").contains("필수 항목이 비어 있습니다: 요구사항");
+        Facts asked = new Facts(ItemType.BA_REQ, "확인요청", true, false, false, true, true, true, null, 0, body);
+        assertThat(reason(Action.CANCEL_REQUEST, asked)).isEmpty();
+    }
+
     @Test
     void aDeletedItemOrAnotherTypeIsRefused() {
-        Facts deleted = new Facts(ItemType.BIZ_REQ, "작성중", false, true, true, false, true, false, null, 0);
-        assertThat(Flow.refusal(Action.SUBMIT, deleted)).contains("삭제된 항목입니다.");
-        assertThat(Flow.refusal(Action.CONFIRM, all(ItemType.BIZ_REQ, "작성중", false))).isPresent();
-        assertThat(Flow.refusal(Action.SUBMIT, all(ItemType.BA_REQ, "작성중", false))).isPresent();
+        Facts deleted = new Facts(ItemType.BIZ_REQ, "작성중", false, true, true, false, true, false, null, 0, List.of());
+        assertThat(reason(Action.SUBMIT, deleted)).contains("삭제된 항목입니다.");
+        assertThat(reason(Action.CONFIRM, all(ItemType.BIZ_REQ, "작성중", false))).isPresent();
+        assertThat(reason(Action.SUBMIT, all(ItemType.BA_REQ, "작성중", false))).isPresent();
         assertThat(Flow.offered(all(ItemType.GOAL, "작성중", false))).isEmpty();
     }
 

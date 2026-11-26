@@ -7,14 +7,17 @@ import static req.flow.Flow.Round.OPEN;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import req.meta.BaReqStatus;
 import req.meta.BizReqStatus;
 import req.meta.ItemType;
 import req.meta.WorkflowStatus;
+import req.template.FieldDef;
 
 /**
  * P2 and P3 as data: which action moves which status, who may take it, what a round's answers come to, and where a
@@ -70,12 +73,19 @@ final class Flow {
     /** {@code to} null: the round's answers decide (CONFIRM). */
     record Rule(Action action, Set<WorkflowStatus> from, WorkflowStatus to, Who who, Round round) {}
 
+    /** A required part of the item left empty: its batch address ({@code biz}, {@code fields.content}) and its label. */
+    record Blank(String address, String label) {}
+
+    /** Why an action is refused; {@code blank} names the empty parts when they are the reason. */
+    record Refusal(String reason, List<Blank> blank) {}
+
     /**
      * What decides an action, read under the item's lock. {@code label} is the stored status; {@code mine} is the user's
-     * answer in the item's latest round (null when not asked in it); {@code recipients} is how many a 확인요청 would ask.
+     * answer in the item's latest round (null when not asked in it); {@code recipients} is how many a 확인요청 would ask;
+     * {@code blank} is what of the item is required and empty ({@link #blanks}).
      */
     record Facts(ItemType type, String label, boolean live, boolean admin, boolean author, boolean editingBa, boolean rewriter,
-            boolean roundOpen, Answer mine, int recipients) {
+            boolean roundOpen, Answer mine, int recipients, List<Blank> blank) {
 
         /** A label from before Phase 2 acts as 작성중. */
         WorkflowStatus status() {
@@ -97,6 +107,10 @@ final class Flow {
             new Rule(Action.ASK_REVISION, Set.of(BaReqStatus.REQUESTED), BaReqStatus.REVISION, Who.RECIPIENT, OPEN));
 
     static final String NO_RECIPIENT = "확인할 현업 요구사항 작성자가 없습니다. 이 요구사항을 현업 요구사항에 연결하세요.";
+    static final String BLANK = "필수 항목이 비어 있습니다: ";
+
+    /** The actions that hand the requirement to someone else, a BA or the 현업: refused while a required part is empty. */
+    static final Set<Action> HANDS_OVER = EnumSet.of(Action.SUBMIT, Action.RESUBMIT, Action.REQUEST_CONFIRM);
 
     private static Map<Action, Rule> rules(Rule... rules) {
         Map<Action, Rule> m = new EnumMap<>(Action.class);
@@ -111,7 +125,7 @@ final class Flow {
         for (Action a : Action.values()) {
             Rule r = RULES.get(a);
             if (a.type() != f.type() || !reaches(r, f) || !is(r.who(), f)) continue;
-            out.add(new FlowView.ActionView(a, a.label(), a.needsText(), refusal(a, f).orElse(null)));
+            out.add(new FlowView.ActionView(a, a.label(), a.needsText(), refusal(a, f).map(Refusal::reason).orElse(null)));
         }
         return out;
     }
@@ -123,14 +137,33 @@ final class Flow {
     }
 
     /** Why the action is refused now; empty when it is allowed. */
-    static Optional<String> refusal(Action a, Facts f) {
+    static Optional<Refusal> refusal(Action a, Facts f) {
         Rule r = RULES.get(a);
-        if (a.type() != f.type()) return Optional.of(f.type().label() + "에는 '" + a.label() + "'을(를) 할 수 없습니다.");
-        if (!f.live()) return Optional.of("삭제된 항목입니다.");
-        if (!reaches(r, f)) return Optional.of("지금 상태(" + (f.label().isEmpty() ? "없음" : f.label()) + ")에서는 '" + a.label() + "'을(를) 할 수 없습니다.");
-        if (!is(r.who(), f)) return Optional.of(whoRefusal(r.who(), f));
-        if (a == Action.REQUEST_CONFIRM && f.recipients() == 0) return Optional.of(NO_RECIPIENT);
+        if (a.type() != f.type()) return because(f.type().label() + "에는 '" + a.label() + "'을(를) 할 수 없습니다.");
+        if (!f.live()) return because("삭제된 항목입니다.");
+        if (!reaches(r, f)) return because("지금 상태(" + (f.label().isEmpty() ? "없음" : f.label()) + ")에서는 '" + a.label() + "'을(를) 할 수 없습니다.");
+        if (!is(r.who(), f)) return because(whoRefusal(r.who(), f));
+        if (HANDS_OVER.contains(a) && !f.blank().isEmpty()) {
+            return Optional.of(new Refusal(BLANK + f.blank().stream().map(Blank::label).collect(Collectors.joining(", ")), f.blank()));
+        }
+        if (a == Action.REQUEST_CONFIRM && f.recipients() == 0) return because(NO_RECIPIENT);
         return Optional.empty();
+    }
+
+    private static Optional<Refusal> because(String reason) {
+        return Optional.of(new Refusal(reason, List.of()));
+    }
+
+    /**
+     * What of a requirement is required and empty, in the order a writer meets it: the 업무 of a 현업 요구사항 (without one
+     * it reaches no BA's 분석 대기), then each required field of the template its 업무 sees ({@code fields}) whose key is
+     * not among {@code filled}, the keys its stored fields hold (a blank value is not stored).
+     */
+    static List<Blank> blanks(ItemType type, Long bizId, List<FieldDef> fields, Set<String> filled) {
+        List<Blank> out = new ArrayList<>();
+        if (type == ItemType.BIZ_REQ && bizId == null) out.add(new Blank("biz", "업무"));
+        for (FieldDef d : fields) if (d.required() && !filled.contains(d.key())) out.add(new Blank("fields." + d.key(), d.label()));
+        return out;
     }
 
     /**

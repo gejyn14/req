@@ -75,7 +75,7 @@ class FlowReactorTest extends IntegrationTest {
     }
 
     private long create(UserPrincipal u, ItemType type, String name) {
-        BatchResult r = items.apply(u, p, new Batch(List.of(new NewItem(type, null, null, Map.of("name", name, "biz", "MG"))), List.of(),
+        BatchResult r = items.apply(u, p, new Batch(List.of(new NewItem(type, null, null, Map.of("name", name, "biz", "MG", "fields.content", name + "의 내용"))), List.of(),
                 List.of(), List.of(), List.of()));
         assertThat(r.rejected()).isEmpty();
         return r.createdIds().getFirst();

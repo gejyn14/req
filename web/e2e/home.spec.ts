@@ -16,7 +16,8 @@ test.beforeAll(async () => {
 })
 
 async function create(api: ApiClient, type: string, values: Record<string, unknown>): Promise<number> {
-  const r = (await api.post(`/api/projects/${projectId}/batch`, { creates: [{ type, values: { biz: mgId, ...values } }] })) as {
+  const content = type.endsWith('_REQ') ? { 'fields.content': `${values.name}의 내용` } : {}
+  const r = (await api.post(`/api/projects/${projectId}/batch`, { creates: [{ type, values: { biz: mgId, ...content, ...values } }] })) as {
     createdIds: number[]
     rejected: unknown[]
   }

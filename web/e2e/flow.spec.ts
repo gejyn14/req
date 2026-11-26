@@ -22,7 +22,7 @@ const batch = (api: ApiClient, b: unknown) =>
 
 /** A new requirement by `api`'s user in 업무 MG, at the top of its list. */
 async function topItem(api: ApiClient, type: string, name: string): Promise<number> {
-  const r = await batch(api, { creates: [{ type, values: { name, biz: mgId } }] })
+  const r = await batch(api, { creates: [{ type, values: { name, biz: mgId, 'fields.content': `${name}의 내용` } }] })
   expect(r.rejected).toEqual([])
   const id = r.createdIds[0]!
   expect((await batch(api, { moves: [{ itemId: id, afterId: null }] })).rejected).toEqual([])

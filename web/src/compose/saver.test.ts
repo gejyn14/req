@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Batch, BatchResult } from '../api/types'
-import { emptyDraft, missing } from './draft'
+import { emptyDraft } from './draft'
 import { DraftSaver } from './saver'
 
 const ok = (createdIds: (number | null)[] = []): BatchResult => ({ batchId: 'b', createdIds, rejected: [] })
@@ -44,20 +44,5 @@ describe('DraftSaver', () => {
     const s = new DraftSaver(1, null, emptyDraft(null), post)
     expect(await s.save({ ...emptyDraft(3), name: '이름' })).toEqual({ ok: false, errors: ['권한이 없습니다.'], item: null })
     expect(s.itemId).toBeNull()
-  })
-})
-
-describe('missing', () => {
-  it('names a required field the 업무 adds that the composer does not show, from the saved values', () => {
-    const template = {
-      type: 'BIZ_REQ', version: 1, statuses: [],
-      fields: [
-        { key: 'content', label: '요구 내용', type: 'RICH_TEXT' as const, options: {}, required: false, bizId: null },
-        { key: 'impact', label: '영향 범위', type: 'TEXT' as const, options: {}, required: true, bizId: 3 },
-      ],
-    }
-    expect(missing(emptyDraft(3), template)).toEqual(['영향 범위'])
-    expect(missing(emptyDraft(3), template, { impact: '전 업무' })).toEqual([])
-    expect(missing(emptyDraft(null), null)).toEqual(['업무'])
   })
 })

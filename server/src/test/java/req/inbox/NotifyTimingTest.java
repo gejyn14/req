@@ -137,6 +137,7 @@ class NotifyTimingTest extends IntegrationTest {
     private List<Long> create(UserPrincipal u, long p, ItemType type, int n, String name) {
         List<NewItem> news = IntStream.range(0, n).mapToObj(i -> {
             Map<String, Object> values = new HashMap<>(Map.of("name", name + " " + i, "biz", "MG"));
+            if (type.hasWorkflow()) values.put("fields.content", name + " " + i + "의 내용");
             return new NewItem(type, null, null, values);
         }).toList();
         BatchResult r = items.apply(u, p, new Batch(news, List.of(), List.of(), List.of(), List.of()));

@@ -17,14 +17,14 @@ export type DraftKey = keyof Draft
 /**
  * Each part of a draft and its cell: the batch address, the value sent (null: empty), and the template field that marks
  * it required (none for the name and 업무, core cells no template marks). Creates, edits, loading a saved one and the
- * 제출 check all read this table.
+ * marks of what 제출 found empty all read this table.
  */
 interface Part {
   key: DraftKey
   address: string
   label: string
   field?: string
-  /** Required here though no template marks it: a 현업 요구사항 without 업무 reaches no BA's 분석 대기. */
+  /** Required though no template marks it: the server refuses 제출 without it (req.flow.Flow.blanks). */
   need?: true
   wire: (d: Draft) => unknown
   read: (it: ItemDto) => Draft[DraftKey]
@@ -88,19 +88,6 @@ export function editsOf(itemId: number, now: Draft, saved: Draft): FieldEdit[] {
 
 /** The part a batch address belongs to. */
 export const partAt = (address: string | null) => PARTS.find((p) => p.address === address)
-
-/**
- * The labels of the required parts still empty, in the composer's order, then any field the 업무's template adds and
- * requires that the composer does not show (`other`: the saved values of those).
- */
-export function missing(d: Draft, template: ResolvedTemplate | null, other: Record<string, unknown> = {}): string[] {
-  const out = PARTS.filter((p) => required(p.key, template) && p.wire(d) === null).map((p) => p.label)
-  for (const f of template?.fields ?? []) {
-    if (!f.required || PARTS.some((p) => p.field === f.key)) continue
-    if (other[f.key] === undefined || other[f.key] === null || other[f.key] === '') out.push(f.label)
-  }
-  return out
-}
 
 /** Whether the template shows the part (a 업무 can hide a field); the name and 업무 always show. */
 export function shows(key: DraftKey, template: ResolvedTemplate | null): boolean {

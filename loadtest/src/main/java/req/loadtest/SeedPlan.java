@@ -79,7 +79,7 @@ final class SeedPlan {
                 int system = t.deliverable() || t.type().equals("BA_REQ") ? system() : -1;
                 boolean isNew = t.deliverable() && rnd.nextDouble() < 0.2;
                 top.add(new Node(new Ref(t.type(), i), null, t.prefix() + String.format("%05d", i), name(t.label(), i), i % 10, system, isNew,
-                        fields(t.required(), i)));
+                        fields(t.required(), i, t.type().endsWith("_REQ"))));
             }
             counts.put(t.type(), t.count());
         }
@@ -91,7 +91,7 @@ final class SeedPlan {
                 for (int c = 0; c < k.per(parent.ref().index()); c++) {
                     boolean isNew = parent.isNew() || rnd.nextDouble() < 0.1;
                     children.add(new Node(new Ref(k.type(), n++), parent.ref(), "C" + c, name(k.label(), row), parent.biz(), -1, isNew,
-                            fields(k.required(), row)));
+                            fields(k.required(), row, false)));
                     row++;
                 }
             }
@@ -107,10 +107,14 @@ final class SeedPlan {
         return label + " " + (i % 7 == 0 ? "증거금 일일 정산 내역 조회 " : "계좌별 거래 ") + i;
     }
 
-    /** The required fields filled, the last one left empty for 30% of the items whose type has any. */
-    private Map<String, Object> fields(List<String> required, int i) {
+    /**
+     * The required fields filled, the last one left empty for 30% of the items whose type has any; never for a
+     * requirement ({@code whole}), which the 리허설 submits or sends for 확인요청 and the server refuses with one empty. The
+     * draw is made either way, so the rest of the plan is the same as before.
+     */
+    private Map<String, Object> fields(List<String> required, int i, boolean whole) {
         Map<String, Object> f = new LinkedHashMap<>();
-        boolean gap = !required.isEmpty() && rnd.nextDouble() < 0.3;
+        boolean gap = !required.isEmpty() && rnd.nextDouble() < 0.3 && !whole;
         for (int k = 0; k < required.size(); k++) {
             if (gap && k == required.size() - 1) continue;
             String key = required.get(k);

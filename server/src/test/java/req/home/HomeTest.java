@@ -93,6 +93,7 @@ class HomeTest extends IntegrationTest {
 
     private long create(UserPrincipal u, ItemType type, String biz, Map<String, Object> more) {
         Map<String, Object> values = new HashMap<>(Map.of("name", type.label() + " " + UUID.randomUUID().toString().substring(0, 4), "biz", biz));
+        if (type.hasWorkflow()) values.put("fields.content", "요구 내용");
         values.putAll(more);
         clock.advance(Duration.ofSeconds(1));
         BatchResult r = items.apply(u, p, new Batch(List.of(new NewItem(type, null, null, values)), List.of(), List.of(), List.of(), List.of()));

@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import req.meta.ItemType;
@@ -54,6 +55,11 @@ class FlowRepository {
         if (ids.isEmpty()) return List.of();
         return jdbc.sql("select " + ITEM_COLS + " from item i where i.id = any(?) order by i.id for update")
                 .param(ids.toArray(Long[]::new)).query(FlowRepository::item).list();
+    }
+
+    /** The keys of the item's stored fields: a blank value is not stored, so each one holds something. */
+    Set<String> filled(long id) {
+        return Set.copyOf(jdbc.sql("select jsonb_object_keys(fields) from item where id = ?").param(id).query(String.class).list());
     }
 
     Optional<FlowItem> find(long id) {

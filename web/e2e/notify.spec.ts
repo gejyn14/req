@@ -23,7 +23,8 @@ const batch = (api: ApiClient, b: unknown) =>
   api.post(`/api/projects/${projectId}/batch`, b) as Promise<{ createdIds: (number | null)[]; rejected: unknown[] }>
 
 async function create(api: ApiClient, type: string, values: Record<string, unknown>): Promise<number> {
-  const r = await batch(api, { creates: [{ type, values: { biz: mgId, ...values } }] })
+  const content = type.endsWith('_REQ') ? { 'fields.content': `${values.name}의 내용` } : {}
+  const r = await batch(api, { creates: [{ type, values: { biz: mgId, ...content, ...values } }] })
   expect(r.rejected).toEqual([])
   return r.createdIds[0]!
 }

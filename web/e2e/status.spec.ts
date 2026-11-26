@@ -39,7 +39,7 @@ test.beforeAll(async () => {
     admin.post(`/api/admin/projects/${projectId}/biz`, { code, name }) as Promise<{ id: number; name: string }>
   here = await biz(`V${t}`, `현황 ${t}`)
   there = await biz(`W${t}`, `다른 현황 ${t}`)
-  await create('h1', 'BIZ_REQ', '현황 제출한 요구사항', here.id)
+  await create('h1', 'BIZ_REQ', '현황 제출한 요구사항', here.id, { 'fields.content': '한도를 늘린다' })
   await create('h2', 'BIZ_REQ', '현황 작성중 요구사항', here.id)
   await create('screen', 'SCREEN', '현황 화면', here.id)
   await create('done', 'SCREEN', '현황 다 쓴 화면', here.id, { 'fields.screen_type': '조회', 'fields.content': '한도를 조회한다' })

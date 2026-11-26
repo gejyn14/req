@@ -82,6 +82,7 @@ class NotifyReactorTest extends IntegrationTest {
 
     private long create(UserPrincipal u, ItemType type, String name, Map<String, Object> more) {
         Map<String, Object> values = new java.util.HashMap<>(Map.of("name", name, "biz", "MG"));
+        if (type.hasWorkflow()) values.put("fields.content", name + "의 내용");
         values.putAll(more);
         BatchResult r = items.apply(u, p, new Batch(List.of(new NewItem(type, null, null, values)), List.of(), List.of(), List.of(), List.of()));
         assertThat(r.rejected()).isEmpty();

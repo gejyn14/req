@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { Editor } from '@tiptap/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api } from '../api/http'
+import { api, ApiError } from '../api/http'
 import type { ItemDto, ResolvedTemplate, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
 import type { AttachmentView } from '../attachments/types'
@@ -180,19 +180,31 @@ describe('ComposePage', () => {
     expect(screen.queryByText('REQ-H-12')).toBeNull()
   })
 
-  it('a required part left empty blocks 제출, naming it, and nothing is sent', async () => {
+  it('제출 with a required part empty is the server\'s to refuse: its reason shows and the parts it names are marked until filled', async () => {
     const post = mockApi()
+    const refusals = [
+      new ApiError(409, 'REFUSED', '필수 항목이 비어 있습니다: 업무, 요구 내용', { missing: ['biz', 'fields.content'] }),
+      new ApiError(409, 'REFUSED', '필수 항목이 비어 있습니다: 요청 근거', { missing: ['fields.basis'] }),
+    ]
+    const batch = post.getMockImplementation()!
+    post.mockImplementation(async (path: string, body?: unknown) => {
+      if (path === '/api/items/12/flow' && refusals.length) throw refusals.shift()
+      return batch(path, body)
+    })
     mount()
     await ready()
     fireEvent.change(field('요구사항 이름'), { target: { value: '증거금 한도 초과 알림' } })
     fireEvent.click(screen.getByRole('button', { name: '제출' }))
     expect((await screen.findByRole('alert')).textContent).toBe('필수 항목이 비어 있습니다: 업무, 요구 내용')
+    expect(post.mock.calls.map(([p]) => p)).toEqual(['/api/projects/1/batch', '/api/items/12/flow'])
     expect(field('업무').getAttribute('aria-invalid')).toBe('true')
 
     fireEvent.change(field('업무'), { target: { value: '4' } })
+    expect(field('업무').getAttribute('aria-invalid')).toBeNull()
+    write('한도를 넘으면 알려 주세요.')
     fireEvent.click(screen.getByRole('button', { name: '제출' }))
-    expect((await screen.findByRole('alert')).textContent).toBe('필수 항목이 비어 있습니다: 요구 내용')
-    expect(post).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('필수 항목이 비어 있습니다: 요청 근거. 상세에서 채우세요.'))
+    expect(screen.queryByRole('region', { name: '제출 완료' })).toBeNull()
   })
 
   it('similar requirements show about 400 ms after the last change, with type, code, name, status and 업무', async () => {

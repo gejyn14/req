@@ -264,7 +264,9 @@ class LockWaitTest extends IntegrationTest {
         items.lockWaits(Duration.ofMillis(100), Duration.ofSeconds(1));
         UserPrincipal admin = adminUser();
         long p = newProject();
-        long req = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.BIZ_REQ, null, null, Map.of("name", "현업 요구사항"))),
+        long biz = projects.createBiz(p, "LW", "잠금 업무").id();
+        long req = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.BIZ_REQ, null, null, Map.of("name", "현업 요구사항", "biz", biz,
+                "fields.content", "잠금을 기다리는 요구사항"))),
                 List.of(), List.of(), List.of(), List.of())).createdIds().getFirst();
 
         Holder holder = holdRow(req, Duration.ofSeconds(3));

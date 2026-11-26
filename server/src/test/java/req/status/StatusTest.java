@@ -103,19 +103,22 @@ class StatusTest extends IntegrationTest {
 
         create(biz, "h1", ItemType.BIZ_REQ, "SA", Map.of());
         create(biz, "h2", ItemType.BIZ_REQ, "SA", Map.of("fields.content", "한도를 조회한다"));
-        create(biz, "h3", ItemType.BIZ_REQ, "SA", Map.of());
-        create(biz, "h4", ItemType.BIZ_REQ, "SB", Map.of());
+        create(biz, "h3", ItemType.BIZ_REQ, "SA", Map.of("fields.content", "한도를 늘린다"));
+        create(biz, "h4", ItemType.BIZ_REQ, "SB", Map.of("fields.content", "한도를 줄인다"));
         for (String h : List.of("h2", "h3", "h4")) act(biz, h, Action.SUBMIT, null);
         act(ba, "h3", Action.REJECT, "근거가 없습니다");
         create(ba, "b1", ItemType.BA_REQ, "SA", Map.of());
-        create(ba, "b2", ItemType.BA_REQ, "SA", Map.of());
+        create(ba, "b2", ItemType.BA_REQ, "SA", Map.of("fields.content", "한도 기준"));
         create(ba, "b3", ItemType.BA_REQ, "SA", Map.of("fields.content", "등급별 한도"));
-        create(ba, "b4", ItemType.BA_REQ, "SA", Map.of());
+        create(ba, "b4", ItemType.BA_REQ, "SA", Map.of("fields.content", "한도 단위"));
         for (String b : List.of("b2", "b3", "b4")) links.add(admin, LinkType.REFINES, ids.get("h2"), ids.get(b), Map.of());
         drain();
         for (String b : List.of("b2", "b3", "b4")) act(ba, b, Action.REQUEST_CONFIRM, null);
         act(biz, "b3", Action.CONFIRM, null);
         act(biz, "b4", Action.ASK_REVISION, "단위를 적어 주세요");
+        // Emptied once handed over, as a Phase 1 import can leave a requirement: 문서화 미완료 still counts them.
+        jdbc.sql("update item set fields = fields - 'content' where id = any(?)")
+                .param(new Long[] {ids.get("h3"), ids.get("h4"), ids.get("b2"), ids.get("b4")}).update();
 
         create(ba, "screen1", ItemType.SCREEN, "SA", Map.of("fields.screen_type", "조회", "fields.content", "한도 조회 화면"));
         create(ba, "screen2", ItemType.SCREEN, "SA", Map.of());

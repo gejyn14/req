@@ -11,7 +11,7 @@ import { RichBody } from '../richtext/RichBody'
 import { seoulText } from '../time'
 import type { SimilarItem } from './api'
 import {
-  canResume, canWrite, changed, draftOf, DRAFT_STATUS, emptyDraft, missing, PARTS, required, shows, similarQuery, TYPE,
+  canResume, canWrite, changed, draftOf, DRAFT_STATUS, emptyDraft, PARTS, partAt, required, shows, similarQuery, TYPE,
   type Draft, type DraftKey,
 } from './draft'
 import { ItemDrawer } from './ItemDrawer'
@@ -61,7 +61,6 @@ function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onC
   const [savedDraft, setSavedDraft] = useState<Draft>(draft)
   const [itemId, setItemId] = useState<number | null>(opened)
   const [code, setCode] = useState<string | null>(null)
-  const [other, setOther] = useState<Record<string, unknown>>({})
   const [template, setTemplate] = useState<ResolvedTemplate | null>(null)
   const [meta, setMeta] = useState<Meta | null>(null)
   const [busy, setBusy] = useState<'save' | 'submit' | null>(null)
@@ -102,7 +101,6 @@ function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onC
       setDraft(d)
       setSavedDraft(d)
       setCode(it.code)
-      setOther(it.fields)
       setPhase('writing')
     }, (e) => live && setErrors([errorText(e)]))
     return () => {
@@ -161,10 +159,7 @@ function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onC
       if (!mounted.current) return r.ok
       setSavedDraft(s.saved)
       setErrors(r.errors)
-      if (r.item) {
-        setCode(r.item.code)
-        setOther(r.item.fields)
-      }
+      if (r.item) setCode(r.item.code)
       if (s.itemId !== null) {
         setItemId(s.itemId)
         if (wasNew) onCreated(s.itemId)
@@ -183,21 +178,18 @@ function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onC
     setBusy(null)
   }
 
+  // The server decides what 제출 needs (req.flow.Flow.blanks); its refusal names the empty parts, marked here until filled.
   const onSubmit = async () => {
-    const lack = missing(draftRef.current, template, other)
-    setLacking(lack)
-    if (lack.length) {
-      const elsewhere = lack.some((l) => !PARTS.some((p) => p.label === l))
-      setErrors([`필수 항목이 비어 있습니다: ${lack.join(', ')}${elsewhere ? '. 저장한 뒤 상세에서 채우세요.' : ''}`])
-      return
-    }
     setBusy('submit')
+    setLacking([])
     try {
       if (!(await save())) return
       await api.post(`/api/items/${saverOf()!.itemId}/flow`, { action: 'SUBMIT', text: null, seenStatus: DRAFT_STATUS, seenVersion: null })
       setPhase('submitted')
     } catch (e) {
-      setErrors([errorText(e)])
+      const empty = e instanceof ApiError && Array.isArray(e.extra.missing) ? (e.extra.missing as string[]) : []
+      setLacking(empty)
+      setErrors([errorText(e) + (empty.some((a) => !partAt(a)) ? '. 상세에서 채우세요.' : '')])
     } finally {
       setBusy(null)
     }
@@ -214,8 +206,10 @@ function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onC
   if (opened === null && !canWrite(user)) return <p className="error page" role="alert">요구사항을 쓸 권한이 없습니다.</p>
   if (phase === 'loading') return <p className="error page" role="alert">{errors.join(' ')}</p>
 
-  const stillMissing = lacking.filter((l) => missing(draft, template, other).includes(l))
-  const flagged = (key: DraftKey) => stillMissing.includes(PARTS.find((p) => p.key === key)!.label)
+  const flagged = (key: DraftKey) => {
+    const p = PARTS.find((x) => x.key === key)!
+    return lacking.includes(p.address) && p.wire(draft) === null
+  }
   const mark = (key: DraftKey) => required(key, template) && <span className="req" aria-hidden="true"> *</span>
   const bizChoices = bizList.filter((b) => b.id === draft.bizId || canCreate(user, TYPE, b.id))
   const status = busy === 'save' ? '저장 중…' : dirty ? '저장하지 않은 내용이 있습니다' : savedAt ? `저장됨 · ${seoulText(savedAt).slice(11)}` : created ? '저장됨' : ''

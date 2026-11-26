@@ -42,6 +42,7 @@ import req.impact.ImpactView;
 import req.meta.BaReqStatus;
 import req.meta.ItemType;
 import req.project.Permissions;
+import req.template.TemplateService;
 
 /**
  * The workflow actions of 현업 and BA 요구사항 (P2, P3): what a user may do to an item now ({@link #view}) and doing it
@@ -60,18 +61,20 @@ public class WorkflowService {
     private final CommentService comments;
     private final ImpactService impact;
     private final Permissions permissions;
+    private final TemplateService templates;
     private final ChangeLog changes;
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final TransactionTemplate tx;
 
     public WorkflowService(FlowRepository repo, ItemService items, CommentService comments, ImpactService impact, Permissions permissions,
-            ChangeLog changes, ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager) {
+            TemplateService templates, ChangeLog changes, ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager) {
         this.repo = repo;
         this.items = items;
         this.comments = comments;
         this.impact = impact;
         this.permissions = permissions;
+        this.templates = templates;
         this.changes = changes;
         this.events = events;
         this.clock = clock;
@@ -88,7 +91,8 @@ public class WorkflowService {
      * busy (503 BUSY past the deadline). O2: when what the action brings about already holds it writes nothing and
      * answers the view; otherwise 409 STALE (with the view) when the status is no longer {@code seenStatus}, or when an
      * answer's item is no longer at {@code seenVersion} (a 확인 refers to the text the 현업 saw), 409 REFUSED with
-     * {@link Flow#refusal}'s reason, 400 TEXT_REQUIRED. A null {@code seenStatus} or {@code seenVersion} is not checked.
+     * {@link Flow#refusal}'s reason (and {@code missing}, the addresses of the empty required parts, when they are why),
+     * 400 TEXT_REQUIRED. A null {@code seenStatus} or {@code seenVersion} is not checked.
      */
     public FlowView act(UserPrincipal u, long itemId, Action action, String text, String seenStatus, Long seenVersion) {
         String body = text == null ? "" : text.strip();
@@ -107,7 +111,8 @@ public class WorkflowService {
                 throw new ApiException(HttpStatus.CONFLICT, "STALE", TEXT_CHANGED, Map.of("view", s.view(impact.view(u, itemId))));
             }
             Flow.refusal(action, s.facts).ifPresent(why -> {
-                throw new ApiException(HttpStatus.CONFLICT, "REFUSED", why);
+                throw new ApiException(HttpStatus.CONFLICT, "REFUSED", why.reason(),
+                        why.blank().isEmpty() ? Map.of() : Map.of("missing", why.blank().stream().map(Flow.Blank::address).toList()));
             });
             take(u, it, s, action, body);
             return null;
@@ -245,8 +250,11 @@ public class WorkflowService {
         boolean editing = permissions.canEdit(u, it.type(), it.bizId(), it.createdBy());
         boolean rewriter = permissions.canRewrite(u, it.type(), it.bizId(), it.createdBy());
         int wouldAsk = it.type() == ItemType.BA_REQ && !roundOpen && rewriter ? repo.recipients(it.id(), u.id()).size() : 0;
+        List<Flow.Blank> blank = it.type().hasWorkflow()
+                ? Flow.blanks(it.type(), it.bizId(), templates.resolve(it.projectId(), it.type(), it.bizId()).fields(), repo.filled(it.id()))
+                : List.of();
         Facts f = new Facts(it.type(), it.label(), it.live(), admin, it.createdBy() == u.id(), u.role() == Role.BA && editing, rewriter,
-                roundOpen, mine, wouldAsk);
+                roundOpen, mine, wouldAsk, blank);
         return new Snapshot(it, f, round, recipients, repo);
     }
 

@@ -20,7 +20,8 @@ const batch = (api: ApiClient, b: unknown) =>
 
 /** A new item made by `api`'s user in 업무 MG, moved to the top of its list; then renamed, so its 이력 has a value change. */
 async function topItem(api: ApiClient, type: string, name: string): Promise<number> {
-  const r = await batch(api, { creates: [{ type, values: { name: `${name} 처음`, biz: mgId } }] })
+  const content = type.endsWith('_REQ') ? { 'fields.content': `${name}의 내용` } : {}
+  const r = await batch(api, { creates: [{ type, values: { name: `${name} 처음`, biz: mgId, ...content } }] })
   expect(r.rejected).toEqual([])
   const id = r.createdIds[0]!
   const renamed = await batch(api, { moves: [{ itemId: id, afterId: null }], edits: [{ itemId: id, field: 'name', value: name }] })
