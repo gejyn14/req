@@ -5,7 +5,7 @@ import { HELP, helpLink } from './sections'
 describe('help sections', () => {
   it('cover every screen, each with an anchor of its own', () => {
     expect(HELP.map((s) => s.title)).toEqual([
-      '내 할 일', '요구사항 쓰기', '목록', '상세', '연결 보기', '요구사항추적표', '개발 명세', 'ERD', '현황과 주간 보고', '기준선', '엑셀 가져오기·내보내기', '알림',
+      '내 할 일', '요구사항 쓰기', '목록', '상세', '연결 보기', '요구사항추적표', '개발 명세', 'ERD', '화면 그림', '현황과 주간 보고', '기준선', '엑셀 가져오기·내보내기', '알림',
       '의견 보내기',
     ])
     expect(new Set(HELP.map((s) => s.id)).size).toBe(HELP.length)
@@ -62,6 +62,14 @@ describe('help sections', () => {
     const erd = HELP.find((s) => s.id === 'erd')!
     const all = [erd.about, ...erd.items.map((i) => i.text)].join(' ')
     for (const w of ['논리 ERD', '물리 ERD', '업무', '새 다이어그램', '관계 맺기', '차수', '자동 정렬', '[undo]', '[removeBoxes]', '휴지통', '물리 테이블']) expect(all).toContain(w)
+  })
+
+  it('화면 그림 says which elements are IO 항목, that list and drawing follow each other, and what taking one off keeps', () => {
+    const d = HELP.find((s) => s.id === 'drawing')!
+    const all = [d.about, ...d.items.map((i) => i.text)].join(' ')
+    for (const w of ['그림 탭', 'IO 항목', '입력칸', '출력', '버튼', '필수', '목록에서 고쳐도', '[removeBoxes]', '휴지통', '되살리면', '[undo]', '[copy]', '화면설계서']) {
+      expect(all).toContain(w)
+    }
   })
 
   it('the ? of each page opens the section of that page', () => {
