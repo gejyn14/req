@@ -55,20 +55,22 @@ export function useOpenDetail({ projectId, listType, listDocument, drawer, leavi
 const SPOT = 'req.listSpot:'
 
 /**
- * A list's spot (its active cell and scroll) kept for its history entry: kept when the list is left, given back once
- * its rows show again for that entry, as the browser's back opens it. Returns the keep, for a leave that starts here.
+ * A list's spot (its active cell and scroll), kept per list address for this tab: kept when the list is left (for an
+ * item's page, another list in the sidebar, anywhere), given back once its rows show the next time that list opens, by
+ * the browser's back or by the sidebar. A change of the address in place (a scope chip, 내 것만) is not an opening.
+ * Returns the keep, for a leave that starts here.
  */
 export function useListSpot(grid: RefObject<GridHandle | null>, shown: boolean): () => void {
   const location = useLocation()
-  const entry = `${location.key}|${location.pathname}${location.search}`
+  const entry = `${location.pathname}${location.search}`
   const entryRef = useRef(entry)
   entryRef.current = entry
-  const pending = useRef<{ entry: string; spot: GridSpot | null } | null>(null)
-  if (pending.current?.entry !== entry) pending.current = { entry, spot: read(entry) }
+  const pending = useRef<GridSpot | null | undefined>(undefined)
+  if (pending.current === undefined) pending.current = read(entry)
   useLayoutEffect(() => {
-    const spot = pending.current?.spot
+    const spot = pending.current
     if (!shown || !spot || !grid.current) return
-    pending.current = { entry: entryRef.current, spot: null }
+    pending.current = null
     grid.current.restore(spot)
   })
   const keep = useCallback(() => {
@@ -77,7 +79,7 @@ export function useListSpot(grid: RefObject<GridHandle | null>, shown: boolean):
     try {
       sessionStorage.setItem(SPOT + entryRef.current, JSON.stringify(spot))
     } catch {
-      // no storage: going back opens the list at its top
+      // no storage: the list opens at its top
     }
   }, [grid])
   useLayoutEffect(() => keep, [keep])

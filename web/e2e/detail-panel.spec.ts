@@ -190,6 +190,39 @@ test('back from a 화면\'s page returns to the list with the same filter, sort,
   await expect(page).toHaveURL(/\/lists\/ENTITY$/)
 })
 
+test('현업 요구사항 keeps its sort, scroll and row when 엔터티 opens from the sidebar and it opens again', async ({ page }) => {
+  const admin = await apiAs('admin')
+  const t = Date.now()
+  const made = (await admin.post(`/api/projects/${projectId}/batch`, {
+    creates: Array.from({ length: 60 }, (_, i) => ({ type: 'BIZ_REQ', values: { name: `사이드바 ${t} ${String(i).padStart(2, '0')}` } })),
+  })) as { rejected: unknown[] }
+  expect(made.rejected).toEqual([])
+  await loginAs(page, 'ba1')
+  const grid = await openList(page, 'BIZ_REQ', '현업 요구사항')
+  const name = page.getByRole('columnheader', { name: '요구사항명', exact: true })
+  await name.click()
+  await name.click()
+  await expect(name).toHaveAttribute('aria-sort', 'descending')
+  await grid.evaluate((el) => { el.scrollTop = 900 })
+  const target = grid.locator('[role=gridcell][data-r="34"][data-col="name"]')
+  await expect(target).toBeVisible()
+  const picked = (await target.textContent())!
+  await target.click()
+  await expect(grid).toHaveAttribute('data-active', '34:name')
+  const top = await grid.evaluate((el) => el.scrollTop)
+  expect(top).toBeGreaterThan(500)
+
+  const side = page.getByRole('navigation', { name: '목록' })
+  await side.getByRole('link', { name: '엔터티', exact: true }).click()
+  await expect(page.getByRole('grid', { name: '엔터티' })).toBeVisible()
+  await side.getByRole('link', { name: '현업 요구사항', exact: true }).click()
+  await expect(page).toHaveURL(/\/lists\/BIZ_REQ$/)
+  await expect(grid).toHaveAttribute('data-active', '34:name')
+  await expect.poll(() => grid.evaluate((el) => el.scrollTop)).toBe(top)
+  await expect(target).toHaveText(picked)
+  await expect(name).toHaveAttribute('aria-sort', 'descending')
+})
+
 test('Mod+Shift+Enter opens the item page, which edits the item alone and follows other users live', async ({ page, context }) => {
   const code = `IP${Date.now()}`
   const id = await topScreen({ code, name: '창 화면' })

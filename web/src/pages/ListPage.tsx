@@ -57,12 +57,6 @@ function pendingRows(pending: ReadonlyMap<CellKey, unknown>): number[] {
   return [...ids]
 }
 
-/** The detail drawer: which item (of this list's type, or another one opened from 연결 보기), on which tab. */
-interface Drawer extends DetailTarget {
-  /** The list it was opened on: another list shows none. */
-  listType: string
-}
-
 /** Who may add columns to the selected 업무: ADMIN, and a BA of that 업무. */
 function addColumnFor(user: SessionUser | null | undefined, bizId: number | null): AddColumn {
   if (!user || (user.role !== 'ADMIN' && user.role !== 'BA')) return null
@@ -74,9 +68,16 @@ function addColumnFor(user: SessionUser | null | undefined, bizId: number | null
 const canManageBiz = (user: SessionUser | null | undefined, bizId: number) =>
   !!user && (user.role === 'ADMIN' || (user.role === 'BA' && user.bizIds.includes(bizId)))
 
-/** /lists/:type — one item type's live list in the grid, under the view (columns, sort, filters, groups) chosen. */
+/**
+ * /lists/:type — one item type's live list in the grid, under the view (columns, sort, filters, groups) chosen. One page
+ * per list: another list in the sidebar leaves this one, as an item's page does, so it keeps its spot (useListSpot).
+ */
 export function ListPage() {
   const { type = '' } = useParams()
+  return <TypeList key={type} type={type} />
+}
+
+function TypeList({ type }: { type: string }) {
   const { user } = useAuth()
   const { project, bizId: barBizId, bizList } = useBiz()
   // 내 것만, a link's status and a 현황 count's 업무, 현행 시스템 and 누락 kind live in the address (grid/listLink.ts): the
@@ -149,13 +150,12 @@ export function ListPage() {
 
   // The detail drawer: Mod+Enter on a row, a chip (연결 보기 at the chip's item), 열기 on a trace node, a comment. Every
   // way in goes through openDetail, which opens an item with a document on its own page instead, but for a comment.
-  const [drawerState, setDrawer] = useState<Drawer | null>(null)
-  const drawer = drawerState?.listType === type ? drawerState : null
+  const [drawer, setDrawer] = useState<DetailTarget | null>(null)
   const grid = useRef<GridHandle>(null)
   const keepSpot = useListSpot(grid, !!snap.loaded)
   const openDetail = useOpenDetail({
     projectId, listType: type, listDocument: template?.type === type ? template.document === true : null,
-    drawer: (t) => setDrawer({ listType: type, ...t }), leaving: keepSpot,
+    drawer: setDrawer, leaving: keepSpot,
   })
   const onChip = useCallback((rowId: number, ref: ItemLabel) => {
     openDetail({ type, itemId: rowId, tab: 'links', traceRoot: ref.id, traceKey: Date.now() })
@@ -180,7 +180,7 @@ export function ListPage() {
     openDetail({ type, itemId, tab: 'comments', traceKey: 0, comment: { field, key: Date.now() } })
   }, [type, openDetail])
   // The list's 댓글 panel; a thread picked there selects its cell and opens the item on 댓글.
-  const [commentsFor, setCommentsFor] = useState<string | null>(null)
+  const [comments, setComments] = useState(false)
 
   // The cells' lookups and link index; comment, attachment and 영향확인 counts join them apart (withComments, withAttachments,
   // withImpact), so a counts change neither rebuilds the index nor plans the view again (createRowsMemo, unless the view
@@ -248,8 +248,7 @@ export function ListPage() {
   }, [presenceFocus])
 
   // 휴지통: the type's deleted items instead of the grid.
-  const [trashFor, setTrashFor] = useState<string | null>(null)
-  const trash = trashFor === type
+  const [trash, setTrash] = useState(false)
 
   // The drawer's store: this list's own for an item of its type, else one for the item alone (never a second store
   // on this list).
@@ -329,9 +328,9 @@ export function ListPage() {
           onClick={() => setView(toggleRowLines)}>줄 높이</button>
         <button type="button" className="btn" aria-pressed={trash} title="삭제된 항목" onClick={() => {
           if (!trash) presenceFocus(null) // the grid goes away without a blur
-          setTrashFor(trash ? null : type)
+          setTrash(!trash)
         }}>휴지통</button>
-        <button type="button" className="btn" aria-pressed={commentsFor === type} onClick={() => setCommentsFor(commentsFor === type ? null : type)}>
+        <button type="button" className="btn" aria-pressed={comments} onClick={() => setComments(!comments)}>
           댓글
         </button>
         {snap.loaded && store && !trash && canAddRow && typeMeta.body === 'DOCUMENT' && <NewDocumentItem label={typeMeta.label} onCreate={createDocument} />}
@@ -374,9 +373,9 @@ export function ListPage() {
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
             onCursor={onCursor} onOpenDetail={onOpenDetail} onComment={onComment} presence={marks} />
         )}
-        {commentsFor === type && projectId !== undefined && store && (
+        {comments && projectId !== undefined && store && (
           <CommentsPanel projectId={projectId} type={typeMeta.code} columns={columns} items={snap.byId} watch={store.watchComments}
-            onClose={() => setCommentsFor(null)} onPick={(t) => {
+            onClose={() => setComments(false)} onPick={(t) => {
               grid.current?.goTo(t.item.id, t.field)
               openDetail({ type, itemId: t.item.id, tab: 'comments', traceKey: 0 })
             }} />

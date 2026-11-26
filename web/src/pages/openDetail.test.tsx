@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { createRef, type RefObject } from 'react'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
 import type { GridHandle, GridSpot } from '../grid/Grid'
@@ -112,27 +112,56 @@ describe('opening an item from a list', () => {
     act(() => open(target('SCREEN', 5)))
     unmount()
 
-    // the list opened again for that history entry, as the browser's back does: once its rows show, they go back there
+    // the list opened again at its address, as the browser's back does: once its rows show, they go back there
     const again = fakeGrid(null)
     grid.current = again.handle
     const back = render(
-      <MemoryRouter initialEntries={[{ pathname: '/lists/SCREEN', search: '?biz=3', key: keyOf() }]}>
+      <MemoryRouter initialEntries={['/lists/SCREEN?biz=3']}>
         <Routes><Route path="/lists/:type" element={<List grid={grid} shown={false} />} /></Routes>
       </MemoryRouter>,
     )
     expect(again.restored).toEqual([])
     back.rerender(
-      <MemoryRouter initialEntries={[{ pathname: '/lists/SCREEN', search: '?biz=3', key: keyOf() }]}>
+      <MemoryRouter initialEntries={['/lists/SCREEN?biz=3']}>
         <Routes><Route path="/lists/:type" element={<List grid={grid} />} /></Routes>
       </MemoryRouter>,
     )
     expect(again.restored).toEqual([SPOT])
   })
-})
 
-/** The history entry the first list was left from, as it was kept. */
-function keyOf(): string {
-  const kept = Object.keys(sessionStorage).find((k) => k.endsWith('|/lists/SCREEN?biz=3'))
-  expect(kept).toBeDefined()
-  return kept!.slice(kept!.indexOf(':') + 1, kept!.indexOf('|'))
-}
+  it('switching to another list in the sidebar and back returns to the row and scroll it was left at', () => {
+    const screens = createRef<GridHandle>() as RefObject<GridHandle | null>
+    const entities = createRef<GridHandle>() as RefObject<GridHandle | null>
+    screens.current = fakeGrid(SPOT).handle
+    const entity = fakeGrid(null)
+    entities.current = entity.handle
+    /** The list page: one per list, as /lists/:type keys it. */
+    function Lists() {
+      const { type = '' } = useParams()
+      return <List key={type} grid={type === 'SCREEN' ? screens : entities} />
+    }
+    /** The sidebar's links: every click a new history entry. */
+    function Side() {
+      const navigate = useNavigate()
+      return (
+        <>
+          <button type="button" onClick={() => navigate('/lists/SCREEN?biz=3')}>화면</button>
+          <button type="button" onClick={() => navigate('/lists/ENTITY')}>엔터티</button>
+        </>
+      )
+    }
+    render(
+      <MemoryRouter initialEntries={['/lists/SCREEN?biz=3']}>
+        <Routes><Route path="/lists/:type" element={<Lists />} /></Routes>
+        <Side />
+      </MemoryRouter>,
+    )
+
+    act(() => screen.getByRole('button', { name: '엔터티' }).click())
+    expect(entity.restored).toEqual([])
+    const again = fakeGrid(null)
+    screens.current = again.handle
+    act(() => screen.getByRole('button', { name: '화면' }).click())
+    expect(again.restored).toEqual([SPOT])
+  })
+})
