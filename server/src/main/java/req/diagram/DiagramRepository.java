@@ -43,14 +43,17 @@ class DiagramRepository {
                 .param(projectId).param(type.name()).query(DiagramRepository::diagram).list();
     }
 
-    /** The 업무 view of the type, made when missing; two first openings at once make one. */
-    Diagram bizView(long projectId, ItemType type, long bizId, long userId) {
-        jdbc.sql("""
+    Optional<Diagram> bizView(long projectId, ItemType type, long bizId) {
+        return jdbc.sql("select " + COLS + " from diagram d where d.project_id = ? and d.item_type = ? and d.biz_id = ? and d.name is null")
+                .param(projectId).param(type.name()).param(bizId).query(DiagramRepository::diagram).optional();
+    }
+
+    /** Stores the 업무 view's row; false when it was there already (two first writers at once make one). */
+    boolean insertBizView(long projectId, ItemType type, long bizId, long userId) {
+        return jdbc.sql("""
                 insert into diagram (project_id, item_type, biz_id, created_by) values (?, ?, ?, ?)
                 on conflict (project_id, item_type, biz_id) where name is null do nothing""")
-                .param(projectId).param(type.name()).param(bizId).param(userId).update();
-        return jdbc.sql("select " + COLS + " from diagram d where d.project_id = ? and d.item_type = ? and d.biz_id = ? and d.name is null")
-                .param(projectId).param(type.name()).param(bizId).query(DiagramRepository::diagram).single();
+                .param(projectId).param(type.name()).param(bizId).param(userId).update() == 1;
     }
 
     long insertNamed(long projectId, ItemType type, Long bizId, String name, long userId) {

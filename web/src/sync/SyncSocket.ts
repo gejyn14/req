@@ -1,5 +1,5 @@
 import { api, ApiError, redirectToLogin } from '../api/http'
-import type { Batch, DiagramNode, ItemDto, ItemLabel, LinkView, NotificationView, Rejection } from '../api/types'
+import type { Batch, Diagram, DiagramNode, ItemDto, ItemLabel, LinkView, NotificationView, Rejection } from '../api/types'
 import { buildId } from '../buildId'
 
 /** A list on the wire: (project, type, parent); `parent` is set only for a child type scoped to one parent. */
@@ -72,6 +72,8 @@ export type ServerMsg =
   | { t: 'drag'; diagram: number; by: number; name: string; color: string; nodes: DragNode[]; end: boolean }
   /** An open diagram's nodes as stored now, its new name, or that it was deleted. */
   | { t: 'diagram'; diagram: number; by: number; nodes: DiagramNode[]; name?: string; deleted?: boolean }
+  /** To the type's list: a diagram of the type made (a 업무 view's first row too), renamed or deleted. */
+  | ({ t: 'diagrams'; diagram: Diagram; deleted?: boolean } & ListKeyMsg)
   | { t: 'pong' }
 
 export type MsgOf<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>

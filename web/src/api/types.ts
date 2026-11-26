@@ -159,6 +159,16 @@ export interface Rejection {
 }
 
 /** Where an item sits in a diagram (req.diagram.NodeView); `hidden`: taken off it, its place kept. */
+/** req.diagram.Diagram: without a name, the 업무 view of its type; its id is null while nobody has arranged it. */
+export interface Diagram {
+  id: number | null
+  projectId: number
+  type: string
+  bizId: number | null
+  name: string | null
+  version: number
+}
+
 export interface DiagramNode {
   itemId: number
   x: number

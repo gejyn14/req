@@ -1,9 +1,9 @@
 import { ApiError } from '../api/http'
 import { resolveLinks, type ResolvedLink } from '../api/links'
-import type { ItemDto } from '../api/types'
+import type { ItemDto, ItemLabel } from '../api/types'
 import { Board, type BoardSnapshot } from '../canvas/board'
 import type { ClientMsg, ListKeyMsg, MsgOf, ServerMsg, SocketState } from '../sync/SyncSocket'
-import type { Diagram, DiagramPayload } from './api'
+import { bizPayloadPath, type Diagram, type DiagramPayload } from './api'
 
 /** What a diagram store needs from the socket; SyncSocket has it. */
 export interface DiagramSocket {
@@ -24,7 +24,11 @@ export interface DiagramStoreOptions {
   /** ENTITY or TABLE, and its child type. */
   type: string
   childType: string
-  diagramId: number
+  /** The other ERD's type: the names its MAPS ends show come from its list. */
+  otherType: string
+  /** Null for a 업무 view nobody has stored: read by its 업무 until someone stores its row. */
+  diagramId: number | null
+  bizId?: number | null
   socket: DiagramSocket
   api: DiagramApi
   onError?: (message: string) => void
@@ -59,10 +63,12 @@ const byListOrder = (a: ItemDto, b: ItemDto) => (a.sortKey < b.sortKey ? -1 : a.
  * own messages, and its {@link Board} for where the boxes sit. It writes nothing itself: boxes and links are made through
  * the lists' paths, places through the board.
  *
- * <p>Loading, and again on every reconnect: `sub` to the type's list and to its child list, `dsub`, a ping barrier, the
- * REST GET, then the list messages that arrived meanwhile replayed on top. A 업무 view takes in an item of its 업무 that
- * appears or moves in; a named diagram takes in only what is placed in it (a stored node for an item it does not hold
- * reads the diagram again). Compatible with useSyncExternalStore; free of React.
+ * <p>Loading, and again on every reconnect: `sub` to the type's list, its child list and the other ERD's list, `dsub`, a
+ * ping barrier, the REST GET, then the list messages that arrived meanwhile replayed on top. A 업무 view takes in an item
+ * of its 업무 that appears or moves in; a named diagram takes in only what is placed in it (a stored node for an item it
+ * does not hold reads the diagram again). A 업무 view nobody has stored is read by its 업무 and follows nothing by id;
+ * once its row is stored ({@link DiagramSnapshot.diagram} gets an id) its owner opens it by id instead.
+ * Compatible with useSyncExternalStore; free of React.
  */
 export class DiagramStore {
   readonly board: Board
@@ -99,6 +105,7 @@ export class DiagramStore {
       o.socket.on('reload', list),
       o.socket.on('links', list),
       o.socket.on('diagram', list),
+      o.socket.on('diagrams', list),
       o.socket.onState((s) => this.onState(s)),
       this.board.subscribe(() => {
         this.boardSnap = this.board.getSnapshot()
@@ -175,7 +182,7 @@ export class DiagramStore {
   // ---- loading
 
   private keys(): ListKeyMsg[] {
-    return [{ project: this.o.project, type: this.o.type, parent: null }, { project: this.o.project, type: this.o.childType, parent: null }]
+    return [this.o.type, this.o.childType, this.o.otherType].map((type) => ({ project: this.o.project, type, parent: null }))
   }
 
   private onState(s: SocketState): void {
@@ -223,7 +230,8 @@ export class DiagramStore {
   private async fetch(gen: number): Promise<boolean> {
     let p: DiagramPayload
     try {
-      p = await this.o.api.get<DiagramPayload>(`/api/diagrams/${this.o.diagramId}`)
+      const { diagramId, project, type, bizId } = this.o
+      p = await this.o.api.get<DiagramPayload>(diagramId !== null ? `/api/diagrams/${diagramId}` : bizPayloadPath(project, type, bizId!))
     } catch (e) {
       if (gen !== this.gen || this.disposed) return false
       this.error = e instanceof ApiError ? e.message : '다이어그램을 불러오지 못했습니다.'
@@ -254,11 +262,13 @@ export class DiagramStore {
     switch (m.t) {
       case 'items':
       case 'reload':
-        return m.project === this.o.project && m.parent === null && (m.type === this.o.type || m.type === this.o.childType)
+        return m.project === this.o.project && m.parent === null && [this.o.type, this.o.childType, this.o.otherType].includes(m.type)
       case 'links':
         return true
       case 'diagram':
         return m.diagram === this.o.diagramId
+      case 'diagrams':
+        return m.project === this.o.project && m.type === this.o.type
       default:
         return false
     }
@@ -280,6 +290,7 @@ export class DiagramStore {
       case 'reload':
         return true
       case 'items':
+        if (m.type === this.o.otherType) return this.relabel(m.items)
         return m.type === this.o.type ? this.applyItems(m) : this.applyChildren(m)
       case 'links':
         for (const l of resolveLinks(m.added, m.ends)) {
@@ -291,9 +302,29 @@ export class DiagramStore {
         if (m.deleted) this.deleted = true
         if (m.name !== undefined && this.diagram) this.diagram = { ...this.diagram, name: m.name }
         return m.nodes.some((n) => !n.hidden && !this.items.has(n.itemId))
+      case 'diagrams': {
+        const d = m.diagram
+        if (this.o.diagramId === null && !m.deleted && d.id !== null && d.name === null && d.bizId === this.o.bizId) this.diagram = d
+        return false
+      }
       default:
         return false
     }
+  }
+
+  /** The other ERD's items as their list now names them, on the ends of the MAPS links that show them. */
+  private relabel(changed: readonly ItemDto[]): boolean {
+    const byId = new Map(changed.map((i) => [i.id, i]))
+    const named = (end: ItemLabel) => {
+      const i = byId.get(end.id)
+      return i && (i.code !== end.code || i.name !== end.name) ? { ...end, code: i.code, name: i.name } : end
+    }
+    for (const [id, l] of this.links) {
+      const from = named(l.from)
+      const to = named(l.to)
+      if (from !== l.from || to !== l.to) this.links.set(id, { ...l, from, to })
+    }
+    return false
   }
 
   private applyItems(m: MsgOf<'items'>): boolean {

@@ -40,7 +40,8 @@ export interface BoardApi {
 }
 
 export interface BoardOptions {
-  id: number
+  /** Null for a 업무 view nobody has stored: nothing to follow, and nothing may be placed until its row is stored. */
+  id: number | null
   socket: BoardSocket
   api?: BoardApi
   /** A write the server refused: its message. The boxes go back to where the server has them. */
@@ -63,7 +64,7 @@ export const DRAG_SETTLE_MS = 3000
  * reads ({@link load}). Compatible with useSyncExternalStore; free of React.
  */
 export class Board {
-  readonly id: number
+  readonly id: number | null
   private readonly socket: BoardSocket
   private readonly http: BoardApi
   private readonly onError: (message: string) => void
@@ -93,7 +94,7 @@ export class Board {
 
   /** Sends `dsub`; false while the socket is not open. */
   resubscribe(): boolean {
-    return this.socket.send({ t: 'dsub', diagram: this.id })
+    return this.id === null || this.socket.send({ t: 'dsub', diagram: this.id })
   }
 
   /** Nodes read over REST, merged by version with what the socket brought meanwhile. */
@@ -117,6 +118,7 @@ export class Board {
 
   /** Sets where boxes sit (or that they are off the diagram): shown now, stored in order. */
   place(placements: readonly Placement[]): void {
+    if (this.id === null) throw new Error('a diagram is stored before anything is placed in it')
     if (this.disposed || placements.length === 0) return
     for (const p of placements) {
       const copy = { ...p }
@@ -130,7 +132,7 @@ export class Board {
   /** Tells the others where the boxes being dragged are; `end` when the drag ends there. */
   drag(nodes: readonly { itemId: number; x: number; y: number }[], end: boolean): void {
     if (this.disposed || nodes.length === 0) return
-    this.socket.send({ t: 'drag', diagram: this.id, nodes: nodes.map((n): DragNode => ({ item: n.itemId, x: n.x, y: n.y })), end })
+    if (this.id !== null) this.socket.send({ t: 'drag', diagram: this.id, nodes: nodes.map((n): DragNode => ({ item: n.itemId, x: n.x, y: n.y })), end })
   }
 
   dispose(): void {
@@ -138,7 +140,7 @@ export class Board {
     this.disposed = true
     this.offs.forEach((off) => off())
     if (this.sweeper) clearInterval(this.sweeper)
-    this.socket.send({ t: 'dunsub', diagram: this.id })
+    if (this.id !== null) this.socket.send({ t: 'dunsub', diagram: this.id })
     this.listeners.clear()
   }
 

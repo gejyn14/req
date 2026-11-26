@@ -1,5 +1,5 @@
 import { api } from '../api/http'
-import type { DiagramNode, ItemDto, ItemLabel, LinkView } from '../api/types'
+import type { Diagram, DiagramNode, ItemDto, ItemLabel, LinkView } from '../api/types'
 
 /** The two ERDs: each a view over one list and its child rows. */
 export type ErdKind = 'logical' | 'physical'
@@ -23,17 +23,9 @@ export const ERD: Record<ErdKind, ErdSpec> = {
 export const CARDINALITIES = ['1:1', '1:N', 'N:M'] as const
 export type Cardinality = (typeof CARDINALITIES)[number]
 
-/** req.diagram.Diagram: without a name, the 업무 view of its type. */
-export interface Diagram {
-  id: number
-  projectId: number
-  type: string
-  bizId: number | null
-  name: string | null
-  version: number
-}
+export type { Diagram }
 
-/** GET /api/diagrams/{id} (req.diagram.DiagramPayload). */
+/** GET /api/diagrams/{id}, or a 업무 view's by its 업무 (req.diagram.DiagramPayload). */
 export interface DiagramPayload {
   diagram: Diagram
   nodes: DiagramNode[]
@@ -43,9 +35,16 @@ export interface DiagramPayload {
   ends: ItemLabel[]
 }
 
+const bizPath = (project: number, type: string, bizId: number) => `/api/projects/${project}/diagrams/biz/${bizId}?type=${type}`
+/** A 업무 view's payload by its 업무, stored or not. */
+export const bizPayloadPath = (project: number, type: string, bizId: number) =>
+  `/api/projects/${project}/diagrams/biz/${bizId}/payload?type=${type}`
+
 export const diagramApi = {
   named: (project: number, type: string) => api.get<Diagram[]>(`/api/projects/${project}/diagrams?type=${type}`),
-  bizView: (project: number, type: string, bizId: number) => api.get<Diagram>(`/api/projects/${project}/diagrams/biz/${bizId}?type=${type}`),
+  bizView: (project: number, type: string, bizId: number) => api.get<Diagram>(bizPath(project, type, bizId)),
+  /** Stores the 업무 view's row before the first write to it; reading never does. */
+  storeBiz: (project: number, type: string, bizId: number) => api.post<Diagram & { id: number }>(bizPath(project, type, bizId), {}),
   create: (project: number, type: string, name: string, bizId: number | null) =>
     api.post<Diagram>(`/api/projects/${project}/diagrams`, { type, name, bizId }),
   rename: (id: number, name: string) => api.patch<Diagram>(`/api/diagrams/${id}`, { name }),

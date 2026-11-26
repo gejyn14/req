@@ -82,7 +82,9 @@ public class DiagramService {
         if (bizId != null) requireBiz(projectId, bizId);
         else if (!projects.exists(projectId)) throw notFound("프로젝트를 찾을 수 없습니다.");
         if (!permissions.canCreate(u, type, bizId)) throw Permissions.forbidden();
-        return repo.find(repo.insertNamed(projectId, type, bizId, n, u.id())).orElseThrow();
+        Diagram d = repo.find(repo.insertNamed(projectId, type, bizId, n, u.id())).orElseThrow();
+        events.publishEvent(new DiagramListChangedEvent(d, false));
+        return d;
     }
 
     public Diagram rename(UserPrincipal u, long id, String name) {
@@ -91,7 +93,9 @@ public class DiagramService {
         requireArrange(u, d);
         repo.rename(id, n);
         events.publishEvent(new DiagramChangedEvent(d.projectId(), id, u.id(), List.of(), n, false));
-        return repo.find(id).orElseThrow();
+        Diagram renamed = repo.find(id).orElseThrow();
+        events.publishEvent(new DiagramListChangedEvent(renamed, false));
+        return renamed;
     }
 
     public void delete(UserPrincipal u, long id) {
@@ -99,13 +103,29 @@ public class DiagramService {
         requireArrange(u, d);
         repo.delete(id);
         events.publishEvent(new DiagramChangedEvent(d.projectId(), id, u.id(), List.of(), null, true));
+        events.publishEvent(new DiagramListChangedEvent(d, true));
     }
 
-    /** The 업무 view of the type, made on its first opening; a client then reads and follows it by its id. */
-    public Diagram bizView(UserPrincipal u, long projectId, ItemType type, long bizId) {
+    /** The 업무 view of the type: its row, or one with no id while nobody has arranged it. Reading stores nothing. */
+    public Diagram bizView(long projectId, ItemType type, long bizId) {
         requireType(type);
         requireBiz(projectId, bizId);
-        return repo.bizView(projectId, type, bizId, u.id());
+        return repo.bizView(projectId, type, bizId).orElseGet(() -> Diagram.unstored(projectId, type, bizId));
+    }
+
+    /** The 업무 view's row, stored by the first who may arrange it, before its first write; a client then follows it by id. */
+    public Diagram storeBizView(UserPrincipal u, long projectId, ItemType type, long bizId) {
+        requireType(type);
+        requireBiz(projectId, bizId);
+        if (!permissions.canCreate(u, type, bizId)) throw Permissions.forbidden();
+        boolean made = repo.insertBizView(projectId, type, bizId, u.id());
+        Diagram d = repo.bizView(projectId, type, bizId).orElseThrow();
+        if (made) events.publishEvent(new DiagramListChangedEvent(d, false));
+        return d;
+    }
+
+    public DiagramPayload bizPayload(long projectId, ItemType type, long bizId) {
+        return payload(bizView(projectId, type, bizId));
     }
 
     public DiagramPayload payload(long id) {
@@ -113,10 +133,10 @@ public class DiagramService {
     }
 
     private DiagramPayload payload(Diagram d) {
-        List<NodeView> nodes = repo.liveNodes(d.id());
+        List<NodeView> nodes = d.id() == null ? List.of() : repo.liveNodes(d.id());
         List<ItemDto> shown;
         if (d.bizView()) {
-            Set<Long> hidden = repo.hiddenItems(d.id());
+            Set<Long> hidden = d.id() == null ? Set.of() : repo.hiddenItems(d.id());
             shown = items.inBiz(d.projectId(), d.type(), d.bizId()).stream().filter(i -> !hidden.contains(i.id())).toList();
         } else {
             shown = items.live(nodes.stream().filter(n -> !n.hidden()).map(NodeView::itemId).toList());

@@ -40,6 +40,9 @@ const nameOf = (i: ItemDto | undefined, kind: ErdKind) => (i ? (kind === 'physic
 const sameMaps = (a: readonly MapEnd[], b: readonly MapEnd[]) =>
   a.length === b.length && a.every((m, k) => m.id === b[k].id && m.code === b[k].code && m.name === b[k].name)
 const num = (v: string | null) => (v !== null && /^\d+$/.test(v) ? Number(v) : null)
+/** The named diagrams with `d` as it is now, or without it; by name as the server lists them. */
+const listed = (list: readonly Diagram[], d: Diagram, deleted: boolean) =>
+  [...list.filter((x) => x.id !== d.id), ...(deleted ? [] : [d])].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'ko') || a.id! - b.id!)
 
 /** /erd/logical and /erd/physical: the 엔터티 or 테이블 list drawn as boxes and lines, live. */
 export function ErdPage({ socket }: { socket?: DiagramSocket | null }) {
@@ -79,7 +82,8 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
   const firstBiz = listBiz ?? user?.bizIds.find((b) => bizList.some((x) => x.id === b)) ?? bizList[0]?.id ?? null
   const biz = named !== null ? null : bizParam ?? (needFocusBiz ? focusBiz?.biz ?? firstBiz : firstBiz)
 
-  const [bizDiagram, setBizDiagram] = useState<{ key: string; id: number } | null>(null)
+  // A 업무 view's id: null while nobody has arranged it, so it is read by its 업무 and nothing is stored.
+  const [bizDiagram, setBizDiagram] = useState<{ key: string; id: number | null } | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
   const bizKey = `${spec.type}|${biz}`
   useEffect(() => {
@@ -94,30 +98,64 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       live = false
     }
   }, [projectId, named, biz, waiting, spec.type])
+  const opened = named !== null || bizDiagram?.key === bizKey
   const diagramId = named ?? (bizDiagram?.key === bizKey ? bizDiagram.id : null)
+  const viewBiz = named === null ? biz : null
 
   const [namedList, setNamedList] = useState<Diagram[]>([])
   const reloadNamed = useCallback(() => {
     if (projectId !== undefined) diagramApi.named(projectId, spec.type).then(setNamedList, () => {})
   }, [projectId, spec.type])
-  useEffect(reloadNamed, [reloadNamed])
+  const putNamed = useCallback((d: Diagram, deleted = false) => setNamedList((list) => listed(list, d, deleted)), [])
+  useEffect(() => {
+    if (!socket || projectId === undefined) return
+    return socket.on('diagrams', (m) => {
+      if (m.project === projectId && m.type === spec.type && m.diagram.name !== null) putNamed(m.diagram, !!m.deleted)
+    })
+  }, [socket, projectId, spec.type, putNamed])
 
   // ---- the diagram, live
 
   const [store, setStore] = useState<DiagramStore | null>(null)
   useEffect(() => {
-    if (!socket || projectId === undefined || diagramId === null) return
-    const s = new DiagramStore({ project: projectId, type: spec.type, childType: spec.child, diagramId, socket, api, onError: notify })
+    if (!socket || projectId === undefined || !opened) return
+    const s = new DiagramStore({
+      project: projectId, type: spec.type, childType: spec.child, otherType: ERD[spec.other].type, diagramId, bizId: viewBiz, socket, api,
+      onError: notify,
+    })
     setStore(s)
     void s.load()
     return () => {
       s.dispose()
       setStore(null)
     }
-  }, [socket, projectId, diagramId, spec.type, spec.child, notify])
+  }, [socket, projectId, opened, diagramId, viewBiz, spec.type, spec.child, spec.other, notify])
   const snap = useSyncExternalStore(store?.subscribe ?? noSubscribe, store?.getSnapshot ?? emptySnapshot)
   const diagram = snap.diagram
   const canArrange = !!user && !!diagram && canCreate(user, spec.type, diagram.bizId)
+  // Diagrams made while the socket was away (or before it followed the list) come with the next full list.
+  useEffect(() => {
+    if (snap.live || !store) reloadNamed()
+  }, [snap.live, store, reloadNamed])
+
+  // Someone stored this 업무 view's row: from now on it is followed by id.
+  useEffect(() => {
+    if (named !== null || diagramId !== null || !diagram || diagram.id === null) return
+    if (diagram.type === spec.type && diagram.bizId === biz && diagram.name === null) setBizDiagram({ key: bizKey, id: diagram.id })
+  }, [named, diagramId, diagram, spec.type, biz, bizKey])
+  const storing = useRef<Promise<number> | null>(null)
+  /** The id to write to: a 업무 view nobody has stored gets its row first. */
+  const storeView = useCallback((): Promise<number> => {
+    if (diagramId !== null) return Promise.resolve(diagramId)
+    if (projectId === undefined || biz === null) return Promise.reject(new Error('다이어그램을 아직 불러오는 중입니다.'))
+    storing.current ??= diagramApi.storeBiz(projectId, spec.type, biz).then((d) => {
+      setBizDiagram({ key: `${spec.type}|${biz}`, id: d.id })
+      return d.id
+    }).finally(() => {
+      storing.current = null
+    })
+    return storing.current
+  }, [diagramId, projectId, biz, spec.type])
 
   const onMap = useCallback((id: number) => navigate(`/erd/${spec.other}?focus=${id}`), [navigate, spec.other])
   const mapsOf = useMemo(() => {
@@ -179,7 +217,8 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
   const placeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => {
     if (placeTimer.current) clearTimeout(placeTimer.current)
-  }, [])
+    placeTimer.current = null
+  }, [store])
   useEffect(() => {
     if (!store || !snap.loaded || placeTimer.current) return
     if (!snap.items.some((i) => !snap.board.nodes.has(i.id) && !tried.current.has(i.id))) return
@@ -188,7 +227,6 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       const now = store.getSnapshot()
       const fresh = now.items.filter((i) => !now.board.nodes.has(i.id) && !tried.current.has(i.id))
       if (fresh.length === 0) return
-      fresh.forEach((i) => tried.current.add(i.id))
       const height = (i: ItemDto) => estimateHeight(now.children.get(i.id)?.length ?? 0, 0)
       const placed = now.items.flatMap((i) => {
         const n = now.board.nodes.get(i.id)
@@ -196,10 +234,23 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       })
       const pairs: LayoutPair[] = now.links.filter((l) => l.type === 'ERD_REL').map((l) => ({ from: l.from.id, to: l.to.id }))
       const at = placeNew(placed, fresh.map((i) => ({ id: i.id, width: BOX_WIDTH, height: height(i) })), pairs)
-      if (canArrange) store.board.place([...at].map(([itemId, p]) => ({ itemId, x: p.x, y: p.y, hidden: false })))
-      else setFallback((f) => new Map([...f, ...at]))
+      const here = () => {
+        fresh.forEach((i) => tried.current.add(i.id))
+        setFallback((f) => new Map([...f, ...at]))
+      }
+      if (canArrange && store.board.id === null) {
+        // the stored view that replaces this store places them
+        storeView().catch((e: unknown) => {
+          here()
+          notify(reason(e, '다이어그램을 저장하지 못했습니다.'))
+        })
+        return
+      }
+      if (!canArrange) return here()
+      fresh.forEach((i) => tried.current.add(i.id))
+      store.board.place([...at].map(([itemId, p]) => ({ itemId, x: p.x, y: p.y, hidden: false })))
     }, PLACE_WAIT_MS)
-  }, [store, snap, canArrange])
+  }, [store, snap, canArrange, storeView, notify])
 
   // ---- canvas
 
@@ -265,10 +316,13 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
     const c = handle.current?.center() ?? { x: 0, y: 0 }
     const spot = freeSpot(store.getSnapshot(), { x: Math.round(c.x - BOX_WIDTH / 2), y: Math.round(c.y - 40) })
     try {
-      const r = await diagramApi.addBox(store.board.id, { name, code: code || undefined, ...spot })
+      const id = await storeView()
+      const r = await diagramApi.addBox(id, { name, code: code || undefined, ...spot })
       tried.current.add(r.item.id)
-      store.addLocal(r.item)
-      store.board.load([r.node])
+      if (store.board.id === id) {
+        store.addLocal(r.item)
+        store.board.load([r.node])
+      }
       return null
     } catch (e) {
       return reason(e, `${spec.noun}을 추가하지 못했습니다.`)
@@ -284,7 +338,16 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
     if (!store) return null
     const c = handle.current?.center() ?? { x: 0, y: 0 }
     items.forEach((i) => tried.current.add(i.id))
-    store.board.place(items.map((i, k) => ({ itemId: i.id, x: Math.round(c.x + (k % 4) * (BOX_WIDTH + 40)), y: Math.round(c.y + Math.floor(k / 4) * 220), hidden: false })))
+    const placed = items.map((i, k) => ({ itemId: i.id, x: Math.round(c.x + (k % 4) * (BOX_WIDTH + 40)), y: Math.round(c.y + Math.floor(k / 4) * 220), hidden: false }))
+    if (store.board.id === null) {
+      try {
+        await api.put(`/api/diagrams/${await storeView()}/nodes`, { nodes: placed })
+        return null
+      } catch (e) {
+        return reason(e, '항목을 넣지 못했습니다.')
+      }
+    }
+    store.board.place(placed)
     items.forEach((i) => store.addLocal(i))
     return null
   }
@@ -294,7 +357,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
     if (projectId === undefined) return null
     try {
       const d = await diagramApi.create(projectId, spec.type, name, diagram?.bizId ?? biz)
-      reloadNamed()
+      putNamed(d)
       goTo({ d: String(d.id) })
       return null
     } catch (e) {
@@ -304,8 +367,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
   const renameNamed = async (name: string) => {
     if (named === null) return null
     try {
-      await diagramApi.rename(named, name)
-      reloadNamed()
+      putNamed(await diagramApi.rename(named, name))
       return null
     } catch (e) {
       return reason(e, '이름을 바꾸지 못했습니다.')
@@ -315,7 +377,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
     if (named === null) return null
     try {
       await diagramApi.remove(named)
-      reloadNamed()
+      setNamedList((list) => list.filter((d) => d.id !== named))
       goTo(diagram?.bizId ? { biz: String(diagram.bizId) } : {})
       return null
     } catch (e) {
@@ -326,6 +388,8 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
   const view = named !== null ? `d${named}` : biz !== null ? `b${biz}` : ''
   const choose = (v: string) => goTo(v.startsWith('d') ? { d: v.slice(1) } : { biz: v.slice(1) })
   const canMakeNamed = !!user && canCreate(user, spec.type, diagram?.bizId ?? biz)
+  // Boxes move only once the view is stored; a writer's first opening stores it before anything is shown.
+  const placeable = canArrange && store?.board.id != null
   const namedHere = named !== null && diagram?.name
 
   return (
@@ -359,7 +423,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
             <button type="button" className="btn sm" onClick={() => setDialog({ t: 'pick' })}>항목 넣기</button>
             <button type="button" className="btn sm" disabled={selected.length !== 2} title="상자 두 개를 고르고 누릅니다"
               onClick={() => setDialog({ t: 'connect', pair: pairOf(selected[0], selected[1]) })}>관계 맺기</button>
-            <button type="button" className="btn sm" disabled={boxes.length < 2} onClick={arrange}>자동 정렬</button>
+            <button type="button" className="btn sm" disabled={boxes.length < 2 || !placeable} onClick={arrange}>자동 정렬</button>
             <button type="button" className="btn sm ghost" disabled={!history.canUndo} onClick={() => handle.current?.undo()}>되돌리기</button>
             <button type="button" className="btn sm ghost" disabled={!history.canRedo} onClick={() => handle.current?.redo()}>다시 하기</button>
           </div>
@@ -369,15 +433,15 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       {snap.deleted && named !== null && <p className="meta">이 다이어그램은 삭제되었습니다. 위쪽에서 다른 보기를 고르세요.</p>}
       {!openError && biz === null && named === null && bizList.length === 0 && <p className="meta">업무가 없습니다.</p>}
       <div className="erdbody">
-        {diagramId !== null && (
+        {opened && (
           <Canvas<BoxData, RelData>
-            key={diagramId}
+            key={view}
             label={`${spec.title} 다이어그램`}
             boxes={boxes}
             lines={lines}
             renderBox={renderBox}
             renderLine={RelationLine}
-            editable={canArrange}
+            editable={placeable}
             connectable={canArrange}
             initialFocus={focus}
             onMoving={onMoving}

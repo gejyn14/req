@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
+import req.diagram.Diagram;
 import req.diagram.DiagramChangedEvent;
 import req.inbox.NotificationView;
 import req.item.Batch;
@@ -203,6 +204,14 @@ public class SyncMessages {
         m.put("color", color);
         m.put("nodes", nodes);
         m.put("end", end);
+        return message(m);
+    }
+
+    /** A diagram of the list's type made, renamed or deleted (req.diagram.DiagramListChangedEvent). */
+    public TextMessage diagrams(ListKey key, Diagram diagram, boolean deleted) {
+        var m = list("diagrams", key);
+        m.put("diagram", diagram);
+        if (deleted) m.put("deleted", true);
         return message(m);
     }
 

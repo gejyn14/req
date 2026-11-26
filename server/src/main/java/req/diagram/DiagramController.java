@@ -45,10 +45,21 @@ public class DiagramController {
         return diagrams.create(u, p, b.type(), b.name(), b.bizId());
     }
 
-    /** The 업무's own view of the type, made on its first opening. */
+    /** The 업무's own view of the type; its id is null while nobody has arranged it. */
     @GetMapping("/api/projects/{p}/diagrams/biz/{bizId}")
-    Diagram bizView(UserPrincipal u, @PathVariable long p, @PathVariable long bizId, @RequestParam ItemType type) {
-        return diagrams.bizView(u, p, type, bizId);
+    Diagram bizView(@PathVariable long p, @PathVariable long bizId, @RequestParam ItemType type) {
+        return diagrams.bizView(p, type, bizId);
+    }
+
+    @GetMapping("/api/projects/{p}/diagrams/biz/{bizId}/payload")
+    DiagramPayload bizPayload(@PathVariable long p, @PathVariable long bizId, @RequestParam ItemType type) {
+        return diagrams.bizPayload(p, type, bizId);
+    }
+
+    /** Stores the 업무 view's row before the first write to it; the same row on every call. */
+    @PostMapping("/api/projects/{p}/diagrams/biz/{bizId}")
+    Diagram storeBizView(UserPrincipal u, @PathVariable long p, @PathVariable long bizId, @RequestParam ItemType type) {
+        return diagrams.storeBizView(u, p, type, bizId);
     }
 
     @GetMapping("/api/diagrams/{id}")

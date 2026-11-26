@@ -41,6 +41,9 @@ const logical: Diagram = { id: 50, projectId: P, type: 'ENTITY', bizId: SI, name
 const physical: Diagram = { id: 60, projectId: P, type: 'TABLE', bizId: SI, name: null, version: 1 }
 
 let payloads: Record<number, DiagramPayload>
+/** The 업무 views as GET finds them: one nobody has arranged has no id. */
+let views: Record<string, Diagram>
+let me: SessionUser
 let socket: FakeBoardSocket
 let put: ReturnType<typeof vi.spyOn>
 let post: ReturnType<typeof vi.spyOn>
@@ -80,6 +83,8 @@ describe('ErdPage', () => {
 
   beforeEach(() => {
     socket = new FakeBoardSocket()
+    me = user
+    views = { ENTITY: logical, TABLE: physical }
     payloads = {
       50: {
         diagram: logical,
@@ -99,11 +104,12 @@ describe('ErdPage', () => {
       },
     }
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
-      if (path === '/api/auth/me') return structuredClone(user)
+      if (path === '/api/auth/me') return structuredClone(me)
       if (path === '/api/projects') return [{ id: P, code: 'P', name: '원장' }]
       if (path === `/api/projects/${P}/biz`) return [{ id: SI, code: 'SI', name: '증거금', active: true }]
-      if (path === `/api/projects/${P}/diagrams/biz/${SI}?type=ENTITY`) return structuredClone(logical)
-      if (path === `/api/projects/${P}/diagrams/biz/${SI}?type=TABLE`) return structuredClone(physical)
+      if (path === `/api/projects/${P}/diagrams/biz/${SI}?type=ENTITY`) return structuredClone(views.ENTITY)
+      if (path === `/api/projects/${P}/diagrams/biz/${SI}?type=TABLE`) return structuredClone(views.TABLE)
+      if (path === `/api/projects/${P}/diagrams/biz/${SI}/payload?type=ENTITY`) return { ...structuredClone(payloads[50]), diagram: views.ENTITY, nodes: [] }
       if (path.startsWith(`/api/projects/${P}/diagrams?type=`)) return []
       if (path === '/api/diagrams/50') return structuredClone(payloads[50])
       if (path === '/api/diagrams/60') return structuredClone(payloads[60])
@@ -125,6 +131,11 @@ describe('ErdPage', () => {
         const b = body as { type: string; fromId: number; toId: number; attrs: Record<string, unknown> }
         return { id: 902, ...b }
       }
+      if (path === `/api/projects/${P}/diagrams/biz/${SI}?type=ENTITY`) {
+        views.ENTITY = logical
+        payloads[50].nodes = []
+        return structuredClone(logical)
+      }
       throw new Error(`unexpected POST ${path}`)
     })
   })
@@ -145,10 +156,11 @@ describe('ErdPage', () => {
     expect(line.querySelector('.erd-end.one')).not.toBeNull()
     expect(line.querySelector('.erd-end.many')).not.toBeNull()
     expect(line.textContent).toContain('주문한다')
-    // subscribed to both lists and the diagram before reading it
-    expect(socket.sent.slice(0, 4)).toEqual([
+    // subscribed to its lists, the other ERD's for the names its jumps show, and the diagram before reading it
+    expect(socket.sent.slice(0, 5)).toEqual([
       { t: 'sub', project: P, type: 'ENTITY', parent: null },
       { t: 'sub', project: P, type: 'ENTITY_ATTR', parent: null },
+      { t: 'sub', project: P, type: 'TABLE', parent: null },
       { t: 'dsub', diagram: 50 },
       { t: 'ping' },
     ])
@@ -291,6 +303,60 @@ describe('ErdPage', () => {
     await waitFor(() => expect(putNodes()).toEqual([[{ itemId: 103, x: 0, y: 300, hidden: true }]]))
     await waitFor(() => expect(screen.queryByText('상품', { selector: '.erd-name' })).toBeNull())
     expect(del).not.toHaveBeenCalled()
+  })
+
+  it('a reader opens a 업무 view nobody has arranged without storing it, and follows it once a writer stores its row', async () => {
+    me = { ...user, role: 'VIEWER', roleLabel: '조회', bizIds: [] }
+    views.ENTITY = { ...logical, id: null, version: 0 }
+    open()
+    await canvas()
+    await waitFor(() => expect(box('고객')).toBeTruthy())
+    expect(box('주문')).toBeTruthy()
+    expect(socket.of('dsub')).toEqual([])
+    expect(post.mock.calls.filter((c: unknown[]) => String(c[0]).includes('/diagrams'))).toEqual([])
+    expect(put).not.toHaveBeenCalled()
+    expect(screen.queryByRole('toolbar', { name: '다이어그램 도구' })).toBeNull()
+    expect(at(box('상품')), 'laid out here only').not.toBe('translate(0px,300px)')
+
+    act(() => socket.emit({ t: 'diagrams', project: P, type: 'ENTITY', parent: null, diagram: logical }))
+    await waitFor(() => expect(socket.of('dsub')).toEqual([{ t: 'dsub', diagram: 50 }]))
+    await waitFor(() => expect(at(box('상품'))).toBe('translate(0px,300px)'))
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('a writer who opens a 업무 view nobody has arranged stores its row first, then the places of its boxes', async () => {
+    views.ENTITY = { ...logical, id: null, version: 0 }
+    open()
+    await canvas()
+    await waitFor(() => expect(post).toHaveBeenCalledWith(`/api/projects/${P}/diagrams/biz/${SI}?type=ENTITY`, {}))
+    await waitFor(() => expect(putNodes()).toHaveLength(1))
+    expect((putNodes()[0] as { itemId: number }[]).map((n) => n.itemId).sort()).toEqual([101, 102, 103])
+    expect(socket.of('dsub')).toEqual([{ t: 'dsub', diagram: 50 }])
+  })
+
+  it('the list of diagrams shows one another person makes, renames or deletes, with no reload', async () => {
+    open()
+    await canvas()
+    await waitFor(() => expect(box('고객')).toBeTruthy())
+    const picker = screen.getByRole('combobox', { name: '보기' })
+    const named = (name: string): Diagram => ({ id: 70, projectId: P, type: 'ENTITY', bizId: SI, name, version: 0 })
+    act(() => socket.emit({ t: 'diagrams', project: P, type: 'ENTITY', parent: null, diagram: named('고객 주제') }))
+    await waitFor(() => expect(within(picker).getByRole('option', { name: '고객 주제' })).toBeTruthy())
+    act(() => socket.emit({ t: 'diagrams', project: P, type: 'TABLE', parent: null, diagram: { ...named('테이블 주제'), id: 71, type: 'TABLE' } }))
+    act(() => socket.emit({ t: 'diagrams', project: P, type: 'ENTITY', parent: null, diagram: named('고객 영역') }))
+    await waitFor(() => expect(within(picker).getByRole('option', { name: '고객 영역' })).toBeTruthy())
+    expect(within(picker).queryByRole('option', { name: '고객 주제' })).toBeNull()
+    expect(within(picker).queryByRole('option', { name: '테이블 주제' })).toBeNull()
+    act(() => socket.emit({ t: 'diagrams', project: P, type: 'ENTITY', parent: null, diagram: named('고객 영역'), deleted: true }))
+    await waitFor(() => expect(within(picker).queryByRole('option', { name: '고객 영역' })).toBeNull())
+  })
+
+  it('the 물리 테이블 button follows a rename made in the 테이블 list', async () => {
+    open()
+    await canvas()
+    await waitFor(() => expect(within(box('고객')).getByRole('button', { name: '물리 테이블 TB_CUST' })).toBeTruthy())
+    act(() => socket.emit({ t: 'items', project: P, type: 'TABLE', parent: null, by: 8, batchId: 'b5', items: [{ ...custTable, code: 'TB_CUSTOMER', version: 2 }], deleted: [] }))
+    await waitFor(() => expect(within(box('고객')).getByRole('button', { name: '물리 테이블 TB_CUSTOMER' })).toBeTruthy())
   })
 
   it('the 물리 테이블 a 엔터티 maps to opens in 물리 ERD, chosen', async () => {

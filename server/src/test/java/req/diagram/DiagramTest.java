@@ -79,11 +79,23 @@ class DiagramTest extends IntegrationTest {
         assertThat(r.json().path("rejected").isEmpty()).isTrue();
     }
 
-    /** The 업무 view's payload; its {@code diagram} names it. */
+    /** The 업무 view's payload, stored or not; its {@code diagram} names it. */
     private JsonNode bizView(TestSession s, String type, long bizId) {
-        TestResponse r = s.get("/api/projects/" + p + "/diagrams/biz/" + bizId + "?type=" + type);
+        TestResponse r = s.get("/api/projects/" + p + "/diagrams/biz/" + bizId + "/payload?type=" + type);
         assertThat(r.status()).as(r.json().toString()).isEqualTo(200);
-        return diagram(s, r.json().path("id").asLong());
+        return r.json();
+    }
+
+    /** The 업무 view's row, made by one who may arrange it, as a client does before its first write. */
+    private long stored(TestSession s, String type, long bizId) {
+        TestResponse r = s.post("/api/projects/" + p + "/diagrams/biz/" + bizId + "?type=" + type, Map.of());
+        assertThat(r.status()).as(r.json().toString()).isEqualTo(200);
+        return r.json().path("id").asLong();
+    }
+
+    private List<Long> diagramRows() {
+        return List.of(jdbc.sql("select count(*) from diagram").query(Long.class).single(),
+                jdbc.sql("select count(*) from diagram_node").query(Long.class).single());
     }
 
     private JsonNode diagram(TestSession s, long id) {
@@ -125,8 +137,9 @@ class DiagramTest extends IntegrationTest {
         long elsewhere = create(admin(), "ENTITY", null, "다른 업무", otherBiz);
         long attr = create(ba, "ENTITY_ATTR", a, "고객번호", null);
 
+        long id = stored(ba, "ENTITY", biz);
         JsonNode first = bizView(ba, "ENTITY", biz);
-        long id = first.path("diagram").path("id").asLong();
+        assertThat(first.path("diagram").path("id").asLong()).isEqualTo(id);
         assertThat(first.path("diagram").path("name").isNull()).isTrue();
         assertThat(first.path("diagram").path("bizId").asLong()).isEqualTo(biz);
         assertThat(itemIds(first)).containsExactlyInAnyOrder(a, b).doesNotContain(elsewhere);
@@ -150,6 +163,38 @@ class DiagramTest extends IntegrationTest {
 
         assertThat(place(ba, id, List.of(node(b, 5, 6, false))).status()).isEqualTo(200);
         assertThat(itemIds(diagram(ba, id))).containsExactlyInAnyOrder(a, b);
+    }
+
+    @Test
+    void readingABizViewStoresNothingUntilOneWhoMayArrangeItStoresItsRow() {
+        long a = create(ba, "ENTITY", null, "고객", biz);
+        long b = create(ba, "ENTITY", null, "계좌", biz);
+        String lookup = "/api/projects/" + p + "/diagrams/biz/" + biz + "?type=ENTITY";
+        List<Long> before = diagramRows();
+
+        for (TestSession s : List.of(viewer, ba)) {
+            TestResponse found = s.get(lookup);
+            assertThat(found.status()).as(found.json().toString()).isEqualTo(200);
+            assertThat(found.json().path("id").isNull()).as("nothing stored: no id").isTrue();
+            assertThat(found.json().path("bizId").asLong()).isEqualTo(biz);
+            JsonNode view = bizView(s, "ENTITY", biz);
+            assertThat(view.path("diagram").path("id").isNull()).isTrue();
+            assertThat(itemIds(view)).containsExactlyInAnyOrder(a, b);
+            assertThat(view.path("nodes").isEmpty()).isTrue();
+        }
+        assertThat(diagramRows()).as("a read never writes").isEqualTo(before);
+
+        for (TestSession s : List.of(viewer, otherBa)) {
+            assertThat(s.post(lookup, Map.of()).status()).isEqualTo(403);
+        }
+        assertThat(diagramRows()).isEqualTo(before);
+
+        long id = stored(ba, "ENTITY", biz);
+        assertThat(stored(ba, "ENTITY", biz)).as("one row per 업무 view").isEqualTo(id);
+        assertThat(viewer.get(lookup).json().path("id").asLong()).isEqualTo(id);
+        assertThat(bizView(viewer, "ENTITY", biz).path("diagram").path("id").asLong()).isEqualTo(id);
+        assertThat(place(ba, id, List.of(node(a, 1, 2, false))).status()).isEqualTo(200);
+        assertThat(positions(bizView(viewer, "ENTITY", biz))).containsEntry(a, List.of(1.0, 2.0, 0.0));
     }
 
     @Test
@@ -181,7 +226,7 @@ class DiagramTest extends IntegrationTest {
     @Test
     void arrangingIsRefusedWithoutTheRightToWriteInTheDiagramsBiz() {
         long a = create(ba, "ENTITY", null, "고객", biz);
-        long id = bizView(ba, "ENTITY", biz).path("diagram").path("id").asLong();
+        long id = stored(ba, "ENTITY", biz);
 
         for (TestSession s : List.of(viewer, otherBa)) {
             assertThat(place(s, id, List.of(node(a, 1, 2, false))).status()).isEqualTo(403);
@@ -199,7 +244,7 @@ class DiagramTest extends IntegrationTest {
 
     @Test
     void addingABoxAddsAListRowThroughTheBatchPath() {
-        long id = bizView(ba, "ENTITY", biz).path("diagram").path("id").asLong();
+        long id = stored(ba, "ENTITY", biz);
         TestResponse r = ba.post("/api/diagrams/" + id + "/items", Map.of("name", "주문", "x", 120, "y", 80));
         TestResponse coded = ba.post("/api/diagrams/" + id + "/items", Map.of("name", "주문상세", "code", "ORD_DTL", "x", 0, "y", 0));
         assertThat(coded.json().path("item").path("code").asString()).isEqualTo("ORD_DTL");
@@ -222,7 +267,7 @@ class DiagramTest extends IntegrationTest {
     void aLinkMadeFromTheDiagramIsTheListsLink() {
         long a = create(ba, "ENTITY", null, "고객", biz);
         long b = create(ba, "ENTITY", null, "계좌", biz);
-        long id = bizView(ba, "ENTITY", biz).path("diagram").path("id").asLong();
+        long id = stored(ba, "ENTITY", biz);
 
         TestResponse made = ba.post("/api/links", Map.of("type", "ERD_REL", "fromId", a, "toId", b,
                 "attrs", Map.of("cardinality", "1:N", "label", "보유")));
@@ -246,7 +291,7 @@ class DiagramTest extends IntegrationTest {
         long b = create(ba, "ENTITY", null, "계좌", biz);
         long attr = create(ba, "ENTITY_ATTR", a, "고객번호", null);
         ba.post("/api/links", Map.of("type", "ERD_REL", "fromId", a, "toId", b, "attrs", Map.of("cardinality", "1:N")));
-        long view = bizView(ba, "ENTITY", biz).path("diagram").path("id").asLong();
+        long view = stored(ba, "ENTITY", biz);
         long named = ba.post("/api/projects/" + p + "/diagrams", Map.of("type", "ENTITY", "name", "주제", "bizId", biz)).json().path("id").asLong();
         for (long d : List.of(view, named)) assertThat(place(ba, d, List.of(node(a, 7, 8, false), node(b, 9, 10, false))).status()).isEqualTo(200);
 
@@ -287,9 +332,48 @@ class DiagramTest extends IntegrationTest {
     }
 
     @Test
+    void whoeverHasTheTypesListOpenHearsOfEachDiagramMadeRenamedOrDeleted() {
+        TestWs logical = open(viewer);
+        TestWs physical = open(viewer);
+        logical.send(Map.of("t", "sub", "project", p, "type", "ENTITY"));
+        physical.send(Map.of("t", "sub", "project", p, "type", "TABLE"));
+        barrier(logical);
+        barrier(physical);
+
+        long id = ba.post("/api/projects/" + p + "/diagrams", Map.of("type", "ENTITY", "name", "고객 주제", "bizId", biz)).json().path("id").asLong();
+        JsonNode made = logical.poll("diagrams", WAIT);
+        assertThat(made.path("project").asLong()).isEqualTo(p);
+        assertThat(made.path("type").asString()).isEqualTo("ENTITY");
+        assertThat(made.path("diagram").path("id").asLong()).isEqualTo(id);
+        assertThat(made.path("diagram").path("name").asString()).isEqualTo("고객 주제");
+        assertThat(made.path("deleted").asBoolean()).isFalse();
+
+        assertThat(ba.patch("/api/diagrams/" + id, Map.of("name", "고객 영역")).status()).isEqualTo(200);
+        JsonNode renamed = logical.poll("diagrams", WAIT);
+        assertThat(renamed.path("diagram").path("id").asLong()).isEqualTo(id);
+        assertThat(renamed.path("diagram").path("name").asString()).isEqualTo("고객 영역");
+
+        assertThat(ba.delete("/api/diagrams/" + id, null).status()).isEqualTo(200);
+        JsonNode gone = logical.poll("diagrams", WAIT);
+        assertThat(gone.path("diagram").path("id").asLong()).isEqualTo(id);
+        assertThat(gone.path("deleted").asBoolean()).isTrue();
+
+        long view = stored(ba, "ENTITY", biz);
+        JsonNode first = logical.poll("diagrams", WAIT);
+        assertThat(first.path("diagram").path("id").asLong()).as("a 업무 view's first row: its readers follow it from here").isEqualTo(view);
+        assertThat(first.path("diagram").path("name").isNull()).isTrue();
+        assertThat(first.path("diagram").path("bizId").asLong()).isEqualTo(biz);
+        stored(ba, "ENTITY", biz);
+        barrier(logical);
+        assertThat(logical.inbox().stream().map(m -> m.path("t").asString())).as("only when the row is made").doesNotContain("diagrams");
+        barrier(physical);
+        assertThat(physical.inbox().stream().map(m -> m.path("t").asString())).as("the 테이블 list hears nothing").doesNotContain("diagrams");
+    }
+
+    @Test
     void aBoxBeingMovedIsSeenMovingAndItsPlaceReachesEveryViewer() {
         long a = create(ba, "ENTITY", null, "고객", biz);
-        long id = bizView(ba, "ENTITY", biz).path("diagram").path("id").asLong();
+        long id = stored(ba, "ENTITY", biz);
         TestWs mover = open(ba);
         TestWs watcher = open(viewer);
         for (TestWs ws : List.of(mover, watcher)) {

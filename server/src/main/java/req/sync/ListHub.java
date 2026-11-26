@@ -26,6 +26,8 @@ import org.springframework.web.socket.WebSocketSession;
 import req.attachment.AttachmentsChangedEvent;
 import req.comment.CommentsChangedEvent;
 import req.common.ApiException;
+import req.diagram.Diagram;
+import req.diagram.DiagramListChangedEvent;
 import req.flow.FlowChangedEvent;
 import req.impact.ImpactChangedEvent;
 import req.inbox.InboxChangedEvent;
@@ -199,6 +201,19 @@ public class ListHub {
             publish(keys, messages.links(e.added(), e.removed().stream().map(LinkView::id).toList(), e.ends()));
         } catch (RuntimeException ex) {
             log.error("Could not broadcast link changes in project {}", e.projectId(), ex);
+        }
+    }
+
+    /** To the type's list: its ERD page lists the type's diagrams. */
+    @EventListener
+    public void onDiagramList(DiagramListChangedEvent e) {
+        Diagram d = e.diagram();
+        try {
+            ListKey key = new ListKey(d.projectId(), d.type(), null);
+            if (subscriberCount(key) == 0) return;
+            publish(List.of(key), messages.diagrams(key, d, e.deleted()));
+        } catch (RuntimeException ex) {
+            log.error("Could not broadcast the diagrams of {} in project {}", d.type(), d.projectId(), ex);
         }
     }
 

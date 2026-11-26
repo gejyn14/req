@@ -23,10 +23,10 @@ function payload(over: Partial<DiagramPayload> = {}): DiagramPayload {
   }
 }
 
-function setup(get: (path: string) => Promise<unknown>) {
+function setup(get: (path: string) => Promise<unknown>, diagramId: number | null = 50) {
   const socket = new FakeBoardSocket()
   const api = { get: vi.fn(get) as <T>(path: string) => Promise<T>, put: vi.fn() as <T>(path: string, body: unknown) => Promise<T> }
-  const store = new DiagramStore({ project: P, type: 'ENTITY', childType: 'ENTITY_ATTR', diagramId: 50, socket, api })
+  const store = new DiagramStore({ project: P, type: 'ENTITY', childType: 'ENTITY_ATTR', otherType: 'TABLE', diagramId, bizId: SI, socket, api })
   return { socket, api, store }
 }
 
@@ -86,9 +86,44 @@ describe('DiagramStore', () => {
     socket.sent = []
     socket.reopen()
     await vi.waitFor(() => expect(store.getSnapshot().live).toBe(true))
-    expect(socket.sent.map((m) => m.t)).toEqual(['sub', 'sub', 'dsub', 'ping'])
+    expect(socket.sent.map((m) => m.t)).toEqual(['sub', 'sub', 'sub', 'dsub', 'ping'])
     expect(api.get).toHaveBeenCalledTimes(2)
     store.dispose()
-    expect(socket.sent.slice(-3).map((m) => m.t)).toEqual(['unsub', 'unsub', 'dunsub'])
+    expect(socket.sent.slice(-4).map((m) => m.t)).toEqual(['unsub', 'unsub', 'unsub', 'dunsub'])
+  })
+
+  it('a 업무 view nobody has arranged is read by its 업무 and followed by its lists until someone stores its row', async () => {
+    const unstored = payload({ diagram: { id: null, projectId: P, type: 'ENTITY', bizId: SI, name: null, version: 0 }, nodes: [] })
+    const { socket, api, store } = setup(async () => unstored, null)
+    await store.load()
+    expect(api.get).toHaveBeenCalledWith(`/api/projects/${P}/diagrams/biz/${SI}/payload?type=ENTITY`)
+    expect(socket.sent.map((m) => m.t)).toEqual(['sub', 'sub', 'sub', 'ping'])
+    expect(store.getSnapshot()).toMatchObject({ live: true, diagram: { id: null } })
+    expect(items(store)).toEqual([1])
+
+    const named = { id: 70, projectId: P, type: 'ENTITY', bizId: SI, name: '주제', version: 0 }
+    socket.emit({ t: 'diagrams', project: P, type: 'ENTITY', parent: null, diagram: named })
+    socket.emit({ t: 'diagrams', project: P, type: 'ENTITY', parent: null, diagram: { ...named, id: 71, name: null, bizId: OTHER } })
+    expect(store.getSnapshot().diagram?.id).toBeNull()
+    socket.emit({ t: 'diagrams', project: P, type: 'ENTITY', parent: null, diagram: { ...named, id: 72, name: null } })
+    expect(store.getSnapshot().diagram?.id).toBe(72)
+    store.dispose()
+    expect(socket.of('dunsub')).toEqual([])
+  })
+
+  it('a jump to the other ERD follows a rename made in the other list', async () => {
+    const table = { id: 301, type: 'TABLE', code: 'TB_CUST', name: '고객' }
+    const { socket, store } = setup(async () => payload({
+      links: [{ id: 901, type: 'MAPS', fromId: 1, toId: 301, attrs: {} }], ends: [{ id: 1, type: 'ENTITY', code: 'ENT-1', name: '엔터티1' }, table],
+    }))
+    await store.load()
+    expect(socket.sent.filter((m) => m.t === 'sub').map((m) => 'type' in m && m.type)).toEqual(['ENTITY', 'ENTITY_ATTR', 'TABLE'])
+    const before = store.getSnapshot().links
+    socket.emit({ t: 'items', project: P, type: 'TABLE', parent: null, by: 2, batchId: 'b', items: [item(302, { type: 'TABLE', code: 'TB_X' })], deleted: [] })
+    expect(store.getSnapshot().links[0]).toBe(before[0])
+    socket.emit({ t: 'items', project: P, type: 'TABLE', parent: null, by: 2, batchId: 'c',
+      items: [item(301, { type: 'TABLE', code: 'TB_CUSTOMER', name: '고객 원장', version: 2 })], deleted: [] })
+    expect(store.getSnapshot().links[0].to).toMatchObject({ id: 301, code: 'TB_CUSTOMER', name: '고객 원장' })
+    expect(items(store)).toEqual([1])
   })
 })
