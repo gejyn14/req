@@ -13,6 +13,7 @@ import { originLabel } from '../grid/columns'
 import { useSeenAndPinned } from '../home/useSeen'
 import { keymap, matches } from '../keymap'
 import type { Meta } from '../meta'
+import { platform } from '../platform'
 import { lazyChunk, StaleChunkBoundary } from '../staleChunk'
 import type { ListStore } from '../sync/ListStore'
 import { AttachmentsTab, type AttachmentsTabHandle } from './AttachmentsTab'
@@ -189,7 +190,16 @@ export function DetailPanel({
         {item && canResume(user, item) && <Link className="btn ghost sm" to={`/write/${itemId}`} title="요구사항 쓰기에서 이어서 씁니다">작성 계속</Link>}
         <Link className="btn ghost sm" to={`/items/${itemId}/spec`} title="개발 명세">명세</Link>
         {mode === 'drawer' && (
-          <Link className="btn ghost sm" to={`/items/${itemId}`} title="이 항목을 페이지로 엽니다. Ctrl을 누르고 누르면 새 탭으로 엽니다.">크게 보기</Link>
+          <>
+            <Link className="btn ghost sm" to={`/items/${itemId}`} title="이 항목을 페이지로 엽니다. Ctrl을 누르고 누르면 새 탭으로 엽니다.">크게 보기</Link>
+            <button type="button" className="btn ghost sm iconbtn" title="새 탭으로 열기" aria-label="새 탭으로 열기"
+              onClick={() => platform.openWindow(`/items/${itemId}`)}>
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <path fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+                  d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" />
+              </svg>
+            </button>
+          </>
         )}
         {onClose && <button type="button" className="btn sm" onClick={onClose}>닫기</button>}
       </header>

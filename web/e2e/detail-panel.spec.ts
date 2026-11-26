@@ -66,6 +66,14 @@ test('정보 edits in the drawer go through the list store into the grid', async
   await expect(grid.locator('[role=gridcell][data-r="0"][data-col="name"]')).toHaveText('바뀐 상세 엔터티')
   await expect.poll(async () => ((await ba1.get(`/api/items/${id}`)) as Item).name).toBe('바뀐 상세 엔터티')
 
+  // The arrow beside 크게 보기: the item's page in a new tab.
+  const opened = page.context().waitForEvent('page')
+  await drawer.getByRole('button', { name: '새 탭으로 열기' }).click()
+  const tab = await opened
+  await expect(tab).toHaveURL(new RegExp(`/items/${id}$`))
+  await expect(tab.getByRole('region', { name: '항목 상세' }).getByRole('heading', { level: 3 })).toContainText(code)
+  await tab.close()
+
   // 크게 보기: the item's page, in this window; back returns to the list with the drawer gone.
   await drawer.getByRole('link', { name: '크게 보기' }).click()
   await expect(page).toHaveURL(new RegExp(`/items/${id}$`))
