@@ -55,6 +55,55 @@ describe('LinksTab', () => {
     expect(within(edit).queryAllByRole('textbox')).toEqual([])
   })
 
+  it('on 반영 항목 (프로세스명세서), 새 프로세스명세서 makes one named as typed, in the item\'s 업무, links it and opens it', async () => {
+    const ba: ItemDto = gridItem(20, { type: 'BA_REQ', code: 'REQ-B-20', name: '주문 접수 개선', bizId: 3 })
+    vi.spyOn(api, 'get').mockImplementation(((path: string) =>
+      path.includes('/link-suggestions') ? Promise.resolve([]) : new Promise(() => {})) as typeof api.get)
+    const made = gridItem(41, { type: 'PROCESS', code: 'PRC-41', name: '주문 접수 처리', bizId: 3 })
+    const post = vi.spyOn(api, 'post').mockImplementation((async (path: string) =>
+      path === '/api/projects/1/batch' ? { batchId: 'b', createdIds: [41], rejected: [], changed: [made] } : {}) as typeof api.post)
+    const onOpen = vi.fn()
+    render(
+      <MemoryRouter>
+        <LinksTab item={ba} links={[]} meta={TEST_META} projectId={1} me={testUser(7, 'BA')} onOpen={onOpen} />
+      </MemoryRouter>,
+    )
+    const kind = screen.getByRole('combobox', { name: '연결 종류' })
+    fireEvent.change(kind, { target: { value: 'REQ_ITEM:out:SCREEN' } })
+    expect(screen.queryByRole('button', { name: '새 화면' })).toBeNull()
+    fireEvent.change(kind, { target: { value: 'REQ_ITEM:out:PROCESS' } })
+    const create = screen.getByRole('button', { name: '새 프로세스명세서' }) as HTMLButtonElement
+    expect(create.disabled).toBe(true)
+
+    fireEvent.change(screen.getByRole('combobox', { name: '연결할 항목' }), { target: { value: ' 주문 접수 처리 ' } })
+    fireEvent.click(create)
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 41, type: 'PROCESS', code: 'PRC-41' })))
+    expect(post.mock.calls).toEqual([
+      ['/api/projects/1/batch', { creates: [{ type: 'PROCESS', values: { name: '주문 접수 처리', biz: 3 } }] }],
+      ['/api/links', { type: 'REQ_ITEM', fromId: 20, toId: 41, attrs: {} }],
+    ])
+    expect((screen.getByRole('combobox', { name: '연결할 항목' }) as HTMLInputElement).value).toBe('')
+  })
+
+  it('a 프로세스명세서 refused is not linked, and the reason shows', async () => {
+    const ba: ItemDto = gridItem(20, { type: 'BA_REQ', code: 'REQ-B-20', bizId: 3 })
+    const post = vi.spyOn(api, 'post').mockResolvedValue({
+      batchId: 'b', createdIds: [null], changed: [], rejected: [{ createIndex: 0, itemId: null, field: null, code: 'FORBIDDEN', message: '이 업무에 만들 권한이 없습니다.' }],
+    })
+    const onOpen = vi.fn()
+    render(
+      <MemoryRouter>
+        <LinksTab item={ba} links={[]} meta={TEST_META} projectId={1} me={testUser(7, 'BA')} onOpen={onOpen} />
+      </MemoryRouter>,
+    )
+    fireEvent.change(screen.getByRole('combobox', { name: '연결 종류' }), { target: { value: 'REQ_ITEM:out:PROCESS' } })
+    fireEvent.change(screen.getByRole('combobox', { name: '연결할 항목' }), { target: { value: '주문 접수 처리' } })
+    fireEvent.click(screen.getByRole('button', { name: '새 프로세스명세서' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('이 업무에 만들 권한이 없습니다.')
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
   describe('추천', () => {
     /** A BA 요구사항 in 업무 3, its link kind set to 반영 항목 (화면). */
     const BA: ItemDto = gridItem(20, { type: 'BA_REQ', code: 'REQ-B-20', name: '계좌 잔고 엑셀 다운로드', bizId: 3 })

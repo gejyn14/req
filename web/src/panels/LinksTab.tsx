@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { ResolvedLink } from '../api/links'
-import type { ItemDto, ItemRef, SessionUser } from '../api/types'
+import type { BatchResult, ItemDto, ItemRef, SessionUser } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import { isImeKey } from '../keymap'
 import { HitLabel } from '../search/hits'
 import { useSearch } from '../search/useSearch'
 import type { Meta } from '../meta'
-import { canEdit } from '../permissions'
+import { canCreate, canEdit } from '../permissions'
 import { attrEditors, CARDINALITIES, CRUD, itemLinks, linkOptions, withAttr, withCrud, type ItemLink, type LinkOption } from './linkOptions'
 import { useSuggestions, WHY, type LinkSuggestion } from './linkSuggest'
 import { attrText, TraceTree } from './TraceTree'
@@ -35,9 +35,9 @@ export interface LinksTabProps {
 }
 
 /**
- * 연결: the item's links (add, remove, CRUD and ERD attributes, for one who may edit the item), the items its text
- * mentions and the texts that mention it, then 연결 보기 from it, hop by hop. The server takes a link change from one who
- * may edit either end; here the item shown decides.
+ * 연결: the item's links (add, remove, CRUD and ERD attributes, for one who may edit the item; the other end made new
+ * when its content is a document), the items its text mentions and the texts that mention it, then 연결 보기 from it,
+ * hop by hop. The server takes a link change from one who may edit either end; here the item shown decides.
  */
 export function LinksTab({ item, links, meta, projectId, me, bizList = [], traceRoot, onOpen }: LinksTabProps) {
   const mine = useMemo(() => itemLinks(meta, links, item.id), [meta, links, item.id])
@@ -46,7 +46,7 @@ export function LinksTab({ item, links, meta, projectId, me, bizList = [], trace
   const t = useTrace(traceRoot ?? item.id, [], signature)
   return (
     <div className="linkstab">
-      <LinkEditor item={item} meta={meta} projectId={projectId} mine={mine} bizList={bizList}
+      <LinkEditor item={item} meta={meta} projectId={projectId} mine={mine} bizList={bizList} me={me} onOpen={onOpen}
         editable={me !== null && canEdit(me, item.type, item.bizId, item.createdBy)} />
       <Mentions item={item} meta={meta} onOpen={onOpen} />
       <TraceTree trace={t.trace} meta={meta} trail={t.nav.trail} depth={t.depth} onDepth={t.setDepth} onReroot={t.reroot} onOpen={onOpen}
@@ -56,12 +56,14 @@ export function LinksTab({ item, links, meta, projectId, me, bizList = [], trace
   )
 }
 
-function LinkEditor({ item, meta, projectId, mine, bizList, editable }: {
+function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable }: {
   item: ItemDto
   meta: Meta
   projectId: number
   mine: ItemLink[]
   bizList: BizItem[]
+  me: SessionUser | null
+  onOpen: (ref: ItemRef) => void
   /** May add and remove the item's links and set their attributes. */
   editable: boolean
 }) {
@@ -92,6 +94,32 @@ function LinkEditor({ item, meta, projectId, mine, bizList, editable }: {
     if (target && (await link(target))) {
       setTarget(null)
       setQuery('')
+    }
+  }
+  // A 프로세스명세서 is written after its requirement: the name typed makes one in the item's 업무, linked and opened.
+  const other = option ? meta.itemTypes.find((t) => t.code === option.otherType) : undefined
+  const makes = other?.body === 'DOCUMENT' && me !== null && canCreate(me, other.code, item.bizId)
+  const make = async () => {
+    const name = query.trim()
+    if (!other || !name) return
+    setBusy(true)
+    setError(null)
+    let made: ItemDto | undefined
+    try {
+      const r = await api.post<BatchResult & { changed: ItemDto[] }>(`/api/projects/${projectId}/batch`,
+        { creates: [{ type: other.code, values: item.bizId === null ? { name } : { name, biz: item.bizId } }] })
+      made = r.changed.find((d) => d.id === r.createdIds[0])
+      if (!made) setError(r.rejected[0]?.message ?? '새 항목을 만들지 못했습니다.')
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+    if (!made) return
+    const ref: ItemRef = { id: made.id, type: made.type, code: made.code, name: made.name, origin: made.origin, status: made.status, bizId: made.bizId }
+    if (await link(ref)) {
+      setQuery('')
+      onOpen(ref)
     }
   }
   const taken = option ? takenBy(meta, mine, option) : new Set<number>()
@@ -128,6 +156,10 @@ function LinkEditor({ item, meta, projectId, mine, bizList, editable }: {
               }} />
           )}
           <button type="button" className="btn primary sm" disabled={!target || busy} onClick={() => void add()}>연결 추가</button>
+          {makes && (
+            <button type="button" className="btn sm" disabled={!query.trim() || target !== null || busy} title="적은 이름으로 새로 만들어 연결하고 엽니다"
+              onClick={() => void make()}>새 {other.label}</button>
+          )}
         </div>
       )}
       {editable && option && (
