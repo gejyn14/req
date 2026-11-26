@@ -1,6 +1,6 @@
 import {
-  applyNodeChanges, Controls, getViewportForBounds, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useInternalNode, useReactFlow,
-  type Edge, type EdgeProps, type InternalNode, type Node, type NodeChange, type NodeProps, type OnSelectionChangeParams,
+  applyNodeChanges, Controls, getViewportForBounds, Handle, MiniMap, NodeResizer, Position, ReactFlow, ReactFlowProvider, useInternalNode,
+  useReactFlow, type Edge, type EdgeProps, type InternalNode, type Node, type NodeChange, type NodeProps, type OnSelectionChangeParams,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import {
@@ -17,8 +17,13 @@ export interface CanvasBox<D> {
   id: number
   x: number
   y: number
+  /** A size of its own (a widget); without one the box sizes itself to what it shows. */
+  width?: number
+  height?: number
+  /** Higher draws over lower. */
+  z?: number
   data: D
-  /** Someone else is dragging it: drawn in their color, with their name. */
+  /** Someone else is dragging it, or has it chosen: drawn in their color, with their name. */
   mover?: { name: string; color: string } | null
 }
 
@@ -48,6 +53,21 @@ export interface BoxAt {
   y: number
 }
 
+/** A box resized by its handles, where it is and how big now. */
+export interface BoxFrame {
+  id: number
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** The page's own undo, when more than moves can be taken back: [undo] and [redo] go to it. */
+export interface CanvasHistory {
+  undo(): void
+  redo(): void
+}
+
 export interface CanvasHandle {
   /** Moves boxes as one step [undo] takes back (자동 정렬); reported through onMoved like a drag. */
   move(moves: readonly Move[]): void
@@ -56,10 +76,14 @@ export interface CanvasHandle {
   fit(): void
   /** Brings the box into view and chooses it. */
   focus(id: number): void
+  /** Chooses these boxes, and no others, where they are. */
+  choose(ids: readonly number[]): void
   /** The middle of what is in view, in canvas units: where a new box goes. */
   center(): XY
   /** Each drawn box's size. */
   sizes(): Map<number, { width: number; height: number }>
+  /** A point of the screen (a drop) in canvas units. */
+  at(clientX: number, clientY: number): XY
 }
 
 export interface CanvasProps<D, L> {
@@ -73,12 +97,21 @@ export interface CanvasProps<D, L> {
   editable: boolean
   /** A box can be dragged onto another from its connector to join them. */
   connectable?: boolean
+  /** A chosen box sized by `width`/`height` shows handles to resize it; {@link onResized} reports the new size. */
+  resizable?: boolean
+  /** Places and sizes snap to this many points. */
+  grid?: number
+  /** Boxes keep their `z` order when chosen, instead of coming to the front. */
+  stacked?: boolean
+  /** Takes over [undo] and [redo]; the canvas then keeps no history of its own. */
+  history?: CanvasHistory
   /** The box to show and choose once the boxes are drawn; otherwise every box is fitted in view. */
   initialFocus?: number | null
   /** A drag or nudge in progress, at most every 50 ms, and once more when it ends (`end`). */
   onMoving?: (boxes: BoxAt[], end: boolean) => void
   /** Boxes moved and let go: a drag, a nudge, [undo], [redo] or {@link CanvasHandle.move}. */
   onMoved: (moves: Move[]) => void
+  onResized?: (frames: BoxFrame[]) => void
   onConnect?: (from: number, to: number) => void
   /** [removeBoxes] on the chosen boxes. */
   onRemove?: (ids: number[]) => void
@@ -98,6 +131,9 @@ interface Renderers {
   renderBox: (p: BoxRenderProps<unknown>) => ReactNode
   renderLine: (p: LineRenderProps<unknown>) => ReactNode
   connectable: boolean
+  resizable: boolean
+  hold: (id: string, on: boolean) => void
+  resized: (frame: BoxFrame) => void
 }
 
 const RenderContext = createContext<Renderers | null>(null)
@@ -110,6 +146,7 @@ const MOVING_EVERY_MS = 50
 /** Past this many boxes only those in view are drawn. */
 const MANY_BOXES = 150
 const MIN_ZOOM = 0.05
+const MIN_SIDE = 8
 /** The size taken for a box not drawn yet. */
 const GUESS = { width: 240, height: 160 }
 
@@ -135,13 +172,21 @@ function rectOf(n: InternalNode | undefined): Rect | null {
   return { x: p.x, y: p.y, width: n.measured.width, height: n.measured.height }
 }
 
-function BoxView({ data, selected }: NodeProps<BoxNode>) {
+function BoxView({ id, data, selected }: NodeProps<BoxNode>) {
   const r = useContext(RenderContext)!
   const { box } = data
   return (
     <div className={`cbox${selected ? ' sel' : ''}${box.mover ? ' moving' : ''}`}
       style={box.mover ? ({ '--mover': box.mover.color } as CSSProperties) : undefined}>
       {box.mover && <span className="cbox-mover">{box.mover.name}</span>}
+      {r.resizable && box.width !== undefined && (
+        <NodeResizer isVisible={selected} minWidth={MIN_SIDE} minHeight={MIN_SIDE} lineClassName="cbox-rline" handleClassName="cbox-rhandle"
+          onResizeStart={() => r.hold(id, true)}
+          onResizeEnd={(_, p) => {
+            r.hold(id, false)
+            r.resized({ id: box.id, x: p.x, y: p.y, width: p.width, height: p.height })
+          }} />
+      )}
       {r.renderBox({ data: box.data, selected })}
       <Handle type="source" position={Position.Right} id="out" className="cbox-out" isConnectable={r.connectable} title="끌어서 다른 상자에 놓으면 연결합니다" />
       <Handle type="target" position={Position.Left} id="in" className="cbox-in" isConnectable={r.connectable} isConnectableStart={false} />
@@ -164,13 +209,16 @@ function syncNodes(prev: BoxNode[], boxes: readonly CanvasBox<unknown>[], held: 
   const next = boxes.map((b, i): BoxNode => {
     const id = String(b.id)
     const p = old.get(id)
-    if (p && p.data.box === b && p.draggable === editable && (held.has(id) || (p.position.x === b.x && p.position.y === b.y))) {
+    if (p && p.data.box === b && p.draggable === editable
+      && (held.has(id) || (p.position.x === b.x && p.position.y === b.y && p.width === b.width && p.height === b.height))) {
       if (prev[i] !== p) same = false
       return p
     }
     same = false
-    const position = p && held.has(id) ? p.position : { x: b.x, y: b.y }
-    return { ...p, id, type: 'box', position, data: { box: b }, draggable: editable }
+    const hold = p && held.has(id)
+    const position = hold ? p.position : { x: b.x, y: b.y }
+    const size = hold ? { width: p.width, height: p.height } : { width: b.width, height: b.height }
+    return { ...p, id, type: 'box', position, ...size, zIndex: b.z, data: { box: b }, draggable: editable }
   })
   return same ? prev : next
 }
@@ -190,7 +238,9 @@ export function Canvas<D, L>(props: CanvasProps<D, L>) {
 }
 
 function CanvasInner(props: CanvasProps<unknown, unknown>) {
-  const { boxes, lines, editable, connectable = false, label, renderBox, renderLine, initialFocus, handleRef } = props
+  const {
+    boxes, lines, editable, connectable = false, resizable = false, grid, stacked = false, label, renderBox, renderLine, initialFocus, handleRef,
+  } = props
   const rf = useReactFlow<BoxNode, LineEdge>()
   const wrap = useRef<HTMLDivElement>(null)
   const latest = useRef(props)
@@ -212,7 +262,15 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
     [lines],
   )
 
-  const renderers = useMemo<Renderers>(() => ({ renderBox, renderLine, connectable }), [renderBox, renderLine, connectable])
+  const hold = useCallback((id: string, on: boolean) => {
+    if (on) held.current.add(id)
+    else held.current.delete(id)
+  }, [])
+  const resized = useCallback((f: BoxFrame) => latest.current.onResized?.([f]), [])
+  const renderers = useMemo<Renderers>(
+    () => ({ renderBox, renderLine, connectable, resizable: resizable && editable, hold, resized }),
+    [renderBox, renderLine, connectable, resizable, editable, hold, resized],
+  )
 
   const reportHistory = useCallback(() => latest.current.onHistory?.({ canUndo: history.canUndo, canRedo: history.canRedo }), [history])
 
@@ -224,7 +282,7 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
   const commit = useCallback((moves: readonly Move[], record: boolean) => {
     if (moves.length === 0) return
     place(new Map(moves.map((m) => [String(m.id), m.to])))
-    if (record) history.record(moves)
+    if (record && !latest.current.history) history.record(moves)
     latest.current.onMoved([...moves])
     reportHistory()
   }, [history, place, reportHistory])
@@ -303,10 +361,14 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
       clearTimeout(nudgeTimer.current)
       settleNudge()
     }
+    const own = latest.current.history
+    if (own) return own.undo()
     const m = history.undo()
     if (m) commit(m, false)
   }, [commit, history, settleNudge])
   const redo = useCallback(() => {
+    const own = latest.current.history
+    if (own) return own.redo()
     const m = history.redo()
     if (m) commit(m, false)
   }, [commit, history])
@@ -343,7 +405,7 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
   useEffect(() => {
     if (fitted.current || nodes.length === 0 || !rf.viewportInitialized) return
     fitted.current = true
-    const size = (n: BoxNode) => ({ width: n.measured?.width ?? GUESS.width, height: n.measured?.height ?? GUESS.height })
+    const size = (n: BoxNode) => ({ width: n.width ?? n.measured?.width ?? GUESS.width, height: n.height ?? n.measured?.height ?? GUESS.height })
     const at = initialFocus != null ? nodes.find((n) => n.id === String(initialFocus)) : undefined
     if (at) {
       setNodes((ns) => ns.map((n) => (n.selected === (n === at) ? n : { ...n, selected: n === at })))
@@ -367,6 +429,10 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
       setNodes((ns) => ns.map((n) => (n.selected === (n.id === key) ? n : { ...n, selected: n.id === key })))
       void rf.fitView({ nodes: [{ id: key }], duration: 200, maxZoom: 1 })
     },
+    choose: (ids) => {
+      const keys = new Set(ids.map(String))
+      setNodes((ns) => ns.map((n) => (n.selected === keys.has(n.id) ? n : { ...n, selected: keys.has(n.id) })))
+    },
     center: () => {
       const r = wrap.current?.getBoundingClientRect()
       if (!r) return { x: 0, y: 0 }
@@ -377,6 +443,7 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
       for (const n of rf.getNodes()) if (n.measured?.width && n.measured.height) out.set(Number(n.id), { width: n.measured.width, height: n.measured.height })
       return out
     },
+    at: (clientX, clientY) => rf.screenToFlowPosition({ x: clientX, y: clientY }),
   }), [commit, redo, rf, undo])
 
   const onNodesChange = useCallback((changes: NodeChange<BoxNode>[]) => setNodes((ns) => applyNodeChanges(changes, ns)), [])
@@ -404,6 +471,9 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
             if (c.source !== c.target) latest.current.onConnect?.(Number(c.source), Number(c.target))
           }}
           onlyRenderVisibleElements={boxes.length > MANY_BOXES}
+          snapToGrid={grid !== undefined}
+          snapGrid={grid !== undefined ? [grid, grid] : undefined}
+          elevateNodesOnSelect={!stacked}
           nodesDraggable={editable}
           nodesConnectable={connectable}
           edgesFocusable={false}
