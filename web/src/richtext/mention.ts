@@ -126,8 +126,7 @@ function suggestion(kind: PickerKind, hooks: MentionHooks): Omit<SuggestionOptio
     debounce: 150,
     items: ({ query, signal }) => {
       const q = query.trim()
-      // `##` is a heading being typed, not an item
-      if (!q || q.startsWith('#')) return []
+      if (!q) return []
       return kind === 'item' ? hooks.items(q, signal) : hooks.users(q, signal)
     },
     render: () => ({

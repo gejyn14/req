@@ -118,6 +118,18 @@ describe('# and @ in a body', () => {
     expect(chip.textContent).toContain('검토중')
   })
 
+  it('## is a heading being typed: no picker opens for it', async () => {
+    const { editor } = open()
+    act(() => {
+      editor.commands.insertContent('#')
+    })
+    await screen.findByRole('listbox', { name: '항목 선택' })
+    act(() => {
+      editor.commands.insertContent('#')
+    })
+    await waitFor(() => expect(screen.queryByRole('listbox', { name: '항목 선택' })).toBeNull())
+  })
+
   it('@ opens the user picker over /api/users?q=, a click picks, and Esc closes it without taking the text back', async () => {
     const onCommit = vi.fn()
     const { box, editor } = open({ onCommit })
