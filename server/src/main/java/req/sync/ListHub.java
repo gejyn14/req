@@ -59,8 +59,11 @@ public class ListHub {
     private final ItemService items;
     private final int sendTimeLimitMs;
     private final int queueLimit;
-    /** Live sockets and the lists each is subscribed to. */
-    private final ConcurrentHashMap<Outbound, Set<ListKey>> sessions = new ConcurrentHashMap<>();
+    /**
+     * Live sockets and the lists each is subscribed to, with how many of the socket's views subscribed: two views of one
+     * list on one socket (a drawing and its side form) each send sub and unsub, and only the last unsub leaves the list.
+     */
+    private final ConcurrentHashMap<Outbound, Map<ListKey, Integer>> sessions = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<ListKey, Set<Outbound>> subscribers = new ConcurrentHashMap<>();
     /** Live sockets by user: a push to one user is a lookup, never a scan. */
     private final ConcurrentHashMap<Long, Set<Outbound>> byUser = new ConcurrentHashMap<>();
@@ -84,15 +87,15 @@ public class ListHub {
     /** Registers a new socket; {@code onClosed} must end in {@link #remove}. */
     Outbound open(WebSocketSession ws, long userId, String httpSessionId, Consumer<Outbound> onClosed) {
         Outbound out = new Outbound(ws, userId, httpSessionId, sendTimeLimitMs, queueLimit, onClosed);
-        sessions.put(out, ConcurrentHashMap.newKeySet());
+        sessions.put(out, new ConcurrentHashMap<>());
         byUser.computeIfAbsent(userId, u -> ConcurrentHashMap.newKeySet()).add(out);
         return out;
     }
 
     /** Forgets the socket and all its subscriptions. */
     void remove(Outbound out) {
-        Set<ListKey> keys = sessions.remove(out);
-        if (keys != null) keys.forEach(k -> leave(out, k));
+        Map<ListKey, Integer> keys = sessions.remove(out);
+        if (keys != null) keys.keySet().forEach(k -> leave(out, k));
         byUser.computeIfPresent(out.userId(), (u, set) -> {
             set.remove(out);
             return set.isEmpty() ? null : set;
@@ -102,7 +105,7 @@ public class ListHub {
     /** False when the socket has been closed meanwhile. */
     boolean subscribe(Outbound out, ListKey key) {
         return sessions.computeIfPresent(out, (o, keys) -> {
-            keys.add(key);
+            keys.merge(key, 1, Integer::sum);
             subscribers.compute(key, (k, set) -> {
                 Set<Outbound> s = set == null ? ConcurrentHashMap.newKeySet() : set;
                 s.add(o);
@@ -112,17 +115,27 @@ public class ListHub {
         }) != null;
     }
 
-    void unsubscribe(Outbound out, ListKey key) {
+    /** True when it was the socket's last subscription to the list, which the socket has now left. */
+    boolean unsubscribe(Outbound out, ListKey key) {
+        boolean[] left = {false};
         sessions.computeIfPresent(out, (o, keys) -> {
-            keys.remove(key);
-            leave(o, key);
+            Integer n = keys.get(key);
+            if (n == null) return keys;
+            if (n > 1) {
+                keys.put(key, n - 1);
+            } else {
+                keys.remove(key);
+                leave(o, key);
+                left[0] = true;
+            }
             return keys;
         });
+        return left[0];
     }
 
     boolean isSubscribed(Outbound out, ListKey key) {
-        Set<ListKey> keys = sessions.get(out);
-        return keys != null && keys.contains(key);
+        Map<ListKey, Integer> keys = sessions.get(out);
+        return keys != null && keys.containsKey(key);
     }
 
     int subscriberCount(ListKey key) {

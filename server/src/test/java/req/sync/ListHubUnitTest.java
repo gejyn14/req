@@ -179,6 +179,25 @@ class ListHubUnitTest {
     }
 
     @Test
+    void twoSubscribersOfOneListOnOneSocketLeaveOneAtATime() throws Exception {
+        ListHub hub = hub(5000, 1000);
+        FakeSession s = new FakeSession("s", false);
+        Outbound out = connect(hub, s, SCREENS, SCREENS);
+
+        assertThat(hub.unsubscribe(out, SCREENS)).as("the other subscriber still listens").isFalse();
+        assertThat(hub.isSubscribed(out, SCREENS)).isTrue();
+        hub.publish(List.of(SCREENS), text(1));
+        assertThat(json(s.sent.poll(1, TimeUnit.SECONDS)).path("n").asInt()).isEqualTo(1);
+
+        assertThat(hub.unsubscribe(out, SCREENS)).as("the last one leaves the list").isTrue();
+        assertThat(hub.isSubscribed(out, SCREENS)).isFalse();
+        assertThat(hub.subscriberCount(SCREENS)).isZero();
+        hub.publish(List.of(SCREENS), text(2));
+        assertThat(s.sent.poll(100, TimeUnit.MILLISECONDS)).isNull();
+        assertThat(hub.unsubscribe(out, SCREENS)).as("one too many changes nothing").isFalse();
+    }
+
+    @Test
     void anInboxPushReachesEverySocketOfItsUserAndNoOther() throws Exception {
         ListHub hub = hub(5000, 1000);
         FakeSession first = new FakeSession("first", false);

@@ -192,8 +192,7 @@ public class SyncHandler extends TextWebSocketHandler {
 
     private void unsub(Conn c, ClientMessage m) {
         ListKey key = key(m);
-        hub.unsubscribe(c.out, key);
-        presence.leave(c.out, key);
+        if (hub.unsubscribe(c.out, key)) presence.leave(c.out, key);
     }
 
     /** Presence is display only: a focus whose item is not an id is dropped quietly, and its field is capped. */

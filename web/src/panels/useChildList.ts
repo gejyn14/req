@@ -9,31 +9,6 @@ import { ListStore, type ListSnapshot } from '../sync/ListStore'
 import type { SocketLike } from '../sync/SyncSocket'
 import { useNames } from '../useLookups'
 
-const shared = new WeakMap<SocketLike, Map<string, { store: ListStore; users: number }>>()
-
-/**
- * One store per child list and socket however many show it (two IO views of one 화면 in a document): the server keeps
- * one subscription per list and socket, so a second store's leaving would end the first one's updates too.
- */
-function shareStore(socket: SocketLike, project: number, type: string, parent: number): [ListStore, () => void] {
-  const lists = shared.get(socket) ?? new Map<string, { store: ListStore; users: number }>()
-  shared.set(socket, lists)
-  const key = `${project}:${type}:${parent}`
-  let entry = lists.get(key)
-  if (!entry) {
-    entry = { store: new ListStore({ project, type, parent, socket, api }), users: 0 }
-    lists.set(key, entry)
-    void entry.store.load()
-  }
-  entry.users++
-  const held = entry
-  return [held.store, () => {
-    if (--held.users > 0) return
-    held.store.dispose()
-    if (lists.get(key) === held) lists.delete(key)
-  }]
-}
-
 export interface ChildList {
   store: ListStore | null
   snap: ListSnapshot | null
@@ -53,10 +28,11 @@ export function useChildList({ socket, projectId, childType, parent, meta, bizLi
   const [store, setStore] = useState<ListStore | null>(null)
   useEffect(() => {
     if (!socket) return
-    const [s, release] = shareStore(socket, projectId, childType.code, parent.id)
+    const s = new ListStore({ project: projectId, type: childType.code, parent: parent.id, socket, api })
     setStore(s)
+    void s.load()
     return () => {
-      release()
+      s.dispose()
       setStore(null)
     }
   }, [socket, projectId, childType.code, parent.id])
