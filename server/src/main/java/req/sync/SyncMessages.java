@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
+import req.diagram.DiagramChangedEvent;
 import req.inbox.NotificationView;
 import req.item.Batch;
 import req.item.BatchResult;
@@ -33,10 +34,10 @@ public class SyncMessages {
 
     /**
      * Any client message; fields a type does not use are null. {@code batch} stays a tree until a batch is handled, and so
-     * does a focus's {@code item}, so a malformed one can be ignored instead of failing the message.
+     * do a focus's {@code item} and a drag's {@code nodes}, so a malformed one can be ignored or refused alone.
      */
     public record ClientMessage(String t, String build, Long project, ItemType type, Long parent, String op, JsonNode batch,
-            JsonNode item, String field) {}
+            JsonNode item, String field, Long diagram, JsonNode nodes, Boolean end) {}
 
     /** One user in a presence message. */
     public record PresenceUser(long id, String name, String color, Long item, String field) {}
@@ -190,6 +191,29 @@ public class SyncMessages {
         m.put("project", projectId);
         m.put("unread", unread);
         if (note != null) m.put("note", note);
+        return message(m);
+    }
+
+    /** A box someone is dragging in a diagram, where it is now; {@code end}: the drag ended there. */
+    public TextMessage drag(long diagramId, long by, String name, String color, List<DiagramHub.DragNode> nodes, boolean end) {
+        var m = typed("drag");
+        m.put("diagram", diagramId);
+        m.put("by", by);
+        m.put("name", name);
+        m.put("color", color);
+        m.put("nodes", nodes);
+        m.put("end", end);
+        return message(m);
+    }
+
+    /** Nodes of a diagram as stored now, a new name, or that the diagram was deleted. */
+    public TextMessage diagram(DiagramChangedEvent e) {
+        var m = typed("diagram");
+        m.put("diagram", e.diagramId());
+        m.put("by", e.by());
+        m.put("nodes", e.nodes());
+        if (e.name() != null) m.put("name", e.name());
+        if (e.deleted()) m.put("deleted", true);
         return message(m);
     }
 

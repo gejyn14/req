@@ -62,6 +62,7 @@ public class SyncHandler extends TextWebSocketHandler {
     }
 
     private final ListHub hub;
+    private final DiagramHub diagrams;
     private final PresenceTracker presence;
     private final OpDedup dedup;
     private final SyncMessages messages;
@@ -71,10 +72,11 @@ public class SyncHandler extends TextWebSocketHandler {
     private final String build;
     private final int maxMessageChars;
 
-    public SyncHandler(ListHub hub, PresenceTracker presence, OpDedup dedup, SyncMessages messages, ItemService items,
+    public SyncHandler(ListHub hub, DiagramHub diagrams, PresenceTracker presence, OpDedup dedup, SyncMessages messages, ItemService items,
             UserDirectory directory, ProjectRepository projects, BuildId build,
             @Value("${req.sync.max-message-size:8MB}") DataSize maxMessageSize) {
         this.hub = hub;
+        this.diagrams = diagrams;
         this.presence = presence;
         this.dedup = dedup;
         this.messages = messages;
@@ -108,6 +110,7 @@ public class SyncHandler extends TextWebSocketHandler {
 
     private void depart(Outbound out) {
         hub.remove(out);
+        diagrams.remove(out);
         presence.remove(out);
     }
 
@@ -148,6 +151,9 @@ public class SyncHandler extends TextWebSocketHandler {
                 case "unsub" -> unsub(c, m);
                 case "focus" -> focus(c, u, m);
                 case "batch" -> batch(c, u, m);
+                case "dsub" -> diagrams.subscribe(c.out, diagramId(m));
+                case "dunsub" -> diagrams.unsubscribe(c.out, diagramId(m));
+                case "drag" -> diagrams.drag(c.out, u, diagramId(m), m.nodes(), Boolean.TRUE.equals(m.end()));
                 case "ping" -> c.out.send(messages.pong());
                 default -> throw invalid("알 수 없는 메시지입니다: " + m.t());
             }
@@ -253,6 +259,11 @@ public class SyncHandler extends TextWebSocketHandler {
             log.error("Batch {} of user {} failed", op, u.id(), e);
             return messages.error(op, "INTERNAL", "서버 오류가 발생했습니다.");
         }
+    }
+
+    private static long diagramId(ClientMessage m) {
+        if (m.diagram() == null) throw invalid("diagram이 필요합니다.");
+        return m.diagram();
     }
 
     private static ListKey key(ClientMessage m) {

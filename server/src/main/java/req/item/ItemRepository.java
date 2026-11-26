@@ -498,6 +498,19 @@ public class ItemRepository {
         return jdbc.sql("select " + DTO_COLS + " from item i where i.id = any(?)").param(longs(ids)).query(this::dto).list();
     }
 
+    /** The live ones of {@code ids}, top-level items, in list order. */
+    List<ItemDto> live(Collection<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return jdbc.sql("select " + DTO_COLS + " from item i where i.id = any(?) and i.deleted_at is null order by i.sort_key, i.id")
+                .param(longs(ids)).query(this::dto).list();
+    }
+
+    /** Live items of a top-level type in one 업무, in list order. */
+    List<ItemDto> inBiz(long projectId, ItemType type, long bizId) {
+        return jdbc.sql("select " + DTO_COLS + " from item i where i.project_id = ? and i.item_type = ? and i.biz_id = ? and i.deleted_at is null "
+                + "order by i.sort_key, i.id").param(projectId).param(type.name()).param(bizId).query(this::dto).list();
+    }
+
     /** The live children of {@code parentIds}, each parent's in list order. */
     List<ItemDto> children(Collection<Long> parentIds) {
         if (parentIds.isEmpty()) return List.of();

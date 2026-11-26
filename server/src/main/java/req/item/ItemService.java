@@ -278,6 +278,16 @@ public class ItemService {
         return repo.byIds(ids);
     }
 
+    /** The live ones of {@code ids} (top-level items), in list order. */
+    public List<ItemDto> live(Collection<Long> ids) {
+        return repo.live(ids);
+    }
+
+    /** Live items of a top-level type in one 업무, in list order. */
+    public List<ItemDto> inBiz(long projectId, ItemType type, long bizId) {
+        return repo.inBiz(projectId, type, bizId);
+    }
+
     /** The live children of each of {@code parentIds} in list order, by parent; a parent without any is left out. */
     public Map<Long, List<ItemDto>> children(Collection<Long> parentIds) {
         Map<Long, List<ItemDto>> out = new LinkedHashMap<>();

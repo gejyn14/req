@@ -183,6 +183,14 @@ class LinkRepository {
         return liveOnly(jdbc.sql(FOR_LIST).param(projectId).param(type.name()).param(projectId).param(type.name()).query(this::linkView).list());
     }
 
+    /** Links of the types with an end among {@code ids} and both ends live. */
+    LinkSet touching(Collection<Long> ids, Collection<LinkType> types) {
+        if (ids.isEmpty()) return new LinkSet(List.of(), List.of());
+        Long[] in = longs(ids);
+        return liveOnly(jdbc.sql("select " + VIEW_COLS + " from link l where (l.from_id = any(?) or l.to_id = any(?)) and l.link_type = any(?) order by l.id")
+                .param(in).param(in).param(types.stream().map(Enum::name).toArray(String[]::new)).query(this::linkView).list());
+    }
+
     /** The plan of {@link #forList}'s links, for tests. */
     List<String> explainForList(long projectId, ItemType type) {
         return jdbc.sql("explain " + FOR_LIST).param(projectId).param(type.name()).param(projectId).param(type.name())

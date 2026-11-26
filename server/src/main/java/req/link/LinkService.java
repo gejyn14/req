@@ -3,6 +3,7 @@ package req.link;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -137,6 +138,11 @@ public class LinkService {
     /** Links where either end is a live item of {@code type} and both ends are live. */
     public LinkSet forList(long projectId, ItemType type) {
         return repo.forList(projectId, type);
+    }
+
+    /** Links of the types with an end among {@code ids} and both ends live, with their ends' labels. */
+    public LinkSet touching(Collection<Long> ids, Collection<LinkType> types) {
+        return repo.touching(ids, types);
     }
 
     private Map<Long, Endpoint> lock(long a, long b) {
