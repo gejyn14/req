@@ -409,8 +409,32 @@ main > .meta {
 }
 .detail.drawer {
   flex: none;
-  width: min(520px, 46%);
   overflow: hidden;
+}
+/* The limits DrawerEdge drags within, so a width saved on a wider window still leaves the grid its first columns. */
+.listbody > .detail.drawer {
+  width: var(--drawer-w, min(760px, 55%));
+  min-width: 420px;
+  max-width: min(75vw, calc(100% - 432px));
+}
+/* Over the gap before the drawer, taking no room of its own. */
+.drawer-edge {
+  flex: none;
+  width: 12px;
+  margin: 0 -12px;
+  position: relative;
+  z-index: 1;
+  cursor: col-resize;
+}
+.drawer-edge::after {
+  content: '';
+  position: absolute;
+  inset: 0 5px;
+  border-radius: 1px;
+}
+.drawer-edge:hover::after,
+.drawer-edge.on::after {
+  background: var(--accent);
 }
 .detail.page {
   flex: 1;

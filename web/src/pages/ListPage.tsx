@@ -24,6 +24,7 @@ import {
 import { loadMeta, type Meta } from '../meta'
 import { CommentsPanel } from '../panels/CommentsPanel'
 import { DetailPanel } from '../panels/DetailPanel'
+import { DrawerEdge } from '../panels/DrawerEdge'
 import { listRights } from '../permissions'
 import { platform } from '../platform'
 import { ListStore, type CellKey, type ListSnapshot } from '../sync/ListStore'
@@ -378,6 +379,7 @@ export function ListPage() {
               openDetail({ type, itemId: t.item.id, tab: 'comments', traceKey: 0 })
             }} />
         )}
+        {drawer && drawerStore && projectId !== undefined && user && <DrawerEdge userId={user.id} />}
         {drawer && drawerStore && projectId !== undefined && (
           <DetailPanel mode="drawer" store={drawerStore} itemId={drawer.itemId} meta={meta} projectId={projectId} tab={drawer.tab}
             onTab={(tab) => setDrawer({ ...drawer, tab, comment: undefined })} traceRoot={drawer.traceRoot} traceKey={drawer.traceKey}
