@@ -13,7 +13,7 @@ describe('help sections', () => {
 
   it('say what the screen is for, then the things people do there: 2 to 4, or the parts of 목록 and 상세', () => {
     const terms = (id: string) => HELP.find((s) => s.id === id)!.items.map((i) => i.term)
-    expect(terms('list')).toEqual(['편집', '붙여넣기', '채우기', '찾기·바꾸기', '저장된 보기', '내 것만', '휴지통', '프로세스명세서'])
+    expect(terms('list')).toEqual(['편집', '붙여넣기', '채우기', '찾기·바꾸기', '열', '저장된 보기', '내 것만', '휴지통', '프로세스명세서'])
     expect(terms('detail')).toEqual(['정보', '문서', '진행', '연결', '언급', '댓글', '첨부', '이력', '기준선 비교'])
     for (const s of HELP) {
       expect(s.about, s.id).not.toBe('')
@@ -26,6 +26,17 @@ describe('help sections', () => {
     const named = HELP.flatMap((s) => [s.about, ...s.items.map((i) => i.text)]).flatMap((t) => [...t.matchAll(/\[(\w+)\]/g)].map((m) => m[1]))
     expect(named.length).toBeGreaterThan(0)
     for (const a of named) expect(Object.keys(keymap), a).toContain(a)
+  })
+
+  it('목록 → 열 says 첨부, 댓글 and 영향 start hidden, where comments and 영향확인 still show, and when 현행 시스템 shows', () => {
+    const cols = HELP.find((s) => s.id === 'list')!.items.find((i) => i.term === '열')!.text
+    for (const w of ['첨부, 댓글, 영향 열은 처음에 숨겨져', '표시', '행 번호', '현행 시스템이 둘 이상']) expect(cols).toContain(w)
+  })
+
+  it('추적표 and 현황 offer 현행 시스템 only when there are two or more', () => {
+    for (const id of ['matrix', 'status']) {
+      expect(HELP.find((s) => s.id === id)!.items.map((i) => i.text).join(' '), id).toContain('현행 시스템이 둘 이상이면')
+    }
   })
 
   it('요구사항 쓰기 says how to write on its page, and keeps the list as the other way', () => {
