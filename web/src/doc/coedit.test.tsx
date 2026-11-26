@@ -192,13 +192,13 @@ describe('co-edited document', () => {
     const box = (c: HTMLElement) => within(c).getByRole('textbox', { name: '문서' })
 
     as('viewer')
-    const reader = render(<DocTab item={item} me={me} />)
+    const reader = render(<DocTab item={item} me={me} meta={TEST_META} projectId={1} />)
     await waitFor(() => expect(within(reader.container).getByRole('status').textContent).toBe('읽기 전용'))
     expect(document.activeElement).not.toBe(box(reader.container))
     reader.unmount()
 
     as('ba1')
-    const writer = render(<DocTab item={item} me={me} />)
+    const writer = render(<DocTab item={item} me={me} meta={TEST_META} projectId={1} />)
     await waitFor(() => expect(document.activeElement).toBe(box(writer.container)))
     const edit = writer.container.querySelector('.ProseMirror') as HTMLElement & { editor?: Editor }
     act(() => {
@@ -209,7 +209,7 @@ describe('co-edited document', () => {
     writer.unmount()
     ;(document.activeElement as HTMLElement | null)?.blur()
 
-    const again = render(<DocTab item={item} me={me} />)
+    const again = render(<DocTab item={item} me={me} meta={TEST_META} projectId={1} />)
     await waitFor(() => expect(box(again.container).textContent).toBe('주문을 받는다'))
     await new Promise((r) => setTimeout(r, 50))
     expect(document.activeElement).not.toBe(box(again.container))
