@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { api } from '../api/http'
@@ -71,7 +71,7 @@ const href = (name: string) => decodeURIComponent(screen.getByRole('link', { nam
 describe('StatusPage', () => {
   beforeEach(() => {
     vi.spyOn(metaModule, 'loadMeta').mockResolvedValue(META)
-    vi.spyOn(lookups, 'loadSystems').mockResolvedValue([{ id: 30, name: '현행 가', sortKey: '1' }])
+    vi.spyOn(lookups, 'loadSystems').mockResolvedValue([{ id: 30, name: '현행 가', sortKey: '1' }, { id: 31, name: '현행 나', sortKey: '2' }])
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/api/projects') return [{ id: P, code: 'S', name: '현황' }]
       if (path === `/api/projects/${P}/biz`) return [{ id: GA, code: 'SA', name: '현황 가', active: true }, { id: NA, code: 'SB', name: '현황 나', active: true }]
@@ -129,6 +129,19 @@ describe('StatusPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '전체' }))
     expect(where()).toBe('/status?system=30&weeks=12')
+  })
+
+  it('asks for a 현행 시스템 only when the project has two or more, or the address already names one', async () => {
+    vi.mocked(lookups.loadSystems).mockResolvedValue([{ id: 30, name: '현행 가', sortKey: '1' }])
+    open()
+    await screen.findByRole('table', { name: '현업 요구사항' })
+    await act(async () => {})
+    expect(screen.queryByRole('combobox', { name: '현행 시스템' })).toBeNull()
+    cleanup()
+
+    open('/status?system=30')
+    const named = await screen.findByRole('combobox', { name: '현행 시스템' })
+    await waitFor(() => expect(named).toHaveProperty('value', '30'))
   })
 
   it('draws the trend per week, each week opening its 주간 보고', async () => {

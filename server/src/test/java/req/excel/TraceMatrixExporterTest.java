@@ -124,7 +124,21 @@ class TraceMatrixExporterTest extends ExportFixture {
 
         assertThat(texts(read(filtered, 0), 0).get(0)).isEqualTo("요구사항추적표 · 2026-11-25 10:02 기준 · 업무: 증거금 · 현행 시스템: WINGS+ · 구분: 신규");
         assertThat(texts(read(filtered, 5), 0).get(0)).isEqualTo("문서화 미완료 · 2026-11-25 10:02 기준 · 업무: 증거금 · 현행 시스템: WINGS+");
-        assertThat(texts(read(all, 0), 0).get(0)).isEqualTo("요구사항추적표 · 2026-11-25 10:02 기준 · 업무: 전체 · 현행 시스템: 전체 · 구분: 전체");
+        assertThat(texts(read(all, 0), 0).get(0)).isEqualTo("요구사항추적표 · 2026-11-25 10:02 기준 · 업무: 전체 · 구분: 전체");
+    }
+
+    @Test
+    void theFirstLineLeavesTheCurrentSystemOutUntilTheProjectHasTwo() {
+        clock.set(Instant.parse("2026-11-25T01:02:00Z"));
+        assertThat(texts(read(export(new Request(List.of(), Map.of(), null)), 0), 0).get(0))
+                .isEqualTo("요구사항추적표 · 2026-11-25 10:02 기준 · 업무: 전체 · 구분: 전체");
+
+        projects.createSystem(project, "WINGS+");
+        projects.createSystem(project, "신시스템");
+        byte[] two = export(new Request(List.of(), Map.of(), null));
+
+        assertThat(texts(read(two, 0), 0).get(0)).isEqualTo("요구사항추적표 · 2026-11-25 10:02 기준 · 업무: 전체 · 현행 시스템: 전체 · 구분: 전체");
+        assertThat(texts(read(two, 5), 0).get(0)).isEqualTo("문서화 미완료 · 2026-11-25 10:02 기준 · 업무: 전체 · 현행 시스템: 전체");
     }
 
     @Test

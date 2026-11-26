@@ -4,7 +4,7 @@ import { api, ApiError } from '../api/http'
 import type { TraceMatrixView } from '../api/types'
 import { useBiz } from '../biz/BizContext'
 import { HelpMark } from '../help/HelpLink'
-import { loadSystems, type SystemRef } from '../lookups'
+import { loadSystems, systemsShown, type SystemRef } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
 import { fileNameOf } from '../pages/exportList'
 import { platform } from '../platform'
@@ -119,12 +119,14 @@ export function TraceMatrixPage() {
               {bizList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </label>
-          <label>현행 시스템
-            <select className="sel sm" value={choice(systemId)} onChange={(e) => setFilter({ systemId: picked(e.target.value) })}>
-              <option value="">전체</option>
-              {systems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
+          {(systemsShown(systems.length) || systemId !== null) && (
+            <label>현행 시스템
+              <select className="sel sm" value={choice(systemId)} onChange={(e) => setFilter({ systemId: picked(e.target.value) })}>
+                <option value="">전체</option>
+                {systems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
+          )}
           <label>구분
             <select className="sel sm" value={choice(origin)} onChange={(e) => setFilter({ origin: e.target.value || null })}>
               <option value="">전체</option>

@@ -10,6 +10,7 @@ import { buildColumns, ROW_NUM } from '../grid/columns'
 import { Grid, type GridHandle } from '../grid/Grid'
 import type { HeaderControls } from '../grid/HeaderRow'
 import { applyView, createRowsMemo, DEFAULT_VIEW, moveColumn, resizeColumn, splitRows, toggleSort, type ViewState } from '../grid/viewModel'
+import { systemsShown } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
 import { exportList } from '../pages/exportList'
 import { platform } from '../platform'
@@ -66,9 +67,12 @@ export function BaselineListPage() {
     }
   }, [projectId, baselineId, typeMeta, bizId])
 
+  // 현행 시스템 as the project had them when the baseline was taken.
+  const withSystem = data ? systemsShown(Object.keys(data.names.systems).length) : null
   const columns = useMemo(
-    () => (meta && template && template.type === type ? frozenColumns(buildColumns(meta, template, type, bizId)) : null),
-    [meta, template, type, bizId],
+    () => (meta && template && template.type === type && withSystem !== null
+      ? frozenColumns(buildColumns(meta, template, type, bizId, { system: withSystem })) : null),
+    [meta, template, type, bizId, withSystem],
   )
   const ctx = useMemo(
     () => (meta && typeMeta && data ? frozenContext(meta, typeMeta.kind, { ...data, links: resolveLinks(data.links, data.ends) }) : null),

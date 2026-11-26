@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
@@ -90,6 +90,24 @@ describe('TraceMatrixPage', () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+  })
+
+  it('offers the 현행 시스템 filter only when the project has two or more, or the address already names one', async () => {
+    open()
+    await screen.findByRole('table', { name: '요구사항추적표' })
+    await act(async () => {})
+    expect(screen.queryByRole('combobox', { name: '현행 시스템' })).toBeNull()
+    cleanup()
+
+    open('/trace-matrix?system=30')
+    const named = await screen.findByRole('combobox', { name: '현행 시스템' })
+    await waitFor(() => expect(named).toHaveProperty('value', '30'))
+    cleanup()
+
+    vi.mocked(lookups.loadSystems).mockResolvedValue([{ id: 30, name: 'WINGS+', sortKey: '1' }, { id: 31, name: '신시스템', sortKey: '2' }])
+    open()
+    const pick = await screen.findByRole('combobox', { name: '현행 시스템' })
+    expect([...pick.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['전체', 'WINGS+', '신시스템'])
   })
 
   it('draws a row per pair: each code opens its item and offers 연결 보기, a child as parent › code, with when it was built', async () => {

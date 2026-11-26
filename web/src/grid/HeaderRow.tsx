@@ -140,7 +140,7 @@ export function HeaderRow({ columns, colIdx, frozenCount, offsets, lead, width, 
     if (interactive) cls.push('live')
     if (drop?.key === col.key) cls.push('dragging')
     return (
-      <div key={col.key} role="columnheader" aria-colindex={i + 1} aria-label={col.label} data-col={col.key} title={col.label}
+      <div key={col.key} role="columnheader" aria-colindex={i + 1} aria-label={col.label} data-col={col.key} title={col.hint ?? col.label}
         aria-sort={si === 0 ? (s[0].dir === 'asc' ? 'ascending' : 'descending') : undefined}
         className={cls.join(' ')} style={{ width: col.width, left: offsets[i] }}
         onMouseDown={interactive ? (e) => onCellDown(e, col) : undefined}

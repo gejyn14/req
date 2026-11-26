@@ -66,7 +66,7 @@ function Field(p: FieldProps) {
     <div className={`ifield${pending ? ' pending' : ''}${error ? ' rejected' : ''}${col.kind === 'field' && col.fieldType === 'LONG_TEXT' ? ' wide' : ''}`}>
       {kind === 'multi' && editable ? control : (
         <label>
-          <span className="ilabel">{col.label}{col.required && <span className="req" aria-hidden="true"> *</span>}</span>
+          <span className="ilabel" title={col.hint}>{col.label}{col.required && <span className="req" aria-hidden="true"> *</span>}</span>
           {control}
         </label>
       )}

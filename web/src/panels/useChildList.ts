@@ -49,14 +49,14 @@ export function useChildList({ socket, projectId, childType, parent, meta, bizLi
       live = false
     }
   }, [projectId, childType.code, parent.bizId, version])
+  const { users, systems, systemsShown } = useNames(projectId)
   // No view here to show a column again: those hidden by default stay out.
   const columns = useMemo(
-    () => template && template.type === childType.code
-      ? buildColumns(meta, template, childType.code, parent.bizId).filter((c) => c.key !== 'parent' && !c.defaultHidden)
+    () => template && template.type === childType.code && systemsShown !== null
+      ? buildColumns(meta, template, childType.code, parent.bizId, { system: systemsShown }).filter((c) => c.key !== 'parent' && !c.defaultHidden)
       : null,
-    [meta, template, childType.code, parent.bizId],
+    [meta, template, childType.code, parent.bizId, systemsShown],
   )
-  const { users, systems } = useNames(projectId)
   const links = snap?.links
   const ctx = useMemo(
     () => (links ? makeCellContext({ kind: 'CHILD', meta, links, bizList, users, systems }) : null),

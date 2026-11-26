@@ -20,6 +20,8 @@ export interface ColumnDef {
   bizId?: number | null
   /** Hidden until a view shows it (the column menu lists it with the other hidden columns). */
   defaultHidden?: boolean
+  /** What the column holds, as the header's and the 정보 label's tooltip. */
+  hint?: string
 }
 
 export const ROW_NUM = 'rowNum'
@@ -62,13 +64,17 @@ function choicesOf(options: Record<string, unknown>): string[] | undefined {
   return Array.isArray(c) ? c.map(String) : undefined
 }
 
+const SYSTEM_HINT = '이 항목이 지금 있는 현행 시스템입니다. 관리자가 정한 목록에서 고릅니다.'
+
 /**
- * The columns of a list, in order: row number; code and name; a child's parent code; 업무, 현행 시스템, 구분, 담당자, 상태 (read-only
- * for a type with a workflow: its 진행 actions move it); the template fields
- * visible under the selected 업무 (null = 전체: project-wide fields only); one read-only column per link direction the
- * type takes part in; the 첨부, 댓글 and 영향 counts.
+ * The columns of a list, in order: row number; code and name; a child's parent code; 업무, 현행 시스템 (unless `system` is
+ * false: see lookups.systemsShown), 구분, 담당자, 상태 (read-only for a type with a workflow: its 진행 actions move it); the
+ * template fields visible under the selected 업무 (null = 전체: project-wide fields only); one read-only column per link
+ * direction the type takes part in; the 첨부, 댓글 and 영향 counts.
  */
-export function buildColumns(meta: Meta, template: ResolvedTemplate, type: string, bizSelected: number | null): ColumnDef[] {
+export function buildColumns(
+  meta: Meta, template: ResolvedTemplate, type: string, bizSelected: number | null, { system = true }: { system?: boolean } = {},
+): ColumnDef[] {
   const t = meta.itemTypes.find((x) => x.code === type)
   const kind: ItemKind = t?.kind ?? 'DELIVERABLE'
   const [codeLabel, nameLabel] = CODE_NAME_LABELS[type] ?? [`${t?.label ?? type}ID`, `${t?.label ?? type}명`]
@@ -82,10 +88,8 @@ export function buildColumns(meta: Meta, template: ResolvedTemplate, type: strin
     const p = meta.itemTypes.find((x) => x.code === t.parent)
     cols.push(core('parent', CODE_NAME_LABELS[t.parent]?.[0] ?? `${p?.label ?? t.parent}ID`, 130, { readOnly: true }))
   }
-  cols.push(
-    core('biz', '업무', 90, { fieldType: 'SELECT', readOnly: kind === 'CHILD' }),
-    core('system', '현행 시스템', 110),
-  )
+  cols.push(core('biz', '업무', 90, { fieldType: 'SELECT', readOnly: kind === 'CHILD' }))
+  if (system) cols.push(core('system', '현행 시스템', 110, { hint: SYSTEM_HINT }))
   if (kind !== 'REQUIREMENT') cols.push(core('originLabel', '구분', 64, { readOnly: true }))
   cols.push(core('owner', '담당자', 90, { fieldType: 'USER' }))
   if (template.statuses.length > 0) {

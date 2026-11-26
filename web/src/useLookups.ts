@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
 import type { ItemDto, ItemLabel } from './api/types'
-import { loadLabels, loadSystems, loadUsers, noteItems } from './lookups'
+import { loadLabels, loadSystems, loadUsers, noteItems, systemsShown } from './lookups'
 
-/** Names for the ids in 담당자, USER and 현행 시스템 cells (shared, loaded once per page). */
+/**
+ * Names for the ids in 담당자, USER and 현행 시스템 cells (shared, loaded once per page), and whether the project shows
+ * 현행 시스템 at all (null until its systems load; false if they cannot).
+ */
 export function useNames(projectId: number | undefined) {
   const [users, setUsers] = useState<Map<number, string>>(() => new Map())
   const [systems, setSystems] = useState<Map<number, string>>(() => new Map())
+  const [shown, setShown] = useState<boolean | null>(null)
   useEffect(() => {
     let live = true
     loadUsers().then((list) => live && setUsers(new Map(list.map((u) => [u.id, u.displayName]))), () => {})
@@ -16,12 +20,16 @@ export function useNames(projectId: number | undefined) {
   useEffect(() => {
     if (projectId === undefined) return
     let live = true
-    loadSystems(projectId).then((list) => live && setSystems(new Map(list.map((x) => [x.id, x.name]))), () => {})
+    loadSystems(projectId).then((list) => {
+      if (!live) return
+      setSystems(new Map(list.map((x) => [x.id, x.name])))
+      setShown(systemsShown(list.length))
+    }, () => live && setShown(false))
     return () => {
       live = false
     }
   }, [projectId])
-  return { users, systems }
+  return { users, systems, systemsShown: shown }
 }
 
 const NO_REFS: ReadonlyMap<number, ItemLabel> = new Map()

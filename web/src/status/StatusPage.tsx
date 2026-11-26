@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '../api/http'
 import { useBiz } from '../biz/BizContext'
 import { listLink } from '../grid/listLink'
-import { loadSystems, type SystemRef } from '../lookups'
+import { loadSystems, systemsShown, type SystemRef } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
 import { seoulText } from '../time'
 import { statusApi, type StatusView } from './api'
@@ -74,13 +74,15 @@ export function StatusPage() {
       </header>
       <form className="sfilters" role="search" aria-label="현황 필터" onSubmit={(e) => e.preventDefault()}>
         <BizPicker bizList={bizList} chosen={filter.biz} onChange={(biz) => set({ biz })} />
-        <label>현행 시스템
-          <select className="sel sm" aria-label="현행 시스템" value={filter.system ?? ''}
-            onChange={(e) => set({ system: e.target.value === '' ? null : Number(e.target.value) })}>
-            <option value="">전체</option>
-            {systems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </label>
+        {(systemsShown(systems.length) || filter.system !== null) && (
+          <label>현행 시스템
+            <select className="sel sm" aria-label="현행 시스템" value={filter.system ?? ''}
+              onChange={(e) => set({ system: e.target.value === '' ? null : Number(e.target.value) })}>
+              <option value="">전체</option>
+              {systems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </label>
+        )}
         <label>기간
           <select className="sel sm" aria-label="기간" value={filter.weeks} onChange={(e) => set({ weeks: Number(e.target.value) })}>
             {WEEK_CHOICES.map((w) => <option key={w} value={w}>최근 {w}주</option>)}

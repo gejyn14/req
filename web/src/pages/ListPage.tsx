@@ -134,11 +134,13 @@ export function ListPage() {
     setTemplateTick((n) => n + 1)
   }, [template, snap.loaded, snap.templateVersion])
 
+  // 현행 시스템 shows when the project has two or more, or when a 현황 link narrows the list to one.
+  const { users, systems, systemsShown } = useNames(projectId)
+  const withSystem = systemsShown === null ? null : systemsShown || scope.system !== null
   const columns = useMemo(
-    () => (meta && template && template.type === type ? buildColumns(meta, template, type, bizId) : null),
-    [meta, template, type, bizId],
+    () => (meta && template && template.type === type && withSystem !== null ? buildColumns(meta, template, type, bizId, { system: withSystem }) : null),
+    [meta, template, type, bizId, withSystem],
   )
-  const { users, systems } = useNames(projectId)
   const refIdList = useMemo(
     () => (columns ? [...refIds(snap.items, columns), ...(scope.parent !== null ? [scope.parent] : [])] : NO_IDS),
     [snap.items, columns, scope.parent],

@@ -33,6 +33,12 @@ export function loadUsers(): Promise<UserRef[]> {
 /** GET /api/users?q=: up to 20 active users matching login or name. */
 export const searchUsers = (q: string) => api.get<UserRef[]>(`/api/users?q=${encodeURIComponent(q)}`)
 
+/**
+ * Whether 현행 시스템 tells a project's items apart: only with two or more. Below that the lists, 정보, the 추적표 and
+ * 현황 filters and the export leave it out (req.excel.TraceMatrixExporter keeps the same rule).
+ */
+export const systemsShown = (count: number) => count >= 2
+
 /** The project's 현행 시스템, fetched once per page and project; a failed fetch is not cached. */
 export function loadSystems(projectId: number): Promise<SystemRef[]> {
   let p = systems.get(projectId)

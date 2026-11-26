@@ -52,7 +52,7 @@ class TraceMatrixExportApiTest extends ExportFixture {
         assertThat(r.header("Content-Disposition")).startsWith("attachment;")
                 .contains("filename*=UTF-8''" + URLEncoder.encode("신원장_요구사항추적표_20261124.xlsx", StandardCharsets.UTF_8));
         var matrix = read(r.body(), 0);
-        assertThat(texts(matrix.get(0)).get(0)).isEqualTo("요구사항추적표 · 2026-11-24 00:30 기준 · 업무: 전체 · 현행 시스템: 전체 · 구분: 신규");
+        assertThat(texts(matrix.get(0)).get(0)).isEqualTo("요구사항추적표 · 2026-11-24 00:30 기준 · 업무: 전체 · 구분: 신규");
         assertThat(texts(matrix.get(3)).subList(0, 7)).containsExactly("", "REQ-H-1", "현업", "작성중", "REQ-B-1", "BA", "작성중");
         assertThat(texts(read(r.body(), 2).get(2)).get(1)).isEqualTo("REQ-B-1");
     }

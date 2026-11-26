@@ -29,12 +29,12 @@ export function usePanelCells(meta: Meta, projectId: number, item: ItemDto | und
       live = false
     }
   }, [projectId, type, bizId, templateVersion])
+  const { users, systems, systemsShown } = useNames(projectId)
   const columns = useMemo(
-    () => (template && type && template.type === type ? buildColumns(meta, template, type, bizId) : null),
-    [meta, template, type, bizId],
+    () => (template && type && template.type === type && systemsShown !== null ? buildColumns(meta, template, type, bizId, { system: systemsShown }) : null),
+    [meta, template, type, bizId, systemsShown],
   )
   const { bizList } = useBiz()
-  const { users, systems } = useNames(projectId)
   const ids = useMemo(() => (item && columns ? refIds([item], columns) : []), [item, columns])
   const refs = useRefs(projectId, ids)
   const kind = meta.itemTypes.find((t) => t.code === type)?.kind ?? 'DELIVERABLE'

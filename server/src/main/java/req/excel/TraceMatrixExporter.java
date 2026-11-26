@@ -106,7 +106,9 @@ public class TraceMatrixExporter {
 
         Map<Long, String> bizNames = new HashMap<>();
         for (BizView b : projects.biz(projectId)) bizNames.put(b.id(), b.name());
-        String place = AT.format(v.at()) + " 기준 · 업무: " + biz + " · 현행 시스템: " + system;
+        // The page offers 현행 시스템 only with two or more, or once one is chosen (web/src/lookups.ts systemsShown).
+        boolean systemShown = f.systemId() != null || projects.systems(projectId).size() >= 2;
+        String place = AT.format(v.at()) + " 기준 · 업무: " + biz + (systemShown ? " · 현행 시스템: " + system : "");
         String matrixLine = TITLE + " · " + place + " · 구분: " + (f.origin() == null ? ALL : f.origin());
         String file = XlsxExporter.fileSafe(project) + "_" + TITLE + "_" + STAMP.format(v.at()) + ".xlsx";
         return new Plan(file, v, rows, gaps, matrixLine, place, bizNames);

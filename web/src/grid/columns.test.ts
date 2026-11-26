@@ -157,6 +157,20 @@ describe('첨부, 댓글 and 영향', () => {
   })
 })
 
+describe('현행 시스템', () => {
+  it('is left out when the project has fewer than two', () => {
+    expect(keys(buildColumns(meta, screenTemplate, 'SCREEN', null, { system: false }))).not.toContain('system')
+  })
+
+  it('with two or more, sits after 업무 and says what it is', () => {
+    const cols = buildColumns(meta, screenTemplate, 'SCREEN', null, { system: true })
+    expect(keys(cols).slice(3, 5)).toEqual(['biz', 'system'])
+    expect(cols.find((c) => c.key === 'system')).toMatchObject({
+      label: '현행 시스템', hint: '이 항목이 지금 있는 현행 시스템입니다. 관리자가 정한 목록에서 고릅니다.',
+    })
+  })
+})
+
 describe('originLabel mirrors req.link.OriginLabel', () => {
   it('is blank for requirements', () => {
     expect(originLabel('REQUIREMENT', 'NEW', 3)).toBe('')
