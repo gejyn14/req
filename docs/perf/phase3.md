@@ -154,12 +154,12 @@ and a body: 100 GETs over 20 requirements being written (corpus seed 5), then 20
 | run | query | 20 requirements: p50 / p95 / max | at the bound: p50 / p95 / max | load (1 min, 10 cores) |
 |---|---|---|---|---|
 | 1 | every live requirement scored | 129 / **153** / 197 | 199 / **248** / 297 | 3.71 |
-| 2 | the 50 nearest names (V25), then scored | 9 / **13** / 16 | 14 / **15** / 15 | 3.58 |
+| 2 | the 50 nearest names (V26), then scored | 9 / **13** / 16 | 14 / **15** / 15 | 3.58 |
 | 3 | same | 9 / **11** / 14 | 12 / **13** / 15 | 4.49 |
 | 4 | same | 9 / **11** / 12 | 13 / **15** / 15 | 6.53 |
 | 5 | same | 9 / **10** / 12 | 13 / **17** / 18 | 3.79 |
 
-All in ms. Bound: p95 under 150 ms; the test fails above it. **Met** with V25 (runs 2 to 5); the first form missed it.
+All in ms. Bound: p95 under 150 ms; the test fails above it. **Met** with V26 (runs 2 to 5); the first form missed it.
 
 Run 5 also timed 100 GETs of the 20 bodies without their names, which score every live requirement (no name to look
 up): p50 113, **p95 130**, max 190 ms. Under the bound, but close to it; it is what a 현업 who writes the body before
@@ -168,7 +168,7 @@ the name gets until a name is typed.
 - Run 1 scored all 2,000 requirements: two `similarity` calls per row over texts of about 370 characters, about 110
   ms of the plan. The planner also computed the score twice (once to filter on the floor, once to sort) until the floor
   moved to Java.
-- V25 is a GiST trigram index on `item.name`, partial to live 현업 and BA 요구사항. The query takes the 50 nearest names
+- V26 is a GiST trigram index on `item.name`, partial to live 현업 and BA 요구사항. The query takes the 50 nearest names
   in a materialized CTE (`order by name <-> ?`, an index-ordered scan) and scores only those. Run 3's plan:
 
 ```
