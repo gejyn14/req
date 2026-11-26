@@ -19,6 +19,14 @@ server:
       # 거절되고, 세션 쿠키에 Secure 가 붙지 않고, 감사 로그의 접속 IP 가 모두 프록시 IP 로 남습니다.
       # 사용자 PC 가 있는 대역(10\..* 같은)을 적으면 안 됩니다: 누구나 감사 로그의 접속 IP 를 꾸밀 수 있습니다.
       internal-proxies: 127\.0\.0\.1
+  servlet:
+    session:
+      # 서버를 다시 시작해도 다시 로그인하지 않게, 멈출 때 로그인 세션을 파일로 두었다가 시작할 때 읽습니다.
+      # 끄면 다시 시작할 때마다 모두가 로그인 화면으로 돌아가고, 쓰던 문서와 실시간 동기화도 그때 끊깁니다.
+      persistent: true
+      # 이 경로만은 번들 폴더가 아니라 app 폴더 기준입니다: ../data/sessions 는 번들의 data/sessions 입니다.
+      # 세션 파일로 로그인할 수 있으니 data 폴더는 서버를 돌리는 계정만 읽게 둡니다(docs/INSTALL.md 5장).
+      store-dir: ../data/sessions
   # 프록시 없이 이 서버가 직접 HTTPS 를 받을 때: 회사 인증서(PKCS12)를 config 폴더에 두고 아래와
   # spring.ssl.bundle 의 주석을 함께 푸세요. 이때 port 는 보통 443 이나 8443 입니다.
   # ssl:

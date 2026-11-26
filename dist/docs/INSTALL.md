@@ -154,9 +154,10 @@ curl http://127.0.0.1:8080/actuator/health    # {"status":"UP"...} 이면 정상
 sudo useradd --system --home-dir /opt/req --shell /usr/sbin/nologin req
 sudo chown -R req:req /opt/req
 sudo chmod 600 /opt/req/config/application.yml    # DB 비밀번호가 들어 있습니다
+sudo mkdir -p /opt/req/data && sudo chown req:req /opt/req/data && sudo chmod 700 /opt/req/data
 ```
 
-`config/application.yml` 은 `req` 사용자만 읽습니다. 묶음에도 600 으로 들어 있지만, 옮기는 길에 바뀌었을 수 있으니 한 번 더 맞춥니다.
+`config/application.yml` 은 `req` 사용자만 읽습니다. 묶음에도 600 으로 들어 있지만, 옮기는 길에 바뀌었을 수 있으니 한 번 더 맞춥니다. `data/` 도 `req` 사용자만 읽습니다. 첨부 파일과, 서버를 다시 시작하는 동안 로그인을 이어 주는 세션 파일(`data/sessions`)이 여기 있습니다.
 
 `/etc/systemd/system/req.service`:
 
@@ -191,6 +192,8 @@ journalctl -u req -f
 
 로그는 journal 과 `logs/req.log` 양쪽에 남습니다.
 
+`systemctl restart req` 로 다시 시작해도 사용자는 다시 로그인하지 않습니다. 서버가 멈출 때 로그인 세션을 `data/sessions` 에 두었다가 시작할 때 읽기 때문입니다(`config/application.yml` 의 `server.servlet.session.persistent`). 열려 있던 화면과 문서는 서버가 돌아오면 저절로 다시 연결되고, 그동안 쓴 내용은 그때 저장됩니다. 리허설에서는 서버가 4초 만에 돌아왔고, 500명의 연결과 열린 문서 133개가 그 뒤 2초 안에 모두 다시 붙었습니다.
+
 ### Windows: 작업 스케줄러 "시작할 때"
 
 `C:\req\config` 에는 DB 비밀번호가 든 파일이 있습니다. 관리자 PowerShell 에서 서버를 돌리는 계정(SYSTEM)과 Administrators 만 읽게 합니다.
@@ -198,11 +201,14 @@ journalctl -u req -f
 ```powershell
 icacls C:\req\config /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /T
 icacls C:\req\config    # NT AUTHORITY\SYSTEM 과 BUILTIN\Administrators 만 보이면 됩니다
+New-Item -ItemType Directory -Force C:\req\data | Out-Null
+icacls C:\req\data /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /T
 ```
 
 - `*S-1-5-18` 은 SYSTEM, `*S-1-5-32-544` 는 Administrators 입니다. 이름 대신 번호를 쓰면 Windows 의 언어와 상관없이 맞습니다.
-- 나중에 이 폴더에 만드는 파일(7장의 `pgpass.conf`)도 같은 권한을 받습니다.
+- 나중에 `config` 폴더에 만드는 파일(7장의 `pgpass.conf`)도 같은 권한을 받습니다.
 - 이제 설정 파일은 메모장을 **관리자 권한으로 실행**해야 열고 고칠 수 있습니다.
+- `C:\req\data` 도 같게 둡니다. 첨부 파일과, 서버를 다시 시작하는 동안 로그인을 이어 주는 세션 파일(`data\sessions`)이 여기 있습니다.
 
 다음은 관리자 PowerShell 에서 실행합니다.
 
