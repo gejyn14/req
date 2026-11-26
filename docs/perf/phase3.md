@@ -439,3 +439,63 @@ reclaims nothing from a fresh document: the history is what a document written d
 - One transaction a page: 50 such documents would be some 80,000 deletes, 1 to 6 s at these runs' pace, the first
   night only; after that a night deletes about one day's versions a document. It locks only the rows it deletes; a
   restore mark on one of them waits for it, and the delete re-checks the mark.
+
+## 프로세스명세서 (V5b)
+
+V5b adds 프로세스명세서 to the 추적표 (a column of its own, and the 프로그램 it describes in its requirement's row) and
+counts an empty 프로세스명세서 document as 문서화 미완료. `ProjectSeed` adds them when `SEED_PROCESS_SPECS` is set. It
+adds 2,000 after the links, 20% 신규, each named by one BA 요구사항 and describing 2 to 4 프로그램 picked at random. That
+is 8,010 links (2,000 `REQ_ITEM`, 6,010 `DESCRIBES`). 1,388 have a document that says something; 612 are empty. Random
+프로그램 are the costly case: each one adds cells to its row, where a BA's own 프로그램 would merge into cells it has.
+
+Each test ran alone, as above, without (A) and with (B) them, in the order A, B, A, B:
+
+```
+IMPORT_TIMING_50K=1 SEED_PROCESS_SPECS=2000 ./gradlew :server:test --tests req.matrix.TraceMatrixTimingTest --rerun -i | grep MATRIX_TIMING
+IMPORT_TIMING_50K=1 SEED_PROCESS_SPECS=2000 ./gradlew :server:test --tests req.status.StatusTimingTest --rerun -i | grep STATUS_TIMING
+```
+
+추적표, 20 warm runs, p50 / p95:
+
+| run | items read | links read | undocumented read | build | JSON and gzip | **HTTP GET** | cold GET | load (1 min) |
+|---|---|---|---|---|---|---|---|---|
+| A1 | 59.4 / 71.5 | 5.6 / 7.0 | 30.8 / 34.7 | 26.8 / 36.9 | 26.1 / 29.9 | **160.1 / 192.0** | 353.3 | 4.22 to 6.07 |
+| B1 | 58.2 / 78.6 | 8.0 / 11.2 | 32.1 / 34.7 | 36.3 / 43.8 | 25.5 / 28.6 | **169.8 / 189.0** | 285.4 | 6.07 to 4.66 |
+| A2 | 58.6 / 62.8 | 5.6 / 7.3 | 32.0 / 37.3 | 25.2 / 32.2 | 26.7 / 28.4 | **158.9 / 180.1** | 289.4 | 5.17 to 5.79 |
+| B2 | 56.9 / 71.0 | 7.9 / 10.3 | 32.9 / 35.0 | 29.9 / 41.1 | 27.7 / 31.1 | **166.1 / 182.4** | 347.1 | 5.79 to 5.97 |
+
+B's view has 52,050 items, 1,100 rows and 32,807 items named (A: 29,957). Its JSON is 6.30 MB, 747 KB gzipped (A: 5.68
+MB, 662 KB).
+
+현황, p50 / p95 / max:
+
+| GET | A1 | B1 | A2 | B2 |
+|---|---|---|---|---|
+| /status (every 업무, 8 weeks) | 174 / **202** / 208 | 190 / **217** / 262 | 182 / **232** / 239 | 187 / **226** / 264 |
+| /status?biz (one 업무) | 170 / **205** / 219 | 189 / **217** / 219 | 170 / **204** / 240 | 190 / **210** / 236 |
+| /status?weeks=26 | 224 / **257** / 285 | 241 / **265** / 266 | 226 / **254** / 299 | 243 / **262** / 279 |
+| /status/weekly (last week, every 업무) | 64 / **76** / 83 | 65 / **77** / 78 | 63 / **68** / 76 | 64 / **75** / 98 |
+| /status/gaps/UNDOCUMENTED?type=SCREEN | 135 / **172** / 181 | 149 / **158** / 161 | 135 / **139** / 151 | 149 / **152** / 160 |
+| /status/weekly/export (3 runs) | 190, 153, 135 | 200, 173, 184 | 193, 153, 135 | 202, 156, 143 |
+| load (1 min) | 4.53 to 5.44 | 4.95 to 5.40 | 5.03 to 5.35 | 4.51 to 4.60 |
+
+All in ms. Bound: with 2,000 프로세스명세서, p95 within 10% of the earlier numbers (추적표 191 to 210 ms in
+[phase2.md](phase2.md), /status 231 to 234 ms above). **Met**: 추적표 182 to 189 ms, /status 217 to 226 ms, at a higher
+load than either (4.5 to 6.1 against about 4).
+
+- With them the 추적표 is about 6% slower at p50 than without (166 to 170 against 159 to 160 ms), for a view 11%
+  bigger. The links read grows by 2.4 ms (8,010 more links of the types it reads, on about 16,500). The build grows by 5
+  to 10 ms, because the rows have more cells. /status builds the same view; its p50 grows 5 to 9%.
+- Both are faster than the earlier numbers because the 문서화 미완료 read got faster in V5b, from 53 to 60 ms to 31 to
+  33 ms. Timed alone on this seed, 30 runs of each shape, p50:
+  - **Before V5b**, an inner join on an inlined list of required keys: 53 to 56 ms. The plan builds every key array
+    again for each item (`SubPlan` loops=49,000).
+  - **The key lists as a `materialized` CTE**: 28 to 30 ms, the same rows.
+  - **The empty-document check as `not exists (select 1 from doc ...)`**: 58 to 62 ms. The hashed subplan raised the
+    plan's estimate from about 8,000 to 220,000, past PostgreSQL's default `jit_above_cost` (100,000). JIT then
+    compiled 41 functions on every read. It did so whenever `doc` had rows, or had never been analyzed.
+  - **As `left join doc` on its primary key** (kept): 31 to 34 ms, estimate under 9,500, no JIT. That held with `doc`
+    analyzed or not, and with 0 or 2,000 프로세스명세서.
+- Running `StatusTimingTest` right after `TraceMatrixTimingTest` in one Gradle run made /status 30 to 40 ms slower
+  (p50 232 to 240 ms). The first test deletes its project, and the status test does not vacuum `link`, so the deleted
+  rows stay in the way. That is the likely cause; it was not checked further. The tables above ran each test alone.
