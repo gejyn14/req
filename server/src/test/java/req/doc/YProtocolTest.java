@@ -70,6 +70,16 @@ class YProtocolTest {
         assertThat(YProtocol.read(YProtocol.compact(compact))).isEqualTo(compact);
         var readable = new YProtocol.Readable(7, "{\"doc\":{\"type\":\"doc\"}}");
         assertThat(YProtocol.read(YProtocol.readable(readable))).isEqualTo(readable);
+        assertThat(YProtocol.read(new byte[] {107, 2, 5, (byte) 0x80, 1})).as("as web/src/doc/protocol.ts writes it")
+                .isEqualTo(new YProtocol.Mentions(List.of(5L, 128L)));
+        assertThat(YProtocol.read(YProtocol.mentions(List.of(5L, 128L)))).isEqualTo(new YProtocol.Mentions(List.of(5L, 128L)));
+    }
+
+    @Test
+    void mentionsNameAtMostAThousandPeopleByRealIds() {
+        assertThatThrownBy(() -> YProtocol.read(new byte[] {107, 1, 0})).as("user id 0").isInstanceOf(YFormatException.class);
+        byte[] many = YProtocol.mentions(java.util.stream.LongStream.rangeClosed(1, 1001).boxed().toList());
+        assertThatThrownBy(() -> YProtocol.read(many)).isInstanceOf(YFormatException.class);
     }
 
     @Test

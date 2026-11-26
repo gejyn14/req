@@ -88,8 +88,12 @@ class DocRepository {
                 .query((rs, n) -> new Snapshot(rs.getLong(1), rs.getLong(2), rs.getBytes(3))).optional();
     }
 
-    long readableSeq(long itemId) {
-        return jdbc.sql("select readable_seq from doc where item_id = ?").param(itemId).query(Long.class).optional().orElse(0L);
+    /** The update the stored readable copy holds up to, and whether it came without markdown (sent before V31). */
+    record ReadableState(long seq, boolean lacksMarkdown) {}
+
+    ReadableState readableState(long itemId) {
+        return jdbc.sql("select readable_seq, readable is not null and markdown = '' from doc where item_id = ?").param(itemId)
+                .query((rs, n) -> new ReadableState(rs.getLong(1), rs.getBoolean(2))).optional().orElse(new ReadableState(0, false));
     }
 
     void append(long itemId, long seq, byte[] data, long userId, Instant at) {
@@ -197,11 +201,12 @@ class DocRepository {
                 .query((rs, n) -> new ReadableRow(rs.getLong(1), rs.getString(2), rs.getString(3))).optional();
     }
 
-    void saveReadable(long itemId, long seq, String json, String text, String searchText, long by, Instant at) {
+    void saveReadable(long itemId, long seq, String json, String text, String searchText, String markdown, long by, Instant at) {
         jdbc.sql("""
-                update doc set readable = ?::jsonb, text = ?, search_text = ?, readable_seq = ?, readable_by = ?, readable_at = ?
+                update doc set readable = ?::jsonb, text = ?, search_text = ?, markdown = ?, readable_seq = ?, readable_by = ?,
+                  readable_at = ?
                 where item_id = ?""")
-                .param(json).param(text).param(searchText).param(seq).param(by).param(utc(at)).param(itemId).update();
+                .param(json).param(text).param(searchText).param(markdown).param(seq).param(by).param(utc(at)).param(itemId).update();
     }
 
     /** Who wrote the updates after {@code afterSeq} up to {@code upToSeq}, in the order they first did. */
@@ -233,6 +238,35 @@ class DocRepository {
 
     Optional<String> text(long itemId) {
         return jdbc.sql("select text from doc where item_id = ?").param(itemId).query(String.class).optional();
+    }
+
+    // ---- the documents' export
+
+    record Exported(long itemId, String code, String name, String markdown) {}
+
+    /** The live items of the project and type among {@code ids} that have a stored copy, by id. */
+    Map<Long, Exported> exported(long projectId, ItemType type, List<Long> ids) {
+        Map<Long, Exported> out = new LinkedHashMap<>();
+        jdbc.sql("""
+                select i.id, i.code, i.name, d.markdown from item i join doc d on d.item_id = i.id left join item p on p.id = i.parent_id
+                where i.project_id = ? and i.item_type = ? and i.id = any(?::bigint[]) and d.readable is not null and\s""" + LIVE)
+                .param(projectId).param(type.name()).param(arrayText(ids))
+                .query((rs, n) -> out.put(rs.getLong(1), new Exported(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4))))
+                .list();
+        return out;
+    }
+
+    /** The files of those attachments that are the item's own (removed ones too: the document still shows them), by id. */
+    Map<Long, String> pictures(long itemId, Collection<Long> ids) {
+        Map<Long, String> out = new LinkedHashMap<>();
+        jdbc.sql("select id, sha256 from attachment where item_id = ? and id = any(?::bigint[])")
+                .param(itemId).param(arrayText(List.copyOf(ids)))
+                .query((rs, n) -> out.put(rs.getLong(1), rs.getString(2))).list();
+        return out;
+    }
+
+    Optional<String> projectName(long projectId) {
+        return jdbc.sql("select name from project where id = ?").param(projectId).query(String.class).optional();
     }
 
     // ---- search

@@ -494,6 +494,115 @@ class DocSocketTest extends IntegrationTest {
         assertThat(notes(devId, item)).hasSize(1);
     }
 
+    /** A readable copy ({"doc", "markdown"}) of the {"doc"} JSON {@code document} gives. */
+    private String withMarkdown(String document, Object markdown) {
+        Map<String, Object> copy = new HashMap<>();
+        copy.put("doc", jsonMapper.readTree(document).path("doc"));
+        copy.put("markdown", markdown);
+        return jsonMapper.writeValueAsString(copy);
+    }
+
+    private String markdownOf(long item) {
+        return jdbc.sql("select markdown from doc where item_id = ?").param(item).query(String.class).single();
+    }
+
+    @Test
+    void theReadableCopysMarkdownIsStoredWithItAlsoWhenOnlyTheMarkdownChanged() {
+        long item = screen();
+        TestSession s = writer();
+        TestDocWs a = open(s, item);
+        a.poll(Synced.class, WAIT);
+        write(a, log(0));
+        a.send(YProtocol.readable(new Readable(1, withMarkdown(document(), "화면 \\#1"))));
+        write(a, log(1));
+        assertThat(markdownOf(item)).isEqualTo("화면 \\#1");
+
+        String table = "화면\n\n| 항목ID | 항목명 |\n| --- | --- |\n| ORD_NO | 주문번호 |\n";
+        a.send(YProtocol.readable(new Readable(2, withMarkdown(document(), table))));
+        write(a, log(2));
+        assertThat(markdownOf(item)).as("the same JSON, a new IO row: the markdown follows").isEqualTo(table);
+        assertThat(documentRows(s, item)).as("no history row for the markdown alone").hasSize(1);
+
+        a.send(YProtocol.readable(new Readable(3, withMarkdown(document(chip("userMention", idOf(s), "나")), 5))));
+        write(a, log(3));
+        assertThat(markdownOf(item)).as("markdown that is not text refuses the copy").isEqualTo(table);
+        assertThat(documentRows(s, item)).hasSize(1);
+    }
+
+    @Test
+    void aCopyKeptWithoutMarkdownIsAskedForOnceMoreWhenAWriterOpensTheDocument() {
+        long item = screen();
+        TestSession s = writer();
+        jdbc.sql("insert into doc (item_id, readable, text, readable_seq) values (?, '{\"type\":\"doc\",\"content\":[]}'::jsonb, '', 1)")
+                .param(item).update();
+        jdbc.sql("insert into doc_update (item_id, seq, data, user_id, at) values (?, 1, ?, ?, now())").param(item).param(log(0)).param(idOf(s))
+                .update();
+        TestDocWs a = open(s, item);
+        assertThat(a.poll(Synced.class, WAIT).head()).isEqualTo(1);
+        assertThat(a.poll(ReadableRequest.class, Duration.ofSeconds(8)).seq()).isEqualTo(1);
+        a.send(YProtocol.readable(new Readable(1, withMarkdown(document(), "화면"))));
+        write(a, log(1));
+        assertThat(markdownOf(item)).isEqualTo("화면");
+        assertThat(a.pollOrNull(ReadableRequest.class, Duration.ofMillis(200))).isNull();
+    }
+
+    @Test
+    void theWriterWhoPutTheAtInIsTheActorWhoeverSendsTheCopyAndTheClaimWaitsForTheCopyThatHoldsIt() {
+        long item = screen();
+        TestSession sa = writer();
+        TestSession sb = writer();
+        TestSession dev = user(Role.DEV, biz);
+        long aId = idOf(sa);
+        long bId = idOf(sb);
+        long devId = idOf(dev);
+        TestDocWs a = open(sa, item);
+        TestDocWs b = open(sb, item);
+        a.poll(Synced.class, WAIT);
+        b.poll(Synced.class, WAIT);
+        drain();
+
+        write(a, log(0));
+        a.send(YProtocol.mentions(List.of(devId, bId)));
+        write(a, log(1));
+        b.send(YProtocol.readable(new Readable(1, document())));
+        b.send(YProtocol.readable(new Readable(2, document(chip("userMention", devId, "개발"), chip("userMention", bId, "비")))));
+        write(b, log(2)); // the socket's messages go in order: both copies are stored
+        drain();
+        assertThat(notes(devId, item)).as("the person who typed the @, not the sender").containsExactly("TEXT_MENTION:" + aId);
+        assertThat(notes(bId, item)).as("named while their own browser sent the copy").containsExactly("TEXT_MENTION:" + aId);
+        assertThat(notes(aId, item)).isEmpty();
+    }
+
+    @Test
+    void aClaimWhoseChipNeverReachesACopyTellsNoOneAndTheActorIsNeverToldOfThemself() {
+        long item = screen();
+        TestSession sa = writer();
+        TestSession sb = writer();
+        TestSession dev = user(Role.DEV, biz);
+        long aId = idOf(sa);
+        long bId = idOf(sb);
+        long devId = idOf(dev);
+        TestDocWs a = open(sa, item);
+        TestDocWs b = open(sb, item);
+        a.poll(Synced.class, WAIT);
+        b.poll(Synced.class, WAIT);
+        drain();
+
+        a.send(YProtocol.mentions(List.of(aId, devId)));
+        write(a, log(0));
+        a.send(YProtocol.readable(new Readable(1, document(chip("userMention", aId, "나"))))); // dev's chip was taken out again
+        write(a, log(1));
+        drain();
+        assertThat(notes(aId, item)).isEmpty();
+        assertThat(notes(devId, item)).isEmpty();
+
+        b.send(YProtocol.readable(new Readable(2, document(chip("userMention", aId, "나"), chip("userMention", devId, "개발")))));
+        write(b, log(2));
+        drain();
+        assertThat(notes(devId, item)).as("no one claimed this chip: the sender is the actor").containsExactly("TEXT_MENTION:" + bId);
+        assertThat(notes(aId, item)).as("a's own chip, claimed by a: still no note").isEmpty();
+    }
+
     @Test
     void awarenessCarriesTheSignedInNameAndIsClearedWhenTheSocketCloses() {
         long item = screen();

@@ -2,6 +2,7 @@ package req.doc;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -44,6 +45,8 @@ public class DocService {
     private static final Logger log = LoggerFactory.getLogger(DocService.class);
     private static final JsonMapper JSON = JsonMapper.shared();
     static final int SNIPPET = 120;
+    /** The longest markdown a copy may carry: as long as the longest document JSON (RichText.DOCUMENT_MAX_BYTES). */
+    static final int MARKDOWN_MAX_CHARS = 4 * 1024 * 1024;
 
     private final DocRepository repo;
     private final TemplateRepository templates;
@@ -95,8 +98,8 @@ public class DocService {
         return readTx.execute(s -> repo.stored(itemId));
     }
 
-    long readableSeq(long itemId) {
-        return repo.readableSeq(itemId);
+    DocRepository.ReadableState readableState(long itemId) {
+        return repo.readableState(itemId);
     }
 
     /** One row, committed when this returns. */
@@ -145,18 +148,22 @@ public class DocService {
     }
 
     /**
-     * Stores the readable copy a writer sent, unless one holding a later update is stored. A copy that differs from the
-     * stored one adds one history row (the document's length before and after, and who wrote the updates in between),
-     * makes the document's {@code item_mention} rows what its #chips name, and tells the people its @chips name that the
-     * stored copy did not. The writer who sent it is the actor, so they are never told. It is also a content change of the
-     * item, as a field edit is: 영향확인 and the bell follow it. The document's row lock keeps two copies of one document
-     * from replacing its rows at once.
+     * Stores the readable copy a writer sent ({@code {"doc": …, "markdown": "…"}}), unless one holding a later update is
+     * stored. Its markdown is stored with it every time; the export reads it. A copy whose doc differs from the stored
+     * one adds one history row (the document's length before and after, and who wrote the updates in between), makes
+     * the document's {@code item_mention} rows what its #chips name, and tells the people its @chips name that the
+     * stored copy did not. Each is told by whoever put their chip in ({@code claimed}, by user), else by the sender, and
+     * no one is told of their own chip. It is also a content change of the item, as a field edit is: 영향확인 and the
+     * bell follow it. The document's row lock keeps two copies of one document from replacing its
+     * rows at once.
      */
-    void saveReadable(long itemId, long projectId, long seq, String json, long userId, Instant at) {
+    void saveReadable(long itemId, long projectId, long seq, String json, long userId, Map<Long, Long> claimed, Instant at) {
         Map<String, Object> value;
+        String markdown;
         try {
-            Object raw = JSON.readValue(json, Map.class).get("doc");
-            value = RichText.document(raw);
+            Map<?, ?> copy = JSON.readValue(json, Map.class);
+            value = RichText.document(copy.get("doc"));
+            markdown = markdown(copy.get("markdown"));
         } catch (RuntimeException e) {
             log.warn("Readable copy of document {} refused: {}", itemId, e.getMessage());
             return;
@@ -167,7 +174,8 @@ public class DocService {
             ReadableRow before = repo.lockReadable(itemId).orElse(null);
             if (before == null || seq < before.seq()) return;
             boolean same = before.json() != null && Objects.equals(JSON.readTree(before.json()), JSON.readTree(doc));
-            repo.saveReadable(itemId, Math.max(seq, before.seq()), same ? before.json() : doc, text, text.toLowerCase(Locale.ROOT), userId, at);
+            repo.saveReadable(itemId, Math.max(seq, before.seq()), same ? before.json() : doc, text, text.toLowerCase(Locale.ROOT), markdown,
+                    userId, at);
             if (same) return;
             List<Long> people = repo.authors(itemId, before.seq(), seq);
             String old = before.json() == null ? null : JSON.writeValueAsString(Map.of("chars", before.text().length()));
@@ -175,13 +183,25 @@ public class DocService {
             RichText.Mentioned was = RichText.mentions(before.json() == null ? null : Map.of("doc", JSON.readValue(before.json(), Map.class)));
             RichText.Mentioned now = RichText.mentions(value);
             if (!was.items().isEmpty() || !now.items().isEmpty()) mentions.replace(itemId, MentionIndex.DOCUMENT, now.items());
-            List<Long> named = now.users().stream().filter(id -> !was.users().contains(id)).toList();
-            if (!named.isEmpty()) {
-                changes.append(projectId, new Cause(userId, Origin.USER, at), List.of(new Change.Mentioned(itemId, MentionIndex.DOCUMENT, named)));
+            Map<Long, List<Long>> byActor = new LinkedHashMap<>();
+            for (long named : now.users()) {
+                if (was.users().contains(named)) continue;
+                long actor = claimed.getOrDefault(named, userId);
+                if (actor != named) byActor.computeIfAbsent(actor, k -> new ArrayList<>()).add(named);
             }
+            byActor.forEach((actor, named) ->
+                    changes.append(projectId, new Cause(actor, Origin.USER, at), List.of(new Change.Mentioned(itemId, MentionIndex.DOCUMENT, named))));
             repo.facts(itemId).ifPresent(f -> changes.append(f.projectId(), new Cause(userId, Origin.USER, at),
                     List.of(new Change.Content(itemId, f.type(), null))));
         });
+    }
+
+    /** The markdown of a copy: text up to {@link #MARKDOWN_MAX_CHARS}; none is empty (a page from before markdown). */
+    private static String markdown(Object raw) {
+        if (raw == null) return "";
+        if (!(raw instanceof String md)) throw new IllegalArgumentException("markdown is not text");
+        if (md.length() > MARKDOWN_MAX_CHARS) throw new IllegalArgumentException("markdown longer than " + MARKDOWN_MAX_CHARS);
+        return md;
     }
 
     // ---- pages

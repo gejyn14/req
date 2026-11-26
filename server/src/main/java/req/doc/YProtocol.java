@@ -12,7 +12,8 @@ import java.util.Objects;
 /**
  * The messages of a document socket. 0 to 3 are y-websocket's, byte for byte as y-protocols writes them: sync (step 1:
  * a state vector; step 2 and update: a Yjs update), awareness, auth (permission denied) and query awareness. 100 and up
- * are this server's: what y-websocket leaves to the server (an acknowledged append, compaction, the readable copy).
+ * are this server's: what y-websocket leaves to the server (an acknowledged append, compaction, the readable copy, who
+ * put in an @chip).
  *
  * <p>A frame from the server may hold several messages one after another (the stored state a joining client gets); a
  * client sends one message per frame.
@@ -30,6 +31,8 @@ public final class YProtocol {
     static final int COMPACTED = 104;
     static final int READABLE_REQUEST = 105;
     static final int READABLE = 106;
+    static final int MENTIONS = 107;
+    static final int MAX_MENTIONS = 1000;
     private static final int STEP1 = 0;
     private static final int STEP2 = 1;
     private static final int UPDATE = 2;
@@ -38,7 +41,7 @@ public final class YProtocol {
     private YProtocol() {}
 
     public sealed interface Message permits SyncStep1, SyncStep2, Update, Awareness, QueryAwareness, PermissionDenied, Synced, Ack,
-            CompactRequest, Compact, Compacted, ReadableRequest, Readable {}
+            CompactRequest, Compact, Compacted, ReadableRequest, Readable, Mentions {}
 
     /** Either side's state vector; the server answers a client's with the stored state. */
     public record SyncStep1(byte[] stateVector) implements Message {
@@ -119,6 +122,9 @@ public final class YProtocol {
     /** The readable copy ({"doc": ProseMirror JSON}) of a document that holds every update up to {@code seq}. */
     public record Readable(long seq, String json) implements Message {}
 
+    /** The people whose @chips the client's next update puts in: it, not whoever sends the readable copy, named them. */
+    public record Mentions(List<Long> users) implements Message {}
+
     /** Exactly one message. */
     public static Message read(byte[] frame) {
         List<Message> all = readAll(frame);
@@ -156,6 +162,7 @@ public final class YProtocol {
             case COMPACTED -> new Compacted(r.varUint(), r.varUint() == 1);
             case READABLE_REQUEST -> new ReadableRequest(r.varUint());
             case READABLE -> new Readable(r.varUint(), r.varString());
+            case MENTIONS -> new Mentions(users(r));
             default -> throw new YFormatException("unknown message " + type);
         };
     }
@@ -166,6 +173,18 @@ public final class YProtocol {
         List<AwarenessEntry> out = new ArrayList<>(n);
         for (int i = 0; i < n; i++) out.add(new AwarenessEntry(r.varUint(), r.varUint(), r.varString()));
         if (r.hasMore()) throw new YFormatException("bytes after the awareness update");
+        return out;
+    }
+
+    private static List<Long> users(YReader r) {
+        int n = r.count();
+        if (n > MAX_MENTIONS) throw new YFormatException("more than " + MAX_MENTIONS + " people");
+        List<Long> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            long id = r.varUint();
+            if (id < 1) throw new YFormatException("a user id below 1");
+            out.add(id);
+        }
         return out;
     }
 
@@ -235,6 +254,12 @@ public final class YProtocol {
 
     public static byte[] readable(Readable r) {
         return new Writer().varUint(READABLE).varUint(r.seq()).varString(r.json()).bytes();
+    }
+
+    public static byte[] mentions(List<Long> users) {
+        Writer w = new Writer().varUint(MENTIONS).varUint(users.size());
+        for (long id : users) w.varUint(id);
+        return w.bytes();
     }
 
     public static byte[] queryAwareness() {

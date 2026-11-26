@@ -21,6 +21,7 @@ import req.doc.DocRepository.Facts;
 import req.doc.DocRoom.Member;
 import req.doc.YProtocol.Awareness;
 import req.doc.YProtocol.Compact;
+import req.doc.YProtocol.Mentions;
 import req.doc.YProtocol.Message;
 import req.doc.YProtocol.QueryAwareness;
 import req.doc.YProtocol.Readable;
@@ -173,6 +174,7 @@ public class DocSocket extends BinaryWebSocketHandler {
                 case QueryAwareness q -> rooms.queryAwareness(m);
                 case Compact k -> rooms.compact(m, u, k);
                 case Readable r -> rooms.readable(m, u, r);
+                case Mentions(var users) -> rooms.mentions(m, u, users);
                 case SyncStep1 s -> { } // the stored state went out when the socket opened
                 default -> c.out.close(CloseStatus.BAD_DATA); // a message only the server sends
             }
