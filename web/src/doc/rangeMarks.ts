@@ -6,7 +6,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { ySyncPluginKey } from '@tiptap/y-tiptap'
 import type { RangeAnchor } from '../comments/types'
 import { keymap, matches } from '../keymap'
-import { anchorOf, findOnce, movedWords, quoteOf, samePlace, undone, whereOf, type Span } from './ranges'
+import { anchorOf, findOnce, movedWords, quoteOf, refound, samePlace, undone, whereOf, type Span } from './ranges'
 
 /** A thread on the text: its id and where it is. A `hidden` one is kept on its words but not drawn. */
 export interface RangeMark {
@@ -122,11 +122,16 @@ function mapped(s: Span | null, mapping: Mapping): Span | null {
   return from < to ? { from, to } : null
 }
 
-function traceOf(old: EditorState, tr: Transaction, marks: readonly RangeMark[]): Trace {
+/**
+ * A thread whose anchor finds nothing but is drawn (another side wrote its words again, and that side's new anchor is
+ * on the way) is traced from where it is drawn: this change may write the words again once more.
+ */
+function traceOf(old: EditorState, tr: Transaction, marks: readonly RangeMark[], drawn: DecorationSet): Trace {
   const was: [number, Span][] = []
   for (const m of marks) {
     const w = whereOf(old, m.anchor)
-    if (typeof w === 'object') was.push([m.id, w])
+    const at = typeof w === 'object' ? w : drawnSpan(drawn, m.id)
+    if (at) was.push([m.id, at])
   }
   if (tr.steps.some((s, i) => s instanceof ReplaceStep && s.from === 0 && s.to === tr.docs[i].content.size)) {
     return { kind: 'replaced', done: false, words: new Map(was.map(([id, w]) => [id, quoteOf(old.doc, w.from, w.to)])) }
@@ -144,13 +149,18 @@ function traceOf(old: EditorState, tr: Transaction, marks: readonly RangeMark[])
  * Words written again as new Yjs items (a join, a heading, a list, undo, a restored version) leave a thread's anchor
  * pointing at deleted items. The side whose own change did it finds the words (see {@link Trace}), draws the thread on
  * them and calls `onMove` with a new anchor for the page to save; every other side draws what the saved anchor says. A
- * thread whose words cannot be found that way stays where its anchor says, gone. A click on a highlight calls `onOpen`
- * with its thread; keymap.comment calls `onComment`.
+ * thread whose words cannot be found that way stays where its anchor says, gone.
+ *
+ * Two people who write the words again within moments both move the thread from the anchor they had; the server keeps
+ * the first. The second save is refused with the server's anchor: where that finds nothing here (this side wrote the
+ * words again after it), this side finds them again ({@link refound}) and saves once more, over the server's anchor.
+ * A click on a highlight calls `onOpen` with its thread; keymap.comment calls `onComment`.
  */
 export const RangeMarks = Extension.create<{
   onOpen: (threadId: number) => void
   onComment: () => void
-  onMove: (threadId: number, from: RangeAnchor, to: RangeAnchor) => void
+  /** Saves the thread's new place; resolves to the server's anchor when it was refused because the thread had moved. */
+  onMove: (threadId: number, from: RangeAnchor, to: RangeAnchor) => Promise<RangeAnchor | null> | void
 }>({
   name: 'rangeMarks',
   addOptions() {
@@ -160,6 +170,26 @@ export const RangeMarks = Extension.create<{
     const options = this.options
     /** The anchors this side moved each thread from, oldest first: an undo brings back the items one of them names. */
     const former = new Map<number, RangeAnchor[]>()
+    /** Saves refused because the thread had moved: the server's anchor and what this side tried, until checked. */
+    const refused = new Map<number, { server: RangeAnchor; tried: RangeAnchor }>()
+
+    /** Each refused save once its server anchor can be read here: saved once more where this side finds the words. */
+    const recheck = (view: EditorView) => {
+      for (const [id, r] of refused) {
+        const again = refound(view.state, r.server, r.tried, drawnAt(view.state, id))
+        if (again === 'pending') continue
+        refused.delete(id)
+        if (!again) continue
+        queueMicrotask(() => {
+          if (view.isDestroyed) return
+          const marks = rangeMarksKey.getState(view.state)?.marks ?? []
+          const was = (a: RangeAnchor) => samePlace(a, r.tried) || samePlace(a, r.server)
+          setMarks(view, { marks: marks.map((m) => (m.id === id && was(m.anchor) ? { ...m, anchor: again } : m)) })
+          former.set(id, [...(former.get(id) ?? []), r.server])
+          void options.onMove(id, r.server, again)
+        })
+      }
+    }
 
     /** Where the thread's words are when its anchor no longer says so; null when it does, or they cannot be found. */
     const movedTo = (state: EditorState, trace: Trace, m: RangeMark): Span | null => {
@@ -203,7 +233,11 @@ export const RangeMarks = Extension.create<{
         }) })
         for (const x of moves) {
           former.set(x.id, [...(former.get(x.id) ?? []), x.from])
-          options.onMove(x.id, x.from, x.to)
+          void options.onMove(x.id, x.from, x.to)?.then((server) => {
+            if (!server || view.isDestroyed) return
+            refused.set(x.id, { server, tried: x.to })
+            recheck(view)
+          })
         }
       })
     }
@@ -224,7 +258,7 @@ export const RangeMarks = Extension.create<{
             } else if (tr.docChanged) {
               if (trace?.kind === 'mapped') {
                 trace = { ...trace, spans: new Map([...trace.spans].map(([id, s]) => [id, { was: s.was, now: mapped(s.now, tr.mapping) }])) }
-              } else if (!trace && rewrites(tr)) trace = traceOf(old, tr, next.marks)
+              } else if (!trace && rewrites(tr)) trace = traceOf(old, tr, next.marks, prev.decorations)
             }
             const decorations = meta || sync !== undefined ? decorate(state, next, { doc: old.doc, marks: prev.marks, decorations: prev.decorations })
               : next.decorations.map(tr.mapping, tr.doc)
@@ -233,6 +267,7 @@ export const RangeMarks = Extension.create<{
         },
         view: () => ({
           update: (view) => {
+            if (refused.size) recheck(view)
             const s = rangeMarksKey.getState(view.state)
             if (!s?.trace || s.trace.done) return
             s.trace.done = true

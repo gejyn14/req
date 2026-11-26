@@ -155,6 +155,22 @@ export function findOnce(doc: PMNode, words: string): Span | null {
 }
 
 /**
+ * After this side's save of a thread's new place was refused because someone moved it first: the anchor to save over
+ * the server's. Null when the server's anchor finds the words here (it stands), or when this side cannot find them
+ * either (it stands too); `pending` until this side has the change the server's anchor names. The words are where this
+ * side's refused anchor says, else where the thread is drawn, else its quote where it occurs once.
+ */
+export function refound(state: EditorState, server: RangeAnchor, tried: RangeAnchor, drawn?: Span): RangeAnchor | null | 'pending' {
+  const w = whereOf(state, server)
+  if (w === 'pending') return 'pending'
+  if (typeof w === 'object' && !undone(state, server)) return null
+  const t = whereOf(state, tried)
+  const span = (typeof t === 'object' && !undone(state, tried) ? t : null) ?? drawn ?? findOnce(state.doc, server.quote)
+  const fresh = span && anchorOf(state, span.from, span.to)
+  return fresh ? { ...fresh, quote: server.quote } : null
+}
+
+/**
  * Where the words of `span` in `before` are in `after`, when each document holds them exactly once: words that occur
  * once before a change and once after it are the same words, moved or written again. Null when they were deleted, or
  * occur more than once on either side.

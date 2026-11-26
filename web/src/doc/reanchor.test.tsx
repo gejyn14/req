@@ -29,14 +29,17 @@ afterEach(() => {
 
 /**
  * The server's side of the threads: each one's anchor, a compare-and-set move as PUT /api/threads/{id}/anchor makes
- * it, and the comments message after which every side loads the threads again.
+ * it, and the comments message after which every side loads the threads again. A refused move answers with the
+ * thread's anchor as the server has it, and that side loads the threads again, as useRangeThreads does on a 409.
  */
 class Threads {
   readonly anchors = new Map<number, RangeAnchor>()
-  readonly moves: { id: number; by: string; to: RangeAnchor }[] = []
+  readonly moves: { id: number; by: string; to: RangeAnchor; refused: boolean }[] = []
   readonly sides: Side[] = []
   /** While true, a move is not stored: no side hears of it. */
   hold = false
+  /** While true, a move is stored but nobody has loaded it yet: the comments message is still on its way. */
+  quiet = false
 
   add(id: number, anchor: RangeAnchor) {
     this.anchors.set(id, anchor)
@@ -48,12 +51,18 @@ class Threads {
     for (const s of this.sides) act(() => setMarks(s.editor.view, { marks }))
   }
 
-  move = (by: string) => (id: number, from: RangeAnchor, to: RangeAnchor) => {
-    this.moves.push({ id, by, to })
+  move = (by: string) => (id: number, from: RangeAnchor, to: RangeAnchor): Promise<RangeAnchor | null> => {
     const now = this.anchors.get(id)
-    if (this.hold || !now || now.start !== from.start || now.end !== from.end) return
+    const refused = !!now && (now.start !== from.start || now.end !== from.end)
+    this.moves.push({ id, by, to, refused })
+    if (this.hold || !now) return Promise.resolve(null)
+    if (refused) {
+      loads.push(setTimeout(() => this.load(), 20))
+      return Promise.resolve(now)
+    }
     this.anchors.set(id, to)
-    loads.push(setTimeout(() => this.load(), 20))
+    if (!this.quiet) loads.push(setTimeout(() => this.load(), 20))
+    return Promise.resolve(null)
   }
 }
 
@@ -293,6 +302,48 @@ describe('a comment on words keeps them when they are written again', () => {
     await both('', '출고일자도 영업일 기준으로 정합니다.')
     await new Promise((r) => setTimeout(r, 60))
     expect(threads.moves).toEqual([])
+  })
+
+  it('two people restructure the paragraph at the same moment: one place is saved, and both keep the same words', async () => {
+    const { threads, a, b, both } = await setUp()
+    act(() => {
+      a.editor.chain().setTextSelection(rangeOf(a.editor, '정합니다').from).setNode('heading', { level: 2 }).run()
+      b.editor.chain().setTextSelection(rangeOf(b.editor, '정합니다').from).toggleBulletList().run()
+    })
+    await waitFor(() => expect(text(a.editor)).toBe(text(b.editor)))
+    await both(WORDS)
+    expect(threads.moves.filter((m) => !m.refused)).toHaveLength(1)
+  })
+
+  it('a save refused because the other side moved the thread first finds the words again and saves once more', async () => {
+    const { threads, a, b, both } = await setUp()
+    // ba1's new place is stored, but ba2 restructures the words again before it has loaded it
+    threads.quiet = true
+    run(a, (e) => e.chain().setTextSelection(rangeOf(e, '정합니다').from).setNode('heading', { level: 2 }).run())
+    await waitFor(() => expect(b.editor.state.doc.child(1).type.name).toBe('heading'))
+    await waitFor(() => expect(threads.moves.map((m) => m.by)).toEqual(['ba1']))
+    expect(marked(b)).toBe(WORDS)
+    run(b, (e) => e.chain().setTextSelection(rangeOf(e, '정합니다').from).toggleBulletList().run())
+    await waitFor(() => expect(a.editor.state.doc.child(1).type.name).toBe('bulletList'))
+    threads.quiet = false
+    await both(WORDS, '머리말입니다.\n주문일자는 영업일 기준으로 정합니다.\n끝.')
+    expect(threads.moves.map((m) => [m.by, m.refused])).toEqual([['ba1', false], ['ba2', true], ['ba2', false]])
+  })
+
+  it('a refused save whose words this side cannot find either leaves the server\'s place alone', async () => {
+    const { threads, a, b } = await setUp()
+    threads.quiet = true
+    run(a, (e) => e.chain().setTextSelection(rangeOf(e, '정합니다').from).setNode('heading', { level: 2 }).run())
+    await waitFor(() => expect(b.editor.state.doc.child(1).type.name).toBe('heading'))
+    await waitFor(() => expect(threads.moves).toHaveLength(1))
+    const stored = threads.anchors.get(1)
+    // ba2 restructures the words, and before its save is answered deletes them
+    run(b, (e) => e.chain().setTextSelection(rangeOf(e, '정합니다').from).toggleBulletList().run())
+    run(b, (e) => e.chain().deleteRange(rangeOf(e, '주문일자는 영업일 기준으로 정합니다.')).run())
+    await waitFor(() => expect(threads.moves.filter((m) => m.by === 'ba2')).toHaveLength(1))
+    await new Promise((r) => setTimeout(r, 60))
+    expect(threads.moves.map((m) => [m.by, m.refused])).toEqual([['ba1', false], ['ba2', true]])
+    expect(threads.anchors.get(1)).toBe(stored)
   })
 
   it('typing, deleting and new paragraphs around and inside the words save no new place', async () => {

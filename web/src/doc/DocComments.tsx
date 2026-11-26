@@ -39,7 +39,8 @@ export type RangeThread = ThreadView & { anchor: RangeAnchor }
  * The item's threads on its document's text, loaded again after each comments message for the item. `move` shows a
  * thread at its new anchor at once and saves it; one thread's moves go one after another, each from the last. Until the
  * server has it, a load that returns an anchor the thread was moved from shows the new one; a refused move (moved by
- * someone else meanwhile, rights gone) loads again.
+ * someone else meanwhile, rights gone) loads again. A move refused because someone moved the thread first resolves to
+ * the anchor the server has (rangeMarks finds the words again from it), any other move to null.
  */
 export function useRangeThreads(itemId: number, watch: (cb: (itemId: number) => void) => () => void) {
   const [threads, setThreads] = useState<RangeThread[] | null>(null)
@@ -74,15 +75,20 @@ export function useRangeThreads(itemId: number, watch: (cb: (itemId: number) => 
       live = false
     }
   }, [itemId, tick])
-  const move = useCallback((id: number, from: RangeAnchor, to: RangeAnchor) => {
+  const move = useCallback((id: number, from: RangeAnchor, to: RangeAnchor): Promise<RangeAnchor | null> => {
     const before = moving.current.get(id)
-    const sent = (before?.sent ?? Promise.resolve()).then(() => commentApi.moveAnchor(id, from, to)).catch(() => {
-      if (moving.current.get(id)?.sent === sent) moving.current.delete(id)
-      setTick((n) => n + 1)
-    })
+    const sent: Promise<RangeAnchor | null> = (before?.sent ?? Promise.resolve()).then(() => commentApi.moveAnchor(id, from, to)).then(() => null,
+      async (e: unknown) => {
+        if (moving.current.get(id)?.sent === sent) moving.current.delete(id)
+        const stale = e instanceof ApiError && e.status === 409
+        const now = stale ? (await commentApi.forItem(itemId).catch(() => [])).find((t) => t.id === id)?.anchor : undefined
+        setTick((n) => n + 1)
+        return now?.kind === 'range' ? now : null
+      })
     moving.current.set(id, { from: [...(before?.from ?? []), from], to, sent })
     setThreads((list) => list && list.map((t) => (t.id === id ? { ...t, anchor: to } : t)))
-  }, [])
+    return sent
+  }, [itemId])
   return { threads, error, reload: () => setTick((n) => n + 1), move }
 }
 
