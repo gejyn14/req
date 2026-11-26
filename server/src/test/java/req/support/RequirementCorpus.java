@@ -201,7 +201,8 @@ public final class RequirementCorpus {
         return write(topic, rnd.nextInt(3) == 0 ? ItemType.BA_REQ : ItemType.BIZ_REQ);
     }
 
-    private Req write(int topic, ItemType type) {
+    /** One requirement of the topic, written anew. */
+    public Req write(int topic, ItemType type) {
         String object = OBJECTS[topic / ACTIONS.length];
         Action a = ACTIONS[topic % ACTIONS.length];
         String name = fill(a.names()[rnd.nextInt(a.names().length)], object);

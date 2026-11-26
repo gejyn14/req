@@ -4,10 +4,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import req.common.ApiException;
 import req.meta.ItemType;
+import req.meta.LinkType;
 
 /**
  * Substring search over live items (code, name and text fields, through {@code item.search_text}) and live comments.
@@ -90,6 +93,39 @@ public class SearchService {
         String whole = n.isEmpty() ? t : t.isEmpty() ? n : n + "\n" + t;
         List<SimilarItem> best = tx.execute(s -> repo.similar(projectId, types, n, whole, exclude == null ? 0 : exclude, SIMILAR_LIMIT));
         return best.stream().filter(x -> x.score() >= SIMILAR_FLOOR).toList();
+    }
+
+    /** The most {@link #linkSuggestions} gives. */
+    static final int SUGGESTION_LIMIT = 8;
+
+    /**
+     * The likeliest other ends of a {@code type} link of the item to an item of type {@code other}, the item at the
+     * link's from end when {@code out}: candidates by V1's measure of the item's name and text (its content or
+     * description), with the boosts of {@link LinkRanking#WEIGHTS}. 404 for an item that is not live, 400
+     * LINK_TYPE_MISMATCH for a pair the link cannot join; nothing when the item already has all of this link it may.
+     */
+    public List<LinkSuggestion> linkSuggestions(long itemId, LinkType type, boolean out, ItemType other) {
+        return LinkRanking.rank(linkCandidates(itemId, type, out, other), LinkRanking.WEIGHTS, SUGGESTION_LIMIT);
+    }
+
+    /** What {@link #linkSuggestions} ranks: the name is cut as V1 cuts it, and without one the text's start looks the names up. */
+    List<LinkRanking.Candidate> linkCandidates(long itemId, LinkType type, boolean out, ItemType other) {
+        return tx.execute(s -> {
+            SearchRepository.Subject x = repo.subject(itemId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "항목을 찾을 수 없습니다."));
+            if (!(out ? type.allows(x.type(), other) : type.allows(other, x.type())) && !(type.lateral() && type.allows(other, x.type()))) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH",
+                        x.type().label() + "와(과) " + other.label() + " 사이에는 '" + type.forwardLabel() + "' 연결을 만들 수 없습니다.");
+            }
+            Integer max = type.maxIncomingPerTarget();
+            if (!out && max != null && repo.incoming(type, itemId) >= max) return List.<LinkRanking.Candidate>of();
+            String name = cut(x.name(), NAME_MAX);
+            String text = cut(x.text(), TEXT_MAX);
+            String whole = name.isEmpty() ? text : text.isEmpty() ? name : name + "\n" + text;
+            boolean enough = whole.codePoints().filter(c -> !Character.isWhitespace(c)).count() >= SIMILAR_MIN;
+            String key = !enough ? "" : name.isEmpty() ? cut(text, NAME_MAX) : name;
+            return repo.linkCandidates(x, type, out, other, key, name, whole);
+        });
     }
 
     private static String cut(String s, int max) {

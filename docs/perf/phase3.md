@@ -191,3 +191,107 @@ Execution Time: 5.797 ms
 - Without a name the query scores every live item of the types with one `similarity` each (the bodies without a name, above).
 - The text bound is 500 characters because a GET's query string must fit Tomcat's 8 KB request header: 2,000 Hangul
   characters URL-encode to about 18 KB.
+
+## 연결 추천 (V3)
+
+연결 추가 opens with up to eight likely other ends of the chosen link (`GET
+/api/items/{id}/link-suggestions?type=&dir=&other=`), so that most links of the 추적표 take one click. Candidates are
+the live items of the other end's type in the project that the link could join (not the item itself, not one it
+already has this link with, not a 현업 요구사항 that already has its 원장 목표): the 50 whose names are nearest the
+item's (V1's `<->`), and those linked to one of the item's neighbours (up to 200; a neighbour with more than 100 links
+is a hub and counts for nothing). Each is scored with V1's measure: the mean of the name's `similarity` to its name and
+of the name and text's to its `search_text` (the item's text is its 내용 or 설명). Two boosts are added: in the item's
+업무, and linked to one of its neighbours. A candidate is shown when its score passes V1's floor (0.15) or a neighbour
+links it; the 업무 alone brings nothing in. The ranking is in Java (`LinkRanking`), so the measure tries weights on the
+same rows.
+
+### Which boosts
+
+`LinkSuggestMeasureTest` (`LINK_MEASURE=1`) writes `LinkCorpus` into a project of its own through the batch path, for
+seeds 7, 11 and 13. A feature is a topic of `RequirementCorpus` (a 대상 and a 기능: 계좌 잔고, 엑셀 다운로드) in one of
+4 업무: a 현업 요구사항, one or two BA 요구사항 that refine it, one or two 화면 and one to three 프로그램 named as
+designers name them (`계좌잔고 엑셀 생성`: the 대상 now and then without its spaces), and the 대상's two 테이블 (its own
+and its 이력), which every feature on that 대상 shares. True links: the 현업 요구사항 to its BA 요구사항; each BA
+요구사항 to the feature's 화면, 프로그램 and 테이블; each 화면 to the feature's 프로그램; each 프로그램 to its 대상's
+테이블, now and then another 대상's, and often to one of four hub 테이블 (공통 코드 and the like). One feature in five is
+in another 업무 than its 대상, so its 테이블 are another 업무's. 140 features, about 830 items and 2,050 true links per
+seed.
+
+Each query is 연결 추가 on an item for one pair of types, with the item's true ends of that pair not linked yet; every
+other true link is made with probability 0.6. 40 queries per pair and seed, 960 in all. **top 3** and **top 8**: the
+share of queries with a true end among the first 3 and among the 8 shown. **recall 8**: the share of a query's true ends
+(up to 8) among the 8 shown.
+
+| ranking | top 3 | top 8 | recall 8 |
+|---|---|---|---|
+| text alone | 0.89 | 0.94 | 0.85 |
+| text + 업무 (0.05, 0.1, 0.2 or 0.3) | 0.91 | 0.94 | 0.85 |
+| text + neighbour 0.05 | 0.91 | 0.96 | 0.87 |
+| text + neighbour 0.1 | 0.92 | 0.96 | 0.87 |
+| text + neighbour 0.2 or 0.3 | 0.92 | 0.96 | 0.88 |
+| text + neighbour 0.5 | 0.92 | 0.96 | 0.87 |
+| text + 업무 0.05 to 0.2 + neighbour 0.1 to 0.5 | 0.93 to 0.94 | 0.96 | 0.88 |
+| **text + 업무 0.1 + neighbour 0.2 (chosen)** | **0.93** | **0.96** | **0.88** |
+
+By pair (top 3 / top 8 / recall 8):
+
+| pair | n | text alone | + 업무 0.1 | + neighbour 0.2 | both (chosen) |
+|---|---|---|---|---|---|
+| 현업 → BA 요구사항 | 120 | 0.96 / 1.00 / 1.00 | 0.99 / 1.00 / 1.00 | 0.96 / 1.00 / 1.00 | 0.99 / 1.00 / 1.00 |
+| BA → 현업 요구사항 | 120 | 0.98 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 | 0.98 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 |
+| BA 요구사항 → 화면 | 120 | 0.85 / 0.93 / 0.88 | 0.86 / 0.93 / 0.88 | 0.89 / 0.94 / 0.90 | 0.90 / 0.94 / 0.90 |
+| BA 요구사항 → 프로그램 | 120 | 0.83 / 0.93 / 0.88 | 0.85 / 0.93 / 0.88 | 0.88 / 0.96 / 0.93 | 0.90 / 0.96 / 0.93 |
+| BA 요구사항 → 테이블 | 120 | 0.85 / 0.85 / 0.68 | 0.85 / 0.85 / 0.68 | 0.88 / 0.88 / 0.76 | 0.88 / 0.88 / 0.76 |
+| 화면 → 프로그램 | 120 | 0.87 / 0.95 / 0.94 | 0.88 / 0.95 / 0.94 | 0.90 / 0.97 / 0.96 | 0.91 / 0.97 / 0.96 |
+| 프로그램 → 테이블 | 120 | 0.99 / 0.99 / 0.54 | 0.99 / 0.99 / 0.54 | 1.00 / 1.00 / 0.57 | 1.00 / 1.00 / 0.57 |
+| 화면 → BA 요구사항 | 120 | 0.83 / 0.88 / 0.85 | 0.86 / 0.88 / 0.86 | 0.88 / 0.91 / 0.89 | 0.90 / 0.92 / 0.90 |
+
+**Both boosts are kept: 업무 0.1, neighbour 0.2.** Each helps alone and they add up: top 3 from 0.89 to 0.93, top 8
+from 0.94 to 0.96.
+
+- The 업무 boost only reorders what the text found: it lifts the top 3 (0.89 to 0.91), most for 현업 ↔ BA and 화면 → BA,
+  and leaves the top 8 and recall as they were. Every weight tried gives the same numbers.
+- The neighbour boost also brings in what the text misses, such as a 화면 that uses a 프로그램 the requirement already
+  names. It lifts the top 8 (0.94 to 0.96) and recall (0.85 to 0.88), most for BA → 프로그램 and BA → 테이블. At 0.5 it
+  loses a little recall (0.88 to 0.87).
+- 프로그램 → 테이블 recall stays near 0.55 because a 프로그램's hub 테이블 share no words with it and no neighbour of the
+  프로그램 links them (a BA 요구사항 does not name a hub), so neither the text nor the boost finds them.
+
+The corpus is synthetic and its names are templated, so these numbers compare the rankings; they do not predict how
+often a BA will find the right end on a real project.
+
+### Timing on the 50,000-item seed
+
+`LinkSuggestTimingTest` (`IMPORT_TIMING_50K=1`) builds U1's `ProjectSeed` (50,050 items, about 146,000 links, hub
+테이블 used by 2,000 to 6,000 프로그램; every name is `<type> 증거금 일일 정산 내역 조회 <n>` or `<type> 계좌별 거래
+<n>`, so the nearest names are a near tie), fills every item's `search_text`, then vacuums and analyzes `item` and
+`link`. A BA signed in over HTTP opens 연결 추가 for every pair of types the 추적표 traces (원장 목표, 현업 and BA
+요구사항, 반영 항목, 단위테스트), each way: 34 pairs, 10 items each, one warm-up per item, then 20 timed GETs per pair.
+Client wall time, loopback.
+
+| run | slowest pairs: p50 / p95 / max | all 680: p50 / p95 / max | load (1 min, 10 cores) |
+|---|---|---|---|
+| 1 | BA → 화면 IO 항목 39 / **47** / 48; BA → 프로그램 36 / **47** / 57 | 11 / **36** / 57 | 3.94 |
+
+All in ms. Bound: p95 under 150 ms for each pair; the test fails above it. **Met, with no migration.**
+
+- For 현업 and BA 요구사항 the 50 nearest names come from V26's index. The other types have no name index: their 50
+  nearest are a parallel scan and sort of the type's live items, about 35 ms for the 12,000 화면 IO 항목 in the plan
+  below. That is most of the slowest pairs' time; the neighbour part takes about 1 ms.
+- The scan grows with the type's item count. A type of 40,000 items in one project would take roughly three times as
+  long, near the bound; a GiST index on `item.name` for every type (V26 without its type condition) is the fix then.
+
+```
+REQ_ITEM BA 요구사항 → 화면 IO 항목 (run 1)
+Hash Left Join (actual time=35.394..38.078 rows=50)
+  CTE near
+    ->  Limit (actual time=34.727..36.888 rows=50)
+          ->  Nested Loop Anti Join (rows=50)
+                ->  Gather Merge (actual time=34.694..36.316 rows=50)
+                      ->  Sort (Sort Key: (i_1.name <-> '...'))
+                            ->  Parallel Seq Scan on item i_1 (actual time=0.907..32.401 rows=4000 loops=3)
+                ->  Index Only Scan using link_link_type_from_id_to_id_key on link e
+  CTE ends
+    ->  Bitmap Heap Scan on link l (BitmapOr on link_from, link_to) (actual time=0.012..0.013 rows=1)
+  ...
+```

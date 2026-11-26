@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import req.common.ApiException;
 import req.meta.ItemType;
+import req.meta.LinkType;
 
 /** GET /api/projects/{p}/search?q=&types=SCREEN,PROGRAM&limit=&comments=false, for every signed-in role. */
 @RestController
@@ -37,6 +38,25 @@ public class SearchController {
         Set<ItemType> only = parse(types);
         if (only.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TYPE", "항목 유형을 하나 이상 고르세요.");
         return search.similar(p, only, name, text, exclude);
+    }
+
+    /**
+     * GET /api/items/{id}/link-suggestions?type=REQ_ITEM&dir=out&other=SCREEN: up to eight likely other ends of the item's
+     * {@code type} link to an item of type {@code other}, best first; {@code dir=in} when the item is the link's to end.
+     */
+    @GetMapping("/api/items/{id}/link-suggestions")
+    List<LinkSuggestion> linkSuggestions(@PathVariable long id, @RequestParam String type, @RequestParam(defaultValue = "out") String dir,
+            @RequestParam String other) {
+        if (!dir.equals("out") && !dir.equals("in")) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "dir는 out이나 in입니다.");
+        LinkType link;
+        try {
+            link = LinkType.valueOf(type);
+        } catch (IllegalArgumentException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TYPE", "알 수 없는 연결 종류입니다: " + type);
+        }
+        Set<ItemType> end = parse(other);
+        if (end.size() != 1) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TYPE", "항목 유형을 하나 고르세요.");
+        return search.linkSuggestions(id, link, dir.equals("out"), end.iterator().next());
     }
 
     private static Set<ItemType> parse(String types) {

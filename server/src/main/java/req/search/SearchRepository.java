@@ -6,12 +6,15 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import req.link.ItemRef;
 import req.meta.ItemType;
+import req.meta.LinkType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -141,6 +144,81 @@ class SearchRepository {
             return new SimilarItem(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),
                     rs.getString("status"), rs.wasNull() ? null : biz, rs.getDouble("score"));
         }).list();
+    }
+
+    /** The item 연결 추가 suggests for: its 업무 (a child's, its parent's), its name and the plain text of its content or description. */
+    record Subject(long id, long projectId, ItemType type, Long bizId, String name, String text) {}
+
+    /** A rich text value's text, or a plain text value; null for anything else. */
+    private static String plain(String field) {
+        return "case jsonb_typeof(i.fields->'%1$s') when 'object' then i.fields->'%1$s'->>'text' when 'string' then i.fields->>'%1$s' end"
+                .formatted(field);
+    }
+
+    Optional<Subject> subject(long itemId) {
+        return jdbc.sql("select i.id, i.project_id, i.item_type, coalesce(i.biz_id, p.biz_id) as biz_id, coalesce(i.name, '') as name, coalesce("
+                        + plain("content") + ", " + plain("description") + ", '') as text from item i left join item p on p.id = i.parent_id "
+                        + "where i.id = ? and " + LIVE)
+                .param(itemId)
+                .query((rs, n) -> new Subject(rs.getLong("id"), rs.getLong("project_id"), ItemType.valueOf(rs.getString("item_type")),
+                        rs.getObject("biz_id", Long.class), rs.getString("name"), rs.getString("text")))
+                .optional();
+    }
+
+    long incoming(LinkType type, long toId) {
+        return jdbc.sql("select count(*) from link where link_type = ? and to_id = ?").param(type.name()).param(toId).query(Long.class).single();
+    }
+
+    /** An item with more links than this is a hub (공통코드 and the like): it says nothing about which items belong together. */
+    static final int HUB = 100;
+    /** At most this many of the items linked to a neighbour are scored, those linked through the most neighbours first. */
+    static final int NEIGHBOURS_SCORED = 200;
+
+    /**
+     * The live items of type {@code other} in the item's project that the link could join, not the item itself nor one it
+     * already has this link with (either way for a lateral type; for a type with a cardinality, not one that is full):
+     * with {@code keyed}, the {@value #NEAREST_NAMES} whose names are nearest {@code :key}; and those linked to one of the
+     * item's neighbours (the live items it links to, either way), up to {@value #NEIGHBOURS_SCORED}. A hub neighbour
+     * counts for nothing, and a hub item has no neighbours worth asking. Each is scored as V1 scores a requirement being
+     * written ({@link #similarSql}). Named parameters: {@code x}, {@code p}, {@code key}, {@code name}, {@code whole}.
+     */
+    static String linkCandidatesSql(LinkType type, boolean out, ItemType other, boolean keyed) {
+        String t = type.name();
+        String linked = type.lateral()
+                ? "(e.from_id = :x and e.to_id = i.id or e.from_id = i.id and e.to_id = :x)"
+                : out ? "e.from_id = :x and e.to_id = i.id" : "e.from_id = i.id and e.to_id = :x";
+        String room = out && type.maxIncomingPerTarget() != null
+                ? " and (select count(*) from link f where f.link_type = '" + t + "' and f.to_id = i.id) < " + type.maxIncomingPerTarget() : "";
+        String eligible = "i.project_id = :p and i.item_type = '" + other.name() + "' and " + LIVE + " and i.id <> :x and not exists (select 1 "
+                + "from link e where e.link_type = '" + t + "' and " + linked + ")" + room;
+        String from = " from item i left join item p on p.id = i.parent_id where ";
+        String near = keyed ? "near as materialized (select i.id" + from + eligible + " order by i.name <-> :key limit " + NEAREST_NAMES + "), "
+                : "near as (select null::bigint as id where false), ";
+        return "with " + near
+                + "ends as materialized (select distinct case when l.from_id = :x then l.to_id else l.from_id end as id from link l "
+                + "where l.from_id = :x or l.to_id = :x limit " + (HUB + 1) + "), "
+                + "nb as materialized (select n.id from ends n join item i on i.id = n.id left join item p on p.id = i.parent_id where "
+                + "(select count(*) from ends) <= " + HUB + " and " + LIVE + " and (select count(*) from (select 1 from link d where d.from_id = n.id "
+                + "union all select 1 from link d where d.to_id = n.id limit " + (HUB + 1) + ") d) <= " + HUB + "), "
+                + "via as materialized (select i.id, count(distinct c.n)::int as via from (select l.to_id as id, l.from_id as n from link l "
+                + "join nb on nb.id = l.from_id union all select l.from_id, l.to_id from link l join nb on nb.id = l.to_id) c join item i on i.id = c.id "
+                + "left join item p on p.id = i.parent_id where " + eligible + " group by i.id order by via desc, i.id desc limit " + NEIGHBOURS_SCORED
+                + ") select i.id, i.item_type, i.code, i.name, i.origin, i.status, coalesce(i.biz_id, p.biz_id) as biz_id, "
+                + "(similarity(coalesce(i.name, ''), :name) + similarity(i.search_text, :whole)) / 2 as text, coalesce(v.via, 0) as via "
+                + "from (select id from near union select id from via) pool join item i on i.id = pool.id left join item p on p.id = i.parent_id "
+                + "left join via v on v.id = i.id";
+    }
+
+    /** {@code key} blank: no text to look names up by, so only the items the neighbours link. */
+    List<LinkRanking.Candidate> linkCandidates(Subject x, LinkType type, boolean out, ItemType other, String key, String name, String whole) {
+        return jdbc.sql(linkCandidatesSql(type, out, other, !key.isBlank())).param("x", x.id()).param("p", x.projectId()).param("key", key)
+                .param("name", name).param("whole", whole)
+                .query((rs, n) -> {
+                    ItemRef ref = ref(rs);
+                    return new LinkRanking.Candidate(ref, rs.getDouble("text"), x.bizId() != null && Objects.equals(ref.bizId(), x.bizId()),
+                            rs.getInt("via"));
+                })
+                .list();
     }
 
     private List<ItemRow> rows(JdbcClient.StatementSpec spec) {
