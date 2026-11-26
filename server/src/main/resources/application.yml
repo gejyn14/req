@@ -13,6 +13,10 @@ spring:
       # with password hashing bounded (unbounded, they filled 20 and queued 21; docs/perf/phase1.md). PostgreSQL's
       # default max_connections (100) leaves room for backups and psql beside it.
       maximum-pool-size: 20
+      data-source-properties:
+        # PostgreSQL's JIT compiles a query whose estimate passes 100,000; no page of R1's day ran faster with it. The
+        # 주간 보고's 영향확인 대기 read (25,000 flags) passed it: 40 ms compiling a 45 ms query, the page 94 ms against 55.
+        options: -c jit=off
   flyway:
     locations: classpath:db/migration
   servlet:

@@ -46,6 +46,11 @@ class StartupChecksTest {
     }
 
     @Test
+    void everyConnectionRunsWithoutJit() {
+        assertThat(db.sql("show jit").query(String.class).single()).isEqualTo("off");
+    }
+
+    @Test
     void flywayInstalledPgTrgm() {
         assertThat(db.sql("select count(*) from pg_extension where extname='pg_trgm'").query(Integer.class).single())
                 .isEqualTo(1);

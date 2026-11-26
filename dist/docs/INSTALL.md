@@ -65,6 +65,8 @@ PostgreSQL 의 `postgresql.conf` 와 `pg_hba.conf` 를 고칩니다.
 
 **연결 수**: req 는 데이터베이스 연결을 최대 20개 엽니다(`config/application.yml` 의 `maximum-pool-size`). PostgreSQL 의 `max_connections` 기본값 100 이면 백업과 `psql` 까지 넉넉하니 그대로 두고, 이 값을 늘리거나 req 서버를 여러 대 둘 때만 `max_connections` 가 그 합보다 크도록 올립니다.
 
+**JIT**: req 는 자기 연결에서 PostgreSQL 의 JIT 를 끕니다(`config/application.yml` 의 `options: -c jit=off`). 출시 리허설에서 JIT 를 켜 두면 주간 보고가 두 배 가까이 느렸고, 빨라진 화면은 없었습니다. `postgresql.conf` 의 `jit` 는 그대로 둡니다.
+
 ## 3. 데이터베이스 만들기
 
 데이터베이스는 **UTF8 인코딩**과 **UTF-8 로캘**로 만듭니다. 한글 검색(pg_trgm)은 데이터베이스의 LC_CTYPE 이 한글을 글자로 다룰 때만 동작합니다.

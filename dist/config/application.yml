@@ -43,6 +43,10 @@ spring:
       # 서버가 데이터베이스에 여는 연결의 최대 개수. 사용자 500명 기준 값입니다(docs/perf/phase1.md).
       # 늘리면 PostgreSQL 의 max_connections(기본 100)도 함께 확인하세요(docs/INSTALL.md).
       maximum-pool-size: 20
+      data-source-properties:
+        # req 의 연결에서는 PostgreSQL 의 JIT 를 끕니다. 켜 두면 주간 보고가 두 배 가까이 느려지고(docs/perf/phase4.md,
+        # 리허설) 빨라지는 화면은 없습니다. postgresql.conf 의 jit 는 고치지 않아도 됩니다.
+        options: -c jit=off
   servlet:
     multipart:
       # 업로드를 받는 동안 쓰는 임시 폴더. 200MB 업로드로 작은 시스템 임시 폴더가 차지 않게 첨부 파일과
