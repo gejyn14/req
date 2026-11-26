@@ -204,6 +204,57 @@ class RichTextTest {
         assertThat(co(String.join("\n", java.util.Collections.nCopies(RichText.MAX_BYTES / 400, line)))).isNotNull();
     }
 
+    private static Map<String, Object> mention(String type, Object id, Object label) {
+        Map<String, Object> attrs = new LinkedHashMap<>();
+        attrs.put("id", id);
+        attrs.put("label", label);
+        return withAttrs(node(type), attrs);
+    }
+
+    @Test
+    void mentionsAreInlineChipsWhoseTextIsWhatTheWriterSaw() {
+        Map<String, Object> body = doc(node("paragraph", text("화면 "), mention("itemMention", 12, "BR-0012 로그인 화면"), text(" 확인 "),
+                mention("userMention", 7L, "박개발")), node("bulletList", node("listItem", node("paragraph", mention("itemMention", 13, null)))));
+        Map<String, Object> v = co(value(body));
+        assertThat(v.get("doc")).isEqualTo(body);
+        assertThat(v.get("text")).isEqualTo("화면 #BR-0012 로그인 화면 확인 @박개발\n#");
+        assertThat(co(value(doc(node("paragraph", mention("userMention", 7, "박개발")))))).as("a chip alone is a value").isNotNull();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void refusesAMentionWithAnythingButAWholeIdAndAShortLabel() {
+        for (Object id : new Object[] {0, -3, 1.5, "12", null, List.of(1), Long.MIN_VALUE}) {
+            assertThat(refusal(value(doc(node("paragraph", mention("itemMention", id, "x")))))).as(String.valueOf(id)).isEqualTo("RICH_TEXT_INVALID");
+        }
+        assertThat(refusal(value(doc(node("paragraph", withAttrs(node("userMention"), Map.of("label", "이름"))))))).as("no id")
+                .isEqualTo("RICH_TEXT_INVALID");
+        assertThat(refusal(value(doc(node("paragraph", node("itemMention")))))).as("no attrs").isEqualTo("RICH_TEXT_INVALID");
+        for (Object label : new Object[] {"가".repeat(201), "두\n줄", 5}) {
+            assertThat(refusal(value(doc(node("paragraph", mention("userMention", 7, label)))))).as(String.valueOf(label)).isEqualTo("RICH_TEXT_INVALID");
+        }
+        Map<String, Object> extra = mention("itemMention", 12, "x");
+        ((Map<String, Object>) extra.get("attrs")).put("mentionSuggestionChar", "#");
+        assertThat(refusal(value(doc(node("paragraph", extra))))).isEqualTo("RICH_TEXT_INVALID");
+        Map<String, Object> filled = mention("itemMention", 12, "x");
+        filled.put("content", List.of(text("안")));
+        assertThat(refusal(value(doc(node("paragraph", filled))))).isEqualTo("RICH_TEXT_INVALID");
+        assertThat(refusal(value(doc(mention("itemMention", 12, "x"))))).as("not a block").isEqualTo("RICH_TEXT_INVALID");
+        assertThat(refusal(value(doc(node("codeBlock", mention("itemMention", 12, "x")))))).as("not in code").isEqualTo("RICH_TEXT_INVALID");
+    }
+
+    @Test
+    void mentionsListsTheItemsAndPeopleAValueNamesOnceEachInOrder() {
+        Map<String, Object> v = co(value(doc(node("paragraph", mention("itemMention", 13, "b"), mention("userMention", 7, "u"),
+                mention("itemMention", 12, "a"), mention("itemMention", 13, "b")),
+                node("table", node("tableRow", node("tableCell", node("paragraph", mention("userMention", 8, "v"))))))));
+        RichText.Mentioned m = RichText.mentions(v);
+        assertThat(m.items()).containsExactly(13L, 12L);
+        assertThat(m.users()).containsExactly(7L, 8L);
+        assertThat(RichText.mentions("평문").items()).isEmpty();
+        assertThat(RichText.mentions(null).users()).isEmpty();
+    }
+
     @Test
     void readsTheTextAndTheImagesOfAStoredValue() {
         Map<String, Object> v = co(value(doc(p("본문"), image("attachment:7"), node("bulletList", node("listItem", image("attachment:9"))))));

@@ -30,10 +30,12 @@ import req.change.Change;
 import req.change.ChangeLog;
 import req.item.FieldAddress.Core;
 import req.item.ItemRepository.HistoryRow;
+import req.mention.MentionIndex;
 import req.meta.ItemType;
 import req.project.Permissions;
 import req.template.FieldValueException;
 import req.template.ResolvedTemplate;
+import req.template.RichText;
 import req.template.TemplateContexts;
 import req.template.TemplateService;
 
@@ -56,10 +58,10 @@ final class BatchRun {
 
     /** The collaborators every run uses. */
     record Deps(ItemRepository repo, TemplateService templates, TemplateContexts lookups, Permissions permissions, CodeGenerator codes,
-            ApplicationEventPublisher events, ChangeLog changes) {}
+            ApplicationEventPublisher events, ChangeLog changes, MentionIndex mentions) {}
 
     /** Where a batch's time goes; logged at DEBUG after each batch. */
-    enum Phase { LOCK, RESTORES, CREATES, LIST_READS, INSERTS, EDITS, UPDATES, MOVES, DELETES, HISTORY, QUEUE, READ_BACK }
+    enum Phase { LOCK, RESTORES, CREATES, LIST_READS, INSERTS, EDITS, UPDATES, MOVES, DELETES, HISTORY, MENTIONS, QUEUE, READ_BACK }
 
     /** A create whose row waits to be written, or a rejection queued behind such creates so the order stays as they ran. */
     private record Pending(int index, ItemRow row, String searchText, List<Rejection> cellErrors, Rejection rejection) {}
@@ -103,6 +105,7 @@ final class BatchRun {
     private final CodeGenerator codes;
     private final ApplicationEventPublisher events;
     private final ChangeLog changes;
+    private final MentionIndex mentionIndex;
     private final Writer writer;
     private final long actor;
     private final long projectId;
@@ -138,6 +141,7 @@ final class BatchRun {
         this.codes = d.codes();
         this.events = d.events();
         this.changes = d.changes();
+        this.mentionIndex = d.mentions();
         this.writer = writer;
         this.actor = writer.actorId();
         this.projectId = projectId;
@@ -170,8 +174,11 @@ final class BatchRun {
         b.deletes().forEach(this::delete);
         enter(Phase.HISTORY);
         repo.insertHistory(batchId, actor, now, history);
+        enter(Phase.MENTIONS);
+        List<Change> queued = historyChanges();
+        queued.addAll(mentions());
         enter(Phase.QUEUE);
-        changes.append(projectId, new Cause(actor, writer.origin(), now), historyChanges());
+        changes.append(projectId, new Cause(actor, writer.origin(), now), queued);
 
         enter(Phase.READ_BACK);
         Set<Long> touched = new LinkedHashSet<>(changed);
@@ -769,6 +776,42 @@ final class BatchRun {
                 default -> { }
             }
         }
+        return out;
+    }
+
+    /**
+     * The rich text fields this try wrote, each from its value before the batch to its last: their #item rows become
+     * what the last value names ({@link MentionIndex}, one call for the batch), and the people its @chips name that the
+     * value before did not are told ({@link Change.Mentioned}). A field whose values name no item touches no row.
+     */
+    private List<Change> mentions() {
+        Map<List<Object>, Object[]> written = new LinkedHashMap<>(); // (item, key) -> {before, after}
+        for (HistoryRow h : history) {
+            if (h.op().equals("CREATE")) {
+                ((Map<?, ?>) h.newValue()).forEach((k, v) -> {
+                    String field = (String) k;
+                    if (field.startsWith(FieldAddress.FIELDS_PREFIX) && RichText.isRich(v)) {
+                        written.put(List.of(h.itemId(), field.substring(FieldAddress.FIELDS_PREFIX.length())), new Object[] {null, v});
+                    }
+                });
+            } else if (h.op().equals("UPDATE") && (RichText.isRich(h.oldValue()) || RichText.isRich(h.newValue()))) {
+                FieldAddress a = FieldAddress.parse(h.field());
+                if (!a.isField()) continue;
+                written.merge(List.of(h.itemId(), a.key()), new Object[] {h.oldValue(), h.newValue()}, (first, last) -> new Object[] {first[0], last[1]});
+            }
+        }
+        List<MentionIndex.Field> rows = new ArrayList<>();
+        List<Change> out = new ArrayList<>();
+        written.forEach((at, values) -> {
+            long itemId = (Long) at.get(0);
+            String key = (String) at.get(1);
+            RichText.Mentioned before = RichText.mentions(values[0]);
+            RichText.Mentioned after = RichText.mentions(values[1]);
+            if (!before.items().isEmpty() || !after.items().isEmpty()) rows.add(new MentionIndex.Field(itemId, key, after.items()));
+            List<Long> named = after.users().stream().filter(u -> !before.users().contains(u)).toList();
+            if (!named.isEmpty()) out.add(new Change.Mentioned(itemId, key, named));
+        });
+        mentionIndex.replace(rows);
         return out;
     }
 

@@ -9,6 +9,6 @@ import req.link.ItemRef;
  */
 public record LinkSuggestion(ItemRef item, double score, List<Why> why) {
 
-    /** Why it is suggested. The web says 이름이 비슷함, 같은 업무, 이웃이 연결함. */
-    public enum Why { NAME, SAME_BIZ, NEIGHBOUR }
+    /** Why it is suggested. The web says 본문에서 언급, 이름이 비슷함, 같은 업무, 이웃이 연결함. */
+    public enum Why { MENTION, NAME, SAME_BIZ, NEIGHBOUR }
 }

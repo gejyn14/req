@@ -28,7 +28,7 @@ class LanesTest {
      * REFINES links settle it. P4: content and deletes raise flags. P5: content, deletes and status notify, and so do a
      * reply and a comment that mentions someone (for an edit, someone it added). Nothing reacts to link attributes, other
      * link types, comment deletes or resolving. P3: a round opened, an answer and answers reset notify; a recipient
-     * deactivated mid-round moves the flow (O5).
+     * deactivated mid-round moves the flow (O5). §6.10: a body that mentions someone new notifies.
      */
     private static final List<Row> TABLE = List.of(
             new Row(new Change.Content(1, ItemType.SCREEN, null), lanes(IMPACT, NOTIFY)),
@@ -64,7 +64,9 @@ class LanesTest {
             new Row(new Change.Answered(40, 1, 7, true, false), lanes(NOTIFY)),
             new Row(new Change.Answered(40, 1, 7, false, true), lanes(NOTIFY)),
             new Row(new Change.AnswersReset(40, 1, List.of(5L)), lanes(NOTIFY)),
-            new Row(new Change.RecipientLeft(40, 5), lanes(FLOW)));
+            new Row(new Change.RecipientLeft(40, 5), lanes(FLOW)),
+            new Row(new Change.Mentioned(50, "content", List.of(5L)), lanes(NOTIFY)),
+            new Row(new Change.Mentioned(50, "content", List.of()), lanes()));
 
     @Test
     void aPersonsChangeGoesToTheLanesThatReactToIt() {

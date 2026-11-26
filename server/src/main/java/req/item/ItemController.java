@@ -18,6 +18,7 @@ import req.comment.CommentService;
 import req.common.GzipJson;
 import req.common.SharedReads;
 import req.impact.ImpactService;
+import req.link.ItemRef;
 import req.link.LinkService;
 import req.link.LinkSet;
 import req.meta.ItemType;
@@ -74,9 +75,12 @@ public class ItemController {
         }).response(encodings);
     }
 
-    /** {@code ids=1,2,3}: code and name of those live items of the project, for ITEM_REF cells and link targets. */
+    /**
+     * {@code ids=1,2,3}: code, name and status of those live items of the project, for ITEM_REF cells, link targets and a
+     * body's chips (one call for every chip of a page).
+     */
     @GetMapping("/api/projects/{p}/items/refs")
-    List<ItemLabel> refs(@PathVariable long p, @RequestParam(defaultValue = "") List<Long> ids) {
+    List<ItemRef> refs(@PathVariable long p, @RequestParam(defaultValue = "") List<Long> ids) {
         return items.labels(p, ids);
     }
 

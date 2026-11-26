@@ -24,6 +24,7 @@ public record NotificationView(long id, NoteKind kind, ItemLabel item, String su
             case CONFIRM_REQUEST -> actor + "님이 확인을 요청했습니다";
             case CONFIRM_RESULT -> !yes(d, "confirmed") ? actor + "님이 보완을 요청했습니다"
                     : yes(d, "closed") ? actor + "님이 확인했습니다 (확인 완료)" : actor + "님이 확인했습니다";
+            case TEXT_MENTION -> actor + "님이 본문에서 언급했습니다";
             case ASSIGNED -> count > 1 ? actor + "님이 담당자로 지정한 항목 " + count + "개" : code + " 담당자로 지정됨 · " + actor;
             case IMPACT -> code + " 변경: 내 항목 " + count + "개 영향확인 필요";
             case STATUS -> code + " 상태: " + label(d.get("from")) + " → " + label(d.get("to")) + times;

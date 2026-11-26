@@ -42,6 +42,7 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) 
             case Change.Linked x -> List.of();
             case Change.Resolved x -> List.of();
             case Change.RecipientLeft x -> List.of();
+            case Change.Mentioned x -> List.of(new Ask(NoteKind.TEXT_MENTION, x.itemId(), new Audience.Users(x.users()), Map.of("field", x.field())));
         };
     }
 

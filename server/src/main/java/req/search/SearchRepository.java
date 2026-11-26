@@ -179,8 +179,10 @@ class SearchRepository {
      * already has this link with (either way for a lateral type; for a type with a cardinality, not one that is full):
      * with {@code keyed}, the {@value #NEAREST_NAMES} whose names are nearest {@code :key}; and those linked to one of the
      * item's neighbours (the live items it links to, either way), up to {@value #NEIGHBOURS_SCORED}. A hub neighbour
-     * counts for nothing, and a hub item has no neighbours worth asking. Each is scored as V1 scores a requirement being
-     * written ({@link #similarSql}). Named parameters: {@code x}, {@code p}, {@code key}, {@code name}, {@code whole}.
+     * counts for nothing, and a hub item has no neighbours worth asking; and those a body mentions with the item at its
+     * other end ({@code item_mention}, either way), up to {@value #MENTIONS_SCORED}, marked {@code mentioned}. Each is
+     * scored as V1 scores a requirement being written ({@link #similarSql}). Named parameters: {@code x}, {@code p},
+     * {@code key}, {@code name}, {@code whole}.
      */
     static String linkCandidatesSql(LinkType type, boolean out, ItemType other, boolean keyed) {
         String t = type.name();
@@ -203,11 +205,18 @@ class SearchRepository {
                 + "via as materialized (select i.id, count(distinct c.n)::int as via from (select l.to_id as id, l.from_id as n from link l "
                 + "join nb on nb.id = l.from_id union all select l.from_id, l.to_id from link l join nb on nb.id = l.to_id) c join item i on i.id = c.id "
                 + "left join item p on p.id = i.parent_id where " + eligible + " group by i.id order by via desc, i.id desc limit " + NEIGHBOURS_SCORED
+                + "), ment as materialized (select distinct i.id from (select m.target_id as id from item_mention m where m.source_id = :x "
+                + "union select m.source_id from item_mention m where m.target_id = :x) c join item i on i.id = c.id "
+                + "left join item p on p.id = i.parent_id where " + eligible + " order by i.id desc limit " + MENTIONS_SCORED
                 + ") select i.id, i.item_type, i.code, i.name, i.origin, i.status, coalesce(i.biz_id, p.biz_id) as biz_id, "
-                + "(similarity(coalesce(i.name, ''), :name) + similarity(i.search_text, :whole)) / 2 as text, coalesce(v.via, 0) as via "
-                + "from (select id from near union select id from via) pool join item i on i.id = pool.id left join item p on p.id = i.parent_id "
-                + "left join via v on v.id = i.id";
+                + "(similarity(coalesce(i.name, ''), :name) + similarity(i.search_text, :whole)) / 2 as text, coalesce(v.via, 0) as via, "
+                + "mt.id is not null as mentioned "
+                + "from (select id from near union select id from via union select id from ment) pool join item i on i.id = pool.id "
+                + "left join item p on p.id = i.parent_id left join via v on v.id = i.id left join ment mt on mt.id = i.id";
     }
+
+    /** At most this many of the items a body of the item mentions, or whose body mentions it, are scored, the newest first. */
+    static final int MENTIONS_SCORED = 50;
 
     /** {@code key} blank: no text to look names up by, so only the items the neighbours link. */
     List<LinkRanking.Candidate> linkCandidates(Subject x, LinkType type, boolean out, ItemType other, String key, String name, String whole) {
@@ -216,7 +225,7 @@ class SearchRepository {
                 .query((rs, n) -> {
                     ItemRef ref = ref(rs);
                     return new LinkRanking.Candidate(ref, rs.getDouble("text"), x.bizId() != null && Objects.equals(ref.bizId(), x.bizId()),
-                            rs.getInt("via"));
+                            rs.getInt("via"), rs.getBoolean("mentioned"));
                 })
                 .list();
     }

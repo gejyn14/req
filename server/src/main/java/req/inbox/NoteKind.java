@@ -11,6 +11,8 @@ public enum NoteKind {
     REPLY(Repeat.NEW_ROW, Opens.COMMENTS),
     CONFIRM_REQUEST(Repeat.NEW_ROW, Opens.ITEM),
     CONFIRM_RESULT(Repeat.NEW_ROW, Opens.ITEM),
+    /** @ in an item's text, not a comment's: opens the item, since no thread holds it. */
+    TEXT_MENTION(Repeat.NEW_ROW, Opens.ITEM),
     /** One unread row per assigner: pasting 300 owners is one note that counts 300 and names the newest item. */
     ASSIGNED(Repeat.ADD_COUNT, Per.ACTOR, Opens.ITEM, Opens.MY_ITEMS),
     IMPACT(Repeat.REPLACE_COUNT, Opens.RECHECK),

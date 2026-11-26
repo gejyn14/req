@@ -237,6 +237,21 @@ class SearchServiceTest extends IntegrationTest {
     }
 
     @Test
+    void itemTokensAreNotSearchableAndASnippetKeepsThemWhole() {
+        long item = screen(null, tag + "대상");
+        String token = "#[" + tag + "로그인 화면](item:" + item + ")";
+        long only = comment(item, token);
+        assertThat(search.search(p, "item:" + item, Set.of(), 50).comments().stream().map(CommentHit::commentId)).doesNotContain(only);
+        assertThat(search.search(p, tag + "로그인", Set.of(), 50).comments()).isEmpty();
+
+        String longToken = "#[" + "긴이름".repeat(10) + "](item:" + item + ")";
+        comment(item, "가".repeat(100) + longToken + "나".repeat(10) + tag + "끝말" + "다".repeat(100));
+        String snippet = search.search(p, tag + "끝말", Set.of(), 50).comments().get(0).snippet();
+        if (snippet.contains("item:")) assertThat(snippet).contains(longToken);
+        assertThat(snippet.replace(longToken, "")).doesNotContain("item:");
+    }
+
+    @Test
     void plainTextMatchInACommentWithMentionsKeepsASensibleSnippet() {
         long item = screen(null, tag + "대상");
         String token = "@[" + tag + "이름](user:" + admin.id() + ")";

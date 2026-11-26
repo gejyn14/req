@@ -20,6 +20,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import req.link.ItemRef;
 import req.meta.ItemType;
 import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.databind.DeserializationFeature;
@@ -505,13 +506,14 @@ public class ItemRepository {
     }
 
     /** The live items of the project among {@code ids} (a child's parent live too), in no particular order. */
-    List<ItemLabel> labels(long projectId, Collection<Long> ids) {
+    List<ItemRef> labels(long projectId, Collection<Long> ids) {
         if (ids.isEmpty()) return List.of();
-        return jdbc.sql("select i.id, i.item_type, i.code, i.name from item i left join item p on p.id = i.parent_id "
+        return jdbc.sql("select i.id, i.item_type, i.code, i.name, i.origin, i.status, coalesce(i.biz_id, p.biz_id) as biz_id from item i "
+                        + "left join item p on p.id = i.parent_id "
                         + "where i.project_id = ? and i.id = any(?) and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)")
                 .param(projectId).param(longs(ids))
-                .query((rs, n) -> new ItemLabel(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"),
-                        rs.getString("name")))
+                .query((rs, n) -> new ItemRef(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"),
+                        rs.getString("name"), rs.getString("origin"), rs.getString("status"), rs.getObject("biz_id", Long.class)))
                 .list();
     }
 

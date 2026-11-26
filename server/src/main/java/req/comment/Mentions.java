@@ -10,14 +10,16 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
- * @-mentions in a comment body. A mention is the token {@code @[표시이름](user:<id>)}; the name inside is only what the
- * writer saw, clients show the user's current name. The ids go to {@code comment.mentions} (Phase 2 notifies them).
+ * Mentions in a comment body. A person is the token {@code @[표시이름](user:<id>)}, an item {@code #[코드 이름](item:<id>)};
+ * the text inside is only what the writer saw, clients show the current name. The people's ids go to
+ * {@code comment.mentions} and are told; an item token is a chip and nothing more (no {@code item_mention} row).
  */
 @Component
 public class Mentions {
 
     /** The display text may hold anything but brackets and line breaks; ids are at most 18 digits (a long). */
     static final Pattern TOKEN = Pattern.compile("@\\[([^\\[\\]\\r\\n]*)]\\(user:(\\d{1,18})\\)");
+    private static final Pattern ANY_TOKEN = Pattern.compile("[@#]\\[[^\\[\\]\\r\\n]*]\\((?:user|item):\\d{1,18}\\)");
 
     private final JdbcClient jdbc;
 
@@ -25,11 +27,14 @@ public class Mentions {
         this.jdbc = jdbc;
     }
 
-    /** Where each token sits in {@code body}: {@code [start, end)} pairs in order (for cutting excerpts and skipping the tokens' text). */
+    /**
+     * Where each token, a person's or an item's, sits in {@code body}: {@code [start, end)} pairs in order (for cutting
+     * excerpts and skipping the tokens' text).
+     */
     public static List<int[]> spans(String body) {
         List<int[]> out = new ArrayList<>();
         if (body == null) return out;
-        Matcher m = TOKEN.matcher(body);
+        Matcher m = ANY_TOKEN.matcher(body);
         while (m.find()) out.add(new int[] {m.start(), m.end()});
         return out;
     }

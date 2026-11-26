@@ -26,6 +26,8 @@ import req.change.ChangeLog;
 import req.change.Origin;
 import req.common.ApiException;
 import req.item.ItemRepository.HistoryRow;
+import req.link.ItemRef;
+import req.mention.MentionIndex;
 import req.meta.ItemType;
 import req.project.Permissions;
 import req.template.TemplateContexts;
@@ -71,10 +73,10 @@ public class ItemService {
     private volatile Duration lockDeadline;
 
     public ItemService(ItemRepository repo, TemplateService templates, TemplateContexts lookups, Permissions permissions, CodeGenerator codes,
-            ApplicationEventPublisher events, ChangeLog changes, Clock clock, PlatformTransactionManager txManager,
+            ApplicationEventPublisher events, ChangeLog changes, MentionIndex mentions, Clock clock, PlatformTransactionManager txManager,
             @Value("${req.batch.lock-timeout:200ms}") Duration lockTimeout, @Value("${req.batch.lock-deadline:30s}") Duration lockDeadline) {
         this.repo = repo;
-        this.deps = new BatchRun.Deps(repo, templates, lookups, permissions, codes, events, changes);
+        this.deps = new BatchRun.Deps(repo, templates, lookups, permissions, codes, events, changes, mentions);
         this.clock = clock;
         this.tx = new TransactionTemplate(txManager);
         lockWaits(lockTimeout, lockDeadline);
@@ -219,8 +221,11 @@ public class ItemService {
     /** At most this many ids per {@link #labels} call. */
     public static final int MAX_LABELS = 500;
 
-    /** Code and name of the live items of the project among {@code ids}; unknown, deleted and foreign ids are left out. */
-    public List<ItemLabel> labels(long projectId, List<Long> ids) {
+    /**
+     * Code, name and status of the live items of the project among {@code ids} (ITEM_REF cells, link targets, a body's
+     * chips); unknown, deleted and foreign ids are left out.
+     */
+    public List<ItemRef> labels(long projectId, List<Long> ids) {
         if (ids.size() > MAX_LABELS) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "한 번에 " + MAX_LABELS + "개까지 조회할 수 있습니다.");
         }

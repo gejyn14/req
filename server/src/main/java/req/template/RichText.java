@@ -36,8 +36,14 @@ public final class RichText {
 
     private static final Set<String> BLOCK = Set.of("paragraph", "heading", "codeBlock", "blockquote", "bulletList", "orderedList",
             "horizontalRule", "table", "image");
-    private static final Set<String> INLINE = Set.of("text", "hardBreak");
+    private static final Set<String> INLINE = Set.of("text", "hardBreak", "itemMention", "userMention");
     private static final Set<String> LEAF = Set.of();
+
+    /** A chip: the item's or the person's id, and what the writer saw, which only the text reads. */
+    private static final Map<String, Predicate<Object>> CHIP = Map.of("id", n -> whole(n, 1, Long.MAX_VALUE),
+            "label", v -> v == null || v instanceof String s && s.length() <= 200 && !CONTROL.matcher(s).find());
+    /** A chip's node type and the character its text starts with. */
+    private static final Map<String, String> CHIPS = Map.of("itemMention", "#", "userMention", "@");
 
     /** What a node may contain and which attributes it may carry; an absent attribute takes the editor's default. */
     private record Rule(Set<String> children, Map<String, Predicate<Object>> attrs) {}
@@ -65,6 +71,8 @@ public final class RichText {
             Map.entry("hardBreak", new Rule(LEAF, Map.of())),
             Map.entry("image", new Rule(LEAF, Map.of("alt", RichText::shortText, "title", RichText::shortText,
                     "width", RichText::size, "height", RichText::size))),
+            Map.entry("itemMention", new Rule(LEAF, CHIP)),
+            Map.entry("userMention", new Rule(LEAF, CHIP)),
             Map.entry("text", new Rule(LEAF, Map.of())));
 
     private static final Map<String, Map<String, Predicate<Object>>> MARKS = Map.of(
@@ -134,6 +142,22 @@ public final class RichText {
         return value instanceof Map<?, ?> m && m.get("text") instanceof String t ? t : null;
     }
 
+    /** A stored rich value ({@code {doc, text}}), not plain text or another type's value. */
+    public static boolean isRich(Object value) {
+        return value instanceof Map<?, ?> m && m.get("doc") instanceof Map;
+    }
+
+    /** The items and the people a value's chips name, each once, in the order they first appear. */
+    public record Mentioned(Set<Long> items, Set<Long> users) {}
+
+    /** Of a stored value (a checked doc); plain text and anything else name no one. */
+    public static Mentioned mentions(Object value) {
+        Set<Long> items = new LinkedHashSet<>();
+        Set<Long> users = new LinkedHashSet<>();
+        if (value instanceof Map<?, ?> m && m.get("doc") instanceof Map<?, ?> doc) chips(doc, items, users);
+        return new Mentioned(items, users);
+    }
+
     /** The attachment ids the images of a stored value show. */
     public static Set<Long> attachmentIds(Object value) {
         Set<Long> out = new LinkedHashSet<>();
@@ -180,6 +204,9 @@ public final class RichText {
         out.put("type", type);
         if (raw.containsKey("attrs")) out.put("attrs", attrs(type, raw.get("attrs"), rule.attrs()));
         if (type.equals("image")) imageSrc(out);
+        if (CHIPS.containsKey(type) && !(out.get("attrs") instanceof Map<?, ?> a && a.containsKey("id"))) {
+            throw invalid("본문의 언급에 id가 없습니다.");
+        }
         if (raw.containsKey("content")) {
             if (!(raw.get("content") instanceof List<?> content)) throw invalid("본문 요소 " + type + "의 content가 목록이 아닙니다.");
             if (!content.isEmpty() && rule.children().isEmpty()) throw invalid("본문 요소 " + type + "에는 내용을 넣을 수 없습니다.");
@@ -307,10 +334,23 @@ public final class RichText {
         StringBuilder sb = new StringBuilder();
         for (Object c : children(block)) {
             Map<?, ?> n = (Map<?, ?>) c;
-            if ("text".equals(n.get("type"))) sb.append(n.get("text"));
-            else if ("hardBreak".equals(n.get("type"))) sb.append('\n');
+            String type = (String) n.get("type");
+            if ("text".equals(type)) sb.append(n.get("text"));
+            else if ("hardBreak".equals(type)) sb.append('\n');
+            else if (CHIPS.containsKey(type)) {
+                sb.append(CHIPS.get(type));
+                if (n.get("attrs") instanceof Map<?, ?> a && a.get("label") instanceof String label) sb.append(label);
+            }
         }
         return sb.toString();
+    }
+
+    private static void chips(Map<?, ?> node, Set<Long> items, Set<Long> users) {
+        if (node.get("type") instanceof String type && CHIPS.containsKey(type) && node.get("attrs") instanceof Map<?, ?> a
+                && a.get("id") instanceof Number id) {
+            (type.equals("itemMention") ? items : users).add(id.longValue());
+        }
+        for (Object c : children(node)) if (c instanceof Map<?, ?> child) chips(child, items, users);
     }
 
     private static void images(Map<?, ?> node, Set<Long> out) {

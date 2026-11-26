@@ -23,7 +23,8 @@ import req.meta.LinkType;
         @JsonSubTypes.Type(value = Change.Answered.class, name = "Answered"),
         @JsonSubTypes.Type(value = Change.AnswersReset.class, name = "AnswersReset"),
         @JsonSubTypes.Type(value = Change.RecipientLeft.class, name = "RecipientLeft"),
-        @JsonSubTypes.Type(value = Change.Assigned.class, name = "Assigned")})
+        @JsonSubTypes.Type(value = Change.Assigned.class, name = "Assigned"),
+        @JsonSubTypes.Type(value = Change.Mentioned.class, name = "Mentioned")})
 public sealed interface Change {
 
     /** Code, name or a template field changed. {@code parentId}: a child's parent, else null. */
@@ -70,6 +71,13 @@ public sealed interface Change {
 
     /** The item's owner became {@code ownerId}, set by someone else (a create with an owner counts). */
     record Assigned(long itemId, ItemType type, long ownerId) implements Change {}
+
+    /** The item's {@code field} text names {@code users} with @, whom the field's value before did not name. */
+    record Mentioned(long itemId, String field, List<Long> users) implements Change {
+        public Mentioned {
+            users = List.copyOf(users);
+        }
+    }
 
     enum LinkKind { ADDED, REMOVED, ATTRS }
 
