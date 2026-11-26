@@ -30,6 +30,8 @@ export const SHORTCUTS: Record<KeyAction, { where: string; what: string }> = {
   nudgeFine: { where: 'ERD, 화면 그림', what: '고른 상자를 1만큼 옮기기' },
   fitView: { where: 'ERD, 화면 그림', what: '상자를 모두 화면에 보이기' },
   removeBoxes: { where: 'ERD, 화면 그림', what: '고른 상자를 그림에서 빼기 (목록에는 남습니다)' },
+  openLine: { where: 'ERD', what: '고른 관계의 차수와 이름 고치기' },
+  removeLine: { where: 'ERD', what: '고른 관계 삭제 (목록의 연결도 지워집니다)' },
   bringForward: { where: '화면 그림', what: '고른 것을 한 칸 앞으로' },
   sendBackward: { where: '화면 그림', what: '고른 것을 한 칸 뒤로' },
   bringToFront: { where: '화면 그림', what: '고른 것을 맨 앞으로' },

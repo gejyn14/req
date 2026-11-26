@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api } from '../api/http'
+import type { ResolvedLink } from '../api/links'
 import type { ItemDto, ListPayload } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
@@ -8,12 +9,12 @@ import { Canvas, type CanvasBox, type CanvasHandle, type CanvasLine } from '../c
 import type { XY } from '../canvas/geometry'
 import type { Move } from '../canvas/history'
 import { layoutAll, placeNew, type Pair as LayoutPair } from '../canvas/layout'
-import { canCreate } from '../permissions'
+import { canCreate, canEdit } from '../permissions'
 import { useNotify, useSync } from '../sync/SyncContext'
 import { diagramApi, ERD, type Cardinality, type Diagram, type ErdKind } from './api'
 import { DiagramStore, type DiagramSnapshot, type DiagramSocket } from './DiagramStore'
-import { AddBoxDialog, ConfirmDialog, ConnectDialog, NameDialog, PickItemsDialog, reason, type Pair } from './dialogs'
-import { BOX_WIDTH, EntityBox, estimateHeight, RelationLine, type BoxData, type MapEnd, type RelData } from './parts'
+import { AddBoxDialog, ConfirmDialog, ConnectDialog, NameDialog, PickItemsDialog, reason, RelationDialog, type Pair } from './dialogs'
+import { BOX_WIDTH, EntityBox, estimateHeight, RelationLine, relationName, type BoxData, type MapEnd, type RelData } from './parts'
 import './erd.css'
 
 const EMPTY: DiagramSnapshot = {
@@ -29,6 +30,8 @@ const PLACE_WAIT_MS = 250
 
 type Dialog =
   | { t: 'connect'; pair: Pair }
+  | { t: 'relation'; link: ResolvedLink }
+  | { t: 'unrelate'; link: ResolvedLink }
   | { t: 'add' }
   | { t: 'pick' }
   | { t: 'new' }
@@ -198,18 +201,23 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
     return out
   }, [snap, fallback, mapsOf, onMap, kind, spec.keyField])
 
+  // 관계 rights are the link's: either end the user may edit (req.link.LinkService).
   const lines = useMemo(() => {
     const shown = new Set(boxes.map((b) => b.id))
+    const mayEdit = (id: number) => {
+      const i = snap.byId.get(id)
+      return !!user && !!i && canEdit(user, i.type, i.bizId, i.createdBy)
+    }
     return snap.links
       .filter((l) => l.type === 'ERD_REL' && shown.has(l.from.id) && shown.has(l.to.id))
-      .map((l): CanvasLine<RelData> => ({
-        id: String(l.id), from: l.from.id, to: l.to.id,
-        data: {
+      .map((l): CanvasLine<RelData> => {
+        const data: RelData = {
           from: nameOf(snap.byId.get(l.from.id), kind), to: nameOf(snap.byId.get(l.to.id), kind),
           cardinality: String(l.attrs.cardinality ?? ''), label: String(l.attrs.label ?? ''),
-        },
-      }))
-  }, [boxes, snap.links, snap.byId, kind])
+        }
+        return { id: String(l.id), from: l.from.id, to: l.to.id, data, label: relationName(data), changeable: mayEdit(l.from.id) || mayEdit(l.to.id) }
+      })
+  }, [boxes, snap.links, snap.byId, kind, user])
 
   // ---- placing what has no place: laid out once, and stored when the user may
 
@@ -282,6 +290,15 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
     notify(`${ids.length}개를 다이어그램에서 뺐습니다. ${spec.noun} 목록에는 그대로 있습니다.`)
   }, [store, notify, spec.noun])
   const onOpen = useCallback((id: number) => navigate(`/items/${id}`), [navigate])
+  const relation = useCallback((id: string) => store?.getSnapshot().links.find((l) => String(l.id) === id && l.type === 'ERD_REL'), [store])
+  const onLineOpen = useCallback((id: string) => {
+    const link = relation(id)
+    if (link) setDialog({ t: 'relation', link })
+  }, [relation])
+  const onLineRemove = useCallback((id: string) => {
+    const link = relation(id)
+    if (link) setDialog({ t: 'unrelate', link })
+  }, [relation])
 
   const arrange = () => {
     const h = handle.current
@@ -309,6 +326,22 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       return null
     } catch (e) {
       return reason(e, '관계를 만들지 못했습니다.')
+    }
+  }
+  const saveRel = async (link: ResolvedLink, cardinality: Cardinality, label: string) => {
+    try {
+      await api.patch(`/api/links/${link.id}`, { attrs: label ? { cardinality, label } : { cardinality } })
+      return null
+    } catch (e) {
+      return reason(e, '관계를 고치지 못했습니다.')
+    }
+  }
+  const deleteRel = async (link: ResolvedLink) => {
+    try {
+      await api.del(`/api/links/${link.id}`)
+      return null
+    } catch (e) {
+      return reason(e, '관계를 삭제하지 못했습니다.')
     }
   }
   const addBox = async (name: string, code: string) => {
@@ -448,6 +481,8 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
             onMoved={onMoved}
             onConnect={onConnect}
             onRemove={onRemove}
+            onLineOpen={onLineOpen}
+            onLineRemove={onLineRemove}
             onSelect={setSelected}
             onOpen={onOpen}
             onHistory={setHistory}
@@ -461,6 +496,16 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
         )}
       </div>
       {dialog?.t === 'connect' && <ConnectDialog pair={dialog.pair} onMake={makeRel} onClose={() => setDialog(null)} />}
+      {dialog?.t === 'relation' && (
+        <RelationDialog pair={pairOf(dialog.link.from.id, dialog.link.to.id)} cardinality={String(dialog.link.attrs.cardinality ?? '')}
+          label={String(dialog.link.attrs.label ?? '')} onSave={(c, l) => saveRel(dialog.link, c, l)} onDelete={() => deleteRel(dialog.link)}
+          onClose={() => setDialog(null)} />
+      )}
+      {dialog?.t === 'unrelate' && (
+        <ConfirmDialog title={`'${pairOf(dialog.link.from.id, dialog.link.to.id).from.name} → ${pairOf(dialog.link.from.id, dialog.link.to.id).to.name}' 관계를 삭제할까요?`}
+          note={`${spec.noun} 목록의 연결에서도 지워집니다. 이력에는 남습니다.`} submitLabel="삭제" onConfirm={() => deleteRel(dialog.link)}
+          onClose={() => setDialog(null)} />
+      )}
       {dialog?.t === 'add' && <AddBoxDialog physical={kind === 'physical'} noun={spec.noun} onAdd={addBox} onClose={() => setDialog(null)} />}
       {dialog?.t === 'pick' && <PickItemsDialog noun={spec.noun} load={loadPick} onPick={pick} onClose={() => setDialog(null)} />}
       {dialog?.t === 'new' && <NameDialog title="새 다이어그램" initial="" submitLabel="만들기" onSave={createNamed} onClose={() => setDialog(null)} />}

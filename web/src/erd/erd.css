@@ -137,6 +137,18 @@
 .erd-rel.sel .erd-end {
   stroke: var(--accent);
 }
+.erd-rel.sel .erd-line {
+  stroke-width: 2.4;
+}
+/* a line is thin; this wider one, unseen, is what a click finds */
+.erd-rel .erd-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+}
+.react-flow__edge.selectable .erd-rel {
+  cursor: pointer;
+}
 .erd-label {
   font-size: 11.5px;
   fill: var(--fg);

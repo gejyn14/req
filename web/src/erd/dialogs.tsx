@@ -9,28 +9,33 @@ type Submit = () => Promise<string | null>
 
 export const reason = (e: unknown, fallback: string) => (e instanceof ApiError || e instanceof Error) && e.message ? e.message : fallback
 
-function Dialog({ title, submitLabel, danger, onSubmit, onClose, children }: {
+function Dialog({ title, submitLabel, danger, onSubmit, other, onClose, children }: {
   title: string
   submitLabel: string
   danger?: boolean
   onSubmit: Submit
+  /** A second way out, on the left: a delete beside a save. */
+  other?: { label: string; run: Submit }
   onClose: () => void
   children: ReactNode
 }) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const titleId = useId()
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
+  const run = async (act: Submit) => {
     setBusy(true)
     setError(null)
-    const why = await onSubmit()
+    const why = await act()
     if (why === null) {
       onClose()
       return
     }
     setError(why)
     setBusy(false)
+  }
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    void run(onSubmit)
   }
   return createPortal(
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -44,6 +49,7 @@ function Dialog({ title, submitLabel, danger, onSubmit, onClose, children }: {
         {children}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="mactions">
+          {other && <button type="button" className="btn ghost danger" disabled={busy} onClick={() => void run(other.run)}>{other.label}</button>}
           <div className="grow" />
           <button type="button" className="btn" onClick={onClose}>취소</button>
           <button type="submit" className={`btn ${danger ? 'danger' : 'primary'}`} disabled={busy}>{submitLabel}</button>
@@ -69,29 +75,63 @@ export function ConnectDialog({ pair, onMake, onClose }: {
   const [card, setCard] = useState<Cardinality>('1:N')
   const [label, setLabel] = useState('')
   const [a, b] = swap ? [pair.to, pair.from] : [pair.from, pair.to]
-  const say: Record<Cardinality, string> = {
-    '1:1': `${a.name} 하나에 ${b.name} 하나`,
-    '1:N': `${a.name} 하나에 ${b.name} 여럿`,
-    'N:M': `${a.name} 여럿에 ${b.name} 여럿`,
-  }
   return (
     <Dialog title="관계 맺기" submitLabel="만들기" onClose={onClose} onSubmit={() => onMake(a.id, b.id, card, label.trim())}>
       <p className="erd-pair"><b>{a.name}</b> → <b>{b.name}</b>
         <button type="button" className="btn sm ghost" onClick={() => setSwap((s) => !s)}>방향 바꾸기</button>
       </p>
+      <RelationFields a={a.name} b={b.name} card={card} onCard={setCard} label={label} onLabel={setLabel} />
+    </Dialog>
+  )
+}
+
+/** A 관계 already made: its 차수 and name changed, or the 관계 deleted. */
+export function RelationDialog({ pair, cardinality, label: initial, onSave, onDelete, onClose }: {
+  pair: Pair
+  cardinality: string
+  label: string
+  onSave: (cardinality: Cardinality, label: string) => Promise<string | null>
+  onDelete: Submit
+  onClose: () => void
+}) {
+  const [card, setCard] = useState<Cardinality>(CARDINALITIES.find((c) => c === cardinality) ?? '1:N')
+  const [label, setLabel] = useState(initial)
+  return (
+    <Dialog title="관계 고치기" submitLabel="저장" onClose={onClose} onSubmit={() => onSave(card, label.trim())} other={{ label: '관계 삭제', run: onDelete }}>
+      <p className="erd-pair"><b>{pair.from.name}</b> → <b>{pair.to.name}</b></p>
+      <RelationFields a={pair.from.name} b={pair.to.name} card={card} onCard={setCard} label={label} onLabel={setLabel} />
+    </Dialog>
+  )
+}
+
+function RelationFields({ a, b, card, onCard, label, onLabel }: {
+  a: string
+  b: string
+  card: Cardinality
+  onCard: (c: Cardinality) => void
+  label: string
+  onLabel: (label: string) => void
+}) {
+  const say: Record<Cardinality, string> = {
+    '1:1': `${a} 하나에 ${b} 하나`,
+    '1:N': `${a} 하나에 ${b} 여럿`,
+    'N:M': `${a} 여럿에 ${b} 여럿`,
+  }
+  return (
+    <>
       <fieldset className="erd-cards">
         <legend>차수</legend>
         {CARDINALITIES.map((c) => (
           <label key={c}>
-            <input type="radio" name="cardinality" value={c} checked={card === c} onChange={() => setCard(c)} />
+            <input type="radio" name="cardinality" value={c} checked={card === c} onChange={() => onCard(c)} />
             <b>{c}</b> {say[c]}
           </label>
         ))}
       </fieldset>
       <label className="field"><span>관계 이름</span>
-        <input className="inp" aria-label="관계 이름" maxLength={100} value={label} placeholder="없어도 됩니다" onChange={(e) => setLabel(e.target.value)} />
+        <input className="inp" aria-label="관계 이름" maxLength={100} value={label} placeholder="없어도 됩니다" onChange={(e) => onLabel(e.target.value)} />
       </label>
-    </Dialog>
+    </>
   )
 }
 

@@ -8,7 +8,7 @@ export type KeyAction =
   | 'search' | 'searchTrace' | 'comment' | 'commentSubmit' | 'commentCancel' | 'editCell' | 'clearCells'
   | 'find' | 'replace' | 'findNext' | 'findPrevious' | 'columnMenu'
   | 'closePanel' | 'closeViewer'
-  | 'nudge' | 'nudgeFine' | 'fitView' | 'removeBoxes'
+  | 'nudge' | 'nudgeFine' | 'fitView' | 'removeBoxes' | 'openLine' | 'removeLine'
   | 'bringForward' | 'sendBackward' | 'bringToFront' | 'sendToBack'
   | 'alignLeft' | 'alignRight' | 'alignTop' | 'alignBottom'
 
@@ -57,6 +57,10 @@ export const keymap: Record<KeyAction, string | string[]> = {
   fitView: 'F',
   /** On a diagram: takes the chosen boxes off it; the items stay in their list. */
   removeBoxes: ['Delete', 'Backspace'],
+  /** On an ERD: the chosen 관계's 차수 and name. */
+  openLine: 'Enter',
+  /** On an ERD: deletes the chosen 관계, after asking; it is the lists' link. */
+  removeLine: ['Delete', 'Backspace'],
   /** On a 화면 drawing: the chosen elements one step over or under the next, or over or under everything. */
   bringForward: 'Mod+]',
   sendBackward: 'Mod+[',

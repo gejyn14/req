@@ -359,6 +359,57 @@ describe('ErdPage', () => {
     await waitFor(() => expect(within(box('고객')).getByRole('button', { name: '물리 테이블 TB_CUSTOMER' })).toBeTruthy())
   })
 
+  it('a chosen 관계 opens its 차수 and name, saved through the link path; the line redraws when the change comes back', async () => {
+    const patch = vi.spyOn(api, 'patch').mockImplementation(async (_path: string, body?: unknown) => ({ ...rel, ...(body as object) }))
+    open()
+    const region = await canvas()
+    const line = await within(region).findByLabelText('고객 1:N 주문 (주문한다)')
+    fireEvent.click(line)
+    await waitFor(() => expect(line.querySelector('.erd-rel.sel')).not.toBeNull())
+    fireEvent.keyDown(region, { key: 'Enter' })
+    const dialog = await screen.findByRole('dialog', { name: '관계 고치기' })
+    expect(within(dialog).getByRole('radio', { name: /1:N/ })).toHaveProperty('checked', true)
+    expect(within(dialog).getByLabelText('관계 이름')).toHaveProperty('value', '주문한다')
+    fireEvent.click(within(dialog).getByRole('radio', { name: /N:M/ }))
+    fireEvent.change(within(dialog).getByLabelText('관계 이름'), { target: { value: '주문 내역' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '저장' }))
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/links/900', { attrs: { cardinality: 'N:M', label: '주문 내역' } }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    act(() => socket.emit({ t: 'links', added: [{ ...rel, attrs: { cardinality: 'N:M', label: '주문 내역' } }], removed: [], ends: [label(customer), label(order)] }))
+    const redrawn = await within(region).findByLabelText('고객 N:M 주문 (주문 내역)')
+    expect(redrawn.querySelectorAll('.erd-end.many')).toHaveLength(2)
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('[removeLine] on a chosen 관계 asks first, then deletes the link; the boxes stay', async () => {
+    const del = vi.spyOn(api, 'del').mockResolvedValue({ ok: true })
+    open()
+    const region = await canvas()
+    fireEvent.click(await within(region).findByLabelText('고객 1:N 주문 (주문한다)'))
+    fireEvent.keyDown(region, { key: 'Delete' })
+    const dialog = await screen.findByRole('dialog', { name: /관계를 삭제할까요/ })
+    fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }))
+    await waitFor(() => expect(del).toHaveBeenCalledWith('/api/links/900'))
+    act(() => socket.emit({ t: 'links', added: [], removed: [900], ends: [] }))
+    await waitFor(() => expect(within(region).queryByLabelText('고객 1:N 주문 (주문한다)')).toBeNull())
+    expect(box('고객')).toBeTruthy()
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('someone who may not change a 관계 cannot choose it', async () => {
+    me = { ...user, role: 'VIEWER', roleLabel: '조회', bizIds: [] }
+    open()
+    const region = await canvas()
+    const line = await within(region).findByLabelText('고객 1:N 주문 (주문한다)')
+    fireEvent.click(line)
+    fireEvent.keyDown(region, { key: 'Enter' })
+    fireEvent.keyDown(region, { key: 'Delete' })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(line.querySelector('.erd-rel.sel')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('the 물리 테이블 a 엔터티 maps to opens in 물리 ERD, chosen', async () => {
     open()
     await canvas()

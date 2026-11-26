@@ -110,15 +110,21 @@ function EndMark({ p, dir, many }: { p: XY; dir: number; many: boolean }) {
   return <path className="erd-end many" d={d} />
 }
 
-/** A 관계 between two boxes: one bar pair at a 1 end, a crow's foot at an N or M end, and its name in the middle. */
+/** How a 관계 reads: `고객 1:N 주문 (주문한다)`. */
+export const relationName = (d: RelData) => `${d.from} ${d.cardinality || '관계'} ${d.to}${d.label ? ` (${d.label})` : ''}`
+
+/**
+ * A 관계 between two boxes: one bar pair at a 1 end, a crow's foot at an N or M end, and its name in the middle. Its
+ * accessible name is the canvas line's ({@link relationName}).
+ */
 export function RelationLine({ data, ends, selected }: LineRenderProps<RelData>) {
   const [a, b] = data.cardinality.split(':')
   const { from, to, angle } = ends
   const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }
-  const name = `${data.from} ${data.cardinality || '관계'} ${data.to}${data.label ? ` (${data.label})` : ''}`
   return (
-    <g className={`erd-rel${selected ? ' sel' : ''}`} role="img" aria-label={name}>
-      <title>{name}</title>
+    <g className={`erd-rel${selected ? ' sel' : ''}`}>
+      <title>{relationName(data)}</title>
+      <path className="erd-hit" d={`M${from.x},${from.y}L${to.x},${to.y}`} />
       <path className="erd-line" d={`M${from.x},${from.y}L${to.x},${to.y}`} />
       {a && <EndMark p={from} dir={angle} many={a !== '1'} />}
       {b && <EndMark p={to} dir={angle + Math.PI} many={b !== '1'} />}

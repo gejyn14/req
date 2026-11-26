@@ -92,7 +92,7 @@ test('ba1 draws two 엔터티 and a 1:N 관계; ba2 renames one and adds a 속�
   await connect.getByRole('radio', { name: /1:N/ }).check()
   await connect.getByLabel('관계 이름').fill('주문한다')
   await connect.getByRole('button', { name: '만들기' }).click()
-  await expect(p1.getByRole('img', { name: `${names.customer} 1:N ${names.order} (주문한다)` })).toBeVisible()
+  await expect(p1.getByRole('button', { name: `${names.customer} 1:N ${names.order} (주문한다)` })).toBeVisible()
   const links = (await ba1.get(`/api/items/${ids.customer}/links`)) as { links: { type: string; fromId: number; toId: number; attrs: unknown }[] }
   expect(links.links.filter((l) => l.type === 'ERD_REL')).toEqual([
     expect.objectContaining({ fromId: ids.customer, toId: ids.order, attrs: { cardinality: '1:N', label: '주문한다' } }),
@@ -177,11 +177,44 @@ test('a 테이블 box lists its 컬럼 with the PK marked, and the 물리 테이
   await expect(table).toHaveClass(/selected/)
   await expect(table.locator('.erd-row.key .erd-col')).toHaveText(['CUST_NO'])
   await expect(table.locator('.erd-type').first()).toHaveText('VARCHAR(10)')
-  await expect(region.getByRole('img', { name: `${tables.customer} 1:N ${tables.order}` })).toBeAttached()
+  await expect(region.getByRole('button', { name: `${tables.customer} 1:N ${tables.order}` })).toBeAttached()
   await expect(table.getByRole('button', { name: `논리 엔터티 ${names.renamed}` })).toBeVisible()
 
   await p1.getByRole('button', { name: '자동 정렬' }).click()
   await p1.waitForTimeout(400)
   await p1.screenshot({ path: test.info().outputPath('erd-physical-1440.png') })
+  await p1.context().close()
+})
+
+test('ba1 makes the 관계 N:M on the diagram and ba2 sees the crow\'s foot change, then sees it go when ba1 deletes it', async ({ browser }) => {
+  const name = (card: string) => `${names.renamed} ${card} ${names.order} (주문한다)`
+  const [p1, p2] = [await person(browser, 'ba1'), await person(browser, 'ba2')]
+  for (const p of [p1, p2]) {
+    await p.goto(`/erd/logical?biz=${here.id}`)
+    await expect(p.getByRole('button', { name: name('1:N') })).toBeVisible()
+  }
+  await expect(p2.getByRole('button', { name: name('1:N') }).locator('.erd-end.many')).toHaveCount(1)
+
+  await p1.getByRole('button', { name: name('1:N') }).click()
+  await expect(p1.locator('.erd-rel.sel')).toHaveCount(1)
+  await p1.keyboard.press('Enter')
+  const dialog = p1.getByRole('dialog', { name: '관계 고치기' })
+  await dialog.getByRole('radio', { name: /N:M/ }).check()
+  await dialog.getByRole('button', { name: '저장' }).click()
+  await expect(dialog).toHaveCount(0)
+  const changed = p2.getByRole('button', { name: name('N:M') })
+  await expect(changed).toBeVisible()
+  await expect(changed.locator('.erd-end.many')).toHaveCount(2)
+  const links = (await ba2.get(`/api/items/${ids.order}/links`)) as { links: { type: string; attrs: unknown }[] }
+  expect(links.links.filter((l) => l.type === 'ERD_REL').map((l) => l.attrs)).toEqual([{ cardinality: 'N:M', label: '주문한다' }])
+  const history = JSON.stringify(await ba2.get(`/api/items/${ids.customer}/history`))
+  expect(history).toContain('N:M')
+
+  await p1.getByRole('button', { name: name('N:M') }).click()
+  await p1.keyboard.press('Delete')
+  await p1.getByRole('dialog', { name: /관계를 삭제할까요/ }).getByRole('button', { name: '삭제' }).click()
+  await expect(p2.getByRole('button', { name: name('N:M') })).toHaveCount(0)
+  await expect(boxOf(p2, names.order)).toBeVisible()
+  await p2.context().close()
   await p1.context().close()
 })

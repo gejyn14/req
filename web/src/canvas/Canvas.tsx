@@ -1,6 +1,7 @@
 import {
   applyNodeChanges, Controls, getViewportForBounds, Handle, MiniMap, NodeResizer, Position, ReactFlow, ReactFlowProvider, useInternalNode,
-  useReactFlow, type Edge, type EdgeProps, type InternalNode, type Node, type NodeChange, type NodeProps, type OnSelectionChangeParams,
+  useReactFlow, type Edge, type EdgeChange, type EdgeProps, type InternalNode, type Node, type NodeChange, type NodeProps,
+  type OnSelectionChangeParams,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import {
@@ -33,6 +34,10 @@ export interface CanvasLine<L> {
   from: number
   to: number
   data: L
+  /** What a screen reader says for it. */
+  label?: string
+  /** This user may change it: with {@link CanvasProps.onLineOpen} it can be chosen. */
+  changeable?: boolean
 }
 
 export interface BoxRenderProps<D> {
@@ -120,6 +125,10 @@ export interface CanvasProps<D, L> {
   onConnect?: (from: number, to: number) => void
   /** [removeBoxes] on the chosen boxes. */
   onRemove?: (ids: number[]) => void
+  /** [openLine] or a double click on a chosen line; only a changeable line can be chosen. */
+  onLineOpen?: (id: string) => void
+  /** [removeLine] on the chosen line. */
+  onLineRemove?: (id: string) => void
   onSelect?: (ids: number[]) => void
   /** A double click on a box. */
   onOpen?: (id: number) => void
@@ -158,7 +167,7 @@ const GUESS = { width: 240, height: 160 }
 const LABELS = {
   'node.a11yDescription.default': '상자를 고르려면 Enter나 Space를 누르세요. 화살표 키로 옮깁니다.',
   'node.a11yDescription.keyboardDisabled': '상자를 고르려면 Enter나 Space를 누르세요.',
-  'edge.a11yDescription.default': '연결선을 고르려면 Enter나 Space를 누르세요.',
+  'edge.a11yDescription.default': '연결선을 고치려면 Enter를 누르세요.',
   'controls.ariaLabel': '보기 조절',
   'controls.zoomIn.ariaLabel': '확대',
   'controls.zoomOut.ariaLabel': '축소',
@@ -257,15 +266,31 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
   const held = useRef(new Set<string>())
   const [history] = useState(() => new MoveHistory())
   const [connecting, setConnecting] = useState(false)
+  const [chosenLine, setChosenLine] = useState<string | null>(null)
+  const lineActions = !!props.onLineOpen
 
   useEffect(() => {
     setNodes((prev) => syncNodes(prev, boxes, held.current, editable))
   }, [boxes, editable])
 
   const edges = useMemo<LineEdge[]>(
-    () => lines.map((l) => ({ id: l.id, source: String(l.from), target: String(l.to), type: 'line', data: { line: l }, selectable: false })),
-    [lines],
+    () => lines.map((l) => {
+      const choosable = lineActions && !!l.changeable
+      return {
+        id: l.id, source: String(l.from), target: String(l.to), type: 'line', data: { line: l }, selectable: choosable, focusable: choosable,
+        selected: choosable && l.id === chosenLine, ariaLabel: l.label, ariaRole: choosable ? 'button' : 'img',
+      }
+    }),
+    [lines, lineActions, chosenLine],
   )
+  const onEdgesChange = useCallback((changes: EdgeChange<LineEdge>[]) => {
+    for (const c of changes) if (c.type === 'select') setChosenLine((cur) => (c.selected ? c.id : cur === c.id ? null : cur))
+  }, [])
+  /** The line a key acts on: the focused one, else the chosen one, if this user may change it. */
+  const lineFor = useCallback((target: EventTarget): string | null => {
+    const focused = (target as Element).closest?.('.react-flow__edge')?.getAttribute('data-id') ?? chosenLine
+    return latest.current.lines.some((l) => l.id === focused && l.changeable) ? focused : null
+  }, [chosenLine])
 
   const hold = useCallback((id: string, on: boolean) => {
     if (on) held.current.add(id)
@@ -382,7 +407,12 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
     if (isImeKey(e) || (e.target as HTMLElement).closest('input, textarea, select, button')) return
     const k = e.nativeEvent
     const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
-    if (editable && arrow && (matches(k, keymap.nudge) || matches(k, keymap.nudgeFine))) {
+    const line = lineActions ? lineFor(e.target) : null
+    if (line !== null && matches(k, keymap.openLine)) {
+      latest.current.onLineOpen?.(line)
+    } else if (line !== null && matches(k, keymap.removeLine)) {
+      latest.current.onLineRemove?.(line)
+    } else if (editable && arrow && (matches(k, keymap.nudge) || matches(k, keymap.nudgeFine))) {
       const step = matches(k, keymap.nudgeFine) ? NUDGE_FINE : NUDGE
       nudge(arrow[0] * step, arrow[1] * step)
     } else if (editable && matches(k, keymap.undo)) {
@@ -401,7 +431,7 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
     }
     e.preventDefault()
     e.stopPropagation()
-  }, [editable, nudge, redo, rf, undo])
+  }, [editable, lineActions, lineFor, nudge, redo, rf, undo])
 
   // ---- view
 
@@ -470,6 +500,10 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
           nodeTypes={NODE_TYPES}
           edgeTypes={EDGE_TYPES}
           onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onEdgeDoubleClick={(_, edge) => {
+            if (edge.selectable) latest.current.onLineOpen?.(edge.id)
+          }}
           onNodeDragStart={onNodeDragStart}
           onNodeDrag={onNodeDrag}
           onNodeDragStop={onNodeDragStop}
