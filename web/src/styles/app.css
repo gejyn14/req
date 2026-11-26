@@ -417,6 +417,10 @@ main > .meta {
   min-width: 420px;
   max-width: min(75vw, calc(100% - 432px));
 }
+/* With the list's 댓글 panel open too (at most 340px and its gap), the drawer gives way first. */
+.listbody:has(> .cpanel) > .detail.drawer {
+  max-width: min(75vw, calc(100% - 784px));
+}
 /* Over the gap before the drawer, taking no room of its own. */
 .drawer-edge {
   flex: none;

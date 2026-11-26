@@ -93,3 +93,18 @@ for (const width of [1280, 1440]) {
     })
   })
 }
+
+test.describe('at 1440 px with the 댓글 panel open', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('the drawer gives way, so the grid keeps its first two columns', async ({ page }) => {
+    await loginAs(page, 'ba1')
+    const grid = await openRequirements(page)
+    const drawer = await openDrawer(page, grid)
+    const alone = await widthOf(drawer)
+    await page.getByRole('button', { name: '댓글', exact: true }).click()
+    await expect(page.getByRole('complementary', { name: '댓글' })).toBeVisible()
+    await expect.poll(() => widthOf(drawer)).toBeLessThan(alone)
+    await firstColumnsShown(page, grid)
+  })
+})
