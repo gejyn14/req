@@ -272,6 +272,7 @@ Client wall time, loopback.
 | run | slowest pairs: p50 / p95 / max | all 680: p50 / p95 / max | load (1 min, 10 cores) |
 |---|---|---|---|
 | 1 | BA → 화면 IO 항목 39 / **47** / 48; BA → 프로그램 36 / **47** / 57 | 11 / **36** / 57 | 3.94 |
+| 2 | BA → 화면 IO 항목 43 / **76** / 93; BA → 프로그램 32 / **46** / 48 | 11 / **36** / 93 | 3.93 |
 
 All in ms. Bound: p95 under 150 ms for each pair; the test fails above it. **Met, with no migration.**
 
