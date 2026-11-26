@@ -142,6 +142,10 @@ val checkNoExternalUrls = tasks.register<CheckNoExternalUrls>("checkNoExternalUr
         "https://github.com/ungap/url-search-params",
         // prosemirror-model: the text of its "Only non-generatable nodes … in a required position" schema error
         "https://prosemirror.net/docs/guide/#generatable",
+        // yjs: the text of its console error when a second copy of Yjs is loaded
+        "https://github.com/yjs/yjs/issues/438",
+        // @tiptap/extension-collaboration-caret: the text of its console warnings about deprecated options
+        "https://tiptap.dev/api/extensions/collaboration-caret",
     )
 }
 
