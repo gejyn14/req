@@ -18,7 +18,7 @@ const codes = {
 const ids: Record<keyof typeof codes, number> = {} as Record<keyof typeof codes, number>
 
 /** The 추적표's columns, left to right: 원장 목표, 현업 and BA 요구사항 (코드, 이름, 상태 each), the 산출물, 단위테스트. */
-const COLUMN = { goal: 0, biz: 1, bizName: 2, ba: 4, baName: 5, entity: 7, screen: 8, program: 9, interface: 10, table: 11, test: 12 }
+const COLUMN = { goal: 0, biz: 1, bizName: 2, ba: 4, baName: 5, entity: 7, screen: 8, process: 9, program: 10, interface: 11, table: 12, test: 13 }
 
 async function create(key: keyof typeof codes, type: string, name: string, biz: number): Promise<void> {
   const r = (await admin.post(`/api/projects/${projectId}/batch`, { creates: [{ type, values: { code: codes[key], name, biz } }] })) as {
@@ -79,7 +79,7 @@ test('a traced chain is one row with each item in its column, and a code opens i
   await expect(cell('screen')).toHaveText(new RegExp(codes.screen))
   await expect(cell('program')).toHaveText(new RegExp(codes.program))
   await expect(cell('test')).toHaveText(new RegExp(codes.test))
-  for (const empty of ['entity', 'interface', 'table'] as const) await expect(cell(empty)).toHaveText('')
+  for (const empty of ['entity', 'process', 'interface', 'table'] as const) await expect(cell(empty)).toHaveText('')
   await expect(cell('screen').getByRole('link', { name: `${codes.screen} 연결 보기` })).toHaveAttribute('href', `/items/${ids.screen}/trace`)
 
   await cell('program').getByRole('link', { name: codes.program, exact: true }).click()
@@ -180,7 +180,7 @@ test('엑셀 내보내기 downloads the filtered matrix: its rows, then a sheet 
   expect(rows.slice(3).map((r) => r.B)).toEqual([codes.biz, codes.lone])
   expect(rows[3]).toMatchObject({
     A: codes.goal, B: codes.biz, C: '추적 현업 요구사항', E: codes.ba, F: '추적 BA 요구사항',
-    I: `${codes.screen} (변경)`, J: `${codes.program} (변경)`, M: `${codes.test} (현행)`,
+    I: `${codes.screen} (변경)`, K: `${codes.program} (변경)`, N: `${codes.test} (현행)`,
   })
   const withoutBa = rowsOf(parts.get('xl/worksheets/sheet2.xml')!).slice(2)
   expect(withoutBa.map((r) => r.B)).toEqual([codes.lone])
