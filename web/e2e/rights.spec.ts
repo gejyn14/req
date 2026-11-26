@@ -40,10 +40,11 @@ async function openList(page: Page, type: string, label: string): Promise<Locato
 /** The name cell of the row whose name is `name`. */
 const nameCell = (grid: Locator, name: string) => grid.locator('[role=gridcell][data-col="name"]', { hasText: new RegExp(`^${name}$`) })
 
+/** The row's 상세: the drawer beside the list, or the item's page for a type with a document. */
 async function openDrawer(page: Page, grid: Locator, name: string): Promise<Locator> {
   await nameCell(grid, name).click()
   await page.keyboard.press('ControlOrMeta+Enter')
-  const drawer = page.getByRole('complementary', { name: '항목 상세' })
+  const drawer = page.getByLabel('항목 상세')
   await expect(drawer.getByRole('tab', { name: '정보' })).toHaveAttribute('aria-selected', 'true')
   return drawer
 }
@@ -64,7 +65,7 @@ async function deletedIds(type: string): Promise<number[]> {
   return p.items.map((i) => i.id)
 }
 
-test('a VIEWER reads a 화면 in the drawer with nothing to change, and Mod+- deletes nothing', async ({ page }) => {
+test('a VIEWER reads a 화면 on its page with nothing to change, and Mod+- in the list deletes nothing', async ({ page }) => {
   const name = `조회 권한 ${Date.now()}`
   const id = await topItem(ba1, 'SCREEN', name)
   await ba1.post(`/api/items/${id}/comments`, { field: null, body: '확인 부탁드립니다' })
@@ -91,7 +92,7 @@ test('a VIEWER reads a 화면 in the drawer with nothing to change, and Mod+- de
   await expect(drawer.getByRole('table', { name: '변경 이력' }).getByRole('cell', { name: name, exact: true })).toBeVisible()
   await expect(drawer.getByRole('button', { name: '되돌리기' })).toHaveCount(0)
 
-  await drawer.getByRole('button', { name: '닫기' }).click()
+  await page.goBack()
   await nameCell(grid, name).click()
   await page.keyboard.press('ControlOrMeta+-')
   await expect(page.getByText('삭제할 권한이 없는 1행은 건너뛰었습니다')).toBeVisible()

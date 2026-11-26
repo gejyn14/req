@@ -73,7 +73,7 @@ test('admin takes 현행 기준선; after ba1 renames a 화면, the baseline\'s 
   await (await cell(grid, 0, '화면명')).click()
   await expect(await cell(grid, 0, '화면명')).toHaveText('바뀐 기준 화면')
   await page.keyboard.press('ControlOrMeta+Enter')
-  const drawer = page.getByRole('complementary', { name: '항목 상세' })
+  const drawer = page.getByRole('region', { name: '항목 상세' })
   await drawer.getByRole('tab', { name: '기준선 비교' }).click()
   await expect(drawer.getByLabel('비교할 기준선')).toContainText('현행 기준선')
   const compare = drawer.getByRole('table', { name: '기준선 비교' })

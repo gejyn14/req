@@ -48,7 +48,7 @@ test('이력: the name changed twice, 되돌리기 on the first change brings th
   await openScreens(page)
   await (await cell(page, 0, '화면명')).click()
   await page.keyboard.press('ControlOrMeta+Enter')
-  const drawer = page.getByRole('complementary', { name: '항목 상세' })
+  const drawer = page.getByRole('region', { name: '항목 상세' })
   await drawer.getByRole('tab', { name: '이력' }).click()
   const history = drawer.getByRole('table', { name: '변경 이력' })
   const rows = history.locator('tbody tr')
@@ -58,7 +58,7 @@ test('이력: the name changed twice, 되돌리기 on the first change brings th
   const before = await rows.count()
 
   await first.getByRole('button', { name: '되돌리기' }).click()
-  await expect(await cell(page, 0, '화면명')).toHaveText(`처음 ${t}`)
+  await expect(drawer.locator('.dname')).toHaveText(`처음 ${t}`)
   await expect(rows).toHaveCount(before + 1)
   await expect(rows.first()).toContainText(`셋째 ${t}`)
   await expect(rows.first()).toContainText(`처음 ${t}`)

@@ -95,7 +95,7 @@ test('from the 프로세스명세서 list, a name and Enter make one and open it
   await page.getByRole('textbox', { name: '새 프로세스명세서 이름' }).fill(name)
   await page.getByRole('textbox', { name: '새 프로세스명세서 이름' }).press('Enter')
 
-  const drawer = page.getByRole('complementary', { name: '항목 상세' })
+  const drawer = page.getByRole('region', { name: '항목 상세' })
   await expect(drawer.locator('.dname')).toHaveText(name)
   await expect(drawer.getByRole('tab', { name: '문서' })).toHaveAttribute('aria-selected', 'true')
   const body = drawer.getByRole('textbox', { name: '문서' })
@@ -103,6 +103,7 @@ test('from the 프로세스명세서 list, a name and Enter make one and open it
   await page.keyboard.type('취소 요청을 받아 접수를 되돌린다.')
   await expect(body).toContainText('취소 요청을 받아 접수를 되돌린다.')
   await expect(drawer.locator('.docstatus')).toHaveText('저장됨')
+  await page.goBack()
   await expect(page.getByRole('grid', { name: '프로세스명세서' }).locator('[role=gridcell][data-col="name"]', { hasText: name })).toBeVisible()
 })
 

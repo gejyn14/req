@@ -42,7 +42,39 @@ async function cell(scope: Page | Locator, row: number, label: string): Promise<
   return scope.locator(`[role=gridcell][data-r="${row}"][data-col="${key}"]`).first()
 }
 
-test('정보 edits go through the list store into the grid; 하위 항목 adds a 화면 IO 항목 the flat list shows under its parent', async ({ page }) => {
+test('정보 edits in the drawer go through the list store into the grid', async ({ page }) => {
+  const code = `DE${Date.now()}`
+  const r = await batch({ creates: [{ type: 'ENTITY', values: { code, name: '상세 엔터티' } }] })
+  expect(r.rejected).toEqual([])
+  const id = r.createdIds[0]!
+  await batch({ moves: [{ itemId: id, afterId: null }] })
+  await loginAs(page, 'ba1')
+  const grid = await openList(page, 'ENTITY', '엔터티')
+
+  await grid.locator('[role=gridcell][data-r="0"][data-col="name"]').click()
+  await page.keyboard.press('ControlOrMeta+Enter')
+  const drawer = page.getByRole('complementary', { name: '항목 상세' })
+  await expect(drawer.getByRole('heading', { level: 3 })).toContainText(code)
+  await expect(drawer.getByRole('tab', { name: '정보' })).toHaveAttribute('aria-selected', 'true')
+  await expect(drawer.getByRole('button', { name: '새 창' })).toHaveCount(0)
+
+  // 정보: the same applyBatch path as the grid, so the grid's cell shows the new name at once.
+  const name = drawer.getByLabel('엔터티명', { exact: true })
+  await expect(name).toHaveValue('상세 엔터티')
+  await name.fill('바뀐 상세 엔터티')
+  await name.press('Enter')
+  await expect(grid.locator('[role=gridcell][data-r="0"][data-col="name"]')).toHaveText('바뀐 상세 엔터티')
+  await expect.poll(async () => ((await ba1.get(`/api/items/${id}`)) as Item).name).toBe('바뀐 상세 엔터티')
+
+  // 크게 보기: the item's page, in this window; back returns to the list with the drawer gone.
+  await drawer.getByRole('link', { name: '크게 보기' }).click()
+  await expect(page).toHaveURL(new RegExp(`/items/${id}$`))
+  await expect(page.getByRole('region', { name: '항목 상세' }).getByRole('heading', { level: 3 })).toContainText(code)
+  await page.goBack()
+  await expect(grid.locator('[role=gridcell][data-r="0"][data-col="name"]')).toHaveText('바뀐 상세 엔터티')
+})
+
+test('a 화면 row opens the 화면\'s page, with 그림 among its tabs; 하위 항목 adds a 화면 IO 항목 the flat list shows under its parent', async ({ page }) => {
   const code = `DP${Date.now()}`
   const id = await topScreen({ code, name: '상세 화면' })
   await loginAs(page, 'ba1')
@@ -50,17 +82,16 @@ test('정보 edits go through the list store into the grid; 하위 항목 adds a
 
   await (await cell(grid, 0, '화면명')).click()
   await page.keyboard.press('ControlOrMeta+Enter')
-  const drawer = page.getByRole('complementary', { name: '항목 상세' })
-  await expect(drawer).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/items/${id}$`))
+  const drawer = page.getByRole('region', { name: '항목 상세' })
   await expect(drawer.getByRole('heading', { level: 3 })).toContainText(code)
   await expect(drawer.getByRole('tab', { name: '정보' })).toHaveAttribute('aria-selected', 'true')
+  await expect(drawer.getByRole('tab', { name: '그림' })).toBeVisible()
 
-  // 정보: the same applyBatch path as the grid, so the grid's cell shows the new name at once.
   const name = drawer.getByLabel('화면명', { exact: true })
   await expect(name).toHaveValue('상세 화면')
   await name.fill('바뀐 상세 화면')
   await name.press('Enter')
-  await expect(await cell(grid, 0, '화면명')).toHaveText('바뀐 상세 화면')
   await expect.poll(async () => ((await ba1.get(`/api/items/${id}`)) as Item).name).toBe('바뀐 상세 화면')
 
   // 하위 항목: a nested grid over this 화면's IO rows.
@@ -90,16 +121,65 @@ test('a mouse opens 상세: a double-click on the row number, or the ↗ beside 
   await topScreen({ code, name: '마우스 화면' })
   await loginAs(page, 'ba1')
   const grid = await openList(page, 'SCREEN', '화면')
-  const drawer = page.getByRole('complementary', { name: '항목 상세' })
+  const detail = page.getByRole('region', { name: '항목 상세' })
 
   await grid.locator('[data-rh="0"]').dblclick()
-  await expect(drawer.getByRole('heading', { level: 3 })).toContainText(code)
-  await drawer.getByRole('button', { name: '닫기' }).click()
-  await expect(drawer).toHaveCount(0)
+  await expect(detail.getByRole('heading', { level: 3 })).toContainText(code)
+  await page.goBack()
+  await expect(detail).toHaveCount(0)
 
   await grid.locator('[data-rh="0"]').hover()
   await grid.locator('[data-rh="0"]').getByRole('button', { name: '상세 열기' }).click()
-  await expect(drawer.getByRole('heading', { level: 3 })).toContainText(code)
+  await expect(detail.getByRole('heading', { level: 3 })).toContainText(code)
+})
+
+test('back from a 화면\'s page returns to the list with the same filter, sort, scroll and row; an 엔터티 row still opens the drawer', async ({ page }) => {
+  const t = Date.now()
+  const r = await batch({ creates: Array.from({ length: 60 }, (_, i) => ({ type: 'SCREEN', values: { code: `BK${t}-${String(i).padStart(2, '0')}`, name: `되돌아오기 ${t} ${i}` } })) })
+  expect(r.rejected).toEqual([])
+  await loginAs(page, 'ba1')
+  const grid = await openList(page, 'SCREEN', '화면')
+  // a filter from the 화면명 column's menu and a sort by 화면명, descending: the list's view keeps both
+  const header = (label: string) => page.getByRole('columnheader', { name: label, exact: true })
+  await header('화면명').hover()
+  await page.getByRole('button', { name: '화면명 열 메뉴' }).click()
+  await page.getByRole('menu', { name: '화면명 열' }).getByRole('menuitem', { name: '필터…' }).click()
+  await page.getByRole('combobox', { name: '조건' }).selectOption('contains')
+  await page.getByRole('textbox', { name: '값' }).fill(`되돌아오기 ${t}`)
+  await page.getByRole('button', { name: '적용' }).click()
+  await expect(page.getByLabel('건수')).toContainText(/^60 \/ /)
+  await header('화면명').click()
+  await header('화면명').click()
+  await expect(header('화면명')).toHaveAttribute('aria-sort', 'descending')
+
+  // a row well down the list
+  await grid.evaluate((el) => { el.scrollTop = 900 })
+  const target = grid.locator('[role=gridcell][data-r="34"][data-col="name"]')
+  await expect(target).toBeVisible()
+  const picked = (await target.textContent())!
+  await target.click()
+  const active = await grid.getAttribute('data-active')
+  expect(active).toBe('34:name')
+  const top = await grid.evaluate((el) => el.scrollTop)
+  expect(top).toBeGreaterThan(500)
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await expect(page).toHaveURL(/\/items\/\d+$/)
+  const detail = page.getByRole('region', { name: '항목 상세' })
+  await expect(detail.locator('.dname')).toHaveText(picked)
+  await expect(detail.getByRole('tab', { name: '그림' })).toBeVisible()
+
+  await page.goBack()
+  await expect(grid).toHaveAttribute('data-active', '34:name')
+  await expect.poll(() => grid.evaluate((el) => el.scrollTop)).toBe(top)
+  await expect(target).toHaveText(picked)
+  await expect(page.getByLabel('건수')).toContainText(/^60 \/ /)
+  await expect(header('화면명')).toHaveAttribute('aria-sort', 'descending')
+
+  const entities = await openList(page, 'ENTITY', '엔터티')
+  await entities.locator('[role=gridcell][data-r="0"][data-col="name"]').click()
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await expect(page.getByRole('complementary', { name: '항목 상세' })).toBeVisible()
+  await expect(page).toHaveURL(/\/lists\/ENTITY$/)
 })
 
 test('Mod+Shift+Enter opens the item page, which edits the item alone and follows other users live', async ({ page, context }) => {

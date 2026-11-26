@@ -61,7 +61,7 @@ test('a USES link added in 연결 shows as a chip; the chip opens 연결 보기 
   const grid = await openScreens(page)
   await (await cell(page, 0, '화면명')).click()
   await page.keyboard.press('ControlOrMeta+Enter')
-  const drawer = page.getByRole('complementary', { name: '항목 상세' })
+  const drawer = page.getByRole('region', { name: '항목 상세' })
   await drawer.getByRole('tab', { name: '연결' }).click()
 
   // The link editor: the types valid for a 화면, the target found by code.
@@ -71,13 +71,16 @@ test('a USES link added in 연결 shows as a chip; the chip opens 연결 보기 
   await drawer.getByRole('button', { name: '연결 추가' }).click()
   await expect(drawer.getByRole('list', { name: '이 항목의 연결' })).toContainText(p1)
 
+  await page.goBack()
   await scrollToHeader(page, grid, '사용')
-  const chip = (await cell(page, 0, '사용')).getByRole('button', { name: p1 })
+  // the cell first, so the grid scrolls it fully into view before the chip is pressed
+  const uses = await cell(page, 0, '사용')
+  await uses.click({ position: { x: 1, y: 1 } })
+  await expect(grid).toHaveAttribute('data-active', /^0:link:USES:out$/)
+  const chip = uses.getByRole('button', { name: p1 })
   await expect(chip).toBeVisible()
-  await drawer.getByRole('button', { name: '닫기' }).click()
-  await expect(drawer).toBeHidden()
 
-  // The chip opens the row's detail on 연결, its trace rooted at the chip's item.
+  // The chip opens the row's page on 연결, its trace rooted at the chip's item.
   await chip.click()
   await expect(drawer).toBeVisible()
   await expect(drawer.getByRole('tab', { name: '연결' })).toHaveAttribute('aria-selected', 'true')
@@ -95,7 +98,7 @@ test('a USES link added in 연결 shows as a chip; the chip opens 연결 보기 
   await trace.getByRole('button', { name: '← 이전' }).click()
   await expect(trace.locator('.traceroot')).toContainText(p1)
 
-  // 열기 opens that item's own detail, a 테이블 though this is the 화면 list.
+  // 열기 opens that item's own page, a 테이블.
   await trace.getByRole('button', { name: `${t1} 열기` }).click()
   await expect(drawer.getByRole('heading', { level: 3 })).toContainText(t1)
   await expect(drawer.getByLabel('테이블 논리명', { exact: true })).toHaveValue('연결 테이블')

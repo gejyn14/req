@@ -97,7 +97,7 @@ test('a screenshot pasted on a row attaches to its item: 첨부 shows 1 (live fo
 
   // The 첨부 tab: its count, the file with a lazy thumbnail; the thumbnail opens it full size, Esc closes only that.
   await a.keyboard.press('ControlOrMeta+Enter')
-  const drawer = a.getByRole('complementary', { name: '항목 상세' })
+  const drawer = a.getByRole('region', { name: '항목 상세' })
   const tab = drawer.getByRole('tab', { name: /첨부/ })
   await expect(tab).toHaveText('첨부 1')
   await tab.click()

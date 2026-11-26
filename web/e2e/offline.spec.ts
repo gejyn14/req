@@ -41,14 +41,15 @@ test('the app makes no request outside its own origin', async ({ page }) => {
   // the detail panel, every tab; 연결 shows 연결 보기
   await (await cell(page, 0, '화면명')).click()
   await page.keyboard.press('ControlOrMeta+Enter')
-  const drawer = page.getByRole('complementary', { name: '항목 상세' })
+  const drawer = page.getByRole('region', { name: '항목 상세' })
   await expect(drawer.getByRole('heading', { level: 3 })).toContainText(code)
   for (const tab of [/^하위 항목/, /^댓글/, /^첨부/, /^이력/, /^연결/]) {
     await drawer.getByRole('tab', { name: tab }).click()
     await expect(drawer.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
   }
   await expect(drawer.getByRole('region', { name: '연결 보기' }).locator('.traceroot')).toContainText(code)
-  await drawer.getByRole('button', { name: '닫기' }).click()
+  await page.goBack()
+  await expect(page.getByRole('grid', { name: '화면' })).toBeVisible()
 
   // an export
   const download = page.waitForEvent('download')

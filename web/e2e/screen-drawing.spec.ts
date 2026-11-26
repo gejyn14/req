@@ -189,22 +189,11 @@ test('ba1 draws a 화면, ba2 renames and marks one in the IO list, ba1 sees it 
   await a.context().close()
 })
 
-test('그림 in the 화면 list\'s drawer opens the item page on 그림; ba1 types in 문서 while ba2 moves widgets in 그림, and search finds ba1\'s words with both still on the page', async ({ browser }) => {
+test('ba1 types in 문서 while ba2 moves widgets in 그림; search finds ba1\'s words with both still on the page', async ({ browser }) => {
   const a = await person(browser, 'ba1')
   const b = await person(browser, 'ba2')
   await openDrawing(b)
-
-  await a.goto(`/lists/SCREEN?biz=${here.id}`)
-  const list = a.getByRole('grid', { name: '화면' })
-  await (await cell(list, 0, '화면명')).click()
-  await a.keyboard.press('ControlOrMeta+Enter')
-  const drawer = a.getByRole('complementary', { name: '항목 상세' })
-  await expect(drawer.locator('.tcode')).toHaveText(screen.code)
-  await drawer.getByRole('tab', { name: '그림' }).click()
-  await expect(a).toHaveURL(new RegExp(`/items/${screen.id}\\?tab=drawing$`))
-  await expect(a.getByRole('tab', { name: '그림' })).toHaveAttribute('aria-selected', 'true')
-  await expect(region(a)).toBeVisible()
-
+  await a.goto(`/items/${screen.id}`)
   await a.getByRole('tab', { name: '문서' }).click()
   await expect(a.locator('.docstatus')).toHaveText('저장됨')
   const body = a.getByRole('textbox', { name: '문서' })
