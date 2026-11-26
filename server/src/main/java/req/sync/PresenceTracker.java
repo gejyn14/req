@@ -133,7 +133,8 @@ public class PresenceTracker {
 
     /** Holding lp's monitor. */
     private void schedule(ListKey key, ListPresence lp) {
-        if (lp.scheduled) return;
+        // stopping: Tomcat closes the sockets after this bean is gone, and the sockets left have nobody to tell
+        if (lp.scheduled || flusher.isShutdown()) return;
         lp.scheduled = true;
         long delay = Math.max(0, lp.nextFlushNanos - System.nanoTime());
         flusher.schedule(() -> flush(key, lp), delay, TimeUnit.NANOSECONDS);
