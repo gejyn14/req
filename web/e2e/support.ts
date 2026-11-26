@@ -16,6 +16,7 @@ export interface ApiClient {
   get(path: string): Promise<unknown>
   post(path: string, body?: unknown): Promise<unknown>
   patch(path: string, body?: unknown): Promise<unknown>
+  put(path: string, body?: unknown): Promise<unknown>
   del(path: string): Promise<unknown>
   createUser(u: { login: string; role: string; displayName?: string; department?: string }): Promise<{ login: string; tempPassword: string }>
 }
@@ -24,7 +25,7 @@ export interface ApiClient {
 export async function apiAs(login: string, password = SEED_PASSWORD): Promise<ApiClient> {
   const ctx: APIRequestContext = await request.newContext({ baseURL: BASE_URL })
   await ctx.get('/actuator/health') // issues the XSRF-TOKEN cookie
-  const send = async (method: 'get' | 'post' | 'patch' | 'delete', path: string, body?: unknown) => {
+  const send = async (method: 'get' | 'post' | 'patch' | 'put' | 'delete', path: string, body?: unknown) => {
     const state = await ctx.storageState()
     const token = state.cookies.find((c) => c.name === 'XSRF-TOKEN')?.value ?? ''
     const res = await ctx[method](path, { data: body, headers: { 'X-XSRF-TOKEN': token } })
@@ -37,6 +38,7 @@ export async function apiAs(login: string, password = SEED_PASSWORD): Promise<Ap
     get: (p) => send('get', p),
     post: (p, b) => send('post', p, b ?? {}),
     patch: (p, b) => send('patch', p, b),
+    put: (p, b) => send('put', p, b),
     del: (p) => send('delete', p),
     async createUser(u) {
       const r = (await send('post', '/api/admin/users', u)) as { login: string; tempPassword: string }

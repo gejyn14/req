@@ -56,6 +56,8 @@
 .rt.doc .docbody {
   min-height: 240px;
   max-height: none;
+  /* room for a caret's name tag above the first line */
+  padding-top: 20px;
 }
 .docversions {
   border: 1px solid var(--line);
