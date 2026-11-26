@@ -543,3 +543,31 @@ test fails past either. **Both met** with a wide margin.
   the tab's bound, though the bound is for the tab alone.
 - What was not measured: a slower machine, and Korean typed through an IME (Playwright types text without a
   composition). Composition events take the same path through the editor, so the plugin's cost per change is the same.
+
+### V4c: a thread keeps its words when they are written again
+
+V4c moves a thread's anchor when a change of structure writes its words again (a join, a heading, a list, a restored
+version, 가져오기 바꾸기). The side that made the change works out each thread's new place and saves it. Typing and
+deleting inside one paragraph do no such work. The same test now also times **Backspace join / Enter**: the caret at
+the start of 10 of the paragraphs that get a thread (the 100th, 105th and so on), then Backspace, which joins the
+paragraph to the one above, and 150 ms later Enter, which parts them again. A sample runs from the key's `keydown`
+(ProseMirror takes these keys before any input event) to the frame after it. The test times it once before the threads
+exist and once with all 200. With threads, each key moves one thread and saves it, 20 saves in all.
+
+| run | keystroke, no threads | keystroke, 200 threads | Backspace join / Enter, no threads | Backspace join / Enter, 200 threads | 문서 tab open (5) | new page (3) | load (1 min) |
+|---|---|---|---|---|---|---|---|
+| 3 | 6.2 / 18.1 / 26.4 | 9.5 / **21.3** / 25.6 | 6.6 / 10.5 / 14.2 | 25.5 / **32.4** / 32.7 | 48 to **64** | 430 to 460 | 4.29, 5.36, 4.11, 5.65 |
+| 4 | 5.6 / 19.7 / 23.8 | 9.8 / **20.4** / 25.4 | 7.5 / 11.5 / 11.8 | 24.7 / **29.0** / 33.5 | 51 to **67** | 445 to 450 | 5.77, 5.15, 5.77, 4.90 |
+
+p50 / p95 / max in ms, 10 cores. The load column is taken after each of the four timed steps. Other agents' builds ran
+on the same machine, so loads of 4 to 6 are normal here. The V4b bounds hold, with typing and opening as before, and
+the test checks that typing saved no anchor.
+
+- A Backspace join or an Enter on a commented paragraph costs about 18 ms more at p50 with 200 threads. The side that
+  made the change asks where all 200 threads were before it and where they are after it, and y-tiptap's answer walks
+  every paragraph before the words. A first build asked about five times per key (the change, its save, two redraws and
+  the panel), at p50 32.0 and p95 39.8 ms. Answers are now kept per document state, which leaves two passes.
+- The other side draws no frame without the highlight. Until the moved anchor arrives (about 250 ms: the save, the
+  comments message, the reload), it keeps the highlight on the same words as long as they occur once before the
+  change and once after it. The join e2e checks this: no gap in ba1's highlight and no 원문이 지워졌습니다 in its
+  panel. Before this, ba1 showed no highlight for 240 ms.

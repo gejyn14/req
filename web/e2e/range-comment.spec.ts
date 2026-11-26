@@ -170,6 +170,88 @@ test('a thread whose words were deleted stays, with its words struck through', a
   await a.context().close()
 })
 
+/**
+ * From now on, the longest stretch in ms during which the page drew no highlight, as `window.dark()` reads it, and
+ * whether 문서 댓글 ever said the words were deleted, as `window.goneShown`.
+ */
+async function watchDark(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { dark: () => number; goneShown: boolean }
+    let since: number | null = null
+    let longest = 0
+    w.goneShown = false
+    const look = () => {
+      const lit = document.querySelector('.ProseMirror [data-thread]') !== null
+      if (!lit && since === null) since = performance.now()
+      if (lit && since !== null) {
+        longest = Math.max(longest, performance.now() - since)
+        since = null
+      }
+      w.goneShown ||= document.querySelector('[aria-label="문서 댓글"]')?.textContent?.includes('원문이 지워졌습니다') ?? false
+    }
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true })
+    w.dark = () => Math.max(longest, since === null ? 0 : performance.now() - since)
+  })
+}
+
+test('ba2 joins the commented paragraph into the one above; ba1 sees the same words highlighted with no reload', async ({ browser }) => {
+  const id = await screen(`문단 합치기 화면 ${Date.now()}`)
+  const a = await person(browser, 'ba1')
+  const b = await person(browser, 'ba2')
+  await openDocument(a, id)
+  await body(a).click()
+  await a.keyboard.type('화면 개요입니다.')
+  await a.keyboard.press('Enter')
+  await a.keyboard.type(SENTENCE)
+  await a.keyboard.press('Enter')
+  await a.keyboard.type('끝.')
+  await selectParagraph(a, 1)
+  await a.keyboard.press('Shift+F2')
+  await a.keyboard.type('영업일 기준을 확인해 주세요')
+  await a.keyboard.press('ControlOrMeta+Enter')
+  const thread = notes(a).getByRole('article', { name: '댓글 스레드 · 문서' })
+  await expect(thread).toContainText('영업일 기준을 확인해 주세요')
+  await openDocument(b, id)
+  for (const p of [a, b]) await expect(highlights(p)).toHaveText([SENTENCE], { timeout: 5000 })
+  await a.evaluate(() => ((window as unknown as { kept: boolean }).kept = true))
+  await watchDark(a)
+
+  // Backspace at the start of the sentence's paragraph (right after the end of the one above) joins it to that one
+  const above = (await paragraph(b, 0).boundingBox())!
+  await b.mouse.click(above.x + above.width - 2, above.y + above.height / 2)
+  await b.keyboard.press('ArrowRight')
+  await b.keyboard.press('Backspace')
+  for (const p of [b, a]) {
+    await textOf(p, 0).toBe(`화면 개요입니다.${SENTENCE}`)
+    await expect(highlights(p)).toHaveText([SENTENCE], { timeout: 5000 })
+  }
+  await expect(thread).not.toContainText('원문이 지워졌습니다')
+  expect(await a.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true)
+  await a.screenshot({ path: test.info().outputPath('range-comment-joined-1440.png') })
+
+  // ba2 takes the join back: the paragraphs part again, and the words stay highlighted for both
+  await b.keyboard.press('ControlOrMeta+z')
+  for (const p of [b, a]) {
+    await textOf(p, 1).toBe(SENTENCE)
+    await expect(highlights(p)).toHaveText([SENTENCE], { timeout: 5000 })
+  }
+  await a.waitForTimeout(1_000)
+  const seen = await a.evaluate(() => {
+    const w = window as unknown as { dark: () => number; goneShown: boolean }
+    return { dark: w.dark(), gone: w.goneShown }
+  })
+  console.log(`through the join and its undo, ba1 drew no highlight for ${seen.dark.toFixed(0)} ms at most; 문서 댓글 said deleted: ${seen.gone}`)
+  expect(seen.gone).toBe(false)
+  expect(seen.dark).toBe(0)
+
+  // and the place was saved: ba1 opening the document again finds the words
+  await openDocument(a, id)
+  await expect(highlights(a)).toHaveText([SENTENCE])
+  await expect(thread).not.toContainText('원문이 지워졌습니다')
+  await a.context().close()
+  await b.context().close()
+})
+
 /** A synthetic 화면설계서 of `pages` pages: each a heading, 20 paragraphs of about 90 characters and a 3-item list. */
 function longDocument(pages: number) {
   const text = (s: string) => [{ type: 'text', text: s }]
@@ -194,7 +276,7 @@ type EditorEl = HTMLElement & {
   editor: {
     state: { doc: { descendants(f: (n: { isText: boolean; text?: string }, pos: number) => void): void } }
     commands: { setContent(c: object): void }
-    chain(): { focus(): { setTextSelection(r: { from: number; to: number }): { run(): void } } }
+    chain(): { focus(): { setTextSelection(r: number | { from: number; to: number }): { run(): void } } }
   }
 }
 
@@ -214,6 +296,23 @@ async function timeKeystrokes(page: Page) {
   })
 }
 const latencies = (page: Page) => page.evaluate(() => (window as unknown as { lat: number[] }).lat)
+
+/** From now on, Enter or Backspace to the paint after it, in ms: ProseMirror takes those keys before any input event. */
+async function timeBreaks(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { breaks: number[] }
+    w.breaks = []
+    document.querySelector('.ProseMirror')!.addEventListener('keydown', (e) => {
+      if ((e as KeyboardEvent).key !== 'Enter' && (e as KeyboardEvent).key !== 'Backspace') return
+      const t0 = e.timeStamp
+      requestAnimationFrame(() => {
+        const ch = new MessageChannel()
+        ch.port1.onmessage = () => w.breaks.push(performance.now() - t0)
+        ch.port2.postMessage(0)
+      })
+    }, { capture: true })
+  })
+}
 const pct = (xs: number[], p: number) => [...xs].sort((x, y) => x - y)[Math.min(xs.length - 1, Math.ceil((p / 100) * xs.length) - 1)]
 const fmt = (xs: number[]) => `n ${xs.length}, p50 ${pct(xs, 50).toFixed(1)}, p95 ${pct(xs, 95).toFixed(1)}, max ${Math.max(...xs).toFixed(1)} ms`
 
@@ -245,8 +344,36 @@ test('a 30-page document with 200 open threads: keystroke to paint under 50 ms (
     await Promise.all([a.keyboard.type(words, { delay: 66 }), b.keyboard.type(words, { delay: 66 })])
     return latencies(a)
   }
+  /**
+   * Backspace at the start of 10 of the paragraphs that get a thread (the 100th, 105th, …) joins each to the one above,
+   * and Enter parts them again: with threads, each moves its thread. The caret is put there by the editor, as a click
+   * on a highlight selects its words.
+   */
+  const breakAndJoin = async () => {
+    await timeBreaks(a)
+    for (let i = 0; i < 10; i++) {
+      await a.evaluate((k) => {
+        const e = (document.querySelector('.ProseMirror') as EditorEl).editor
+        let n = 0
+        let at = -1
+        e.state.doc.descendants((node, pos) => {
+          if (at < 0 && node.isText && node.text!.startsWith('문단') && n++ === k * 3) at = pos
+        })
+        e.chain().focus().setTextSelection(at).run()
+      }, 100 + i * 5)
+      await expect(body(a)).toBeFocused()
+      await a.keyboard.press('Backspace')
+      await a.waitForTimeout(150)
+      await a.keyboard.press('Enter')
+      await a.waitForTimeout(150)
+    }
+    return a.evaluate(() => (window as unknown as { breaks: number[] }).breaks)
+  }
+
   const before = await typeTogether()
   const loadBefore = load()
+  const breaksBefore = await breakAndJoin()
+  const loadBreaksBefore = load()
 
   // 200 threads, each made as a person does: words selected, keymap.comment, a body, commentSubmit
   const ranges = await a.evaluate(() => {
@@ -276,8 +403,19 @@ test('a 30-page document with 200 open threads: keystroke to paint under 50 ms (
   await a.reload()
   await a.getByRole('tab', { name: /^문서/ }).click()
   await expect(highlights(a)).toHaveCount(200)
+  const saves: string[] = []
+  a.on('request', (r) => {
+    if (r.method() === 'PUT' && r.url().endsWith('/anchor')) saves.push(r.url())
+  })
   const after = await typeTogether()
   const loadAfter = load()
+  const savesTyping = saves.length
+
+  const breaks = await breakAndJoin()
+  const loadBreaks = load()
+  expect(saves.length - savesTyping).toBe(20)
+  await expect(highlights(a)).toHaveCount(200)
+  await expect(highlights(b)).toHaveCount(200, { timeout: 10_000 })
 
   // 문서 from 정보: the click to the text, all 200 highlights and the panel's 200 threads on screen
   const opens: number[] = []
@@ -315,10 +453,13 @@ test('a 30-page document with 200 open threads: keystroke to paint under 50 ms (
 
   console.log(`document: ${chars} characters; ${cpus().length} cores`)
   console.log(`keystroke to paint, no threads: ${fmt(before)}; load ${loadBefore}`)
-  console.log(`keystroke to paint, 200 threads: ${fmt(after)}; load ${loadAfter}`)
+  console.log(`keystroke to paint, 200 threads: ${fmt(after)}; load ${loadAfter}; anchors saved while typing: ${savesTyping}`)
+  console.log(`Backspace join / Enter, no threads: ${fmt(breaksBefore)}; load ${loadBreaksBefore}`)
+  console.log(`Backspace join / Enter on a commented paragraph, 200 threads: ${fmt(breaks)}; load ${loadBreaks}; anchors saved: ${saves.length - savesTyping}`)
   console.log(`문서 tab open, 200 threads: ${opens.map((x) => x.toFixed(0)).join(', ')} ms; load ${loadOpen}`)
   console.log(`page load on 문서, 200 threads: ${loads.map((x) => x.toFixed(0)).join(', ')} ms`)
   expect(pct(after, 95)).toBeLessThan(50)
+  expect(savesTyping).toBe(0)
   expect(Math.max(...opens)).toBeLessThan(1_000)
   await a.context().close()
   await b.context().close()
