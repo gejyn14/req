@@ -10,7 +10,8 @@ import type { RangeAnchor, ThreadView } from '../comments/types'
 import { keyLabel, keymap } from '../keymap'
 import { canEdit } from '../permissions'
 import { useNames } from '../useLookups'
-import { whereOf, type Where } from './ranges'
+import { drawnAt } from './rangeMarks'
+import { samePlace, whereOf, type Where } from './ranges'
 
 /** The panel's filters. */
 export type NoteFilter = 'open' | 'resolved' | 'mine'
@@ -33,8 +34,6 @@ const LAYOUT_MS = 300
 
 /** A thread on the document's text. */
 export type RangeThread = ThreadView & { anchor: RangeAnchor }
-
-const samePlace = (a: RangeAnchor, b: RangeAnchor) => a.start === b.start && a.end === b.end
 
 /**
  * The item's threads on its document's text, loaded again after each comments message for the item. `move` shows a
@@ -138,14 +137,20 @@ export function SelectionButton({ editor, onComment }: { editor: Editor; onComme
   )
 }
 
-/** Where each thread is, in document order: read from the editor, at most every {@link LAYOUT_MS} while it changes. */
+/**
+ * Where each thread is, in document order: read from the editor, at most every {@link LAYOUT_MS} while it changes. A
+ * thread still highlighted is not gone, though its anchor is: another side's move of it is on the way.
+ */
 function useLayout(editor: Editor | null, threads: readonly RangeThread[]): { order: number[]; where: Map<number, Where> } {
   const [layout, setLayout] = useState<{ order: number[]; where: Map<number, Where>; key: string }>({ order: [], where: new Map(), key: '' })
   useLayoutEffect(() => {
     if (!editor) return
     const read = () => {
       if (editor.isDestroyed) return
-      const where = new Map(threads.map((t) => [t.id, whereOf(editor.state, t.anchor)]))
+      const where = new Map(threads.map((t): [number, Where] => {
+        const w = whereOf(editor.state, t.anchor)
+        return [t.id, typeof w === 'object' ? w : drawnAt(editor.state, t.id) ?? w]
+      }))
       const at = (id: number) => {
         const w = where.get(id)
         return typeof w === 'object' ? w.from : w === 'pending' ? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER

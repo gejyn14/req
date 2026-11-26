@@ -252,7 +252,7 @@ describe('문서 댓글', () => {
 
   it('a join of its paragraph saves the thread at its new place, shown at once; a refused save loads the threads again', async () => {
     let served: ThreadView[] = []
-    const { tab, editor, fire } = await docTab([para('머리말입니다.'), para('주문일자는 영업일 기준으로 정합니다.')], () => served)
+    const { tab, editor, fire } = await docTab([para('머리말입니다.'), para('주문일자는 영업일 기준으로 정합니다.'), para('끝 문단입니다.')], () => served)
     const r = rangeOf(editor, '영업일 기준으로')
     const first = anchorOf(editor.state, r.from, r.to)!
     served = [thread(1, first, '기준 확인')]
@@ -281,18 +281,18 @@ describe('문서 댓글', () => {
     await new Promise((done) => setTimeout(done, 50))
     expect(marked(box, 1)).toBe('영업일 기준으로')
 
-    // a refused move (someone else moved it first) loads the threads again and shows what the server says
+    // a refused move (someone else moved it first) loads the threads again and shows the place the server has
     served = [thread(1, body.to, '기준 확인')]
     fire()
     await waitFor(() => expect(marked(box, 1)).toBe('영업일 기준으로'))
+    const end = rangeOf(editor, '끝 문단')
+    served = [thread(1, { ...anchorOf(editor.state, end.from, end.to)!, quote: '영업일 기준으로' }, '기준 확인')]
     put.mockRejectedValueOnce(new ApiError(409, 'STALE_ANCHOR', '그 사이에 다른 사람이 이 댓글의 위치를 고쳤습니다.'))
-    const before = get.mock.calls.length
     act(() => {
       editor.chain().setTextSelection(rangeOf(editor, '정합니다').from).setNode('heading', { level: 2 }).run()
     })
     await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
-    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(before))
-    await waitFor(() => expect(marked(box, 1)).toBe(''))
+    await waitFor(() => expect(marked(box, 1)).toBe('끝 문단'))
   })
 
   it('selected words and keymap.comment open a composer for them; 등록 makes the thread on that range', async () => {

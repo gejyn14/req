@@ -20,6 +20,9 @@ export interface Span {
  */
 export type Where = Span | 'gone' | 'pending'
 
+/** Whether two anchors of one thread name the same place (the quote never changes). */
+export const samePlace = (a: RangeAnchor, b: RangeAnchor) => a.start === b.start && a.end === b.end
+
 /** The quote of the selected text: chips as their text, white space as one space, cut to {@link QUOTE_MAX}. */
 export function quoteOf(doc: PMNode, from: number, to: number): string {
   const text = doc.textBetween(from, to, ' ', (leaf) => {
@@ -132,4 +135,15 @@ export function findOnce(doc: PMNode, words: string): Span | null {
   const i = text.indexOf(words)
   if (i < 0 || text.indexOf(words, i + 1) >= 0) return null
   return { from: starts[i], to: ends[i + words.length - 1] }
+}
+
+/**
+ * Where the words of `span` in `before` are in `after`, when each document holds them exactly once: words that occur
+ * once before a change and once after it are the same words, moved or written again. Null when they were deleted, or
+ * occur more than once on either side.
+ */
+export function movedWords(before: PMNode, span: Span, after: PMNode): Span | null {
+  const words = quoteOf(before, span.from, span.to)
+  const was = findOnce(before, words)
+  return was && was.from >= span.from && was.to <= span.to ? findOnce(after, words) : null
 }

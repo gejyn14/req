@@ -9,7 +9,7 @@ import { DocEditor } from './DocEditor'
 import { DocProvider } from './DocProvider'
 import { MemoryServer } from './memoryServer'
 import { RangeMarks, setMarks } from './rangeMarks'
-import { anchorOf } from './ranges'
+import { anchorOf, undone, whereOf } from './ranges'
 
 beforeAll(() => {
   // ProseMirror measures the selection to scroll it into view; jsdom has no layout.
@@ -20,7 +20,9 @@ beforeAll(() => {
 })
 
 const providers: DocProvider[] = []
+const loads: ReturnType<typeof setTimeout>[] = []
 afterEach(() => {
+  loads.splice(0).forEach(clearTimeout)
   cleanup()
   providers.splice(0).forEach((p) => p.destroy())
 })
@@ -33,6 +35,8 @@ class Threads {
   readonly anchors = new Map<number, RangeAnchor>()
   readonly moves: { id: number; by: string; to: RangeAnchor }[] = []
   readonly sides: Side[] = []
+  /** While true, a move is not stored: no side hears of it. */
+  hold = false
 
   add(id: number, anchor: RangeAnchor) {
     this.anchors.set(id, anchor)
@@ -47,9 +51,9 @@ class Threads {
   move = (by: string) => (id: number, from: RangeAnchor, to: RangeAnchor) => {
     this.moves.push({ id, by, to })
     const now = this.anchors.get(id)
-    if (!now || now.start !== from.start || now.end !== from.end) return
+    if (this.hold || !now || now.start !== from.start || now.end !== from.end) return
     this.anchors.set(id, to)
-    setTimeout(() => this.load(), 20)
+    loads.push(setTimeout(() => this.load(), 20))
   }
 }
 
@@ -139,14 +143,23 @@ async function setUp(content: object[] = CONTENT, words = WORDS) {
   await waitFor(() => expect(text(b.editor)).toBe(text(a.editor)))
   const r = rangeOf(a.editor, words)
   threads.add(1, anchorOf(a.editor.state, r.from, r.to)!)
-  const both = (shown: string, body?: string) => waitFor(() => {
+  const drawn = (shown: string, body?: string) => {
     expect(text(a.editor)).toBe(text(b.editor))
     if (body !== undefined) expect(text(a.editor)).toBe(body)
     expect(marked(a)).toBe(shown)
     expect(marked(b)).toBe(shown)
+  }
+  /** Both draw `shown`, and the stored anchor finds it on both, as a side that undid nothing reads it. */
+  const both = (shown: string, body?: string) => waitFor(() => {
+    drawn(shown, body)
+    for (const s of [a, b]) {
+      const { state } = s.editor
+      const w = whereOf(state, threads.anchors.get(1)!)
+      expect(typeof w === 'object' && !undone(state, threads.anchors.get(1)!) ? state.doc.textBetween(w.from, w.to) : '').toBe(shown)
+    }
   })
   await both(words)
-  return { server, threads, a, b, both }
+  return { server, threads, a, b, both, seen: (shown: string, body?: string) => waitFor(() => drawn(shown, body)) }
 }
 
 describe('a comment on words keeps them when they are written again', () => {
@@ -154,6 +167,32 @@ describe('a comment on words keeps them when they are written again', () => {
     const { threads, b, both } = await setUp()
     press(b, 'Backspace', rangeOf(b.editor, '주문일자').from)
     await both(WORDS, '머리말입니다.주문일자는 영업일 기준으로 정합니다.\n끝.')
+    expect(threads.moves.map((m) => m.by)).toEqual(['ba2'])
+  })
+
+  it('the other side keeps the highlight through the join before the new place reaches it, and while more changes come', async () => {
+    const { threads, a, b, seen } = await setUp()
+    threads.hold = true
+    press(b, 'Backspace', rangeOf(b.editor, '주문일자').from)
+    await seen(WORDS, '머리말입니다.주문일자는 영업일 기준으로 정합니다.\n끝.')
+    type(b, rangeOf(b.editor, '끝.').to, ' 다음 장')
+    type(a, rangeOf(a.editor, '머리말').from, '1. ')
+    act(() => setMarks(a.editor.view, { active: 1 }))
+    await seen(WORDS, '1. 머리말입니다.주문일자는 영업일 기준으로 정합니다.\n끝. 다음 장')
+    expect(threads.moves.map((m) => m.by)).toEqual(['ba2'])
+    // the server's word wins: an anchor it sends that finds nothing is drawn as gone
+    act(() => setMarks(a.editor.view, { marks: [{ id: 1, anchor: { ...threads.moves[0].to, start: threads.moves[0].to.end } }] }))
+    await waitFor(() => expect(marked(a)).toBe(''))
+  })
+
+  it('words dragged into another paragraph in one change take the thread with them, for both', async () => {
+    const { threads, b, both } = await setUp()
+    run(b, (e) => {
+      const cut = rangeOf(e, '영업일 기준으로 ')
+      const tr = e.state.tr.delete(cut.from, cut.to)
+      e.view.dispatch(tr.insertText(WORDS, tr.mapping.map(rangeOf(e, '끝.').from)))
+    })
+    await both(WORDS, '머리말입니다.\n주문일자는 정합니다.\n영업일 기준으로끝.')
     expect(threads.moves.map((m) => m.by)).toEqual(['ba2'])
   })
 

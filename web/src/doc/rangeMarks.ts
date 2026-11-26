@@ -1,11 +1,12 @@
 import { Extension } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { AddMarkStep, RemoveMarkStep, ReplaceStep, type Mapping } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { ySyncPluginKey } from '@tiptap/y-tiptap'
 import type { RangeAnchor } from '../comments/types'
 import { keymap, matches } from '../keymap'
-import { anchorOf, findOnce, quoteOf, undone, whereOf, type Span } from './ranges'
+import { anchorOf, findOnce, movedWords, quoteOf, samePlace, undone, whereOf, type Span } from './ranges'
 
 /** A thread on the text: its id and where it is. A `hidden` one is kept on its words but not drawn. */
 export interface RangeMark {
@@ -17,16 +18,17 @@ export interface RangeMark {
 /**
  * What a change of this person's own did to the threads' words, settled once Yjs has the change (the plugin view's
  * update). Typing and deleting inside one paragraph, and marks, make none: Yjs keeps those places on every side.
- * - `mapped`: the document's structure changed (a join, a heading, a list, a new paragraph), and y-prosemirror may have
- *   written the words again as new Yjs items. ProseMirror's mapping says where each thread's words went (null: deleted).
+ * - `mapped`: the document's structure changed (a join, a heading, a list, a new paragraph, words dragged), and
+ *   y-prosemirror may have written the words again as new Yjs items. `before` is the document then, `was` each thread's
+ *   span in it, `now` where ProseMirror's mapping put it (null: the mapping deleted it).
  * - `replaced`: one step over the whole document (a restored version, 가져오기 바꾸기): no mapping, only the words each
  *   thread had just before.
  * - `undone`: Ctrl+Z or Ctrl+Y, which y-sync applies from Yjs. This side's Yjs follows what its undo brought back.
  * `done`: settled (the plugin view sets it; a change made before that is carried into the same trace).
  */
 type Trace = { done: boolean } & (
-  | { kind: 'mapped'; spans: Map<number, Span | null> }
-  | { kind: 'replaced'; words: Map<number, string | null> }
+  | { kind: 'mapped'; before: PMNode; spans: Map<number, { was: Span; now: Span | null }> }
+  | { kind: 'replaced'; words: Map<number, string> }
   | { kind: 'undone' }
 )
 
@@ -45,13 +47,41 @@ export type MarksMeta = Partial<Pick<MarksState, 'marks' | 'active' | 'draft'>>
 
 export const rangeMarksKey = new PluginKey<MarksState>('rangeMarks')
 
-function decorate(state: EditorState, s: Omit<MarksState, 'decorations' | 'trace'>): DecorationSet {
+/** The state the highlights were drawn in before this change. */
+interface Drawn {
+  doc: PMNode
+  marks: readonly RangeMark[]
+  decorations: DecorationSet
+}
+
+/** Where the thread is highlighted, if it is. */
+const drawnSpan = (decorations: DecorationSet, id: number): Span | undefined =>
+  decorations.find(undefined, undefined, (spec) => spec.thread === id)[0]
+
+/** Where the thread is highlighted now, if it is: also while another side's move of its anchor is on the way. */
+export function drawnAt(state: EditorState, id: number): Span | undefined {
+  const s = rangeMarksKey.getState(state)
+  return s && drawnSpan(s.decorations, id)
+}
+
+/**
+ * The highlights from the anchors. A thread drawn `before` whose anchor finds nothing now, and whose anchor the page has
+ * not changed since, stays on the same words when they occurred once there and occur once now ({@link movedWords}):
+ * another side wrote them again, and the anchor it moved is on the way. An anchor the page changes is drawn as it says.
+ */
+function decorate(state: EditorState, s: Omit<MarksState, 'decorations' | 'trace'>, before?: Drawn): DecorationSet {
   const out: Decoration[] = []
   for (const m of s.marks) {
     if (m.hidden) continue
-    const w = whereOf(state, m.anchor)
+    let w = whereOf(state, m.anchor)
+    const kept = before && typeof w !== 'object' ? before.marks.find((x) => x.id === m.id) : undefined
+    if (before && kept && samePlace(kept.anchor, m.anchor)) {
+      const was = drawnSpan(before.decorations, m.id)
+      w = (was && movedWords(before.doc, was, state.doc)) ?? w
+    }
     if (typeof w === 'object') {
-      out.push(Decoration.inline(w.from, w.to, { class: m.id === s.active ? 'drange on' : 'drange', 'data-thread': String(m.id) }))
+      out.push(Decoration.inline(w.from, w.to, { class: m.id === s.active ? 'drange on' : 'drange', 'data-thread': String(m.id) },
+        { thread: m.id }))
     }
   }
   if (s.draft) {
@@ -66,11 +96,15 @@ export function setMarks(view: EditorView, meta: MarksMeta): void {
   view.dispatch(view.state.tr.setMeta(rangeMarksKey, meta))
 }
 
-/** Whether the change may write words again as new Yjs items: anything but typing or deleting inside one paragraph, and marks. */
+/**
+ * Whether the change may write words again as new Yjs items: anything but one piece of typing or deleting inside one
+ * paragraph, and marks. Words dragged elsewhere are two pieces.
+ */
 function rewrites(tr: Transaction): boolean {
+  let replaces = 0
   return tr.steps.some((step, i) => {
     if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) return false
-    if (!(step instanceof ReplaceStep)) return true
+    if (!(step instanceof ReplaceStep) || ++replaces > 1) return true
     const $from = tr.docs[i].resolve(step.from)
     let inline = step.slice.openStart === 0 && step.slice.openEnd === 0
     step.slice.content.forEach((n) => {
@@ -89,17 +123,16 @@ function mapped(s: Span | null, mapping: Mapping): Span | null {
 }
 
 function traceOf(old: EditorState, tr: Transaction, marks: readonly RangeMark[]): Trace {
-  const was = marks.map((m) => {
+  const was: [number, Span][] = []
+  for (const m of marks) {
     const w = whereOf(old, m.anchor)
-    return [m.id, typeof w === 'object' ? w : null] as const
-  })
-  if (tr.steps.some((s, i) => s instanceof ReplaceStep && s.from === 0 && s.to === tr.docs[i].content.size)) {
-    return { kind: 'replaced', done: false, words: new Map(was.map(([id, w]) => [id, w && quoteOf(old.doc, w.from, w.to)])) }
+    if (typeof w === 'object') was.push([m.id, w])
   }
-  return { kind: 'mapped', done: false, spans: new Map(was.map(([id, w]) => [id, mapped(w, tr.mapping)])) }
+  if (tr.steps.some((s, i) => s instanceof ReplaceStep && s.from === 0 && s.to === tr.docs[i].content.size)) {
+    return { kind: 'replaced', done: false, words: new Map(was.map(([id, w]) => [id, quoteOf(old.doc, w.from, w.to)])) }
+  }
+  return { kind: 'mapped', done: false, before: old.doc, spans: new Map(was.map(([id, w]) => [id, { was: w, now: mapped(w, tr.mapping) }])) }
 }
-
-const samePlace = (a: RangeAnchor, b: RangeAnchor) => a.start === b.start && a.end === b.end
 
 /**
  * Highlights of the threads on the document's text. They are decorations, never content, so nothing reaches Yjs.
@@ -133,7 +166,8 @@ export const RangeMarks = Extension.create<{
       const w = whereOf(state, m.anchor)
       const fine = typeof w === 'object' && !undone(state, m.anchor)
       if (trace.kind === 'mapped') {
-        const s = trace.spans.get(m.id) ?? null
+        const t = trace.spans.get(m.id)
+        const s = t && (t.now ?? movedWords(trace.before, t.was, state.doc))
         return s && !(fine && w.from === s.from && w.to === s.to) ? s : null
       }
       if (fine) return null
@@ -188,10 +222,12 @@ export const RangeMarks = Extension.create<{
             if (sync !== undefined) {
               if (sync.isUndoRedoOperation && tr.docChanged) trace = { kind: 'undone', done: false }
             } else if (tr.docChanged) {
-              if (trace?.kind === 'mapped') trace = { ...trace, spans: new Map([...trace.spans].map(([id, s]) => [id, mapped(s, tr.mapping)])) }
-              else if (!trace && rewrites(tr)) trace = traceOf(old, tr, next.marks)
+              if (trace?.kind === 'mapped') {
+                trace = { ...trace, spans: new Map([...trace.spans].map(([id, s]) => [id, { was: s.was, now: mapped(s.now, tr.mapping) }])) }
+              } else if (!trace && rewrites(tr)) trace = traceOf(old, tr, next.marks)
             }
-            const decorations = meta || sync !== undefined ? decorate(state, next) : next.decorations.map(tr.mapping, tr.doc)
+            const decorations = meta || sync !== undefined ? decorate(state, next, { doc: old.doc, marks: prev.marks, decorations: prev.decorations })
+              : next.decorations.map(tr.mapping, tr.doc)
             return { ...next, decorations, trace }
           },
         },
