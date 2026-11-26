@@ -35,7 +35,8 @@ type Dialog =
   | { t: 'rename' }
   | { t: 'delete' }
 
-const nameOf = (i: ItemDto | undefined) => (i ? i.name || i.code : '')
+/** What a box is called: a 테이블 by its physical name, a 엔터티 by its name. */
+const nameOf = (i: ItemDto | undefined, kind: ErdKind) => (i ? (kind === 'physical' ? i.code : i.name || i.code) : '')
 const sameMaps = (a: readonly MapEnd[], b: readonly MapEnd[]) =>
   a.length === b.length && a.every((m, k) => m.id === b[k].id && m.code === b[k].code && m.name === b[k].name)
 const num = (v: string | null) => (v !== null && /^\d+$/.test(v) ? Number(v) : null)
@@ -166,11 +167,11 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       .map((l): CanvasLine<RelData> => ({
         id: String(l.id), from: l.from.id, to: l.to.id,
         data: {
-          from: nameOf(snap.byId.get(l.from.id)), to: nameOf(snap.byId.get(l.to.id)),
+          from: nameOf(snap.byId.get(l.from.id), kind), to: nameOf(snap.byId.get(l.to.id), kind),
           cardinality: String(l.attrs.cardinality ?? ''), label: String(l.attrs.label ?? ''),
         },
       }))
-  }, [boxes, snap.links, snap.byId])
+  }, [boxes, snap.links, snap.byId, kind])
 
   // ---- placing what has no place: laid out once, and stored when the user may
 
@@ -217,8 +218,8 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
   }, [store])
   const pairOf = useCallback((from: number, to: number): Pair => {
     const byId = store?.getSnapshot().byId
-    return { from: { id: from, name: nameOf(byId?.get(from)) }, to: { id: to, name: nameOf(byId?.get(to)) } }
-  }, [store])
+    return { from: { id: from, name: nameOf(byId?.get(from), kind) }, to: { id: to, name: nameOf(byId?.get(to), kind) } }
+  }, [store, kind])
   const onConnect = useCallback((from: number, to: number) => setDialog({ t: 'connect', pair: pairOf(from, to) }), [pairOf])
   const onRemove = useCallback((ids: number[]) => {
     if (!store) return
@@ -262,8 +263,9 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
   const addBox = async (name: string, code: string) => {
     if (!store) return '다이어그램을 아직 불러오는 중입니다.'
     const c = handle.current?.center() ?? { x: 0, y: 0 }
+    const spot = freeSpot(store.getSnapshot(), { x: Math.round(c.x - BOX_WIDTH / 2), y: Math.round(c.y - 40) })
     try {
-      const r = await diagramApi.addBox(store.board.id, { name, code: code || undefined, x: Math.round(c.x - BOX_WIDTH / 2), y: Math.round(c.y - 40) })
+      const r = await diagramApi.addBox(store.board.id, { name, code: code || undefined, ...spot })
       tried.current.add(r.item.id)
       store.addLocal(r.item)
       store.board.load([r.node])
@@ -385,6 +387,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
             onSelect={setSelected}
             onOpen={onOpen}
             onHistory={setHistory}
+            onDrawn={markDrawn}
             handleRef={handle}
           />
         )}
@@ -404,6 +407,23 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       )}
     </section>
   )
+}
+
+/** The first place right of `want` that no box's top left corner is near, so a new box does not land on another. */
+function freeSpot(snap: DiagramSnapshot, want: XY): XY {
+  const taken = [...snap.board.nodes.values()].filter((n) => !n.hidden)
+  let at = want
+  for (let k = 0; k < 50 && taken.some((n) => Math.abs(n.x - at.x) < BOX_WIDTH && Math.abs(n.y - at.y) < 60); k++) {
+    at = { x: at.x + BOX_WIDTH + 40, y: at.y }
+  }
+  return at
+}
+
+/** Navigation start to the first boxes on screen, for the perf check (docs/perf/phase4.md). */
+function markDrawn() {
+  if (performance.getEntriesByName('erd:first-render').length === 0) {
+    requestAnimationFrame(() => setTimeout(() => performance.mark('erd:first-render'), 0))
+  }
 }
 
 function renderBox({ data }: { data: BoxData }) {

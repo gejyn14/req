@@ -1,5 +1,5 @@
 import {
-  applyNodeChanges, Controls, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useInternalNode, useNodesInitialized, useReactFlow,
+  applyNodeChanges, Controls, getViewportForBounds, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useInternalNode, useReactFlow,
   type Edge, type EdgeProps, type InternalNode, type Node, type NodeChange, type NodeProps, type OnSelectionChangeParams,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -8,7 +8,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref,
 } from 'react'
 import { isImeKey, keymap, matches } from '../keymap'
-import { linkEnds, type LinkEnds, type Rect, type XY } from './geometry'
+import { bounds, linkEnds, type LinkEnds, type Rect, type XY } from './geometry'
 import { MoveHistory, type Move } from './history'
 import './canvas.css'
 
@@ -86,6 +86,8 @@ export interface CanvasProps<D, L> {
   /** A double click on a box. */
   onOpen?: (id: number) => void
   onHistory?: (h: { canUndo: boolean; canRedo: boolean }) => void
+  /** Once, when the first boxes are in view. */
+  onDrawn?: () => void
   handleRef?: Ref<CanvasHandle>
 }
 
@@ -107,6 +109,9 @@ const NUDGE_SETTLE_MS = 400
 const MOVING_EVERY_MS = 50
 /** Past this many boxes only those in view are drawn. */
 const MANY_BOXES = 150
+const MIN_ZOOM = 0.05
+/** The size taken for a box not drawn yet. */
+const GUESS = { width: 240, height: 160 }
 
 const LABELS = {
   'node.a11yDescription.default': '상자를 고르려면 Enter나 Space를 누르세요. 화살표 키로 옮깁니다.',
@@ -333,19 +338,24 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
 
   // ---- view
 
-  const initialized = useNodesInitialized()
+  // Fitted once from the stored places, not after every box is measured: past MANY_BOXES only boxes in view ever are.
   const fitted = useRef(false)
   useEffect(() => {
-    if (!initialized || fitted.current || nodes.length === 0) return
+    if (fitted.current || nodes.length === 0 || !rf.viewportInitialized) return
     fitted.current = true
-    const at = initialFocus != null && nodes.some((n) => n.id === String(initialFocus)) ? String(initialFocus) : null
+    const size = (n: BoxNode) => ({ width: n.measured?.width ?? GUESS.width, height: n.measured?.height ?? GUESS.height })
+    const at = initialFocus != null ? nodes.find((n) => n.id === String(initialFocus)) : undefined
     if (at) {
-      setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === at })))
-      void rf.fitView({ nodes: [{ id: at }], maxZoom: 1 })
+      setNodes((ns) => ns.map((n) => (n.selected === (n === at) ? n : { ...n, selected: n === at })))
+      const s = size(at)
+      void rf.setCenter(at.position.x + s.width / 2, at.position.y + s.height / 2, { zoom: 1 })
     } else {
-      void rf.fitView({ maxZoom: 1 })
+      const box = bounds(nodes.map((n) => ({ ...n.position, ...size(n) })))!
+      const r = wrap.current?.getBoundingClientRect()
+      void rf.setViewport(getViewportForBounds(box, r?.width ?? 0, r?.height ?? 0, MIN_ZOOM, 1, 0.1))
     }
-  }, [initialized, initialFocus, nodes, rf])
+    latest.current.onDrawn?.()
+  }, [initialFocus, nodes, rf])
 
   useImperativeHandle(handleRef, (): CanvasHandle => ({
     move: (moves) => commit(moves, true),
@@ -400,7 +410,7 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
           deleteKeyCode={null}
           disableKeyboardA11y
           zoomOnDoubleClick={false}
-          minZoom={0.05}
+          minZoom={MIN_ZOOM}
           maxZoom={2}
           ariaLabelConfig={LABELS}
           proOptions={{ hideAttribution: true }}
