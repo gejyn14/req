@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { ItemLabel } from '../api/types'
 import { MentionText } from '../comments/MentionText'
+import { useDocSearch, type DocHit } from '../doc/useDocSearch'
 import { homeApi, type Marks } from '../home/api'
 import { isImeKey, keymap, matches } from '../keymap'
 import { loadMeta, type Meta } from '../meta'
@@ -14,6 +15,7 @@ type Row =
   | { kind: 'item'; hit: ItemHit; key: string }
   | { kind: 'mark'; item: ItemLabel; key: string }
   | { kind: 'comment'; hit: CommentHit; key: string }
+  | { kind: 'doc'; hit: DocHit; key: string }
   | { kind: 'head'; label: string; key: string }
 
 const LIMIT = 20
@@ -33,6 +35,7 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
   const [meta, setMeta] = useState<Meta | null>(null)
   const { users } = useNames(projectId)
   const { result, pending, error } = useSearch(projectId, query, { enabled: open, limit: LIMIT })
+  const docs = useDocSearch(projectId, query, open)
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
   }, [])
@@ -78,8 +81,10 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
     }
     if (result.comments.length) out.push({ kind: 'head', label: '댓글', key: 'h-comments' })
     for (const hit of result.comments) out.push({ kind: 'comment', hit, key: `c-${hit.commentId}` })
+    if (docs.length) out.push({ kind: 'head', label: '문서', key: 'h-docs' })
+    for (const hit of docs) out.push({ kind: 'doc', hit, key: `d-${hit.item.id}` })
     return out
-  }, [blank, marks, result, meta])
+  }, [blank, marks, result, meta, docs])
   const options = useMemo(() => rows.filter((r) => r.kind !== 'head'), [rows])
   const current = options[Math.min(hi, options.length - 1)]
 
@@ -90,7 +95,8 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
   }
   const openItem = (r: Row | undefined) => {
     if (!r || r.kind === 'head') return
-    navigate(`/items/${itemOf(r).id}`, r.kind === 'comment' ? { state: { tab: 'comments' } } : undefined)
+    const tab = r.kind === 'comment' ? 'comments' : r.kind === 'doc' ? 'document' : null
+    navigate(`/items/${itemOf(r).id}`, tab ? { state: { tab } } : undefined)
     done()
   }
   const openTrace = (r: Row | undefined) => {
@@ -151,7 +157,12 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
             return (
               <li key={r.key} id={`sb-${r.key}`} role="option" aria-selected={on} className={on ? 'hi' : undefined}
                 onMouseEnter={() => setHi(options.indexOf(r))} onClick={() => openItem(r)}>
-                {r.kind === 'mark' ? <MarkRow item={r.item} onTrace={() => openTrace(r)} /> : r.kind === 'item' ? <ItemRow hit={r.hit} q={q} onTrace={() => openTrace(r)} /> : (
+                {r.kind === 'mark' ? <MarkRow item={r.item} onTrace={() => openTrace(r)} /> : r.kind === 'item' ? <ItemRow hit={r.hit} q={q} onTrace={() => openTrace(r)} /> : r.kind === 'doc' ? (
+                  <span className="shit">
+                    <span className="tcode">{r.hit.item.code}</span> {r.hit.item.name}{' '}
+                    <span className="ssnip"><Marked text={r.hit.snippet} q={q} /></span>
+                  </span>
+                ) : (
                   <span className="shit">
                     <span className="tcode">{r.hit.parentCode ? `${r.hit.parentCode} › ${r.hit.item.code}` : r.hit.item.code}</span>{' '}
                     <span className="ssnip"><MentionText body={r.hit.snippet} users={users} /></span>

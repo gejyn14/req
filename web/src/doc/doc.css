@@ -1,0 +1,144 @@
+.doctab {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.docbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.docstatus {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--grey-weak);
+}
+.docstatus.down {
+  color: var(--bad);
+  background: var(--bad-weak);
+}
+.docstatus.back {
+  color: var(--ok);
+  background: var(--ok-weak);
+}
+.docpeople {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.docperson {
+  font-size: 12px;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.docone,
+.docsplit {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.docsplit {
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 40%);
+}
+@media (max-width: 720px) {
+  .docsplit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.rt.doc .docbody {
+  min-height: 240px;
+  max-height: none;
+}
+.docversions {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.docvhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.docvhead h4 {
+  margin: 0;
+  font-size: 13px;
+}
+.docvlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 200px;
+  overflow: auto;
+}
+.docv {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  background: transparent;
+  padding: 4px 6px;
+  cursor: pointer;
+  color: var(--fg);
+}
+.docv:hover,
+.docv.on {
+  border-color: var(--line);
+  background: var(--accent-weak);
+}
+.docvwhen {
+  font-size: 13px;
+}
+.docvview {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.docvview .rt {
+  width: 100%;
+}
+
+/* Others' carets (CollaborationCaret): a coloured bar and the name above it. */
+.collaboration-carets__caret {
+  position: relative;
+  margin-left: -1px;
+  margin-right: -1px;
+  border-left: 1px solid;
+  border-right: 1px solid;
+  word-break: normal;
+  pointer-events: none;
+}
+.collaboration-carets__label {
+  position: absolute;
+  top: -1.4em;
+  left: -1px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: normal;
+  white-space: nowrap;
+  color: #fff;
+  padding: 1px 4px;
+  border-radius: 3px 3px 3px 0;
+  user-select: none;
+}

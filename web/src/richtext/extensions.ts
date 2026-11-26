@@ -81,12 +81,14 @@ function pictureOr(gone: string) {
 /**
  * What a body may hold, the same set req.template.RichText allows: headings 1 to 3, lists, quotes, code, rules, tables,
  * the item's images, and bold, italic, underline, strike, code and links that go where the server lets them.
- * `pictureGone`: what a picture whose file cannot be loaded reads as (without it, a broken image).
+ * `pictureGone`: what a picture whose file cannot be loaded reads as (without it, a broken image). `shared`: the body
+ * is a co-edited document, whose undo is Yjs's (each person undoes their own changes), not the editor's.
  */
-export function richExtensions(placeholder?: string, pictureGone?: string): Extensions {
+export function richExtensions(placeholder?: string, pictureGone?: string, shared = false): Extensions {
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
+      ...(shared ? { undoRedo: false as const } : {}),
       // it appends a paragraph to a body ending in a list, table or picture on any change, so opening one would rewrite it
       trailingNode: false,
       link: {

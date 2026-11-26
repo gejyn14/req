@@ -51,6 +51,14 @@ export function attachmentOps(rows: HistoryEntry[]): Map<number, string> {
 }
 
 /** A link row (field `link.<TYPE>`) says what happened to the link; the rest, the operation. */
+/** A document row's value (req.doc.DocService.saveReadable): its length, and who wrote since the last row. */
+function documentText(v: unknown, ctx: CellContext): string {
+  const o = v as { chars?: number; people?: number[] }
+  const chars = `${(o.chars ?? 0).toLocaleString('ko-KR')}자`
+  const people = (o.people ?? []).map((id) => ctx.users.get(id) ?? `#${id}`)
+  return people.length ? `${chars} · ${people.join(', ')}` : chars
+}
+
 function opLabel(h: HistoryEntry): string {
   if (!h.field?.startsWith('link.')) return OPS[h.op] ?? h.op
   if (h.oldValue == null) return '연결'
@@ -117,6 +125,7 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
     }
     if (h.field === 'origin') return '구분'
     if (h.field === 'attachments') return fileKind(h)
+    if (h.field === 'document') return '문서'
     return colOf(h.field)?.label ?? h.field
   }
   const valueText = (h: HistoryEntry, v: unknown): string => {
@@ -128,6 +137,7 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
     }
     if (h.op === 'MOVE' || !h.field) return ''
     if (h.field === 'attachments') return fileOf(v)?.fileName ?? ''
+    if (h.field === 'document') return documentText(v, ctx)
     if (h.field === 'origin') return v === 'NEW' ? '신규' : '현행'
     const col = colOf(h.field)
     if (!col) return isRichValue(v) ? v.text : typeof v === 'object' ? JSON.stringify(v) : String(v)

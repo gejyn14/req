@@ -16,6 +16,10 @@ const answer = {
   comments: [{ commentId: 9, threadId: 3, item: ref(1, 'SCREEN', 'TMP-SCR-0001'), parentCode: null, snippet: '확인 @[홍](user:5) 부탁 화면' }],
 }
 
+/** What the 문서 part of the search answers (GET /api/projects/{p}/documents/search). */
+let docAnswer: unknown[] = []
+const searches = () => vi.mocked(api.get).mock.calls.filter(([path]) => !path.includes('/documents/'))
+
 function Where() {
   const l = useLocation()
   return <p data-testid="where">{l.pathname}|{JSON.stringify(l.state)}</p>
@@ -44,7 +48,8 @@ describe('SearchBox', () => {
     } as unknown as metaModule.Meta)
     vi.spyOn(lookups, 'loadUsers').mockResolvedValue([{ id: 5, login: 'u', displayName: '김현재', department: '', active: true }])
     vi.spyOn(lookups, 'loadSystems').mockResolvedValue([])
-    vi.spyOn(api, 'get').mockResolvedValue(answer)
+    docAnswer = []
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => (path.includes('/documents/search') ? docAnswer : answer) as never)
     vi.spyOn(homeApi, 'marks').mockResolvedValue({ pinned: [], recent: [] })
   })
   afterEach(() => {
@@ -87,6 +92,16 @@ describe('SearchBox', () => {
     expect(screen.getByTestId('where').textContent).toBe('/items/1|{"tab":"comments"}')
   })
 
+  it('a document hit, under 문서 after the comments, opens the item on its 문서 tab', async () => {
+    docAnswer = [{ item: ref(7, 'SCREEN', 'SCR-7'), parentCode: null, snippet: '로그인 화면의 오류 문구' }]
+    const box = setup()
+    fireEvent.change(box, { target: { value: '화면' } })
+    await waitFor(() => expect(screen.getAllByRole('presentation').map((g) => g.textContent)).toEqual(['화면', '화면 IO 항목', '댓글', '문서']))
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith('/api/projects/1/documents/search?q=%ED%99%94%EB%A9%B4')
+    fireEvent.click(screen.getByRole('option', { name: /SCR-7/ }))
+    expect(screen.getByTestId('where').textContent).toBe('/items/7|{"tab":"document"}')
+  })
+
   it('ignores keys while a Korean IME composition is open', async () => {
     const box = setup()
     await typeAndWait(box, '화면')
@@ -103,7 +118,7 @@ describe('SearchBox', () => {
     fireEvent.keyDown(box, { key: 'Enter' })
     fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })
     expect(screen.getByTestId('where').textContent).toBe('/lists/SCREEN|null')
-    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(searches()).toHaveLength(2))
     await waitFor(() => fireEvent.keyDown(box, { key: 'Enter' }))
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/items/1|null'))
   })

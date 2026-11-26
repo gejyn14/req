@@ -15,6 +15,8 @@ import { useNames, useRefs } from '../useLookups'
 export function usePanelCells(meta: Meta, projectId: number, item: ItemDto | undefined, links: ResolvedLink[], templateVersion: number): {
   columns: ColumnDef[] | null
   ctx: CellContext | null
+  /** The item's type has a co-edited document. */
+  document: boolean
 } {
   const type = item?.type
   const bizId = item?.bizId ?? null
@@ -40,5 +42,5 @@ export function usePanelCells(meta: Meta, projectId: number, item: ItemDto | und
     () => makeCellContext({ kind, meta, links, bizList, users, systems, refs }),
     [kind, meta, links, bizList, users, systems, refs],
   )
-  return { columns, ctx }
+  return { columns, ctx, document: template?.type === type && template?.document === true }
 }

@@ -8,7 +8,7 @@ import type { ItemTypeMeta, Meta } from '../meta'
 import { attrText, OriginPill } from '../panels/TraceTree'
 import { platform } from '../platform'
 import { RichBody } from '../richtext/RichBody'
-import { docOf } from '../richtext/value'
+import { docOf, type RichNode } from '../richtext/value'
 import { seoulText } from '../time'
 import './spec.css'
 
@@ -31,6 +31,8 @@ interface SpecModel {
   comments(id: number): number
   code(id: number): string
   via(v: SpecVia): string
+  /** The readable copy of the item's co-edited document, when it has one. */
+  document(id: number): { doc: RichNode; text: string } | undefined
 }
 
 const templateKey = (type: string, bizId: number | null) => `${type}:${bizId ?? ''}`
@@ -64,6 +66,7 @@ function specModel(spec: DevSpec, meta: Meta, lookups: SpecLookups): SpecModel {
     impact: (id) => spec.impact[String(id)] ?? [],
     comments: (id) => spec.openComments[String(id)] ?? 0,
     code,
+    document: (id) => spec.documents?.[String(id)],
     via(v) {
       const lt = linkTypes.get(v.type)
       const label = (v.up && !lt?.lateral ? lt?.reverseLabel : lt?.forwardLabel) ?? v.type
@@ -233,7 +236,8 @@ const wide = (c: ColumnDef) => c.fieldType === 'RICH_TEXT' || c.fieldType === 'L
 /** The template's fields as label and value; an empty one shows as —, so what is missing is plain. */
 function Fields({ item, m }: { item: ItemDto; m: SpecModel }) {
   const cols = m.columns(item.type, item.bizId).filter((c) => c.kind === 'field')
-  if (!cols.length) return null
+  const doc = m.document(item.id)
+  if (!cols.length && !doc) return null
   return (
     <dl className="specfields">
       {cols.map((c) => (
@@ -242,6 +246,12 @@ function Fields({ item, m }: { item: ItemDto; m: SpecModel }) {
           <dd><Value col={c} item={item} m={m} blank="—" /></dd>
         </div>
       ))}
+      {doc && (
+        <div className="wide">
+          <dt>문서</dt>
+          <dd><RichBody doc={doc.doc} text={doc.text} label="문서" editable={false} /></dd>
+        </div>
+      )}
     </dl>
   )
 }

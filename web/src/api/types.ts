@@ -1,3 +1,5 @@
+import type { RichNode } from '../richtext/value'
+
 export type Role = 'ADMIN' | 'BA' | 'DEV' | 'BUSINESS' | 'VIEWER'
 
 export const ROLES: { value: Role; label: string }[] = [
@@ -115,6 +117,8 @@ export interface ResolvedTemplate {
   version: number
   statuses: string[]
   fields: FieldDef[]
+  /** Items of the type have a co-edited document (the 문서 tab). */
+  document?: boolean
 }
 
 /** Sets one cell; `field` is an address: code, name, biz, system, origin, owner, status or fields.<key>. */
@@ -193,6 +197,8 @@ export interface DevSpec {
   openComments: Record<string, number>
   /** The items a live BA 요구사항 links to: a 현행 one shows 변경. */
   reqLinked: number[]
+  /** The readable copy of each item's co-edited document, for the items that have one. */
+  documents?: Record<string, { doc: RichNode; text: string }>
 }
 
 /** ABOVE: the requirements the root realizes and those above them. USED_BY: what uses the root, listed. BELOW: the rest, in full. */

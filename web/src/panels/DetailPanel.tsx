@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore } from 'react'
+import { Suspense, useRef, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import type { ItemRef } from '../api/types'
 import { filesOf } from '../attachments/files'
@@ -14,6 +14,7 @@ import { useSeenAndPinned } from '../home/useSeen'
 import { keymap, matches } from '../keymap'
 import type { Meta } from '../meta'
 import { platform } from '../platform'
+import { lazyChunk, StaleChunkBoundary } from '../staleChunk'
 import type { ListStore } from '../sync/ListStore'
 import { AttachmentsTab, type AttachmentsTabHandle } from './AttachmentsTab'
 import { ChildrenTab } from './ChildrenTab'
@@ -24,11 +25,15 @@ import { LinksTab } from './LinksTab'
 import { OriginPill } from './TraceTree'
 import { usePanelCells } from './usePanelCells'
 
-export type DetailTab = 'info' | 'children' | 'links' | 'comments' | 'attachments' | 'history' | 'baseline'
+export type DetailTab = 'info' | 'document' | 'children' | 'links' | 'comments' | 'attachments' | 'history' | 'baseline'
 
 const TAB_LABELS: Record<DetailTab, string> = {
-  info: '정보', children: '하위 항목', links: '연결', comments: '댓글', attachments: '첨부', history: '이력', baseline: '기준선 비교',
+  info: '정보', document: '문서', children: '하위 항목', links: '연결', comments: '댓글', attachments: '첨부', history: '이력',
+  baseline: '기준선 비교',
 }
+
+/** Yjs and the editor's collaboration come with the first 문서 opened. */
+const DocTab = lazyChunk(() => import('../doc/DocTab').then((m) => ({ default: m.DocTab })))
 
 export interface DetailPanelProps {
   /** The store that holds the item: its list's own (never a second store on that list), or one for the item alone. */
@@ -56,8 +61,8 @@ export interface DetailPanelProps {
 
 /**
  * One item in detail: a header (code, name, type, 구분, status; 진행 under it for a type with a workflow, with the status
- * and its actions, and for any item while it has 영향확인 flags, with their reasons) and the tabs 정보, 하위 항목 (types
- * with children), 연결, 댓글, 이력, and 기준선 비교 once the project has a baseline. Each tab loads what it shows; every
+ * and its actions, and for any item while it has 영향확인 flags, with their reasons) and the tabs 정보, 문서 (types whose
+ * template has a document), 하위 항목 (types with children), 연결, 댓글, 이력, and 기준선 비교 once the project has a baseline. Each tab loads what it shows; every
  * item edit goes through `store.applyBatch`, as in the grid.
  */
 export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, onOpen, onClose }: DetailPanelProps) {
@@ -67,11 +72,12 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
   const item = snap.byId.get(itemId)
   const typeMeta = meta.itemTypes.find((t) => t.code === (item?.type ?? store.type))
   const childType = meta.itemTypes.find((t) => t.parent === typeMeta?.code)
-  const { columns, ctx } = usePanelCells(meta, projectId, item, snap.links, snap.templateVersion)
+  const { columns, ctx, document: hasDocument } = usePanelCells(meta, projectId, item, snap.links, snap.templateVersion)
   const baselines = useBaselines(projectId)
   const tabs: DetailTab[] = childType
     ? ['info', 'children', 'links', 'comments', 'attachments', 'history']
     : ['info', 'links', 'comments', 'attachments', 'history']
+  if (hasDocument) tabs.splice(1, 0, 'document')
   if (baselines?.length) tabs.push('baseline')
   const openComments = openOnRow(snap.commentCounts, itemId)
   const files = snap.attachmentCounts.get(itemId) ?? 0
@@ -110,6 +116,14 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
           ? <InfoTab item={item} columns={columns} ctx={ctx} pending={snap.pending} rejected={snap.rejected} me={user ?? null}
               onEdit={(edit) => store.applyBatch({ edits: [edit] })} />
           : <p className="meta">불러오는 중…</p>
+      case 'document':
+        return (
+          <StaleChunkBoundary>
+            <Suspense fallback={<p className="meta">문서를 여는 중…</p>}>
+              <DocTab key={item.id} item={item} me={user ?? null} />
+            </Suspense>
+          </StaleChunkBoundary>
+        )
       case 'children':
         return childType ? <ChildrenTab key={item.id} parent={item} childType={childType} meta={meta} projectId={projectId}
           onComment={(child, field) => onOpen(child, { field, key: Date.now() })} /> : null

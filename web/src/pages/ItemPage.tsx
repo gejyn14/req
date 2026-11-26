@@ -27,7 +27,9 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const opened = state?.comment
   // Or by a comment hit of the search, or a notification of the bell (?tab=comments): its 댓글 tab.
   const asked = useSearchParams()[0].get('tab')
-  const [tab, setTab] = useState<DetailTab>(opened || state?.tab === 'comments' || asked === 'comments' ? 'comments' : 'info')
+  // A document hit of the search: its 문서 tab.
+  const [tab, setTab] = useState<DetailTab>(opened || state?.tab === 'comments' || asked === 'comments' ? 'comments'
+    : state?.tab === 'document' ? 'document' : 'info')
   useEffect(() => {
     if (asked === 'comments') setTab('comments')
   }, [asked])

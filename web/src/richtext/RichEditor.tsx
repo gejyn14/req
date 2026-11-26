@@ -1,11 +1,10 @@
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import { useEffect, useRef, useState } from 'react'
-import { ApiError } from '../api/http'
 import { filesOf } from '../attachments/files'
-import { screenshotName } from '../grid/pasteImage'
 import { richExtensions } from './extensions'
+import { PICTURE_TYPES, pictures, putPictures } from './pictures'
 import './richtext.css'
-import { allowedHref, attachmentSrc, EMPTY_DOC, sameDoc, type RichNode } from './value'
+import { allowedHref, EMPTY_DOC, sameDoc, type RichNode } from './value'
 
 export interface RichEditorProps {
   /** The body shown (null: none). A new one shows unless the user has changes not yet committed, or `hold`. */
@@ -31,12 +30,7 @@ export interface RichEditorProps {
   pictureGone?: string
 }
 
-/** The server serves these as pictures (never SVG, which it serves as a download). */
-const PICTURE = /^image\/(png|jpeg|gif|webp|bmp)$/
-const PICTURE_TYPES = 'image/png,image/jpeg,image/gif,image/webp,image/bmp'
-const PLACEHOLDER = '내용을 입력하세요. # 제목, - 목록, 1. 번호 목록; 그림은 붙여넣거나 끌어다 놓으세요.'
-
-const pictures = (files: File[]) => files.filter((f) => PICTURE.test(f.type))
+export const PLACEHOLDER = '내용을 입력하세요. # 제목, - 목록, 1. 번호 목록; 그림은 붙여넣거나 끌어다 놓으세요.'
 
 /**
  * A rich text body (req.template.RichText): TipTap with the extensions the server allows, Markdown shortcuts from the
@@ -72,24 +66,7 @@ export function RichEditor(p: RichEditorProps) {
       latest.current.onError?.('저장된 항목에만 그림을 넣을 수 있습니다.')
       return
     }
-    counted(files.length)
-    let pos = at
-    for (const f of files) {
-      const file = pasted ? new File([f], screenshotName(new Date(), f.type), { type: f.type }) : f
-      try {
-        const id = await upload(file)
-        const ed = editorRef.current
-        if (!ed || ed.isDestroyed) continue
-        const image = { type: 'image', attrs: { src: attachmentSrc(id), alt: file.name } }
-        if (pos === null) ed.commands.insertContent(image)
-        else ed.commands.insertContentAt(Math.min(pos, ed.state.doc.content.size), image)
-        pos = null
-      } catch (e) {
-        latest.current.onError?.(e instanceof ApiError ? e.message : `그림을 올리지 못했습니다: ${file.name}`)
-      } finally {
-        counted(-1)
-      }
-    }
+    await putPictures(() => editorRef.current, files, at, pasted, upload, (t) => latest.current.onError?.(t), counted)
     if (!latest.current.onSubmit && !editorRef.current?.isFocused) commit() // the user left before the picture arrived
   }
 
@@ -162,7 +139,7 @@ export function RichEditor(p: RichEditorProps) {
   )
 }
 
-interface ToolbarProps {
+export interface ToolbarProps {
   editor: Editor
   uploading: number
   /** Pictures chosen with 그림 넣기; absent: no picture can be added here. */
@@ -170,7 +147,7 @@ interface ToolbarProps {
 }
 
 /** Buttons keep the cursor in the body (they never take focus by mouse), so a click does not count as leaving it. */
-function Toolbar({ editor, uploading, onPick }: ToolbarProps) {
+export function Toolbar({ editor, uploading, onPick }: ToolbarProps) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
