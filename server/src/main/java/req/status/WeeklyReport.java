@@ -16,11 +16,11 @@ import req.status.StatusView.Place;
  * {@code totals}: the same over every row, a link once. {@code changes}: per kind and 업무 the first time each counted
  * thing happened that week, newest first, at most as many per kind and 업무 as the reader asked for. {@code confirmWaiting} and
  * {@code impactWaiting}: the 확인요청 and the 영향확인 open longest now. {@code unrecorded}: the kinds whose record began
- * after the week started, so its count may miss what came before.
+ * after the week started, so its count may miss what came before. {@code kinds}: each kind's label, in column order.
  *
  * <p>Items count in the 업무 they are in now. Deleted items still count, marked {@code deleted}.
  */
-public record WeeklyReport(LocalDate week, Instant from, Instant to, Instant at, List<Place> biz, List<KindCount> counts,
+public record WeeklyReport(LocalDate week, Instant from, Instant to, Instant at, Map<Kind, String> kinds, List<Place> biz, List<KindCount> counts,
         Map<Kind, Integer> totals, List<Change> changes, List<Waiting> confirmWaiting, List<Waiting> impactWaiting,
         List<Unrecorded> unrecorded) {
 

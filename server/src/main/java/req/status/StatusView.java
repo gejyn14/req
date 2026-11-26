@@ -3,6 +3,7 @@ package req.status;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import req.matrix.Gap;
 import req.meta.ItemType;
 
@@ -10,9 +11,10 @@ import req.meta.ItemType;
  * GET /api/projects/{p}/status: the 현황 of the chosen 업무 (every 업무 when none is chosen) and 현행 시스템, read at
  * {@code at}. {@code biz}: the rows, in the menu's order. {@code statuses}: the live 현업 and BA 요구사항 by 업무 and
  * status. {@code gaps}: the 추적표's gap items (문서화 미완료 and 영향확인 필요 among them) by kind, 업무 and type, as its
- * 누락 점검 lists them. {@code trend}: the last weeks, this one last.
+ * 누락 점검 lists them, with {@code gapLabels} in its tab order. {@code trend}: the last weeks, this one last.
  */
-public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses, List<GapCount> gaps, List<Week> trend) {
+public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses, List<GapCount> gaps, Map<Gap, String> gapLabels,
+        List<Week> trend) {
 
     /** One 업무; id null: the items with none. */
     public record Place(Long id, String name) {}
@@ -28,5 +30,5 @@ public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses
     public record Week(LocalDate monday, int created, int submitted, int confirmed) {}
 
     /** GET /api/projects/{p}/status/gaps/{gap}?type=: the ids of one gap list's items of the type, built at {@code at}. */
-    public record GapIds(Instant at, List<Long> ids) {}
+    public record GapIds(Instant at, String label, List<Long> ids) {}
 }

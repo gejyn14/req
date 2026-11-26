@@ -13,6 +13,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -216,6 +217,9 @@ class StatusTest extends IntegrationTest {
     void theStatusCountsEachRequirementByStatus_andEachGapListItemBy업무AndType() {
         JsonNode v = get(admin, "/api/projects/" + p + "/status");
         assertThat(v.path("biz").findValuesAsString("name")).containsExactly("현황 가", "현황 나");
+        assertThat(keys(v.path("gapLabels"))).containsExactly(
+                "BIZ_WITHOUT_BA", "BA_WITHOUT_DELIVERABLE", "NEW_WITHOUT_REQ", "UNTESTED", "UNDOCUMENTED", "IMPACT");
+        assertThat(v.path("gapLabels").path("UNDOCUMENTED").asString()).isEqualTo("문서화 미완료");
         assertThat(statuses(v)).containsExactly(
                 "SA BA_REQ 보완요청 1", "SA BA_REQ 작성중 1", "SA BA_REQ 확인완료 1", "SA BA_REQ 확인요청 1",
                 "SA BIZ_REQ 반려 1", "SA BIZ_REQ 분석중 1", "SA BIZ_REQ 작성중 1", "SB BIZ_REQ 제출 1");
@@ -301,6 +305,8 @@ class StatusTest extends IntegrationTest {
     void theWeeklyReportCountsWhatChangedThatWeekPer업무_aLinkAcross업무InEach_andTheTotalsOnce() {
         JsonNode r = get(admin, "/api/projects/" + p + "/status/weekly?week=" + monday.plusDays(4));
         assertThat(r.path("week").asString()).isEqualTo(monday.toString());
+        assertThat(keys(r.path("kinds"))).containsExactly(Arrays.stream(Kind.values()).map(Kind::name).toArray(String[]::new));
+        assertThat(r.path("kinds").path("LINKED").asString()).isEqualTo("연결 추가");
         assertThat(Instant.parse(r.path("from").asString())).isEqualTo(monday.atStartOfDay(SEOUL).toInstant());
         assertThat(counts(r)).containsExactly(
                 "CONFIRMED SA 1", "CREATED_BA SA 4", "CREATED_BIZ SA 3", "CREATED_BIZ SB 1", "IMPACT_CLEARED SB 1", "IMPACT_RAISED SA 1",
@@ -399,4 +405,11 @@ class StatusTest extends IntegrationTest {
         assertThat(get(admin, "/api/projects/" + p + "/status/gaps/BIZ_WITHOUT_BA?type=SCREEN").path("ids")).isEmpty();
         assertThat(ChronoUnit.SECONDS.between(Instant.parse(untested.path("at").asString()), clock.instant())).isLessThan(5);
     }
+
+    private static List<String> keys(JsonNode object) {
+        List<String> out = new ArrayList<>();
+        object.propertyNames().forEach(out::add);
+        return out;
+    }
+
 }

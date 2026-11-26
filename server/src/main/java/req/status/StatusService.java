@@ -47,6 +47,9 @@ public class StatusService {
     public static final int WAITING_SHOWN = 10;
     public static final int MAX_WEEKS = 26;
 
+    private static final Map<Gap, String> GAP_LABELS = labels(Gap.class, Gap::label);
+    private static final Map<Kind, String> KIND_LABELS = labels(Kind.class, Kind::label);
+
     /** Which 업무 (empty: every 업무) and 현행 시스템 (null: every one). */
     public record Scope(Set<Long> bizIds, Long systemId) {
 
@@ -103,14 +106,14 @@ public class StatusService {
         Set<Long> counted = new HashSet<>();
         statuses.forEach(s -> counted.add(s.bizId()));
         gaps.forEach(g -> counted.add(g.bizId()));
-        return new StatusView(at, places(projectId, scope, counted), statuses, gaps, trend(projectId, scope, weeks, at));
+        return new StatusView(at, places(projectId, scope, counted), statuses, gaps, GAP_LABELS, trend(projectId, scope, weeks, at));
     }
 
     /** One gap list's items of the type, for a list opened from a 현황 count. */
     public GapIds gapIds(long projectId, Gap gap, ItemType type) {
         projects.biz(projectId); // 404 for no such project
         GapFacts f = gapFacts(projectId);
-        return new GapIds(f.at(), f.items().stream().filter(g -> g.gap() == gap && g.type() == type).map(GapItem::id).toList());
+        return new GapIds(f.at(), gap.label(), f.items().stream().filter(g -> g.gap() == gap && g.type() == type).map(GapItem::id).toList());
     }
 
     /** The week the day is in, or the last full week before today's (Asia/Seoul) for none. */
@@ -144,7 +147,7 @@ public class StatusService {
 
         List<Unrecorded> unrecorded = repo.recordedSince("impact_raise").filter(since -> since.isAfter(week.from()))
                 .map(since -> List.of(new Unrecorded(Kind.IMPACT_RAISED, since))).orElse(List.of());
-        return new WeeklyReport(week.monday(), week.from(), week.to(), at, places(projectId, scope, counted), counts, totals, changes,
+        return new WeeklyReport(week.monday(), week.from(), week.to(), at, KIND_LABELS, places(projectId, scope, counted), counts, totals, changes,
                 repo.confirmWaiting(projectId, scope.bizIds(), waitingShown), repo.impactWaiting(projectId, scope.bizIds(), waitingShown),
                 unrecorded);
     }
@@ -194,6 +197,12 @@ public class StatusService {
             }
             return new GapFacts(v.at(), items);
         });
+    }
+
+    private static <E extends Enum<E>> Map<E, String> labels(Class<E> type, java.util.function.Function<E, String> label) {
+        Map<E, String> out = new EnumMap<>(type);
+        for (E e : type.getEnumConstants()) out.put(e, label.apply(e));
+        return java.util.Collections.unmodifiableMap(out);
     }
 
     private static ApiException invalid(String message) {
