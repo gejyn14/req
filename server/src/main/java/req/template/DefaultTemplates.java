@@ -49,7 +49,7 @@ final class DefaultTemplates {
         return FIELDS.get(type);
     }
 
-    /** Whether items of the type start with a co-edited document (V28__documents.sql turns it on for the same types). */
+    /** Whether items of the type start with a co-edited document (V27__documents.sql turns it on for the same types). */
     static boolean document(ItemType type) {
         return type == ItemType.SCREEN;
     }

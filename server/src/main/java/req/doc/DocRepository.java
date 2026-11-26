@@ -21,7 +21,7 @@ import org.springframework.stereotype.Repository;
 import req.link.ItemRef;
 import req.meta.ItemType;
 
-/** The tables of V28__documents.sql. */
+/** The tables of V27__documents.sql. */
 @Repository
 class DocRepository {
 
