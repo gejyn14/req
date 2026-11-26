@@ -64,11 +64,11 @@ export const Row = memo(function Row(p: RowProps) {
     if (col.key === ROW_NUM) {
       return (
         <div key={col.key} role="rowheader" data-rh={p.r} className={`gcell grn frozen${p.rowSel ? ' rsel' : ''}`} style={style}>
-          {!!p.impact && <span className="grnimp" title={`영향확인 필요 ${p.impact}건`} aria-label="영향확인 필요">!</span>}
-          {open > 0 && <span className="grncmt" title={`열린 댓글 ${open}개`}>{open}</span>}
           <button type="button" tabIndex={-1} className="grnopen" title="상세 열기 (행 번호를 더블클릭해도 열립니다)" aria-label="상세 열기">
             ↗
           </button>
+          {!!p.impact && <span className="grnimp" title={`영향확인 필요 ${p.impact}건`} aria-label="영향확인 필요">!</span>}
+          {open > 0 && <span className="grncmt" title={`열린 댓글 ${open}개`}>{open}</span>}
           {p.r + 1}
         </div>
       )

@@ -669,6 +669,41 @@ describe('Grid', () => {
       expect(grid.querySelector('[data-rh="0"] .grncmt')).toBeNull()
     })
 
+    it('the row number widens to show its number beside the badges the rows have, and only then', () => {
+      sizeGrids(1200, 400)
+      const rows = [gridItem(1), gridItem(2), gridItem(3)]
+      const store = new FakeGridStore(rows)
+      const draw = (rs = rows, comments: CommentCounts = new Map(), impact: ReadonlyMap<number, number> = new Map()) => (
+        <Grid label="화면" columns={COLUMNS} rows={rs} pending={new Map()} rejected={new Map()} ctx={gridContext()} commentCounts={comments}
+          impactCounts={impact} store={store} list={LIST} notify={vi.fn()} />
+      )
+      const { rerender } = render(draw())
+      const grid = screen.getByRole('grid')
+      const width = () => {
+        const all = [grid.querySelector('[role=columnheader][data-col=rowNum]'), ...grid.querySelectorAll('[role=rowheader]')] as HTMLElement[]
+        expect(new Set(all.map((e) => e.style.width)).size).toBe(1)
+        return parseFloat(all[0].style.width)
+      }
+      const plain = width()
+      expect(plain).toBe(56)
+
+      rerender(draw(rows, new Map([[2, { name: 1 }]])))
+      const commented = width()
+      expect(commented).toBeGreaterThan(plain)
+      rerender(draw(rows, new Map([[2, { name: 12 }]])))
+      expect(width()).toBeGreaterThan(commented)
+      rerender(draw(rows, new Map([[2, { name: 1 }]]), new Map([[3, 1]])))
+      expect(width()).toBeGreaterThan(commented)
+
+      // a flag or a thread on an item the grid does not show takes no room
+      rerender(draw(rows, new Map([[9, { name: 1 }]]), new Map([[9, 1]])))
+      expect(width()).toBe(plain)
+      // five digits need room of their own, badges or not
+      const many = Array.from({ length: 10_000 }, (_, i) => gridItem(i + 1))
+      rerender(draw(many))
+      expect(width()).toBeGreaterThan(plain)
+    })
+
     it('counts are their own prop: new counts redraw the marks and 댓글 while ctx stays the same', () => {
       sizeGrids(1200, 400)
       const ctx = gridContext()

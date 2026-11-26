@@ -11,13 +11,13 @@ import { anchorSel, followIds, gridIndex, rowIndexOf, sameAnchor, toSel, type Se
 import { withAttachments, withComments, withImpact, type AttachmentCounts, type CellContext, type ImpactCounts } from './cells'
 import { commentTarget, type CommentCounts } from './commentMarks'
 import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, initialText, isChoiceKind, toEdit, type EditorKind } from './CellEditor'
-import type { ColumnDef } from './columns'
+import { ROW_NUM, type ColumnDef } from './columns'
 import { FillHandle, type Box } from './FillHandle'
 import { useFind } from './FindBar'
 import { LostEdit, useLostEdit } from './LostEdit'
 import { GroupRow, Row } from './GridRow'
 import { headerRect, HeaderRow, type HeaderControls } from './HeaderRow'
-import { displayRows, scrollLeftFor, useGridLayout } from './layout'
+import { displayRows, rowNumWidth, scrollLeftFor, useGridLayout } from './layout'
 import { attachPastedImage, pastedImage } from './pasteImage'
 import type { CreatedRow } from './pins'
 import { PresenceLayer, type PresenceMark } from './PresenceLayer'
@@ -136,7 +136,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  * and the first syllable is kept.
  */
 export function Grid({
-  columns, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, rights, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
+  columns: given, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, rights, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
   onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts,
 }: GridProps) {
   const counts = commentCounts ?? ctx.commentCounts
@@ -144,6 +144,12 @@ export function Grid({
   const flags = impactCounts ?? ctx.impactCounts
   /** ctx with the counts, for what reads every cell's text (copy, find); rows get ctx and their own counts. */
   const cells = useMemo(() => withImpact(withAttachments(withComments(ctx, counts), files), flags), [ctx, counts, files, flags])
+  // The row number as wide as its number and badges need (layout.ts).
+  const rowNum = useMemo(() => rowNumWidth(rows, counts, flags), [rows, counts, flags])
+  const columns = useMemo(
+    () => (given[0]?.key === ROW_NUM && given[0].width < rowNum ? [{ ...given[0], width: rowNum }, ...given.slice(1)] : given),
+    [given, rowNum],
+  )
   const scrollRef = useRef<HTMLDivElement>(null)
   const sinkRef = useRef<HTMLTextAreaElement>(null)
   const rowHeight = ROW_HEIGHTS[rowLines]
