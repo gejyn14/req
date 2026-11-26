@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-libra
 import type { Editor } from '@tiptap/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as Y from 'yjs'
-import { api } from '../api/http'
+import { api, ApiError } from '../api/http'
 import type { ItemDto, SessionUser } from '../api/types'
 import type { CommentView, RangeAnchor, ThreadView } from '../comments/types'
 import { TEST_META } from '../panels/testing'
@@ -248,6 +248,51 @@ describe('문서 댓글', () => {
     await waitFor(() => expect(box.querySelector('[data-thread="1"]')?.className).toBe('drange on'))
     fireEvent.click(within(panel).getByRole('button', { name: '닫기' }))
     await waitFor(() => expect(box.querySelector('[data-thread="1"]')).toBeNull())
+  })
+
+  it('a join of its paragraph saves the thread at its new place, shown at once; a refused save loads the threads again', async () => {
+    let served: ThreadView[] = []
+    const { tab, editor, fire } = await docTab([para('머리말입니다.'), para('주문일자는 영업일 기준으로 정합니다.')], () => served)
+    const r = rangeOf(editor, '영업일 기준으로')
+    const first = anchorOf(editor.state, r.from, r.to)!
+    served = [thread(1, first, '기준 확인')]
+    fire()
+    const box = tab.getByRole('textbox', { name: '문서' })
+    await waitFor(() => expect(marked(box, 1)).toBe('영업일 기준으로'))
+    const put = vi.spyOn(api, 'put').mockImplementation(async () => served[0] as never)
+    const get = vi.mocked(api.get)
+
+    act(() => {
+      editor.commands.setTextSelection(rangeOf(editor, '주문일자').from)
+    })
+    fireEvent.keyDown(box, { key: 'Backspace' })
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    const [path, body] = put.mock.calls[0] as [string, { from: RangeAnchor; to: RangeAnchor }]
+    expect(path).toBe('/api/threads/1/anchor')
+    expect(body.from).toEqual(first)
+    expect(body.to).toMatchObject({ kind: 'range', quote: '영업일 기준으로' })
+    expect(body.to.start).not.toBe(first.start)
+    expect(marked(box, 1)).toBe('영업일 기준으로')
+
+    // a load that still has the anchor it was moved from (the save not yet in) keeps the new place
+    fire()
+    const loads = get.mock.calls.length
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(loads))
+    await new Promise((done) => setTimeout(done, 50))
+    expect(marked(box, 1)).toBe('영업일 기준으로')
+
+    // a refused move (someone else moved it first) loads the threads again and shows what the server says
+    served = [thread(1, body.to, '기준 확인')]
+    fire()
+    await waitFor(() => expect(marked(box, 1)).toBe('영업일 기준으로'))
+    put.mockRejectedValueOnce(new ApiError(409, 'STALE_ANCHOR', '그 사이에 다른 사람이 이 댓글의 위치를 고쳤습니다.'))
+    const before = get.mock.calls.length
+    act(() => {
+      editor.chain().setTextSelection(rangeOf(editor, '정합니다').from).setNode('heading', { level: 2 }).run()
+    })
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(before))
+    await waitFor(() => expect(marked(box, 1)).toBe(''))
   })
 
   it('selected words and keymap.comment open a composer for them; 등록 makes the thread on that range', async () => {

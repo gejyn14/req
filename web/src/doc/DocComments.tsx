@@ -1,5 +1,5 @@
 import type { Editor } from '@tiptap/react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/http'
 import type { ItemDto, SessionUser } from '../api/types'
 import { DOC_LABEL } from '../comments/anchors'
@@ -34,11 +34,19 @@ const LAYOUT_MS = 300
 /** A thread on the document's text. */
 export type RangeThread = ThreadView & { anchor: RangeAnchor }
 
-/** The item's threads on its document's text, loaded again after each comments message for the item. */
+const samePlace = (a: RangeAnchor, b: RangeAnchor) => a.start === b.start && a.end === b.end
+
+/**
+ * The item's threads on its document's text, loaded again after each comments message for the item. `move` shows a
+ * thread at its new anchor at once and saves it; one thread's moves go one after another, each from the last. Until the
+ * server has it, a load that returns an anchor the thread was moved from shows the new one; a refused move (moved by
+ * someone else meanwhile, rights gone) loads again.
+ */
 export function useRangeThreads(itemId: number, watch: (cb: (itemId: number) => void) => () => void) {
   const [threads, setThreads] = useState<RangeThread[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
+  const moving = useRef(new Map<number, { from: RangeAnchor[]; to: RangeAnchor; sent: Promise<unknown> }>())
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | null = null
     const off = watch((id) => {
@@ -55,14 +63,28 @@ export function useRangeThreads(itemId: number, watch: (cb: (itemId: number) => 
     let live = true
     commentApi.forItem(itemId).then((list) => {
       if (!live) return
-      setThreads(list.filter((t): t is RangeThread => t.anchor?.kind === 'range'))
+      setThreads(list.filter((t): t is RangeThread => t.anchor?.kind === 'range').map((t) => {
+        const m = moving.current.get(t.id)
+        if (m?.from.some((a) => samePlace(a, t.anchor))) return { ...t, anchor: m.to }
+        if (m) moving.current.delete(t.id)
+        return t
+      }))
       setError(null)
     }, (e) => live && setError(e instanceof ApiError ? e.message : '댓글을 불러오지 못했습니다.'))
     return () => {
       live = false
     }
   }, [itemId, tick])
-  return { threads, error, reload: () => setTick((n) => n + 1) }
+  const move = useCallback((id: number, from: RangeAnchor, to: RangeAnchor) => {
+    const before = moving.current.get(id)
+    const sent = (before?.sent ?? Promise.resolve()).then(() => commentApi.moveAnchor(id, from, to)).catch(() => {
+      if (moving.current.get(id)?.sent === sent) moving.current.delete(id)
+      setTick((n) => n + 1)
+    })
+    moving.current.set(id, { from: [...(before?.from ?? []), from], to, sent })
+    setThreads((list) => list && list.map((t) => (t.id === id ? { ...t, anchor: to } : t)))
+  }, [])
+  return { threads, error, reload: () => setTick((n) => n + 1), move }
 }
 
 /** The text selected in the editor, by ProseMirror positions: its own selection, or the page's in a read-only one. */

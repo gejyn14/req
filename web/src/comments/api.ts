@@ -13,6 +13,8 @@ export const commentApi = {
   /** A thread on a text range of the item's document. */
   createOnRange: (itemId: number, anchor: RangeAnchor, body: string) =>
     api.post<ThreadView>(`/api/items/${itemId}/comments`, { field: null, body, anchor }),
+  /** The thread's words were written again elsewhere: its anchor moves there if it is still `from` (409 otherwise). */
+  moveAnchor: (threadId: number, from: RangeAnchor, to: RangeAnchor) => api.put<ThreadView>(`/api/threads/${threadId}/anchor`, { from, to }),
   reply: (threadId: number, body: string) => api.post<CommentView>(`/api/threads/${threadId}/comments`, { body }),
   edit: (commentId: number, body: string) => api.patch<CommentView>(`/api/comments/${commentId}`, { body }),
   remove: (commentId: number) => api.del<{ ok: boolean }>(`/api/comments/${commentId}`),

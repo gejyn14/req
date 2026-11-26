@@ -51,7 +51,9 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청�
  * puts its content back as one more change. An IO view in it shows the 화면's IO 항목 as they are now. 내보내기 saves it
  * as markdown with its pictures; 가져오기 puts a markdown (or a zip of one and its pictures) in as one change. Words
  * selected take a comment (댓글 by the selection, or keymap.comment); 문서 댓글 beside the document lists those threads,
- * and each open one is highlighted on its words wherever others' typing moves them. `focus`: a thread to show (a note
+ * and each open one is highlighted on its words wherever others' typing moves them; a change that writes the words
+ * again (a join, a heading, a list, undo, a restored version, 가져오기) moves the anchor, saved by the side that made
+ * it. `focus`: a thread to show (a note
  * of the bell); `watch`: the item's comments messages, ListStore.watchComments.
  */
 export function DocTab({ item, me, meta, projectId, bizList = NO_BIZ, watch = NO_WATCH, focus = null }: {
@@ -195,7 +197,7 @@ function Live({ session, item, me, notice, editor, out, notes }: { session: Sess
     editor.current = e
     setEd(e)
   }, [editor])
-  const { threads, error: threadsError, reload } = useRangeThreads(item.id, notes.watch)
+  const { threads, error: threadsError, reload, move } = useRangeThreads(item.id, notes.watch)
   const [filter, setFilter] = useState<NoteFilter>('open')
   const [active, setActive] = useState<number | null>(null)
   /** The document scrolls to the active thread's words once they are drawn. */
@@ -224,18 +226,19 @@ function Live({ session, item, me, notice, editor, out, notes }: { session: Sess
     setSide('comments')
     setFilter('open')
   }
-  const actions = useRef({ show, startDraft })
-  actions.current = { show, startDraft }
+  const actions = useRef({ show, startDraft, move })
+  actions.current = { show, startDraft, move }
   const extensions = useMemo(() => [RangeMarks.configure({
     onOpen: (id) => actions.current.show(id, false),
     onComment: () => actions.current.startDraft(),
+    onMove: (id, from, to) => actions.current.move(id, from, to),
   })], [])
 
-  // Open threads are marked; a resolved one only while it is picked in a list that shows it.
+  // Every thread keeps its words; open ones are marked, a resolved one only while it is picked in a list that shows it.
   useEffect(() => {
     if (!ed || ed.isDestroyed) return
     const picked = (t: ThreadView) => t.id === active && side === 'comments' && inFilter(t, filter, me)
-    setMarks(ed.view, { marks: (threads ?? []).filter((t) => t.resolvedAt === null || picked(t)), active })
+    setMarks(ed.view, { marks: (threads ?? []).map((t) => ({ id: t.id, anchor: t.anchor, hidden: t.resolvedAt !== null && !picked(t) })), active })
   }, [ed, threads, active, side, filter, me])
   useEffect(() => {
     if (ed && !ed.isDestroyed) setMarks(ed.view, { draft: draft?.anchor ?? null })
