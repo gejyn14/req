@@ -238,6 +238,16 @@ describe('문서 댓글', () => {
     fireEvent.click(within(panel).getByText('하나'))
     await waitFor(() => expect(box.querySelector('[data-thread="1"]')!.className).toBe('drange on'))
     expect(panel.querySelector('[aria-current="true"] .cquote')?.textContent).toBe('하나')
+
+    // resolved by someone, the picked thread leaves 열림 and its words are no longer marked; 해결됨 marks them again
+    served = [{ ...served[0], resolvedAt: '2026-11-26T03:00:00Z', resolvedBy: 4 }, served[1]]
+    fire()
+    await waitFor(() => expect(box.querySelector('[data-thread="1"]')).toBeNull())
+    expect(marked(box, 2)).toBe('셋')
+    fireEvent.click(within(panel).getByRole('tab', { name: '해결됨' }))
+    await waitFor(() => expect(box.querySelector('[data-thread="1"]')?.className).toBe('drange on'))
+    fireEvent.click(within(panel).getByRole('button', { name: '닫기' }))
+    await waitFor(() => expect(box.querySelector('[data-thread="1"]')).toBeNull())
   })
 
   it('selected words and keymap.comment open a composer for them; 등록 makes the thread on that range', async () => {

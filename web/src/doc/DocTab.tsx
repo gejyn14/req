@@ -6,7 +6,7 @@ import { api, ApiError } from '../api/http'
 import type { ItemDto, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
 import type { BizItem } from '../biz/BizContext'
-import type { RangeAnchor } from '../comments/types'
+import type { RangeAnchor, ThreadView } from '../comments/types'
 import { loadUsers, type UserRef } from '../lookups'
 import type { Meta } from '../meta'
 import { platform } from '../platform'
@@ -225,10 +225,12 @@ function Live({ session, item, me, notice, editor, out, notes }: { session: Sess
     onComment: () => actions.current.startDraft(),
   })], [])
 
+  // Open threads are marked; a resolved one only while it is picked in a list that shows it.
   useEffect(() => {
     if (!ed || ed.isDestroyed) return
-    setMarks(ed.view, { marks: (threads ?? []).filter((t) => t.resolvedAt === null || t.id === active), active })
-  }, [ed, threads, active])
+    const picked = (t: ThreadView) => t.id === active && side === 'comments' && inFilter(t, filter, me)
+    setMarks(ed.view, { marks: (threads ?? []).filter((t) => t.resolvedAt === null || picked(t)), active })
+  }, [ed, threads, active, side, filter, me])
   useEffect(() => {
     if (ed && !ed.isDestroyed) setMarks(ed.view, { draft: draft?.anchor ?? null })
   }, [ed, draft])
