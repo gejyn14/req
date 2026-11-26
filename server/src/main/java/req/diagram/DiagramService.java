@@ -101,11 +101,11 @@ public class DiagramService {
         events.publishEvent(new DiagramChangedEvent(d.projectId(), id, u.id(), List.of(), null, true));
     }
 
-    /** The 업무 view of the type, made on its first opening. */
-    public DiagramPayload bizView(UserPrincipal u, long projectId, ItemType type, long bizId) {
+    /** The 업무 view of the type, made on its first opening; a client then reads and follows it by its id. */
+    public Diagram bizView(UserPrincipal u, long projectId, ItemType type, long bizId) {
         requireType(type);
         requireBiz(projectId, bizId);
-        return payload(repo.bizView(projectId, type, bizId, u.id()));
+        return repo.bizView(projectId, type, bizId, u.id());
     }
 
     public DiagramPayload payload(long id) {
@@ -151,9 +151,13 @@ public class DiagramService {
         });
     }
 
-    /** A box added on the diagram: a new list row of its type in its 업무 (the user's first when it has none), placed at x, y. */
-    public BoxView addBox(UserPrincipal u, long id, String name, double x, double y) {
+    /**
+     * A box added on the diagram: a new list row of its type in its 업무 (the user's first when it has none), placed at x, y.
+     * A blank code gets the type's automatic one.
+     */
+    public BoxView addBox(UserPrincipal u, long id, String name, String code, double x, double y) {
         String n = name == null ? "" : name.strip();
+        String c = code == null ? "" : code.strip();
         if (n.isEmpty()) throw invalid("이름을 입력하세요.");
         if (!Double.isFinite(x) || !Double.isFinite(y) || Math.abs(x) > MAX_COORD || Math.abs(y) > MAX_COORD) throw invalid("위치가 올바르지 않습니다.");
         return tx.execute(status -> {
@@ -161,12 +165,13 @@ public class DiagramService {
             requireArrange(u, d);
             Map<String, Object> values = new LinkedHashMap<>();
             values.put("name", n);
+            if (!c.isEmpty()) values.put("code", c);
             if (d.bizId() != null) values.put("biz", d.bizId());
             BatchResult r = items.apply(u, d.projectId(), new Batch(List.of(new NewItem(d.type(), null, null, values)), null, null, null, null));
             if (!r.rejected().isEmpty()) {
                 Rejection why = r.rejected().getFirst();
-                HttpStatus code = "FORBIDDEN".equals(why.code()) ? HttpStatus.FORBIDDEN : HttpStatus.BAD_REQUEST;
-                throw new ApiException(code, why.code(), why.message());
+                HttpStatus refusal = "FORBIDDEN".equals(why.code()) ? HttpStatus.FORBIDDEN : HttpStatus.BAD_REQUEST;
+                throw new ApiException(refusal, why.code(), why.message());
             }
             long itemId = r.createdIds().getFirst();
             ItemDto item = r.changed().stream().filter(i -> i.id() == itemId).findFirst().orElseThrow();

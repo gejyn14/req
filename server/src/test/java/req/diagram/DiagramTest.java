@@ -79,10 +79,11 @@ class DiagramTest extends IntegrationTest {
         assertThat(r.json().path("rejected").isEmpty()).isTrue();
     }
 
+    /** The 업무 view's payload; its {@code diagram} names it. */
     private JsonNode bizView(TestSession s, String type, long bizId) {
         TestResponse r = s.get("/api/projects/" + p + "/diagrams/biz/" + bizId + "?type=" + type);
         assertThat(r.status()).as(r.json().toString()).isEqualTo(200);
-        return r.json();
+        return diagram(s, r.json().path("id").asLong());
     }
 
     private JsonNode diagram(TestSession s, long id) {
@@ -200,6 +201,8 @@ class DiagramTest extends IntegrationTest {
     void addingABoxAddsAListRowThroughTheBatchPath() {
         long id = bizView(ba, "ENTITY", biz).path("diagram").path("id").asLong();
         TestResponse r = ba.post("/api/diagrams/" + id + "/items", Map.of("name", "주문", "x", 120, "y", 80));
+        TestResponse coded = ba.post("/api/diagrams/" + id + "/items", Map.of("name", "주문상세", "code", "ORD_DTL", "x", 0, "y", 0));
+        assertThat(coded.json().path("item").path("code").asString()).isEqualTo("ORD_DTL");
         assertThat(r.status()).as(r.json().toString()).isEqualTo(200);
         long item = r.json().path("item").path("id").asLong();
         assertThat(r.json().path("item").path("bizId").asLong()).isEqualTo(biz);

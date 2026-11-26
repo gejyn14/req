@@ -26,7 +26,7 @@ public class DiagramController {
 
     record Placed(List<NodeView> nodes) {}
 
-    record NewBox(String name, double x, double y) {}
+    record NewBox(String name, String code, double x, double y) {}
 
     private final DiagramService diagrams;
 
@@ -45,8 +45,9 @@ public class DiagramController {
         return diagrams.create(u, p, b.type(), b.name(), b.bizId());
     }
 
+    /** The 업무's own view of the type, made on its first opening. */
     @GetMapping("/api/projects/{p}/diagrams/biz/{bizId}")
-    DiagramPayload bizView(UserPrincipal u, @PathVariable long p, @PathVariable long bizId, @RequestParam ItemType type) {
+    Diagram bizView(UserPrincipal u, @PathVariable long p, @PathVariable long bizId, @RequestParam ItemType type) {
         return diagrams.bizView(u, p, type, bizId);
     }
 
@@ -73,6 +74,6 @@ public class DiagramController {
 
     @PostMapping("/api/diagrams/{id}/items")
     DiagramService.BoxView addBox(UserPrincipal u, @PathVariable long id, @RequestBody NewBox b) {
-        return diagrams.addBox(u, id, b.name(), b.x(), b.y());
+        return diagrams.addBox(u, id, b.name(), b.code(), b.x(), b.y());
     }
 }
