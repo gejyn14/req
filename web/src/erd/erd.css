@@ -1,0 +1,185 @@
+.erdpage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+.erdhead {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.erdhead h2 {
+  margin: 0;
+}
+.erdtools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.erdbody {
+  position: relative;
+  flex: 1;
+  min-height: 420px;
+  display: flex;
+}
+.erd-loading,
+.erd-empty {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 4px 10px;
+  background: var(--surface);
+  border-radius: var(--r);
+  pointer-events: none;
+}
+
+.erd-box {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  font-size: 12.5px;
+  line-height: 1.4;
+  box-shadow: 0 1px 2px rgba(22, 32, 43, 0.06);
+  overflow: hidden;
+}
+.erd-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--accent-weak);
+  border-bottom: 1px solid var(--line);
+}
+.erd-name {
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.erd-sub {
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.erd-maps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.erd-map {
+  border: 0;
+  padding: 0 6px;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--accent);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+.erd-map:hover {
+  text-decoration: underline;
+}
+.erd-rows {
+  list-style: none;
+  margin: 0;
+  padding: 3px 0;
+}
+.erd-row {
+  display: grid;
+  grid-template-columns: 30px 1fr auto;
+  gap: 4px;
+  padding: 1px 10px 1px 4px;
+  min-height: 21px;
+  align-items: center;
+}
+.erd-row.key .erd-col {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.erd-row.empty {
+  display: block;
+  padding-left: 10px;
+  color: var(--muted);
+}
+.erd-key {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--warn);
+  text-align: center;
+}
+.erd-col {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.erd-type {
+  color: var(--muted);
+  font-family: var(--font-code);
+  font-size: 11.5px;
+}
+
+.erd-rel .erd-line,
+.erd-rel .erd-end {
+  fill: none;
+  stroke: var(--grey);
+  stroke-width: 1.4;
+}
+.erd-rel.sel .erd-line,
+.erd-rel.sel .erd-end {
+  stroke: var(--accent);
+}
+.erd-label {
+  font-size: 11.5px;
+  fill: var(--fg);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.erd-dialog {
+  width: min(440px, calc(100vw - 32px));
+}
+.erd-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.erd-cards {
+  border: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.erd-cards legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.erd-cards label {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.erd-pick {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 300px;
+  overflow: auto;
+}
+.erd-pick li {
+  padding: 2px 0;
+}

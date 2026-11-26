@@ -19,7 +19,15 @@ describe('SideNav', () => {
     const group = (await screen.findByRole('heading', { name: '산출물' })).closest('section')!
     await within(group).findByRole('link', { name: '프로세스명세서' })
     expect(within(group).getAllByRole('link').map((l) => l.textContent))
-      .toEqual(['엔터티', '화면', '프로세스명세서', '프로그램', '인터페이스', '테이블', '단위테스트 케이스'])
+      .toEqual(['엔터티', '화면', '프로세스명세서', '프로그램', '인터페이스', '테이블', '단위테스트 케이스', '논리 ERD', '물리 ERD'])
     expect(within(group).getByRole('link', { name: '프로세스명세서' }).getAttribute('href')).toBe('/lists/PROCESS')
+  })
+
+  it('opens 논리 ERD and 물리 ERD from 산출물', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
+    render(<MemoryRouter><SideNav admin={false} /></MemoryRouter>)
+    const group = (await screen.findByRole('heading', { name: '산출물' })).closest('section')!
+    expect((await within(group).findByRole('link', { name: '논리 ERD' })).getAttribute('href')).toBe('/erd/logical')
+    expect(within(group).getByRole('link', { name: '물리 ERD' }).getAttribute('href')).toBe('/erd/physical')
   })
 })

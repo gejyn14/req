@@ -52,6 +52,12 @@ export function SideNav({ admin }: { admin: boolean }) {
               <li key={t.code}><NavLink to={`/lists/${t.code}`}>{t.label}</NavLink></li>
             ))}
             {g.kind === 'REQUIREMENT' && <li><NavLink to="/trace-matrix">요구사항추적표</NavLink></li>}
+            {g.kind === 'DELIVERABLE' && (
+              <>
+                <li><NavLink to="/erd/logical">논리 ERD</NavLink></li>
+                <li><NavLink to="/erd/physical">물리 ERD</NavLink></li>
+              </>
+            )}
           </ul>
         </section>
       ))}

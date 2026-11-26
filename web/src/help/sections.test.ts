@@ -5,7 +5,8 @@ import { HELP, helpLink } from './sections'
 describe('help sections', () => {
   it('cover every screen, each with an anchor of its own', () => {
     expect(HELP.map((s) => s.title)).toEqual([
-      '내 할 일', '요구사항 쓰기', '목록', '상세', '연결 보기', '요구사항추적표', '개발 명세', '현황과 주간 보고', '기준선', '엑셀 가져오기·내보내기', '알림', '의견 보내기',
+      '내 할 일', '요구사항 쓰기', '목록', '상세', '연결 보기', '요구사항추적표', '개발 명세', 'ERD', '현황과 주간 보고', '기준선', '엑셀 가져오기·내보내기', '알림',
+      '의견 보내기',
     ])
     expect(new Set(HELP.map((s) => s.id)).size).toBe(HELP.length)
   })
@@ -57,6 +58,12 @@ describe('help sections', () => {
     for (const w of ['연결 추가', '추천', '이름이 비슷', '이웃', '바로']) expect(links).toContain(w)
   })
 
+  it('ERD says how boxes, lines and places work, and that taking a box off keeps the item', () => {
+    const erd = HELP.find((s) => s.id === 'erd')!
+    const all = [erd.about, ...erd.items.map((i) => i.text)].join(' ')
+    for (const w of ['논리 ERD', '물리 ERD', '업무', '새 다이어그램', '관계 맺기', '차수', '자동 정렬', '[undo]', '[removeBoxes]', '휴지통', '물리 테이블']) expect(all).toContain(w)
+  })
+
   it('the ? of each page opens the section of that page', () => {
     expect(helpLink('/')).toBe('/help#home')
     expect(helpLink('/write')).toBe('/help#write')
@@ -66,6 +73,8 @@ describe('help sections', () => {
     expect(helpLink('/items/5/trace')).toBe('/help#trace')
     expect(helpLink('/items/5/spec')).toBe('/help#spec')
     expect(helpLink('/trace-matrix')).toBe('/help#matrix')
+    expect(helpLink('/erd/logical')).toBe('/help#erd')
+    expect(helpLink('/erd/physical')).toBe('/help#erd')
     expect(helpLink('/status')).toBe('/help#status')
     expect(helpLink('/status/weekly')).toBe('/help#status')
     expect(helpLink('/baselines')).toBe('/help#baseline')

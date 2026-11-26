@@ -1,0 +1,286 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../api/http'
+import type { DiagramNode, ItemDto, ItemLabel, LinkView, SessionUser } from '../api/types'
+import { AuthProvider } from '../auth/AuthContext'
+import { BizProvider } from '../biz/BizContext'
+import { FakeBoardSocket, mockFlowDom } from '../canvas/testing'
+import type { Diagram, DiagramPayload } from './api'
+import { ErdPage } from './ErdPage'
+
+const P = 1
+const SI = 3
+const ME = 7
+
+const user: SessionUser = { id: ME, login: 'ba1', displayName: '나BA', role: 'BA', roleLabel: 'BA', bizIds: [SI], mustChangePassword: false }
+
+function item(id: number, type: string, code: string, name: string, over: Partial<ItemDto> = {}): ItemDto {
+  return {
+    id, type, code, name, bizId: SI, systemId: null, origin: '신규', ownerId: null, status: '작성중', parentId: null,
+    sortKey: String(id).padStart(4, '0'), fields: {}, version: 1, createdBy: ME, updatedBy: ME, updatedAt: '2026-11-26T00:00:00Z', ...over,
+  }
+}
+const label = (i: ItemDto): ItemLabel => ({ id: i.id, type: i.type, code: i.code, name: i.name })
+const node = (itemId: number, x: number, y: number, version = 1): DiagramNode => ({ itemId, x, y, hidden: false, version })
+
+const customer = item(101, 'ENTITY', 'ENT-1', '고객')
+const order = item(102, 'ENTITY', 'ENT-2', '주문')
+const product = item(103, 'ENTITY', 'ENT-3', '상품')
+const custNo = item(201, 'ENTITY_ATTR', 'ATT-1', '고객번호', { parentId: 101, fields: { identifier: true, domain: '번호' } })
+const orderNo = item(202, 'ENTITY_ATTR', 'ATT-2', '주문번호', { parentId: 102, fields: { identifier: true } })
+const orderCust = item(203, 'ENTITY_ATTR', 'ATT-3', '고객번호', { parentId: 102 })
+const custTable = item(301, 'TABLE', 'TB_CUST', '고객')
+const custTableId = item(401, 'TABLE_COLUMN', 'CUST_NO', '고객번호', { parentId: 301, fields: { pk: true, data_type: 'VARCHAR', length: '10' } })
+const custTableName = item(402, 'TABLE_COLUMN', 'CUST_NM', '고객명', { parentId: 301, fields: { data_type: 'VARCHAR', length: '50' } })
+
+const rel: LinkView = { id: 900, type: 'ERD_REL', fromId: 101, toId: 102, attrs: { cardinality: '1:N', label: '주문한다' } }
+const maps: LinkView = { id: 901, type: 'MAPS', fromId: 101, toId: 301, attrs: {} }
+
+const logical: Diagram = { id: 50, projectId: P, type: 'ENTITY', bizId: SI, name: null, version: 3 }
+const physical: Diagram = { id: 60, projectId: P, type: 'TABLE', bizId: SI, name: null, version: 1 }
+
+let payloads: Record<number, DiagramPayload>
+let socket: FakeBoardSocket
+let put: ReturnType<typeof vi.spyOn>
+let post: ReturnType<typeof vi.spyOn>
+
+function Where() {
+  const l = useLocation()
+  return <p data-testid="where">{l.pathname + l.search}</p>
+}
+
+function open(url = '/erd/logical') {
+  render(
+    <MemoryRouter initialEntries={[url]}>
+      <AuthProvider>
+        <BizProvider>
+          <Routes>
+            <Route path="/erd/:kind" element={<><ErdPage socket={socket} /><Where /></>} />
+          </Routes>
+        </BizProvider>
+      </AuthProvider>
+    </MemoryRouter>,
+  )
+}
+
+const canvas = () => screen.findByRole('region', { name: /ERD/ })
+const box = (name: string) => screen.getAllByText(name, { selector: '.erd-name' })[0].closest<HTMLElement>('.react-flow__node')!
+/** d3-drag follows the pointer on the event's view, which jsdom's MouseEvent will not take from the test's window. */
+function mouse(target: EventTarget, type: string, clientX: number, clientY: number) {
+  const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button: 0 })
+  Object.defineProperty(e, 'view', { value: window })
+  target.dispatchEvent(e)
+}
+const at = (el: HTMLElement) => el.style.transform.replace(/\s/g, '')
+const putNodes = () => put.mock.calls.filter((c: unknown[]) => c[0] === '/api/diagrams/50/nodes').map((c: unknown[]) => (c[1] as { nodes: unknown[] }).nodes)
+
+describe('ErdPage', () => {
+  beforeAll(() => mockFlowDom())
+
+  beforeEach(() => {
+    socket = new FakeBoardSocket()
+    payloads = {
+      50: {
+        diagram: logical,
+        nodes: [node(101, 0, 0), node(102, 400, 0, 2), node(103, 0, 300, 3)],
+        items: [customer, order, product],
+        children: [custNo, orderNo, orderCust],
+        links: [rel, maps],
+        ends: [label(customer), label(order), label(custTable)],
+      },
+      60: {
+        diagram: physical,
+        nodes: [node(301, 0, 0)],
+        items: [custTable],
+        children: [custTableId, custTableName],
+        links: [maps],
+        ends: [label(customer), label(custTable)],
+      },
+    }
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/api/auth/me') return structuredClone(user)
+      if (path === '/api/projects') return [{ id: P, code: 'P', name: '원장' }]
+      if (path === `/api/projects/${P}/biz`) return [{ id: SI, code: 'SI', name: '증거금', active: true }]
+      if (path === `/api/projects/${P}/diagrams/biz/${SI}?type=ENTITY`) return structuredClone(logical)
+      if (path === `/api/projects/${P}/diagrams/biz/${SI}?type=TABLE`) return structuredClone(physical)
+      if (path.startsWith(`/api/projects/${P}/diagrams?type=`)) return []
+      if (path === '/api/diagrams/50') return structuredClone(payloads[50])
+      if (path === '/api/diagrams/60') return structuredClone(payloads[60])
+      if (path === '/api/items/301') return structuredClone(custTable)
+      throw new Error(`unexpected GET ${path}`)
+    })
+    let version = 10
+    put = vi.spyOn(api, 'put').mockImplementation(async (_path: string, body?: unknown) => {
+      const b = body as { nodes: { itemId: number; x: number; y: number; hidden: boolean }[] }
+      version += 1
+      return { nodes: b.nodes.map((n) => ({ ...n, version })) }
+    })
+    post = vi.spyOn(api, 'post').mockImplementation(async (path: string, body?: unknown) => {
+      if (path === '/api/diagrams/50/items') {
+        const b = body as { name: string; x: number; y: number }
+        return { item: item(104, 'ENTITY', 'ENT-4', b.name), node: { itemId: 104, x: b.x, y: b.y, hidden: false, version: 20 } }
+      }
+      if (path === '/api/links') {
+        const b = body as { type: string; fromId: number; toId: number; attrs: Record<string, unknown> }
+        return { id: 902, ...b }
+      }
+      throw new Error(`unexpected POST ${path}`)
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('draws a box per 엔터티 with its 속성, the identifier marked, and each 관계 with its ends drawn for its cardinality', async () => {
+    open()
+    const region = await canvas()
+    await waitFor(() => expect(within(region).getAllByText('고객', { selector: '.erd-name' })).toHaveLength(1))
+    const cust = box('고객')
+    expect(within(cust).getByText('고객번호').closest('.erd-row')!.classList.contains('key')).toBe(true)
+    expect(within(box('주문')).getAllByText(/번호/).map((e) => e.textContent)).toEqual(['주문번호', '고객번호'])
+    const line = await within(region).findByLabelText('고객 1:N 주문 (주문한다)')
+    expect(line.querySelector('.erd-end.one')).not.toBeNull()
+    expect(line.querySelector('.erd-end.many')).not.toBeNull()
+    expect(line.textContent).toContain('주문한다')
+    // subscribed to both lists and the diagram before reading it
+    expect(socket.sent.slice(0, 4)).toEqual([
+      { t: 'sub', project: P, type: 'ENTITY', parent: null },
+      { t: 'sub', project: P, type: 'ENTITY_ATTR', parent: null },
+      { t: 'dsub', diagram: 50 },
+      { t: 'ping' },
+    ])
+  })
+
+  it('draws a 테이블 box per row of the 테이블 list with its 컬럼, the PK marked', async () => {
+    open('/erd/physical')
+    await canvas()
+    await waitFor(() => expect(box('TB_CUST')).toBeTruthy())
+    const t = box('TB_CUST')
+    expect(within(t).getByText('CUST_NO').closest('.erd-row')!.classList.contains('key')).toBe(true)
+    expect(within(t).getByText('CUST_NM').closest('.erd-row')!.classList.contains('key')).toBe(false)
+    expect(within(t).getByText('VARCHAR(50)')).toBeTruthy()
+  })
+
+  it('dragging a box stores where it was let go, and tells the others while it moves', async () => {
+    open()
+    await canvas()
+    await waitFor(() => expect(box('고객')).toBeTruthy())
+    const el = box('고객')
+    act(() => {
+      mouse(el, 'mousedown', 10, 10)
+      mouse(window, 'mousemove', 60, 40)
+      mouse(window, 'mousemove', 110, 70)
+      mouse(window, 'mouseup', 110, 70)
+    })
+    await waitFor(() => expect(putNodes()).toHaveLength(1))
+    const [moved] = putNodes()[0] as { itemId: number; x: number; y: number; hidden: boolean }[]
+    expect(moved.itemId).toBe(101)
+    expect(moved.hidden).toBe(false)
+    expect(moved.x).toBeGreaterThan(0)
+    expect(moved.y).toBeGreaterThan(0)
+    const drags = socket.of('drag')
+    expect(drags.at(-1)).toMatchObject({ diagram: 50, end: true, nodes: [{ item: 101, x: moved.x, y: moved.y }] })
+  })
+
+  it('connecting two boxes asks for the cardinality and makes the 관계 through the link path', async () => {
+    open()
+    await canvas()
+    await waitFor(() => expect(box('상품')).toBeTruthy())
+    fireEvent.click(box('주문'))
+    fireEvent.keyDown(document, { key: 'Control' })
+    fireEvent.click(box('상품'))
+    fireEvent.keyUp(document, { key: 'Control' })
+    fireEvent.click(await screen.findByRole('button', { name: '관계 맺기' }))
+    const dialog = await screen.findByRole('dialog', { name: '관계 맺기' })
+    expect(within(dialog).getByText('주문')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('radio', { name: /1:N/ }))
+    fireEvent.change(within(dialog).getByLabelText('관계 이름'), { target: { value: '담는다' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '만들기' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/links', { type: 'ERD_REL', fromId: 102, toId: 103, attrs: { cardinality: '1:N', label: '담는다' } }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('adding a box adds a row to the 엔터티 list, placed on the diagram', async () => {
+    open()
+    await canvas()
+    await waitFor(() => expect(box('고객')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: '엔터티 추가' }))
+    const dialog = await screen.findByRole('dialog', { name: '엔터티 추가' })
+    fireEvent.change(within(dialog).getByLabelText('엔터티명'), { target: { value: '결제' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '추가' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/diagrams/50/items', expect.objectContaining({ name: '결제' })))
+    const added = item(104, 'ENTITY', 'ENT-4', '결제')
+    act(() => {
+      socket.emit({ t: 'items', project: P, type: 'ENTITY', parent: null, by: ME, batchId: 'b1', items: [added], deleted: [] })
+      socket.emit({ t: 'diagram', diagram: 50, by: ME, nodes: [{ itemId: 104, x: 0, y: 600, hidden: false, version: 20 }] })
+    })
+    await waitFor(() => expect(box('결제')).toBeTruthy())
+  })
+
+  it('a change made in the 엔터티 list redraws the open diagram without reading it again', async () => {
+    open()
+    await canvas()
+    await waitFor(() => expect(box('고객')).toBeTruthy())
+    const reads = (api.get as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter((c) => c[0] === '/api/diagrams/50').length
+    act(() => {
+      socket.emit({ t: 'items', project: P, type: 'ENTITY', parent: null, by: 8, batchId: 'b2', items: [{ ...customer, name: '고객사', version: 2 }], deleted: [] })
+      socket.emit({ t: 'items', project: P, type: 'ENTITY_ATTR', parent: null, by: 8, batchId: 'b3', items: [item(204, 'ENTITY_ATTR', 'ATT-4', '고객등급', { parentId: 101, sortKey: '0999' })], deleted: [] })
+      socket.emit({ t: 'links', added: [], removed: [900], ends: [] })
+    })
+    await waitFor(() => expect(box('고객사')).toBeTruthy())
+    expect(within(box('고객사')).getByText('고객등급')).toBeTruthy()
+    expect(screen.queryByLabelText('고객사 1:N 주문 (주문한다)')).toBeNull()
+    act(() => socket.emit({ t: 'items', project: P, type: 'ENTITY', parent: null, by: 8, batchId: 'b4', items: [], deleted: [103] }))
+    await waitFor(() => expect(screen.queryByText('상품', { selector: '.erd-name' })).toBeNull())
+    expect((api.get as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter((c) => c[0] === '/api/diagrams/50').length).toBe(reads)
+  })
+
+  it('a box someone else drags moves here with their name on it', async () => {
+    open()
+    await canvas()
+    await waitFor(() => expect(box('주문')).toBeTruthy())
+    act(() => socket.emit({ t: 'drag', diagram: 50, by: 8, name: '김BA', color: '#b0352a', nodes: [{ item: 102, x: 640, y: 120 }], end: false }))
+    await waitFor(() => expect(within(box('주문')).getByText('김BA')).toBeTruthy())
+    expect(at(box('주문'))).toBe('translate(640px,120px)')
+    act(() => socket.emit({ t: 'diagram', diagram: 50, by: 8, nodes: [node(102, 650, 130, 9)] }))
+    await waitFor(() => expect(at(box('주문'))).toBe('translate(650px,130px)'))
+  })
+
+  it('arrow keys move the chosen box, stored once the presses stop, and 되돌리기 takes the move back', async () => {
+    open()
+    const region = await canvas()
+    await waitFor(() => expect(box('상품')).toBeTruthy())
+    fireEvent.click(box('상품'))
+    fireEvent.keyDown(region, { key: 'ArrowRight' })
+    fireEvent.keyDown(region, { key: 'ArrowRight' })
+    fireEvent.keyDown(region, { key: 'ArrowDown', shiftKey: true })
+    expect(at(box('상품'))).toBe('translate(20px,301px)')
+    await waitFor(() => expect(putNodes()).toEqual([[{ itemId: 103, x: 20, y: 301, hidden: false }]]))
+    fireEvent.click(screen.getByRole('button', { name: '되돌리기' }))
+    await waitFor(() => expect(putNodes().at(-1)).toEqual([{ itemId: 103, x: 0, y: 300, hidden: false }]))
+  })
+
+  it('taking a box off leaves the item in its list', async () => {
+    const del = vi.spyOn(api, 'del')
+    open()
+    await canvas()
+    await waitFor(() => expect(box('상품')).toBeTruthy())
+    fireEvent.click(box('상품'))
+    fireEvent.keyDown(await canvas(), { key: 'Delete' })
+    await waitFor(() => expect(putNodes()).toEqual([[{ itemId: 103, x: 0, y: 300, hidden: true }]]))
+    await waitFor(() => expect(screen.queryByText('상품', { selector: '.erd-name' })).toBeNull())
+    expect(del).not.toHaveBeenCalled()
+  })
+
+  it('the 물리 테이블 a 엔터티 maps to opens in 물리 ERD, chosen', async () => {
+    open()
+    await canvas()
+    await waitFor(() => expect(box('고객')).toBeTruthy())
+    fireEvent.click(within(box('고객')).getByRole('button', { name: '물리 테이블 TB_CUST' }))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/erd/physical?focus=301'))
+    await waitFor(() => expect(box('TB_CUST')).toBeTruthy())
+  })
+})

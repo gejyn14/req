@@ -1,0 +1,205 @@
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { ApiError } from '../api/http'
+import type { ItemDto } from '../api/types'
+import { CARDINALITIES, type Cardinality } from './api'
+
+/** What a dialog's submit does: resolves to null when done (the dialog then closes), else why not. */
+type Submit = () => Promise<string | null>
+
+export const reason = (e: unknown, fallback: string) => (e instanceof ApiError || e instanceof Error) && e.message ? e.message : fallback
+
+function Dialog({ title, submitLabel, danger, onSubmit, onClose, children }: {
+  title: string
+  submitLabel: string
+  danger?: boolean
+  onSubmit: Submit
+  onClose: () => void
+  children: ReactNode
+}) {
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const titleId = useId()
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    const why = await onSubmit()
+    if (why === null) {
+      onClose()
+      return
+    }
+    setError(why)
+    setBusy(false)
+  }
+  return createPortal(
+    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form className="dialog card erd-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={(e) => void submit(e)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return
+          e.preventDefault()
+          onClose()
+        }}>
+        <h3 id={titleId}>{title}</h3>
+        {children}
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="mactions">
+          <div className="grow" />
+          <button type="button" className="btn" onClick={onClose}>취소</button>
+          <button type="submit" className={`btn ${danger ? 'danger' : 'primary'}`} disabled={busy}>{submitLabel}</button>
+        </div>
+      </form>
+    </div>,
+    document.body,
+  )
+}
+
+export interface Pair {
+  from: { id: number; name: string }
+  to: { id: number; name: string }
+}
+
+/** Asks how the two boxes relate, then makes the 관계 (ERD_REL from → to). */
+export function ConnectDialog({ pair, onMake, onClose }: {
+  pair: Pair
+  onMake: (from: number, to: number, cardinality: Cardinality, label: string) => Promise<string | null>
+  onClose: () => void
+}) {
+  const [swap, setSwap] = useState(false)
+  const [card, setCard] = useState<Cardinality>('1:N')
+  const [label, setLabel] = useState('')
+  const [a, b] = swap ? [pair.to, pair.from] : [pair.from, pair.to]
+  const say: Record<Cardinality, string> = {
+    '1:1': `${a.name} 하나에 ${b.name} 하나`,
+    '1:N': `${a.name} 하나에 ${b.name} 여럿`,
+    'N:M': `${a.name} 여럿에 ${b.name} 여럿`,
+  }
+  return (
+    <Dialog title="관계 맺기" submitLabel="만들기" onClose={onClose} onSubmit={() => onMake(a.id, b.id, card, label.trim())}>
+      <p className="erd-pair"><b>{a.name}</b> → <b>{b.name}</b>
+        <button type="button" className="btn sm ghost" onClick={() => setSwap((s) => !s)}>방향 바꾸기</button>
+      </p>
+      <fieldset className="erd-cards">
+        <legend>차수</legend>
+        {CARDINALITIES.map((c) => (
+          <label key={c}>
+            <input type="radio" name="cardinality" value={c} checked={card === c} onChange={() => setCard(c)} />
+            <b>{c}</b> {say[c]}
+          </label>
+        ))}
+      </fieldset>
+      <label className="field"><span>관계 이름</span>
+        <input className="inp" aria-label="관계 이름" maxLength={100} value={label} placeholder="없어도 됩니다" onChange={(e) => setLabel(e.target.value)} />
+      </label>
+    </Dialog>
+  )
+}
+
+/** A new box: a new row of the 엔터티 (or 테이블) list. A 테이블 takes its physical name as its code. */
+export function AddBoxDialog({ physical, noun, onAdd, onClose }: {
+  physical: boolean
+  noun: string
+  onAdd: (name: string, code: string) => Promise<string | null>
+  onClose: () => void
+}) {
+  const [name, setName] = useState('')
+  const [code, setCode] = useState('')
+  const first = useRef<HTMLInputElement>(null)
+  useEffect(() => first.current?.focus(), [])
+  const submit = async () => {
+    if (physical ? code.trim() === '' : name.trim() === '') return `${physical ? '테이블명' : `${noun}명`}을 적어 주세요.`
+    return onAdd(name.trim() || code.trim(), code.trim())
+  }
+  return (
+    <Dialog title={`${noun} 추가`} submitLabel="추가" onClose={onClose} onSubmit={submit}>
+      <p className="meta">{noun} 목록에 행이 하나 생기고 여기에 놓입니다.</p>
+      {physical && (
+        <label className="field"><span>테이블명</span>
+          <input ref={first} className="inp" aria-label="테이블명" maxLength={100} value={code} placeholder="TB_ORDER" onChange={(e) => setCode(e.target.value)} />
+        </label>
+      )}
+      <label className="field"><span>{physical ? '논리명' : `${noun}명`}</span>
+        <input ref={physical ? undefined : first} className="inp" aria-label={physical ? '논리명' : `${noun}명`} maxLength={200} value={name}
+          onChange={(e) => setName(e.target.value)} />
+      </label>
+    </Dialog>
+  )
+}
+
+/** A name for a diagram (새 다이어그램, 이름 바꾸기). */
+export function NameDialog({ title, initial, submitLabel, onSave, onClose }: {
+  title: string
+  initial: string
+  submitLabel: string
+  onSave: (name: string) => Promise<string | null>
+  onClose: () => void
+}) {
+  const [name, setName] = useState(initial)
+  return (
+    <Dialog title={title} submitLabel={submitLabel} onClose={onClose}
+      onSubmit={() => (name.trim() === '' ? Promise.resolve('이름을 적어 주세요.') : onSave(name.trim()))}>
+      <label className="field"><span>다이어그램 이름</span>
+        <input className="inp" aria-label="다이어그램 이름" autoFocus maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+    </Dialog>
+  )
+}
+
+export function ConfirmDialog({ title, note, submitLabel, onConfirm, onClose }: {
+  title: string
+  note: string
+  submitLabel: string
+  onConfirm: Submit
+  onClose: () => void
+}) {
+  return (
+    <Dialog title={title} submitLabel={submitLabel} danger onClose={onClose} onSubmit={onConfirm}>
+      <p className="meta">{note}</p>
+    </Dialog>
+  )
+}
+
+/** Puts items of the list on the diagram: those of its 업무 taken off it, or for a named diagram any of the list. */
+export function PickItemsDialog({ noun, load, onPick, onClose }: {
+  noun: string
+  load: () => Promise<ItemDto[]>
+  onPick: (items: ItemDto[]) => Promise<string | null>
+  onClose: () => void
+}) {
+  const [items, setItems] = useState<ItemDto[] | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const [q, setQ] = useState('')
+  const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set())
+  useEffect(() => {
+    let live = true
+    load().then((r) => live && setItems(r), (e: unknown) => live && setFailed(reason(e, '목록을 불러오지 못했습니다.')))
+    return () => {
+      live = false
+    }
+  }, [load])
+  const shown = useMemo(() => {
+    const w = q.trim().toLowerCase()
+    return (items ?? []).filter((i) => !w || i.code.toLowerCase().includes(w) || (i.name ?? '').toLowerCase().includes(w)).slice(0, 300)
+  }, [items, q])
+  const toggle = (id: number) => setChosen((s) => {
+    const next = new Set(s)
+    if (!next.delete(id)) next.add(id)
+    return next
+  })
+  return (
+    <Dialog title="항목 넣기" submitLabel="넣기" onClose={onClose}
+      onSubmit={() => (chosen.size === 0 ? Promise.resolve(`넣을 ${noun}을 고르세요.`) : onPick((items ?? []).filter((i) => chosen.has(i.id))))}>
+      <input className="inp" aria-label="찾기" placeholder="코드나 이름" autoFocus value={q} onChange={(e) => setQ(e.target.value)} />
+      {failed && <p className="error">{failed}</p>}
+      {!items && !failed && <p className="meta">불러오는 중…</p>}
+      {items && items.length === 0 && <p className="meta">더 넣을 {noun}이 없습니다.</p>}
+      <ul className="erd-pick">
+        {shown.map((i) => (
+          <li key={i.id}>
+            <label><input type="checkbox" checked={chosen.has(i.id)} onChange={() => toggle(i.id)} /> <span className="mono">{i.code}</span> {i.name}</label>
+          </li>
+        ))}
+      </ul>
+    </Dialog>
+  )
+}
