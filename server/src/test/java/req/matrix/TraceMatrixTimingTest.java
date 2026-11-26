@@ -53,7 +53,7 @@ import tools.jackson.databind.JsonNode;
 class TraceMatrixTimingTest extends IntegrationTest {
 
     private static final int RUNS = 21;
-    private static final String PROPAGATES_FORWARD = "('GOAL_REQ','REFINES','REQ_ITEM','MAPS','TESTS')";
+    private static final String PROPAGATES_FORWARD = "('GOAL_REQ','REFINES','REQ_ITEM','MAPS','TESTS','DESCRIBES')";
     /**
      * Test-only: the items an edit of one source flags. P4 directions (USES backwards, ERD_REL not at all), each hop to a
      * live item; O3: a child reached is flagged and the walk goes on from its parent, which is not flagged for it; a child

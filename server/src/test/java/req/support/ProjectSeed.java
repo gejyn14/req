@@ -69,7 +69,7 @@ public final class ProjectSeed {
     /**
      * 10 업무 and 3 systems; 2,050 requirements, 20,000 산출물 and 29,000 children; 20% of 산출물 신규, 30% of items with
      * a required field empty. One 업무 hides a required field of 화면 and one adds a required field to 프로그램. Then the
-     * links, then the owners.
+     * links, then {@code SEED_PROCESS_SPECS} 프로세스명세서 (none when unset), then the owners.
      */
     public void seed() {
         bizIds = new ArrayList<>();
@@ -113,7 +113,34 @@ public final class ProjectSeed {
                     .query(Long.class).list());
         }
         links();
+        int specs = Integer.parseInt(System.getenv().getOrDefault("SEED_PROCESS_SPECS", "0"));
+        if (specs > 0) processSpecs(specs);
         owners();
+    }
+
+    /**
+     * {@code n} 프로세스명세서, 20% 신규, each named by one BA 요구사항 and describing 2 to 4 프로그램; 70% with a document
+     * that says something, the rest with an empty one. A random of its own keeps U1's sequence as it was.
+     */
+    private void processSpecs(int n) {
+        Random r = new Random(43);
+        var rows = new Rows();
+        for (int i = 0; i < n; i++) rows.add(ItemType.PROCESS, null, code(ItemType.PROCESS, i), i, bizIds.get(i % 10), null, r.nextDouble() < 0.2 ? "NEW" : "CURRENT");
+        rows.insert();
+        List<Long> list = jdbc.sql("select id from item where project_id = ? and item_type = 'PROCESS' order by id").param(p).query(Long.class).list();
+        ids.put(ItemType.PROCESS, list);
+        List<Long> bas = ids.get(ItemType.BA_REQ);
+        List<Long> programs = ids.get(ItemType.PROGRAM);
+        var l = new LinkRows();
+        for (long spec : list) {
+            l.add("REQ_ITEM", bas.get(r.nextInt(bas.size())), spec);
+            for (int j = 2 + r.nextInt(3); j > 0; j--) l.add("DESCRIBES", spec, programs.get(r.nextInt(programs.size())));
+        }
+        l.insert();
+        List<String> texts = new ArrayList<>();
+        for (int i = 0; i < n; i++) texts.add(r.nextDouble() < 0.7 ? "주문을 받아 계좌별 잔고와 증거금을 확인하고 결과를 저장한다. " + i : "");
+        jdbc.sql("insert into doc (item_id, text, search_text) select t.id, t.text, lower(t.text) from unnest(?::bigint[], ?::text[]) t(id, text)")
+                .param(list.toArray(Long[]::new)).param(texts.toArray(String[]::new)).update();
     }
 
     private void addChildren(Rows rows, Map<Long, String[]> parents, ItemType parentType, ItemType type, IntUnaryOperator per) {
@@ -297,6 +324,7 @@ public final class ProjectSeed {
         jdbc.sql("delete from impact_flag where project_id = ?").param(p).update();
         jdbc.sql("delete from link where project_id = ?").param(p).update();
         jdbc.sql("delete from item_history h using item i where h.item_id = i.id and i.project_id = ?").param(p).update();
+        jdbc.sql("delete from doc d using item i where d.item_id = i.id and i.project_id = ?").param(p).update();
         jdbc.sql("delete from item where project_id = ? and parent_id is not null").param(p).update();
         jdbc.sql("delete from item where project_id = ?").param(p).update();
         jdbc.sql("delete from audit_log a using app_user u where a.user_id = u.id and u.login like ?").param("seed" + p + "b%").update();
