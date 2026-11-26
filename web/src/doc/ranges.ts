@@ -86,3 +86,50 @@ export function whereOf(state: EditorState, anchor: RangeAnchor): Where {
   const to = relativePositionToAbsolutePosition(y.doc, y.type, p[1], y.mapping)
   return from !== null && to !== null && from < to && to <= state.doc.content.size ? { from, to } : 'gone'
 }
+
+/**
+ * Whether the anchor finds its words only through a deletion this side undid: Yjs follows its own undo's `redone` links,
+ * and no other side has them, so there the anchor says the words are gone.
+ */
+export function undone(state: EditorState, anchor: RangeAnchor): boolean {
+  const y = yState(state)
+  const p = positions(anchor)
+  if (!y || !p) return false
+  return p.some((rel) => {
+    if (rel.item === null || unseen(y.doc, rel)) return false
+    const item = Y.getItem(y.doc.store, rel.item)
+    return item instanceof Y.Item && item.redone !== null
+  })
+}
+
+/**
+ * Where `words` stand when the document holds them exactly once, read as {@link quoteOf} reads a selection: chips as
+ * their text, white space as one space. Null when they are not there, or there more than once. A quote cut at
+ * {@link QUOTE_MAX} is never found: where it ends is not known.
+ */
+export function findOnce(doc: PMNode, words: string): Span | null {
+  if (!words || ([...words].length >= QUOTE_MAX && words.endsWith('…'))) return null
+  let text = ''
+  const starts: number[] = []
+  const ends: number[] = []
+  const put = (s: string, at: (i: number) => number) => {
+    for (let i = 0; i < s.length; i++) {
+      const space = /\s/.test(s[i])
+      if (space && (text === '' || text.endsWith(' '))) continue
+      text += space ? ' ' : s[i]
+      starts.push(at(i))
+      ends.push(at(i) + 1)
+    }
+  }
+  doc.descendants((node, pos) => {
+    if (node.isText) put(node.text!, (i) => pos + i)
+    else if (node.isTextblock) put(' ', () => pos)
+    else if (node.isLeaf) {
+      const label = node.attrs.label
+      put(typeof label === 'string' ? (node.type.name === 'userMention' ? '@' : '#') + label : ' ', () => pos)
+    }
+  })
+  const i = text.indexOf(words)
+  if (i < 0 || text.indexOf(words, i + 1) >= 0) return null
+  return { from: starts[i], to: ends[i + words.length - 1] }
+}
