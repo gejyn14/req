@@ -17,6 +17,9 @@ export const COMPACT = 103
 export const COMPACTED = 104
 export const READABLE_REQUEST = 105
 export const READABLE = 106
+export const MENTIONS = 107
+/** The most people one MENTIONS names (req.doc.YProtocol.MAX_MENTIONS). */
+export const MAX_MENTIONS = 1000
 const STEP1 = 0
 const STEP2 = 1
 const UPDATE = 2
@@ -110,5 +113,11 @@ export const encode = {
     encoding.writeVarUint(e, READABLE)
     encoding.writeVarUint(e, seq)
     encoding.writeVarString(e, json)
+  }),
+  /** The people whose @chips this client's next update puts in: they were named by this writer. */
+  mentions: (users: number[]) => message((e) => {
+    encoding.writeVarUint(e, MENTIONS)
+    encoding.writeVarUint(e, users.length)
+    for (const u of users) encoding.writeVarUint(e, u)
   }),
 }

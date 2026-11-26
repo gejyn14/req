@@ -29,6 +29,15 @@ function pasteImage(target: Element, file: File) {
   target.dispatchEvent(event)
 }
 
+/** A paste of text only, as the browser hands it to the editor. */
+function pasteText(target: Element, text: string) {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', {
+    value: { getData: (t: string) => (t === 'text/plain' ? text : ''), items: [], files: [], types: ['text/plain'] },
+  })
+  target.dispatchEvent(event)
+}
+
 describe('RichEditor', () => {
   afterEach(cleanup)
 
@@ -82,6 +91,25 @@ describe('RichEditor', () => {
     })
     screen.getByRole('textbox', { name: '요구 내용' }).dispatchEvent(event)
     expect(upload).not.toHaveBeenCalled()
+  })
+
+  it('pasted text that is clearly markdown goes in converted; ordinary text with # and - goes in as it was typed', async () => {
+    render(<RichEditor doc={null} label="요구 내용" editable />)
+    const box = screen.getByRole('textbox', { name: '요구 내용' })
+    const editor = (box as HTMLElement & { editor: Editor }).editor
+    pasteText(box, '## 기능\n\n- **저장**\n- 취소\n\n| 버튼 | 동작 |\n| --- | --- |\n| 저장 | 저장합니다 |')
+    expect(await screen.findByRole('heading', { level: 2, name: '기능' })).toBeTruthy()
+    expect(editor.getJSON().content!.map((n) => n.type)).toEqual(['heading', 'bulletList', 'table'])
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['저장', '취소'])
+    expect(box.querySelector('strong')?.textContent).toBe('저장')
+
+    editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph' }] })
+    pasteText(box, '#1 요청 - 확인\n- 오늘 3시까지')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(editor.getJSON().content).toEqual([
+      { type: 'paragraph', content: [{ type: 'text', text: '#1 요청 - 확인' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: '- 오늘 3시까지' }] },
+    ])
   })
 
   it('an upload the server refuses says why and leaves the body as it was', async () => {

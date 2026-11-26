@@ -87,3 +87,20 @@ export async function exportList(d: ExportDeps): Promise<void> {
     d.progress(null)
   }
 }
+
+/**
+ * 문서 내보내기: the documents of the shown rows, in view order, as one zip the server writes from each document's last
+ * readable copy (req.doc.DocExport). A document changed in the last moments may not be in it yet.
+ */
+export async function exportDocuments(d: Pick<ExportDeps, 'projectId' | 'type' | 'typeLabel' | 'rows' | 'postFile' | 'saveFile' | 'notify' | 'progress'>) {
+  d.progress('내보내는 중…')
+  try {
+    const { blob, disposition } = await d.postFile(`/api/projects/${d.projectId}/documents/export`,
+      { type: d.type, itemIds: d.rows.map((r) => r.id).filter((id) => id > 0) })
+    await d.saveFile(fileNameOf(disposition, `${d.typeLabel}_문서.zip`), blob)
+  } catch (e) {
+    d.notify(e instanceof Error && e.message ? e.message : '내보내지 못했습니다.')
+  } finally {
+    d.progress(null)
+  }
+}

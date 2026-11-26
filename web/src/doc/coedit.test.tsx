@@ -32,7 +32,7 @@ function open(server: MemoryServer, user: string) {
   let editor: Editor | null = null
   const provider = new DocProvider({
     url: 'ws://test/ws/doc/1', doc, connect: server.connector(user), backoffMs: [10], awarenessMs: 0,
-    readable: () => editor?.getJSON() ?? null,
+    readable: () => (editor ? { doc: editor.getJSON(), markdown: '' } : null),
   })
   providers.push(provider)
   render(<DocEditor doc={doc} provider={provider} editable label={user} user={{ name: user, color: '#1971c2' }}
@@ -96,6 +96,36 @@ describe('co-edited document', () => {
     const names = (p: DocProvider) => [...p.awareness.getStates().values()].map((s) => (s as { user?: { name: string } }).user?.name)
     await waitFor(() => expect(names(b.provider)).toContain('ba1'))
     expect(names(a.provider)).toContain('ba2')
+  })
+
+  it('a writer\'s own @chip is claimed just before the update that holds it; a chip that came from someone else is not', async () => {
+    const server = new MemoryServer(new Set(['ba1', 'ba2']))
+    const a = open(server, 'ba1')
+    const b = open(server, 'ba2')
+    await waitFor(() => expect(a.provider.getSnapshot().status).toBe('live'))
+    await waitFor(() => expect(b.provider.getSnapshot().status).toBe('live'))
+    act(() => {
+      a.editor.commands.insertContent([{ type: 'userMention', attrs: { id: 7, label: '최유진' } }, { type: 'text', text: ' 확인' }])
+    })
+    await waitFor(() => expect(text(b.editor)).toContain('확인'))
+    expect(server.mentions).toEqual([{ user: 'ba1', ids: [7], next: 1 }])
+    expect(server.stored[0]).toMatchObject({ seq: 1, user: 'ba1' })
+
+    act(() => {
+      b.editor.commands.insertContentAt(endOf(b.editor, 0), ' 끝')
+    })
+    await waitFor(() => expect(server.head()).toBe(2))
+    expect(server.mentions).toHaveLength(1)
+
+    server.reachable = false
+    server.drop('ba2')
+    await waitFor(() => expect(b.provider.getSnapshot().status).toBe('offline'))
+    act(() => {
+      b.editor.commands.insertContentAt(endOf(b.editor, 0), [{ type: 'text', text: ' ' }, { type: 'userMention', attrs: { id: 3, label: '김민준' } }])
+    })
+    server.reachable = true
+    await waitFor(() => expect(server.head()).toBe(3))
+    expect(server.mentions).toEqual([{ user: 'ba1', ids: [7], next: 1 }, { user: 'ba2', ids: [3], next: 3 }])
   })
 
   it('edits made while the connection is down are kept and sent when it comes back; a late joiner gets everything', async () => {

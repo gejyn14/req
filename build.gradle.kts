@@ -146,6 +146,8 @@ val checkNoExternalUrls = tasks.register<CheckNoExternalUrls>("checkNoExternalUr
         "https://github.com/yjs/yjs/issues/438",
         // @tiptap/extension-collaboration-caret: the text of its console warnings about deprecated options
         "https://tiptap.dev/api/extensions/collaboration-caret",
+        // marked (the lexer @tiptap/markdown brings): the text it appends to its own errors ("Please report this to …")
+        "https://github.com/markedjs/marked",
     )
 }
 

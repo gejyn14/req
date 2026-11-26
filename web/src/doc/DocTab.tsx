@@ -1,14 +1,20 @@
 import type { Editor } from '@tiptap/react'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import * as Y from 'yjs'
 import { api, ApiError } from '../api/http'
 import type { ItemDto, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
 import type { BizItem } from '../biz/BizContext'
+import { loadUsers, type UserRef } from '../lookups'
 import type { Meta } from '../meta'
+import { platform } from '../platform'
 import { IoViewContext, type IoViewRenderer } from '../richtext/ioView'
+import { toMarkdown, type IoTable, type MarkdownOut } from '../richtext/markdown'
+import type { RichNode } from '../richtext/value'
 import { useSync } from '../sync/SyncContext'
 import { seoulText } from '../time'
+import { exportDocument, fileSafe, importedDoc, markdownOut, putImported, readImport, type Imported } from './docMarkdown'
 import { DocEditor } from './DocEditor'
 import { DocProvider, type DocSnapshot } from './DocProvider'
 import { IoView } from './IoView'
@@ -37,7 +43,8 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청�
  * 문서: the item's co-edited document. Everyone signed in reads it; who may change what the item says writes in it, at
  * the same time as others, each one's caret shown with their name. A refused change (rights taken away meanwhile)
  * opens it again from what is stored. 버전 기록 lists the kept versions; one opens read-only, and 이 버전으로 되돌리기
- * puts its content back as one more change. An IO view in it shows the 화면's IO 항목 as they are now.
+ * puts its content back as one more change. An IO view in it shows the 화면's IO 항목 as they are now. 내보내기 saves it
+ * as markdown with its pictures; 가져오기 puts a markdown (or a zip of one and its pictures) in as one change.
  */
 export function DocTab({ item, me, meta, projectId, bizList = NO_BIZ }: {
   item: ItemDto; me: SessionUser | null; meta: Meta; projectId: number; bizList?: BizItem[]
@@ -45,14 +52,29 @@ export function DocTab({ item, me, meta, projectId, bizList = NO_BIZ }: {
   const [round, setRound] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   const socket = useSync()
+  const tables = useRef(new Map<number, IoTable>())
+  const users = useRef<UserRef[] | null>(null)
+  useEffect(() => {
+    let live = true
+    loadUsers().then((list) => {
+      if (live) users.current = list
+    }, () => {})
+    return () => {
+      live = false
+    }
+  }, [])
+  const onTable = useCallback((screen: number, table: IoTable) => {
+    tables.current.set(screen, table)
+  }, [])
   // The IO views draw the 화면's IO 항목 live, the same list 하위 항목 edits.
   const io = useCallback<IoViewRenderer>(
-    (screen) => <IoView screenId={screen ?? item.id} own={item} socket={socket} projectId={projectId} meta={meta} bizList={bizList} />,
-    [item, socket, projectId, meta, bizList],
+    (screen) => <IoView screenId={screen ?? item.id} own={item} socket={socket} projectId={projectId} meta={meta} bizList={bizList} onTable={onTable} />,
+    [item, socket, projectId, meta, bizList, onTable],
   )
+  const out = useCallback(() => markdownOut(projectId, item.id, () => users.current, tables.current), [projectId, item.id])
   return (
     <IoViewContext.Provider value={io}>
-      <DocSession key={`${item.id}:${round}`} item={item} me={me} notice={notice} onDenied={(reason) => {
+      <DocSession key={`${item.id}:${round}`} item={item} me={me} notice={notice} out={out} onDenied={(reason) => {
         setNotice(`${reason} 저장된 내용으로 다시 열었습니다.`)
         setRound((r) => r + 1)
       }} />
@@ -65,17 +87,26 @@ interface Session {
   provider: DocProvider
 }
 
-function DocSession({ item, me, notice, onDenied }: { item: ItemDto; me: SessionUser | null; notice: string | null; onDenied: (reason: string) => void }) {
+function DocSession({ item, me, notice, out, onDenied }: {
+  item: ItemDto; me: SessionUser | null; notice: string | null; out: () => MarkdownOut; onDenied: (reason: string) => void
+}) {
   const [session, setSession] = useState<Session | null>(null)
   const editor = useRef<Editor | null>(null)
   const denied = useRef(onDenied)
   denied.current = onDenied
+  const outRef = useRef(out)
+  outRef.current = out
   useEffect(() => {
     const doc = new Y.Doc()
     const provider = new DocProvider({
       url: docUrl(item.id),
       doc,
-      readable: () => (editor.current && !editor.current.isDestroyed ? editor.current.getJSON() : null),
+      readable: () => {
+        const ed = editor.current
+        if (!ed || ed.isDestroyed) return null
+        const json = ed.getJSON() as RichNode
+        return { doc: json, markdown: toMarkdown(json, outRef.current()).markdown }
+      },
       onDenied: (reason) => denied.current(reason),
     })
     setSession({ doc, provider })
@@ -88,7 +119,7 @@ function DocSession({ item, me, notice, onDenied }: { item: ItemDto; me: Session
     }
   }, [item.id])
   if (!session) return <p className="meta">문서를 여는 중…</p>
-  return <Live session={session} item={item} me={me} notice={notice} editor={editor} />
+  return <Live session={session} item={item} me={me} notice={notice} editor={editor} out={out} />
 }
 
 function statusText(s: DocSnapshot): string {
@@ -130,12 +161,15 @@ function usePeople(provider: DocProvider): { name: string; color: string }[] {
   return people
 }
 
-function Live({ session, item, me, notice, editor }: { session: Session; item: ItemDto; me: SessionUser | null; notice: string | null;
-  editor: RefObject<Editor | null> }) {
+function Live({ session, item, me, notice, editor, out }: { session: Session; item: ItemDto; me: SessionUser | null; notice: string | null;
+  editor: RefObject<Editor | null>; out: () => MarkdownOut }) {
   const snap = useSyncExternalStore(session.provider.subscribe, session.provider.getSnapshot)
   const people = usePeople(session.provider)
   const [versions, setVersions] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [asking, setAsking] = useState<Imported | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
   const started = snap.status !== 'connecting'
   const editable = started && snap.canWrite && snap.status !== 'gone' && snap.status !== 'ended'
   const upload = editable ? (file: File) => attachmentApi.toItem(item.id, file).then((a) => a.id) : undefined
@@ -148,6 +182,53 @@ function Live({ session, item, me, notice, editor }: { session: Session; item: I
     focused.current = true
     ed.commands.focus('end')
   }, [editor, snap.status, editable])
+
+  const exportIt = async () => {
+    const ed = editor.current
+    if (!ed || ed.isDestroyed) return
+    setNote(null)
+    setBusy('내보내는 중…')
+    try {
+      const { name, zip } = await exportDocument(ed.getJSON() as RichNode, fileSafe(`${item.code} ${item.name ?? ''}`), out())
+      await platform.saveFile(name, zip)
+    } catch (e) {
+      setNote(errorText(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const put = async (imp: Imported, how: 'append' | 'replace') => {
+    setAsking(null)
+    if (!upload) return
+    setBusy('가져오는 중…')
+    try {
+      const doc = await importedDoc(imp, upload, await loadUsers().catch(() => []), setNote)
+      const ed = editor.current
+      if (ed && !ed.isDestroyed && ed.isEditable) putImported(ed, doc, how)
+    } catch (e) {
+      setNote(errorText(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const importIt = async (file: File) => {
+    setNote(null)
+    setBusy('가져오는 중…')
+    let imp: Imported
+    try {
+      imp = await readImport(file)
+    } catch (e) {
+      setNote(e instanceof Error && e.message ? e.message : '파일을 읽지 못했습니다.')
+      setBusy(null)
+      return
+    }
+    setBusy(null)
+    if (editor.current?.isEmpty) void put(imp, 'replace')
+    else setAsking(imp)
+  }
+
   return (
     <div className="doctab">
       <div className="docbar">
@@ -158,8 +239,24 @@ function Live({ session, item, me, notice, editor }: { session: Session; item: I
           </span>
         )}
         <div className="grow" />
+        {busy && <span className="meta" role="status">{busy}</span>}
+        {editable && (
+          <>
+            <button type="button" className="btn ghost sm" disabled={busy !== null} title=".md 파일, 또는 .md와 그림을 담은 zip을 문서에 넣기"
+              onClick={() => fileRef.current?.click()}>가져오기</button>
+            <input ref={fileRef} type="file" hidden aria-label="가져올 파일" accept=".md,.markdown,.zip,text/markdown,application/zip"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) void importIt(file)
+              }} />
+          </>
+        )}
+        <button type="button" className="btn ghost sm" disabled={busy !== null || !started} title="문서를 .md 파일과 그림을 담은 zip으로 받기"
+          onClick={() => void exportIt()}>내보내기</button>
         <button type="button" className="btn ghost sm" aria-expanded={versions} onClick={() => setVersions((v) => !v)}>버전 기록</button>
       </div>
+      {asking && <ImportChoice onClose={() => setAsking(null)} onChoose={(how) => void put(asking, how)} />}
       {notice && <p className="meta" role="status">{notice}</p>}
       {note && <p className="error" role="alert">{note}</p>}
       {snap.status === 'gone' ? null : (
@@ -182,6 +279,34 @@ function Live({ session, item, me, notice, editor }: { session: Session; item: I
         </div>
       )}
     </div>
+  )
+}
+
+/** Where imported content goes when the document already has some: after it, or in its place. */
+function ImportChoice({ onChoose, onClose }: { onChoose: (how: 'append' | 'replace') => void; onClose: () => void }) {
+  const titleId = useId()
+  const first = useRef<HTMLButtonElement>(null)
+  useEffect(() => first.current?.focus(), [])
+  return createPortal(
+    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dialog card" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          onClose()
+        }
+      }}>
+        <h3 id={titleId}>가져오기</h3>
+        <p>문서에 이미 내용이 있습니다. 가져온 내용을 어디에 넣을까요?</p>
+        <p className="meta">바꾸기를 해도 지금 내용은 Ctrl+Z로 다시 살릴 수 있습니다.</p>
+        <div className="mactions">
+          <div className="grow" />
+          <button type="button" className="btn" onClick={onClose}>취소</button>
+          <button type="button" className="btn" onClick={() => onChoose('replace')}>바꾸기</button>
+          <button ref={first} type="button" className="btn primary" onClick={() => onChoose('append')}>끝에 붙이기</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   )
 }
 

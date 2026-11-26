@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
-import { exportBody, exportList, fileNameOf, UNSAVED_NOTICE, type ExportDeps } from './exportList'
+import { exportBody, exportDocuments, exportList, fileNameOf, UNSAVED_NOTICE, type ExportDeps } from './exportList'
 
 const cols = [{ key: 'rowNum', width: 56 }, { key: 'code', width: 130.4 }, { key: 'fields.x', width: 160 }]
 
@@ -92,5 +92,30 @@ describe('exportList', () => {
     vi.unstubAllGlobals()
     expect(d.saved).toEqual([])
     expect(d.notes).toEqual(['내보내기 중 연결이 끊겼습니다. 다시 시도하세요.'])
+  })
+})
+
+describe('exportDocuments', () => {
+  it('posts the shown rows in view order to the documents export and saves the zip under the server name', async () => {
+    const posted: [string, unknown][] = []
+    const d = deps({
+      rows: [{ id: 5 }, { id: 0 }, { id: 2 }],
+      postFile: (path, body) => {
+        posted.push([path, body])
+        return Promise.resolve({ blob: new Blob(['PK']), disposition: `attachment; filename*=UTF-8''${encodeURIComponent('신원장_화면_문서_20261126.zip')}` })
+      },
+    })
+    await exportDocuments(d)
+    expect(posted).toEqual([['/api/projects/3/documents/export', { type: 'SCREEN', itemIds: [5, 2] }]])
+    expect(d.saved.map((s) => s.name)).toEqual(['신원장_화면_문서_20261126.zip'])
+    expect(d.labels).toEqual(['내보내는 중…', null])
+    expect(d.notes).toEqual([])
+  })
+
+  it('shows why when the server refuses, and saves nothing', async () => {
+    const d = deps({ postFile: () => Promise.reject(new Error('화면에는 문서가 없습니다.')) })
+    await exportDocuments(d)
+    expect(d.saved).toEqual([])
+    expect(d.notes).toEqual(['화면에는 문서가 없습니다.'])
   })
 })

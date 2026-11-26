@@ -32,7 +32,7 @@ import { usePresence } from '../sync/presence'
 import { useGapRows } from '../status/useGapRows'
 import { useNotify, useSync, useSyncStatus } from '../sync/SyncContext'
 import { useNames, useRefs } from '../useLookups'
-import { exportList } from './exportList'
+import { exportDocuments, exportList } from './exportList'
 import { canImport } from './import/model'
 import { NewDocumentItem } from './NewDocumentItem'
 import { TrashView } from './TrashView'
@@ -205,6 +205,7 @@ export function ListPage() {
   const notify = useNotify()
   const grid = useRef<GridHandle>(null)
   const [exporting, setExporting] = useState<string | null>(null)
+  const [exportingDocs, setExportingDocs] = useState<string | null>(null)
 
   // The view: columns as the user arranged them, and the rows it filters, sorts and groups (kept while only other
   // cells change, so a live edit elsewhere does not reorder the list). The active row, rows created here and rows
@@ -336,11 +337,18 @@ export function ListPage() {
         {snap.loaded && store && !trash && canAddRow && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}>행 추가</button>}
         {snap.loaded && !trash && typeMeta.code === 'BIZ_REQ' && <WriteButton />}
         {snap.loaded && split && shown && projectId !== undefined && !trash && (
-          <button type="button" className="btn" disabled={exporting !== null} title="지금 보이는 행과 열을 엑셀 파일로" onClick={() => void exportList({
+          <button type="button" className="btn" disabled={exporting !== null || exportingDocs !== null} title="지금 보이는 행과 열을 엑셀 파일로" onClick={() => void exportList({
             projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items, columns: shown.columns,
             whenSaved: () => socket?.whenSaved() ?? Promise.resolve(), unsaved: () => socket?.getStatus().unsaved ?? 0,
             postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExporting,
           })}>{exporting ?? '엑셀 내보내기'}</button>
+        )}
+        {snap.loaded && split && template?.type === type && template.document && projectId !== undefined && !trash && (
+          <button type="button" className="btn" disabled={exporting !== null || exportingDocs !== null}
+            title="지금 보이는 행의 문서를 .md 파일과 그림으로 묶은 zip으로" onClick={() => void exportDocuments({
+              projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items,
+              postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExportingDocs,
+            })}>{exportingDocs ?? '문서 내보내기'}</button>
         )}
         {!trash && canImport(user, typeMeta) && (
           <Link className="btn" to={`/import?type=${encodeURIComponent(typeMeta.code)}`} title="엑셀 파일의 행을 이 목록에 추가하거나 갱신">

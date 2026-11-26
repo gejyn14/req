@@ -8,6 +8,7 @@ import { listLink } from '../grid/listLink'
 import type { Meta } from '../meta'
 import { useChildList } from '../panels/useChildList'
 import { platform } from '../platform'
+import type { IoTable as IoTableText } from '../richtext/markdown'
 import type { SocketLike } from '../sync/SyncSocket'
 
 export interface IoViewProps {
@@ -19,6 +20,8 @@ export interface IoViewProps {
   projectId: number
   meta: Meta
   bizList: BizItem[]
+  /** The rows as drawn, each time they change: what the document's markdown writes for this view. */
+  onTable?: (screenId: number, table: IoTableText) => void
 }
 
 /**
@@ -42,16 +45,21 @@ export function IoView({ screenId, own, ...rest }: IoViewProps) {
   return <Rows screen={screen} {...rest} />
 }
 
-function Rows({ screen, socket, projectId, meta, bizList }: Omit<IoViewProps, 'screenId' | 'own'> & { screen: ItemDto }) {
+function Rows({ screen, socket, projectId, meta, bizList, onTable }: Omit<IoViewProps, 'screenId' | 'own'> & { screen: ItemDto }) {
   const childType = meta.itemTypes.find((t) => t.parent === screen.type)
   if (!childType) return <p className="meta">IO 항목이 없는 항목입니다.</p>
-  return <Live screen={screen} socket={socket} projectId={projectId} meta={meta} bizList={bizList} childType={childType} />
+  return <Live screen={screen} socket={socket} projectId={projectId} meta={meta} bizList={bizList} childType={childType} onTable={onTable} />
 }
 
-function Live({ screen, childType, socket, projectId, meta, bizList }: Omit<IoViewProps, 'screenId' | 'own'> & {
+function Live({ screen, childType, socket, projectId, meta, bizList, onTable }: Omit<IoViewProps, 'screenId' | 'own'> & {
   screen: ItemDto; childType: Meta['itemTypes'][number]
 }) {
   const { snap, columns, ctx } = useChildList({ socket, projectId, childType, parent: screen, meta, bizList })
+  useEffect(() => {
+    if (!onTable || !snap?.loaded || !columns || !ctx) return
+    const cols = tableColumns(columns)
+    onTable(screen.id, { columns: cols.map((c) => c.label), rows: snap.items.map((r) => cols.map((c) => cellText(c, r, ctx))) })
+  }, [onTable, snap, columns, ctx, screen.id])
   const link = listLink(childType.code, { biz: [screen.bizId], parent: screen.id })
   const head = (
     <div className="rtiohead" contentEditable={false}>

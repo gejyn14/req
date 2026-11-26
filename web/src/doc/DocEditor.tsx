@@ -5,10 +5,12 @@ import { useEffect, useRef, useState } from 'react'
 import type * as Y from 'yjs'
 import { filesOf } from '../attachments/files'
 import { richExtensions } from '../richtext/extensions'
+import { pasteMarkdown } from '../richtext/pasteMarkdown'
 import { pictures, putPictures } from '../richtext/pictures'
 import { PLACEHOLDER, Toolbar, useMentions } from '../richtext/RichEditor'
 import '../richtext/richtext.css'
 import type { DocProvider } from './DocProvider'
+import { MentionClaims } from './mentionClaims'
 
 /** The Yjs fragment the document lives in. */
 export const FIELD = 'default'
@@ -31,8 +33,9 @@ export interface DocEditorProps {
 /**
  * The document in TipTap, bound to the Y.Doc: everyone's changes merge there, and with a provider each person's caret
  * shows with their name. Undo takes back only one's own changes. Pictures pasted, dropped or picked go up as files of
- * the item, as in a rich field; `#` and `@` put chips as in every body; IO 항목 넣기 puts the live view of the 화면's IO
- * 항목, which the page around the editor draws (screenIo.tsx).
+ * the item, as in a rich field; `#` and `@` put chips as in every body (each @chip this writer puts in is claimed, so
+ * the server credits its mention to them); IO 항목 넣기 puts the live view of the 화면's IO 항목, which the page around the
+ * editor draws (screenIo.tsx). Pasted markdown goes in converted.
  */
 export function DocEditor({ doc, provider, editable, label, user, upload, onError, onEditor, projectId }: DocEditorProps) {
   const editorRef = useRef<Editor | null>(null)
@@ -57,14 +60,17 @@ export function DocEditor({ doc, provider, editable, label, user, upload, onErro
       ...richExtensions({ placeholder: editable ? PLACEHOLDER : undefined, pictureGone: '없는 그림', mentions: mentions.hooks, shared: true,
         document: true }),
       Collaboration.configure({ document: doc, field: FIELD }),
-      ...(provider ? [CollaborationCaret.configure({ provider, user: user ?? { name: '', color: '#868e96' } })] : []),
+      ...(provider ? [
+        CollaborationCaret.configure({ provider, user: user ?? { name: '', color: '#868e96' } }),
+        MentionClaims.configure({ claim: (users) => provider.claim(users) }),
+      ] : []),
     ],
     editable,
     editorProps: {
       attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, class: 'rtbody docbody' },
-      handlePaste: (_view, event) => {
+      handlePaste: (view, event) => {
         const files = pictures(filesOf(event.clipboardData))
-        if (!files.length || !latest.current.upload) return false
+        if (!files.length || !latest.current.upload) return pasteMarkdown(view, event, () => editorRef.current)
         add(files, null, true)
         return true
       },

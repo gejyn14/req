@@ -2,7 +2,7 @@ import * as decoding from 'lib0/decoding'
 import * as encoding from 'lib0/encoding'
 import * as Y from 'yjs'
 import type { DocSocketLike } from './DocProvider'
-import { ACK, AUTH, AWARENESS, COMPACT, message, READABLE, READABLE_REQUEST, SYNC, SYNCED } from './protocol'
+import { ACK, AUTH, AWARENESS, COMPACT, MENTIONS, message, READABLE, READABLE_REQUEST, SYNC, SYNCED } from './protocol'
 
 /**
  * The document server's protocol in memory, for tests: numbers and stores each writer's update, relays it, answers
@@ -12,6 +12,8 @@ import { ACK, AUTH, AWARENESS, COMPACT, message, READABLE, READABLE_REQUEST, SYN
 export class MemoryServer {
   readonly stored: { seq: number; update: Uint8Array; user: string }[] = []
   readonly readables: { seq: number; json: string; user: string }[] = []
+  /** Each MENTIONS: who sent it, whom it names, and the seq the next update stored would get. */
+  readonly mentions: { user: string; ids: number[]; next: number }[] = []
   private readonly sockets = new Set<MemorySocket>()
   private readonly presence = new Map<MemorySocket, Uint8Array>()
   /** While false, a socket that opens is closed at once (the network is down). */
@@ -94,6 +96,9 @@ export class MemoryServer {
     } else if (type === READABLE) {
       const seq = decoding.readVarUint(d)
       this.readables.push({ seq, json: decoding.readVarString(d), user: s.user })
+    } else if (type === MENTIONS) {
+      const ids = Array.from({ length: decoding.readVarUint(d) }, () => decoding.readVarUint(d))
+      this.mentions.push({ user: s.user, ids, next: this.head() + 1 })
     } else if (type !== COMPACT) {
       throw new Error(`unexpected message ${type}`)
     }

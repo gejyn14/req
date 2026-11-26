@@ -10,6 +10,7 @@ import { searchProject, type ItemHit } from '../search/api'
 import { hitCode } from '../search/hits'
 import { richExtensions } from './extensions'
 import type { MentionHooks, PickerState } from './mention'
+import { pasteMarkdown } from './pasteMarkdown'
 import { PICTURE_TYPES, pictures, putPictures } from './pictures'
 import './richtext.css'
 import { allowedHref, EMPTY_DOC, itemMentionIds, sameDoc, type RichNode } from './value'
@@ -134,7 +135,7 @@ export function useMentions(projectId: number | null | undefined, editable: bool
 
 /**
  * A rich text body (req.template.RichText): TipTap with the extensions the server allows, Markdown shortcuts from the
- * starter kit, and a toolbar. Pictures pasted, dropped or picked go up as files of the item first and into the body as
+ * starter kit, pasted markdown converted, and a toolbar. Pictures pasted, dropped or picked go up as files of the item first and into the body as
  * `attachment:<id>`. `#` and `@` open a picker of items or people, whose pick becomes a chip; chips show the item's
  * live code, name and status. Read-only, it is the same body rendered, with no toolbar.
  */
@@ -182,9 +183,9 @@ export function RichEditor(p: RichEditorProps) {
     autofocus: p.autoFocus ? 'end' : false,
     editorProps: {
       attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': p.label, class: 'rtbody' },
-      handlePaste: (_view, event) => {
+      handlePaste: (view, event) => {
         const files = pictures(filesOf(event.clipboardData))
-        if (!files.length) return false
+        if (!files.length) return pasteMarkdown(view, event, () => editorRef.current)
         void add(files, null, true)
         return true
       },

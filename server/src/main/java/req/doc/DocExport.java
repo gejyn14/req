@@ -162,7 +162,7 @@ public class DocExport {
 
     private static final String ILLEGAL_FILE_CHARS = "[\\\\/:*?\"<>|\\p{Cntrl}]";
 
-    /** A name every file system takes, as web/src/doc/exportDocument.ts makes it for one document. */
+    /** A name every file system takes, as web/src/doc/docMarkdown.ts makes it for one document. */
     static String fileSafe(String s) {
         String r = s.replaceAll(ILLEGAL_FILE_CHARS, "").strip();
         if (r.length() > 120) r = r.substring(0, 120).strip();

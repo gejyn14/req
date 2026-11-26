@@ -5,15 +5,7 @@ import type { SuggestionOptions, SuggestionProps } from '@tiptap/suggestion'
 import type { ItemLabel } from '../api/types'
 import { askLabels, knownLabel, loadUsers, onLabels, type UserRef } from '../lookups'
 import type { ItemHit } from '../search/api'
-import { GONE_ITEM } from './value'
-
-/** The server keeps a label to this length (req.template.RichText). */
-const MAX_LABEL = 200
-
-/** What the writer sees in a chip, kept as its `label`: one line, at most MAX_LABEL long. */
-function chipLabel(text: string): string {
-  return text.replace(/\p{Cc}+/gu, ' ').trim().slice(0, MAX_LABEL)
-}
+import { chipLabel, GONE_ITEM } from './value'
 
 const itemChipLabel = (l: Pick<ItemLabel, 'code' | 'name'>) => chipLabel(`${l.code} ${l.name ?? ''}`)
 

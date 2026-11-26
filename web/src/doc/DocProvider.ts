@@ -1,6 +1,6 @@
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness'
 import * as Y from 'yjs'
-import { encode, readFrame, type ServerMessage } from './protocol'
+import { encode, MAX_MENTIONS, readFrame, type ServerMessage } from './protocol'
 
 /** What a document's socket needs of a WebSocket; the tests give an in-memory one. */
 export interface DocSocketLike {
@@ -33,14 +33,20 @@ export interface DocProviderOptions {
   url: string
   doc: Y.Doc
   connect?: (url: string) => DocSocketLike
-  /** The document as ProseMirror JSON, for the readable copy; null while there is no editor. */
-  readable?: () => unknown
+  /** The readable copy: the document as ProseMirror JSON and as markdown; null while there is no editor. */
+  readable?: () => ReadableCopy | null
   /** The server refused a change: the document must be opened again from what is stored. */
   onDenied?: (reason: string) => void
   /** Waits between tries to reconnect; the last repeats. */
   backoffMs?: number[]
   awarenessMs?: number
   reconnectedMs?: number
+}
+
+/** What READABLE carries (req.doc.DocService.saveReadable). */
+export interface ReadableCopy {
+  doc: unknown
+  markdown: string
 }
 
 const BACKOFF = [500, 1000, 2000, 4000, 10_000]
@@ -72,6 +78,8 @@ export class DocProvider {
   private awarenessTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectedTimer: ReturnType<typeof setTimeout> | null = null
   private readonly changedClients = new Set<number>()
+  /** People whose @chips this writer put in, not yet told to the server. */
+  private readonly claims = new Set<number>()
   private destroyed = false
 
   constructor(o: DocProviderOptions) {
@@ -189,6 +197,7 @@ export class DocProvider {
     this.tries = 0
     this.inflight = 0
     if (canWrite && this.serverVector && (this.offlineEdits || ahead(Y.encodeStateVector(this.doc), this.serverVector))) {
+      this.sendClaims()
       this.send(encode.update(Y.encodeStateAsUpdate(this.doc, this.serverVector)))
       this.inflight = 1
     }
@@ -229,6 +238,7 @@ export class DocProvider {
     if (origin === this) return
     this.editedSinceReadable = true
     if (this.snap.status === 'live' && this.snap.canWrite) {
+      this.sendClaims()
       this.send(encode.update(update))
       this.inflight++
     } else {
@@ -250,10 +260,24 @@ export class DocProvider {
   }
 
   private sendReadable() {
-    const json = this.o.readable?.()
-    if (json == null) return
+    const copy = this.o.readable?.()
+    if (copy == null) return
     this.editedSinceReadable = false
-    this.send(encode.readable(this.knownSeq, JSON.stringify({ doc: json })))
+    this.send(encode.readable(this.knownSeq, JSON.stringify(copy)))
+  }
+
+  /**
+   * This writer put @chips of these people into the document (the editor's own change, never one that came in): the
+   * server credits them to this writer once the update holding them is stored, which the next update sent is.
+   */
+  claim(users: number[]) {
+    for (const u of users) if (Number.isSafeInteger(u) && u > 0 && this.claims.size < MAX_MENTIONS) this.claims.add(u)
+  }
+
+  private sendClaims() {
+    if (!this.claims.size) return
+    this.send(encode.mentions([...this.claims]))
+    this.claims.clear()
   }
 
   /** On leaving: the readable copy when this writer changed something since the last, and the caret's removal. */

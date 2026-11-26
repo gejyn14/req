@@ -119,6 +119,14 @@ function inline(block: RichNode): string {
 /** What the chip of a trashed or missing item reads as, in a body or a comment. */
 export const GONE_ITEM = '삭제된 항목'
 
+/** The server keeps a label to this length (req.template.RichText). */
+const MAX_LABEL = 200
+
+/** What the writer sees in a chip, kept as its `label`: one line, at most MAX_LABEL long. */
+export function chipLabel(text: string): string {
+  return text.replace(/\p{Cc}+/gu, ' ').trim().slice(0, MAX_LABEL)
+}
+
 /** A chip's node type and the character its text starts with (`#` an item, `@` a person). */
 const CHIPS: Record<string, string> = { itemMention: '#', userMention: '@' }
 
