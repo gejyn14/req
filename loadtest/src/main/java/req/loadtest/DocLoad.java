@@ -334,7 +334,7 @@ final class DocLoad {
         for (int i = 0; i < o.joins(); i++) {
             Joiner j = new Joiner(dump != null && i == o.joins() - 1);
             long t0 = System.nanoTime();
-            WebSocket ws = s.client().newWebSocketBuilder().header("Cookie", s.cookieHeader()).header("Origin", o.base().toString())
+            WebSocket ws = s.sockets().newWebSocketBuilder().header("Cookie", s.cookieHeader()).header("Origin", o.base().toString())
                     .buildAsync(docUri(item), j).orTimeout(30, TimeUnit.SECONDS).join();
             j.synced.orTimeout(60, TimeUnit.SECONDS).join();
             long us = (System.nanoTime() - t0) / 1_000;
@@ -542,7 +542,7 @@ final class DocLoad {
         }
 
         void open() {
-            WebSocket w = session.client().newWebSocketBuilder().header("Cookie", session.cookieHeader()).header("Origin", o.base().toString())
+            WebSocket w = session.sockets().newWebSocketBuilder().header("Cookie", session.cookieHeader()).header("Origin", o.base().toString())
                     .connectTimeout(Duration.ofSeconds(10)).buildAsync(docUri(item), this).orTimeout(30, TimeUnit.SECONDS).join();
             synchronized (this) {
                 ws = w;

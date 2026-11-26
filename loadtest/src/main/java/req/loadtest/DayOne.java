@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import tools.jackson.databind.JsonNode;
@@ -51,6 +52,8 @@ final class DayOne {
     static final String PASSWORD = "Passw0rd!day1";
     static final long EDIT_EVERY_MS = 3_000;
     static final long BUSY_RETRY_MS = 3_000;
+    /** web/src/home/reloadGate.ts RELOAD_GAP_MS: the home reloads this long after a push, and at most this often. */
+    static final long RELOAD_GAP_MS = 2_000;
     static final String REFLECTED = "반영완료";
 
     /** Who is who: the login prefix and how many of each. */
@@ -104,13 +107,15 @@ final class DayOne {
 
     // ---- options
 
-    record Options(URI base, String adminLogin, String adminPassword, boolean setup, Duration duration, Duration signIn, String db, Path out) {
+    record Options(URI base, String adminLogin, String adminPassword, boolean setup, Duration duration, Duration signIn, String db, Path out,
+            Path world, Path plan, boolean setupDocs, String probe, Duration restartAt, String restart) {
 
         static Options parse(String[] args) {
             Map<String, String> a = new HashMap<>();
-            boolean setup = false;
+            boolean setup = false, setupDocs = false;
             for (int i = 0; i < args.length; i++) {
                 if (args[i].equals("--setup")) setup = true;
+                else if (args[i].equals("--setup-docs")) setupDocs = true;
                 else if (args[i].startsWith("--") && i + 1 < args.length) a.put(args[i], args[++i]);
                 else throw new IllegalArgumentException("unexpected argument: " + args[i]);
             }
@@ -119,9 +124,15 @@ final class DayOne {
             if (base == null || admin == null || !admin.contains(":")) throw new IllegalArgumentException("--base and --admin login:password are required");
             String[] up = admin.split(":", 2);
             String out = a.remove("--out");
+            String world = a.remove("--world");
+            String plan = a.remove("--plan");
             var o = new Options(URI.create(base.replaceAll("/+$", "")), up[0], up[1], setup, duration(a.remove("--duration"), "10m"),
-                    duration(a.remove("--signin"), "120s"), a.remove("--db"), out == null ? null : Path.of(out));
+                    duration(a.remove("--signin"), "120s"), a.remove("--db"), out == null ? null : Path.of(out), world == null ? null : Path.of(world),
+                    plan == null ? null : Path.of(plan), setupDocs, a.remove("--probe"), a.containsKey("--restart-at") ? duration(a.remove("--restart-at"), null) : null,
+                    a.remove("--restart"));
             if (!a.isEmpty()) throw new IllegalArgumentException("unknown option: " + a.keySet().iterator().next());
+            if (setupDocs && o.plan() == null) throw new IllegalArgumentException("--setup-docs needs --plan");
+            if ((o.restartAt() == null) != (o.restart() == null)) throw new IllegalArgumentException("--restart-at and --restart go together");
             return o;
         }
 
@@ -139,8 +150,15 @@ final class DayOne {
     }
 
     static final String USAGE = """
-            usage: LoadTest day1 --base http://host:8080 --admin login:password [--setup] [--duration 10m] [--signin 120s]
-                                 [--db postgresql://user:password@host:port/db] [--out dir]""";
+            usage: LoadTest day1 --base http://host:8080 --admin login:password [--setup] [--world world.json] [--setup-docs]
+                                 [--plan plan.bin] [--duration 10m] [--signin 120s] [--db postgresql://user:password@host:port/db]
+                                 [--out dir] [--probe "command run once sign-in ends"] [--restart-at 6m --restart "command"]
+              --setup        once per database: DayOne's project, then R1's additions (DayAdditions); a step already done is skipped
+              --world        writes the ids the document generator needs (web/src/doc/rehearsalDay.test.ts)
+              --setup-docs   writes each document's content from the generator's --plan, as its owner
+              --plan         the generator's plan: the run's documents and drawings, and R1's other people (DayMorning)
+              --probe        the browser probes: run once sign-in ends, with R1_PROBE naming a JSON file of the ids they need
+              --restart      the restart drill: run at --restart-at; it restarts the server and returns once it is up""";
 
     public static void main(String[] args) {
         Options o;
@@ -180,8 +198,18 @@ final class DayOne {
         Client.Session admin = client.session(o.adminLogin());
         admin.post("/api/auth/login", Map.of("login", o.adminLogin(), "password", o.adminPassword())).ok();
         if (o.setup()) new Setup(admin).run();
+        if (o.world() != null) additions(admin).writeWorld(o.world(), (int) Math.max(o.duration().toSeconds(), 2_100));
+        DayPlan plan = o.plan() == null ? null : DayPlan.read(o.plan(), client.json);
+        if (o.setupDocs()) new DayDocs.Setup(this, client, admin, World.projectId(admin), plan).run();
         if (o.duration().isZero()) return true;
-        return new Run(World.load(admin, client)).run();
+        return new Run(World.load(admin, client), plan, admin).run();
+    }
+
+    DayAdditions additions(Client.Session admin) {
+        long project = World.projectId(admin);
+        long[] biz = new long[10];
+        for (JsonNode b : admin.get("/api/projects/" + project + "/biz").ok()) biz[Integer.parseInt(b.get("code").asString().substring(1))] = b.get("id").asLong();
+        return new DayAdditions(this, client, admin, project, biz);
     }
 
     static void log(String format, Object... args) {
@@ -236,8 +264,11 @@ final class DayOne {
         }
 
         void run() {
-            for (JsonNode p : admin.get("/api/projects").ok()) {
-                if (p.path("code").asString().equals(PROJECT)) throw new IllegalStateException("project " + PROJECT + " exists: set up a fresh database");
+            long existing = World.projectId(admin);
+            if (existing >= 0) {
+                log("setup: project %s exists (%d); only R1's additions that are missing are made", PROJECT, existing);
+                additions(admin).run();
+                return;
             }
             long t0 = System.nanoTime();
             project = admin.post("/api/admin/projects", Map.of("code", PROJECT, "name", "리허설")).ok().get("id").asLong();
@@ -266,6 +297,7 @@ final class DayOne {
             rounds();
             firstBaseline();
             log("setup: done in %,d s", ms(t0) / 1000);
+            new DayAdditions(DayOne.this, client, admin, project, biz).run();
         }
 
         /** Creates each user, or gives an existing one a temporary password, then does the first password change. */
@@ -416,9 +448,14 @@ final class DayOne {
     /** What the run needs of the project, read from its lists by the admin before anyone signs in. */
     record World(long project, Map<String, Row[]> rows) {
 
+        /** The rehearsal project's id, -1 when there is none yet. */
+        static long projectId(Client.Session admin) {
+            for (JsonNode p : admin.get("/api/projects").ok()) if (p.path("code").asString().equals(PROJECT)) return p.get("id").asLong();
+            return -1;
+        }
+
         static World load(Client.Session admin, Client client) {
-            long project = -1;
-            for (JsonNode p : admin.get("/api/projects").ok()) if (p.path("code").asString().equals(PROJECT)) project = p.get("id").asLong();
+            long project = projectId(admin);
             if (project < 0) throw new IllegalStateException("no project " + PROJECT + ": run --setup first");
             Map<Long, Integer> bizIndex = new HashMap<>();
             for (JsonNode b : admin.get("/api/projects/" + project + "/biz").ok()) {
@@ -427,14 +464,17 @@ final class DayOne {
             Map<String, Row[]> rows = new HashMap<>();
             for (SeedPlan.Top t : SeedPlan.TOP) {
                 if (!List.of("BIZ_REQ", "BA_REQ", "PROGRAM", "TABLE").contains(t.type())) continue;
-                Row[] r = new Row[t.count()];
+                Map<Integer, Row> byIndex = new java.util.TreeMap<>();
                 for (JsonNode it : admin.get("/api/projects/" + project + "/items?type=" + t.type()).ok().get("items")) {
                     String code = it.get("code").asString();
+                    if (!code.startsWith(t.prefix()) || code.length() != t.prefix().length() + 5) continue; // the composer's new 현업 요구사항
                     int i = Integer.parseInt(code.substring(code.length() - 5));
-                    r[i] = new Row(it.get("id").asLong(), i, it.path("status").asString(), "NEW".equals(it.path("origin").asString()),
+                    byIndex.put(i, new Row(it.get("id").asLong(), i, it.path("status").asString(), "NEW".equals(it.path("origin").asString()),
                             bizIndex.get(it.get("bizId").asLong()), it.path("ownerId").isNumber() ? it.get("ownerId").asLong() : -1,
-                            it.get("createdBy").asLong());
+                            it.get("createdBy").asLong()));
                 }
+                Row[] r = new Row[byIndex.isEmpty() ? 0 : ((java.util.TreeMap<Integer, Row>) byIndex).lastKey() + 1];
+                byIndex.forEach((i, row) -> r[i] = row);
                 rows.put(t.type(), r);
             }
             log("world: project %d; %d rounds open", project, java.util.Arrays.stream(rows.get("BA_REQ")).filter(r -> r.status().equals("확인요청")).count());
@@ -488,11 +528,38 @@ final class DayOne {
         private final AtomicInteger signedIn = new AtomicInteger();
         private long start;
         private long end;
+        private final Map<String, User> byLogin = new ConcurrentHashMap<>();
+        /** R1's documents and other people; null without --plan, Phase 2's day alone. */
+        final DayDocs docs;
+        final DayMorning morning;
+        private final Client.Session admin;
+        DayDocs.Check docCheck;
+        int bellWrong = -1;
+        int probeExit = Integer.MIN_VALUE;
+        long restartDownMs = -1;
+        long restartBackMs = -1;
+        boolean restartAllBack;
 
-        Run(World world) {
+        Run(World world, DayPlan plan, Client.Session admin) {
             this.world = world;
+            this.admin = admin;
             this.shares = world.shares();
             for (Row r : world.rows().get("BA_REQ")) if (r.status().equals("확인요청")) setupRounds.put(r.id(), world.bizReq(r.index()).id());
+            if (plan == null) {
+                docs = null;
+                morning = null;
+                return;
+            }
+            Function<String, Client.Session> sessionOf = login -> {
+                User u = byLogin.get(login);
+                return u == null ? null : u.signedInAs;
+            };
+            docs = new DayDocs(client, plan, sessionOf);
+            Map<Long, String> names = new HashMap<>();
+            for (JsonNode u : admin.get("/api/admin/users").ok()) names.put(u.get("id").asLong(), u.path("displayName").asString());
+            docs.names(names);
+            morning = new DayMorning(client, world.project(), additions(admin).biz(), plan, docs, world, sessionOf);
+            morning.load(admin);
         }
 
         String path(String rest) {
@@ -503,11 +570,15 @@ final class DayOne {
             List<Person> order = new ArrayList<>(Person.cast());
             Collections.shuffle(order, new Random(7));
             for (Person p : order) users.add(new User(p));
+            for (User u : users) byLogin.put(u.person.login(), u);
             Probes probes = new Probes(client, o.db(), () -> (int) users.stream().filter(User::connected).count(), signedIn::get);
             start = System.nanoTime();
             end = start + o.duration().toNanos();
             probes.start();
             log("run: %d users signing in over %ds; %d s in all", users.size(), o.signIn().toSeconds(), o.duration().toSeconds());
+            if (morning != null) morning.startAll(start, end, o.signIn().toMillis());
+            CompletableFuture<Void> probe = o.probe() == null ? null : CompletableFuture.runAsync(this::probe, client.threads);
+            if (o.restartAt() != null) client.threads.execute(this::restartDrill);
             List<CompletableFuture<Void>> lives = new ArrayList<>();
             for (int k = 0; k < users.size(); k++) {
                 User u = users.get(k);
@@ -526,6 +597,17 @@ final class DayOne {
             while (System.nanoTime() < until && users.stream().anyMatch(u -> u.editor != null && !u.editor.pending.isEmpty())) sleep(100);
             sleep(2_000);
             probes.stop();
+            if (docs != null) {
+                Client.Session fresh = client.session(o.adminLogin());
+                fresh.post("/api/auth/login", Map.of("login", o.adminLogin(), "password", o.adminPassword())).ok();
+                docCheck = docs.verify(fresh);
+                log("run: documents checked: %s", docCheck);
+                bellWrong = bellCheck();
+            }
+            if (probe != null) {
+                log("run: waiting for the browser probes");
+                probe.join();
+            }
             int lost = lostEdits();
             boolean pass = new Report(this, probes, lost).print();
             if (o.out() != null) {
@@ -558,6 +640,101 @@ final class DayOne {
                 }
             }
             return lost;
+        }
+
+        /** Each signed-in person's bell as their client last heard it (a push or the count asked on open) against the server's. */
+        private int bellCheck() {
+            sleep(3_000);
+            List<Integer> wrong = parallel(users, 50, u -> {
+                if (u.signedInAs == null || u.unread < 0) return 0;
+                Client.Res r = u.signedInAs.get(path("/notifications/unread"));
+                if (r.status() != 200) {
+                    rec.error(u.person.login() + ": the bell's count answered " + r.status()); // 401: the session did not survive a restart
+                    return 1;
+                }
+                int server = r.json().path("unread").asInt();
+                if (server == u.unread) return 0;
+                rec.error(u.person.login() + ": the bell shows " + u.unread + ", the server counts " + server);
+                return 1;
+            });
+            int n = wrong.stream().mapToInt(Integer::intValue).sum();
+            log("run: bells checked, %d wrong", n);
+            return n;
+        }
+
+        /** The browser probes, once everyone has signed in: R1_PROBE names what they need. */
+        private void probe() {
+            sleep(Math.max(0, (start + o.signIn().toNanos() + TimeUnit.SECONDS.toNanos(30) - System.nanoTime()) / 1_000_000));
+            Path dir = o.out() == null ? Path.of(".") : o.out();
+            try {
+                java.nio.file.Files.createDirectories(dir);
+                Path ids = dir.resolve("probe.json");
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("project", world.project());
+                m.put("biz", additions(admin).biz());
+                m.put("viewer", Person.cast().stream().filter(p -> p.role() == Role.VIEWER).reduce((a, b) -> b).orElseThrow().login());
+                m.put("password", PASSWORD);
+                m.put("admin", new Person(Role.ADMIN, 9).login());
+                List<Long> hot = new ArrayList<>(), drawings = new ArrayList<>();
+                for (DayPlan.Timeline t : docs.lives.stream().map(l -> l.tl).toList()) (t.drawing() ? drawings : hot).add(t.doc().id());
+                m.put("hot", hot);
+                m.put("drawings", drawings);
+                // unscripted documents with content for the probe's own writing: 화면 index 40 and 41
+                List<Long> screens = new ArrayList<>(docs.planDocs().keySet()).subList(40, 42);
+                m.put("free", screens);
+                java.nio.file.Files.writeString(ids, client.json.writeValueAsString(m));
+                log("run: browser probes start: %s", o.probe());
+                ProcessBuilder pb = new ProcessBuilder("sh", "-c", o.probe()).redirectErrorStream(true).redirectOutput(dir.resolve("probe.log").toFile());
+                pb.environment().put("R1_PROBE", ids.toAbsolutePath().toString());
+                Process p = pb.start();
+                probeExit = p.waitFor();
+                log("run: browser probes exited %d (%s)", probeExit, dir.resolve("probe.log"));
+            } catch (java.io.IOException e) {
+                rec.error("the browser probes did not start: " + e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        /**
+         * The restart drill: the server stopped and started at --restart-at as an operator would, then every socket must come
+         * back by itself. Failures while it is down are what every user would see then, counted apart.
+         */
+        private void restartDrill() {
+            sleep(Math.max(0, (start + o.restartAt().toNanos() - System.nanoTime()) / 1_000_000));
+            log("run: restart drill: %s", o.restart());
+            rec.restarting = true;
+            long t0 = System.nanoTime();
+            try {
+                int code = new ProcessBuilder("sh", "-c", o.restart()).inheritIO().start().waitFor();
+                if (code != 0) rec.error("the restart command exited " + code);
+            } catch (java.io.IOException e) {
+                rec.error("the restart command did not run: " + e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            long up = System.nanoTime();
+            restartDownMs = (up - t0) / 1_000_000;
+            long until = up + TimeUnit.SECONDS.toNanos(120);
+            while (System.nanoTime() < until) {
+                boolean lists = users.stream().allMatch(u -> u.signedInAs == null || u.connected());
+                boolean tabs = morning == null || morning.connected() == morning.socks.size();
+                boolean documents = docs == null || docs.allSynced();
+                if (lists && tabs && documents) {
+                    restartAllBack = true;
+                    break;
+                }
+                sleep(100);
+            }
+            restartBackMs = (System.nanoTime() - up) / 1_000_000;
+            log("run: restart drill: down %,d ms; %s back %,d ms after it was up (lists %d of %d, second tabs %d of %d, documents %d of %d)",
+                    restartDownMs, restartAllBack ? "every socket" : "NOT every socket", restartBackMs,
+                    users.stream().filter(u -> u.signedInAs != null && u.connected()).count(), users.stream().filter(u -> u.signedInAs != null).count(),
+                    morning == null ? 0 : morning.connected(), morning == null ? 0 : morning.socks.size(),
+                    docs == null ? 0 : docs.openSockets(), docs == null ? 0 : docs.wantedSockets());
+            sleep(5_000);
+            rec.restarting = false;
         }
 
         boolean running() {
@@ -593,12 +770,19 @@ final class DayOne {
             private Client.Session s;
             private volatile Client.Sock sock;
             private volatile boolean onHome;
+            /** A home reload is waiting out the web app's gap (web/src/home/reloadGate.ts). */
+            private final AtomicBoolean homeDue = new AtomicBoolean();
             private volatile boolean watchesReflected;
             private volatile String list;
             /** By row: the newest edit this socket has timed. A later message about the row (its status, say) repeats the name. */
             private final Map<Long, Long> timed = new ConcurrentHashMap<>();
             Editor editor;
             private final Semaphore asked = new Semaphore(0);
+            /** Set once signed in: R1's other tabs of this person use the same session. */
+            volatile Client.Session signedInAs;
+            /** The bell's count as this client last heard it, -1 before it asked. */
+            volatile int unread = -1;
+            private int opens;
 
             User(Person person) {
                 this.person = person;
@@ -624,8 +808,9 @@ final class DayOne {
                     return;
                 }
                 signedIn.incrementAndGet();
+                signedInAs = s;
                 s.fetch("home", path("/home"));
-                sock = client.new Sock(s, world.project(), this, () -> s.fetch("unread", path("/notifications/unread")));
+                sock = client.new Sock(s, world.project(), this, this::opened);
                 sock.connect();
                 switch (person.role()) {
                     case BUSINESS -> {
@@ -658,6 +843,12 @@ final class DayOne {
                         idle();
                     }
                 }
+            }
+
+            /** After every hello: the bell asks for its count; after a reconnect, the batches not yet answered go again, as SyncSocket sends them. */
+            private void opened() {
+                unread = s.call("unread", "GET", path("/notifications/unread"), null).json().path("unread").asInt(unread);
+                if (opens++ > 0 && editor != null) editor.resendPending();
             }
 
             private void idle() {
@@ -838,6 +1029,8 @@ final class DayOne {
             }
 
             private void inbox(JsonNode m, long at) {
+                JsonNode count = m.get("unread");
+                if (count != null && count.isNumber()) unread = count.asInt();
                 JsonNode note = m.get("note");
                 if (note != null && !note.isNull()) {
                     String kind = note.path("kind").asString();
@@ -847,14 +1040,23 @@ final class DayOne {
                         case "IMPACT", "CHANGE" -> editSent.get(item);
                         case "CONFIRM_REQUEST" -> requestSent.get(item);
                         case "CONFIRM_RESULT" -> answerSent.get(item);
+                        case "MENTION", "REPLY", "TEXT_MENTION" -> docs == null ? null : docs.causes.get(kind + ":" + item);
                         default -> null;
                     };
                     if (sent != null) rec.add(kind.equals("IMPACT") ? "impact.note" : "inbox." + kind, (at - sent) / 1_000);
                     if (kind.equals("CONFIRM_REQUEST")) asked.release();
                 }
+                // as reloadGate does: the first push of a burst reloads RELOAD_GAP_MS later, and the rest of it rides along
                 if (onHome) {
                     rec.count("home.on-push");
-                    client.threads.execute(() -> s.fetch("home", path("/home")));
+                    if (homeDue.compareAndSet(false, true)) {
+                        client.threads.execute(() -> {
+                            sleep(RELOAD_GAP_MS);
+                            homeDue.set(false);
+                            rec.count("home.reload");
+                            s.fetch("home", path("/home"));
+                        });
+                    }
                 }
             }
         }
@@ -891,6 +1093,13 @@ final class DayOne {
             private void send(String op, long row, String value) {
                 Map<String, Object> batch = Map.of("edits", List.of(Map.of("itemId", row, "field", "name", "value", value)));
                 user.sock.send(Map.of("t", "batch", "op", op, "project", world.project(), "batch", batch));
+            }
+
+            void resendPending() {
+                pending.forEach((op, e) -> {
+                    rec.count("edits.resent-on-reconnect");
+                    send(op, e.row(), e.value());
+                });
             }
 
             void acked(String op, JsonNode rejected) {
@@ -931,6 +1140,28 @@ final class DayOne {
 
     /** A bound of the brief and whether the run kept it. */
     record Bound(String name, boolean pass, String measured) {}
+
+    /** R1's timings by label, each a series of DayDocs or DayMorning. */
+    static final Map<String, String> R1_TIMINGS = new LinkedHashMap<>();
+
+    static {
+        String[][] t = {
+            {"document open, writer", "doc.open"}, {"document open, reader", "doc.open.reader"}, {"그림 document open", "drawing.open"},
+            {"co-typing relay", "doc.relay"}, {"relay to a reader", "doc.relay.reader"}, {"update ack", "doc.ack"},
+            {"그림 move to the other", "drawing.relay"}, {"그림 drag to the other", "drawing.drag"},
+            {"range comment", "comment.create"}, {"reply", "comment.reply"}, {"resolve", "comment.resolve"}, {"anchor moved", "comment.anchor"},
+            {"mention picker", "mention.picker"}, {"버전 기록", "doc.versions"}, {"a version read", "doc.version"}, {"restored", "doc.restored"},
+            {"markdown export, 30 documents", "doc.export"}, {"search", "search"}, {"document search", "doc.search"},
+            {"similar items", "similar"}, {"composer first save", "compose.create"}, {"composer save", "compose.save"},
+            {"제출", "compose.submit"}, {"연결 추천", "link.suggest"}, {"현황", "status"}, {"주간 보고", "weekly"},
+            {"주간 보고 workbook", "weekly.export"}, {"추적표", "trace"}, {"ERD open (lists, dsub, GET)", "erd.open"},
+            {"ERD view GET", "erd.open.get"}, {"물리 ERD open", "erd.open.physical"}, {"ERD drag to others", "erd.drag"},
+            {"ERD PUT nodes", "erd.put"}, {"ERD move to others", "erd.moved"}, {"관계 added", "erd.rel.add"},
+            {"관계 changed", "erd.rel.change"}, {"관계 deleted", "erd.rel.delete"}, {"IO list GET", "io.list"},
+            {"IO 항목 edit ack", "io.ack"}, {"IO 항목 edit to others", "io.propagation"}, {"document reopen after the restart", "restart.doc.reopen"},
+        };
+        for (String[] r : t) R1_TIMINGS.put(r[0], r[1]);
+    }
 
     final class Report {
         private final Run run;
@@ -977,6 +1208,24 @@ final class DayOne {
             timings.forEach((label, name) -> System.out.printf("  %-30s %s%n", label, Recorder.row(rec.sorted(name))));
             long[] inbox = rec.names("inbox.").stream().flatMapToLong(n -> java.util.Arrays.stream(rec.sorted(n))).sorted().toArray();
             System.out.printf("  %-30s %s%n", "inbox push (all kinds above)", Recorder.row(inbox));
+            if (run.morning != null) {
+                System.out.println();
+                System.out.println("R1 timing                       p50 / p95 / p99 / max (n)");
+                R1_TIMINGS.forEach((label, name) -> System.out.printf("  %-30s %s%n", label, Recorder.row(rec.sorted(name))));
+                double seconds = o.duration().toSeconds();
+                int in = rec.counts().entrySet().stream().filter(e -> e.getKey().startsWith("ws.in.")).mapToInt(Map.Entry::getValue).sum();
+                System.out.printf("messages         /ws in %,.0f a second, out %,.0f; /ws/doc in %,.0f a second, out %,.0f%n", in / seconds,
+                        rec.counted("ws.out") / seconds, rec.counted("doc.in") / seconds, rec.counted("doc.out") / seconds);
+                System.out.printf("R1 sockets       %d document sockets open at the end; %d of %d second tabs connected; document reconnects %d of %d drops%n",
+                        run.docs.openSockets(), run.morning.connected(), run.morning.socks.size(), run.docs.reopened.get(), run.docs.disconnects.get());
+                System.out.printf("documents        %s%n", run.docCheck);
+                System.out.printf("bells            %d wrong at the end%n", run.bellWrong);
+                if (o.probe() != null) System.out.printf("browser probes   exit %d%n", run.probeExit);
+                if (o.restartAt() != null) {
+                    System.out.printf("restart drill    down %,d ms; %s back %,d ms later; %d failures while down: %s%n", run.restartDownMs,
+                            run.restartAllBack ? "every socket" : "NOT every socket", run.restartBackMs, rec.restartFailures.get(), rec.restartSamples());
+                }
+            }
 
             System.out.println();
             if (probes.sampledServer()) {
@@ -1024,6 +1273,35 @@ final class DayOne {
                 }
             } else {
                 bounds.add(new Bound("queue: parked rows and lag", false, "not sampled (--db)"));
+            }
+            if (run.morning != null) {
+                bounds.add(p95("document open p95 < 500 ms", "doc.open", 500));
+                bounds.add(p95("document open, reader p95 < 500 ms", "doc.open.reader", 500));
+                bounds.add(p95("그림 document open p95 < 500 ms", "drawing.open", 500));
+                bounds.add(p95("co-typing relay p95 < 150 ms", "doc.relay", 150));
+                bounds.add(p95("relay to a reader p95 < 150 ms", "doc.relay.reader", 150));
+                bounds.add(p95("그림 move to the other p95 < 300 ms", "drawing.relay", 300));
+                bounds.add(p95("그림 drag to the other p95 < 300 ms", "drawing.drag", 300));
+                bounds.add(p95("추적표 GET p95 < 2 s", "trace", 2_000));
+                bounds.add(p95("현황 p95 < 500 ms", "status", 500));
+                bounds.add(p95("주간 보고 p95 < 1 s", "weekly", 1_000));
+                bounds.add(p95("주간 보고 workbook p95 < 5 s", "weekly.export", 5_000));
+                bounds.add(p95("similar items p95 < 150 ms", "similar", 150));
+                bounds.add(p95("연결 추천 p95 < 150 ms", "link.suggest", 150));
+                bounds.add(p95("mention picker p95 < 100 ms", "mention.picker", 100));
+                bounds.add(p95("ERD view GET p95 < 2 s", "erd.open.get", 2_000));
+                bounds.add(p95("ERD drag to others p95 < 300 ms", "erd.drag", 300));
+                bounds.add(p95("ERD move to others p95 < 300 ms", "erd.moved", 300));
+                bounds.add(p95("IO 항목 edit to others p95 < 300 ms", "io.propagation", 300));
+                DayDocs.Check c = run.docCheck;
+                bounds.add(new Bound("no lost keystroke, every copy alike", c != null && c.lost() == 0 && c.differ() == 0 && c.unknown() == 0, String.valueOf(c)));
+                bounds.add(new Bound("every bell right at the end", run.bellWrong == 0, run.bellWrong + " wrong"));
+                bounds.add(new Bound("every second tab connected", run.morning.connected() == run.morning.socks.size(),
+                        run.morning.connected() + " of " + run.morning.socks.size()));
+                if (o.probe() != null) bounds.add(new Bound("browser probes passed", run.probeExit == 0, "exit " + run.probeExit));
+                if (o.restartAt() != null) {
+                    bounds.add(new Bound("after the restart every socket back", run.restartAllBack, String.format("%,d ms after the server was up", run.restartBackMs)));
+                }
             }
             bounds.add(new Bound("no lost edit, no other error", lost == 0 && rec.errors.get() == 0, lost + " lost, " + rec.errors.get() + " errors"));
             System.out.println();

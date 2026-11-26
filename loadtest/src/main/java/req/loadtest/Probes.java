@@ -118,15 +118,17 @@ final class Probes {
             row[1] = metric("hikaricp.connections.active", "VALUE");
             row[2] = metric("hikaricp.connections.pending", "VALUE");
             row[3] = metric("jvm.memory.used?tag=area:heap", "VALUE") / 1e6;
-            JsonNode gc = metricNode("jvm.gc.pause");
-            double count = stat(gc, "COUNT"), seconds = stat(gc, "TOTAL_TIME");
+            // a server that has not paused yet has no jvm.gc.pause: none so far, not a server without metrics
+            Client.Res pauses = probe.get("/actuator/metrics/jvm.gc.pause");
+            JsonNode gc = pauses.status() == 404 ? null : pauses.json();
+            double count = gc == null ? 0 : stat(gc, "COUNT"), seconds = gc == null ? 0 : stat(gc, "TOTAL_TIME");
             if (Double.isNaN(gcCount0)) {
                 gcCount0 = count;
                 gcSeconds0 = seconds;
             }
             row[4] = count - gcCount0;
             row[5] = (seconds - gcSeconds0) * 1000;
-            row[6] = stat(gc, "MAX") * 1000;
+            row[6] = gc == null ? 0 : stat(gc, "MAX") * 1000;
             row[7] = metric("process.cpu.usage", "VALUE") * 100;
             row[8] = metric("system.cpu.usage", "VALUE") * 100;
         }

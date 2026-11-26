@@ -32,6 +32,12 @@ final class Client {
     final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     /** A few clients share the connections and sockets: one selector thread each. */
     private final HttpClient[] http = new HttpClient[Math.max(2, Runtime.getRuntime().availableProcessors())];
+    /**
+     * Sockets open through clients of their own. The JDK sends a handshake on a pooled keep-alive connection, and when
+     * that request spends the connection's keep-alive budget (Tomcat's 100) the 101 says {@code Connection: upgrade,
+     * close}, which the JDK refuses: 3 to 4 opens a run did so in R1. A browser opens each socket on a new connection.
+     */
+    private final HttpClient[] ws = new HttpClient[http.length];
     private final AtomicInteger next = new AtomicInteger();
 
     Client(URI base, Recorder rec) {
@@ -39,11 +45,13 @@ final class Client {
         this.rec = rec;
         for (int i = 0; i < http.length; i++) {
             http[i] = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(10)).executor(threads).build();
+            ws[i] = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(10)).executor(threads).build();
         }
     }
 
     Session session(String login) {
-        return new Session(login, http[Math.floorMod(next.getAndIncrement(), http.length)]);
+        int i = Math.floorMod(next.getAndIncrement(), http.length);
+        return new Session(login, http[i], ws[i]);
     }
 
     void close() {
@@ -62,18 +70,25 @@ final class Client {
         final String login;
         volatile long userId;
         private final HttpClient client;
+        private final HttpClient sockets;
         private final Map<String, String> cookies = new ConcurrentHashMap<>();
 
-        private Session(String login, HttpClient client) {
+        private Session(String login, HttpClient client, HttpClient sockets) {
             this.login = login;
             this.client = client;
+            this.sockets = sockets;
+        }
+
+        /** The HTTP client this user's sockets open through. */
+        HttpClient sockets() {
+            return sockets;
         }
 
         Res get(String path) {
             return call(null, "GET", path, null);
         }
 
-        /** The HTTP client this user's requests and sockets go through. */
+        /** The HTTP client this user's requests go through. */
         HttpClient client() {
             return client;
         }
@@ -116,34 +131,51 @@ final class Client {
             }
         }
 
+        String xsrf() {
+            return cookies.get("XSRF-TOKEN");
+        }
+
         String cookieHeader() {
             StringBuilder b = new StringBuilder();
             cookies.forEach((k, v) -> b.append(b.isEmpty() ? "" : "; ").append(k).append('=').append(v));
             return b.toString();
         }
 
+        /**
+         * During the restart drill, a request that finds the server down goes again a second later, as a person tries again
+         * once the page is back. The server shuts down gracefully, so a failed exchange then is one it never answered.
+         */
         private Res exchange(String metric, String method, String path, Object body) {
-            var b = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(120))
-                    .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
-                    .header("Accept", "application/json").header("Content-Type", "application/json");
-            if (!cookies.isEmpty()) b.header("Cookie", cookieHeader());
-            String token = cookies.get("XSRF-TOKEN");
-            if (token != null) b.header("X-XSRF-TOKEN", token);
-            long t0 = System.nanoTime();
-            try {
-                HttpResponse<byte[]> res = client.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
-                if (metric != null) rec.since(metric, t0);
-                for (String c : res.headers().allValues("set-cookie")) keep(c);
-                status(method + " " + path, res.statusCode());
-                byte[] bytes = res.body();
-                JsonNode node = bytes.length > 0 && (bytes[0] == '{' || bytes[0] == '[') ? json.readTree(bytes) : json.missingNode();
-                return new Res(login + " " + method + " " + path, res.statusCode(), node);
-            } catch (IOException e) {
-                rec.error(login + " " + method + " " + path + ": " + e);
-                throw new IllegalStateException(method + " " + path + " failed", e);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(e);
+            for (int tries = 0; ; tries++) {
+                var b = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(120))
+                        .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
+                        .header("Accept", "application/json").header("Content-Type", "application/json");
+                if (!cookies.isEmpty()) b.header("Cookie", cookieHeader());
+                String token = cookies.get("XSRF-TOKEN");
+                if (token != null) b.header("X-XSRF-TOKEN", token);
+                long t0 = System.nanoTime();
+                try {
+                    HttpResponse<byte[]> res = client.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+                    if (metric != null) rec.since(metric, t0);
+                    for (String c : res.headers().allValues("set-cookie")) keep(c);
+                    status(method + " " + path, res.statusCode());
+                    byte[] bytes = res.body();
+                    JsonNode node = bytes.length > 0 && (bytes[0] == '{' || bytes[0] == '[') ? json.readTree(bytes) : json.missingNode();
+                    return new Res(login + " " + method + " " + path, res.statusCode(), node);
+                } catch (IOException e) {
+                    rec.error(login + " " + method + " " + path + ": " + e);
+                    // 60 tries: a restart that is not back within a minute fails the drill anyway
+                    if (!rec.restarting || tries >= 60) throw new IllegalStateException(method + " " + path + " failed", e);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                try {
+                    Thread.sleep(1_000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
             }
         }
 
@@ -180,6 +212,8 @@ final class Client {
         private final Handler handler;
         private final Runnable onOpen;
         private final Set<String> lists = ConcurrentHashMap.newKeySet();
+        /** Child lists ({@code TYPE:parent}), subscribed again with the others on every open. */
+        private final Set<String> children = ConcurrentHashMap.newKeySet();
         private final ConcurrentLinkedQueue<CompletableFuture<Void>> pongs = new ConcurrentLinkedQueue<>();
         private final StringBuilder part = new StringBuilder();
         private final long project;
@@ -199,7 +233,7 @@ final class Client {
         void open() {
             String url = base.toString().replaceFirst("^http", "ws") + "/ws";
             hello = new CompletableFuture<>();
-            WebSocket w = session.client.newWebSocketBuilder().header("Cookie", session.cookieHeader()).header("Origin", base.toString())
+            WebSocket w = session.sockets.newWebSocketBuilder().header("Cookie", session.cookieHeader()).header("Origin", base.toString())
                     .connectTimeout(Duration.ofSeconds(10)).buildAsync(URI.create(url), this).orTimeout(30, TimeUnit.SECONDS).join();
             synchronized (this) {
                 ws = w;
@@ -209,6 +243,11 @@ final class Client {
             send(Map.of("t", "hello", "build", "loadtest"));
             hello.orTimeout(30, TimeUnit.SECONDS).join();
             for (String type : lists) send(list("sub", type));
+            for (String key : children) {
+                Map<String, Object> m = list("sub", key.substring(0, key.indexOf(':')));
+                m.put("parent", Long.parseLong(key.substring(key.indexOf(':') + 1)));
+                send(m);
+            }
             onOpen.run();
         }
 
@@ -220,7 +259,7 @@ final class Client {
                     open();
                     return;
                 } catch (RuntimeException e) {
-                    rec.failedOpens.incrementAndGet();
+                    if (rec.restarting) rec.count("restart.failed-opens"); else rec.failedOpens.incrementAndGet();
                     rec.error("socket of " + session.login + " did not open: " + why(e));
                     try {
                         Thread.sleep(backoff[Math.min(attempt, backoff.length - 1)]);
@@ -232,9 +271,13 @@ final class Client {
             }
         }
 
-        private static String why(Throwable e) {
+        /** A 101 can fail too: the JDK names the header it refused in the message. */
+        static String why(Throwable e) {
             Throwable c = e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
-            if (c instanceof WebSocketHandshakeException h) return "the handshake answered " + h.getResponse().statusCode() + " " + h.getResponse().body();
+            if (c instanceof WebSocketHandshakeException h) {
+                return "the handshake answered " + h.getResponse().statusCode() + " " + h.getResponse().body() + " (" + h.getMessage() + ", "
+                        + h.getResponse().headers().map() + ")";
+            }
             return c.toString();
         }
 
@@ -249,6 +292,14 @@ final class Client {
             focus.put("item", null);
             focus.put("field", null);
             send(focus);
+        }
+
+        /** A child list, as the 그림 tab follows its 화면's IO 항목. */
+        void subChild(String type, long parent) {
+            children.add(type + ":" + parent);
+            Map<String, Object> m = list("sub", type);
+            m.put("parent", parent);
+            send(m);
         }
 
         void unsub(String type) {
@@ -276,15 +327,42 @@ final class Client {
         synchronized void send(Map<String, Object> m) {
             if (sending == null) return;
             String text = json.writeValueAsString(m);
+            rec.count("ws.out");
             sending = sending.thenCompose(w -> w.sendText(text, true));
         }
 
-        /** Resolves once the server has handled everything sent before. */
+        /**
+         * Resolves once the server has handled everything sent before. A ping lost with a dropped socket goes again on the
+         * new one, as DiagramStore loads again after a reconnect.
+         */
         void barrier() {
-            var pong = new CompletableFuture<Void>();
-            pongs.add(pong);
-            send(Map.of("t", "ping"));
-            pong.orTimeout(30, TimeUnit.SECONDS).join();
+            for (int tries = 0; ; tries++) {
+                long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+                while (!connected() && !closing && System.nanoTime() < until) {
+                    try {
+                        Thread.sleep(100);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(e);
+                    }
+                }
+                var pong = new CompletableFuture<Void>();
+                pongs.add(pong);
+                send(Map.of("t", "ping"));
+                try {
+                    pong.orTimeout(30, TimeUnit.SECONDS).join();
+                    return;
+                } catch (CompletionException e) {
+                    if (!(e.getCause() instanceof Dropped) || tries >= 3) throw e;
+                }
+            }
+        }
+
+        /** What a ping waiting on a socket that dropped answers. */
+        static final class Dropped extends RuntimeException {
+            Dropped() {
+                super("the socket dropped", null, false, false);
+            }
         }
 
         void close() {
@@ -306,6 +384,7 @@ final class Client {
             part.setLength(0);
             long at = System.nanoTime();
             String t = typeOf(text);
+            rec.count("ws.in." + t);
             try {
                 switch (t) {
                     case "hello" -> hello.complete(null);
@@ -335,8 +414,9 @@ final class Client {
         private void gone(String why) {
             if (!open) return;
             open = false;
+            for (CompletableFuture<Void> p; (p = pongs.poll()) != null; ) p.completeExceptionally(new Dropped());
             if (closing) return;
-            rec.disconnects.incrementAndGet();
+            if (rec.restarting) rec.count("restart.disconnects"); else rec.disconnects.incrementAndGet();
             rec.error("socket of " + session.login + " " + why);
             threads.execute(() -> {
                 try {

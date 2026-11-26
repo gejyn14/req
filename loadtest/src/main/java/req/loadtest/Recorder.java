@@ -76,9 +76,26 @@ final class Recorder {
         return n == null ? 0 : n.get();
     }
 
+    /**
+     * While the server is being restarted on purpose (the restart drill), a failure is what every user would see then:
+     * counted apart, and not an error of the run.
+     */
+    volatile boolean restarting;
+    final AtomicInteger restartFailures = new AtomicInteger();
+    private final ConcurrentLinkedQueue<String> restartSamples = new ConcurrentLinkedQueue<>();
+
     void error(String what) {
+        if (restarting) {
+            restartFailures.incrementAndGet();
+            if (restartSamples.size() < 10) restartSamples.add(String.format("[%,d ms] %s", sinceStartMs(), what));
+            return;
+        }
         errors.incrementAndGet();
         if (errorSamples.size() < 30) errorSamples.add(String.format("[%,d ms] %s", sinceStartMs(), what));
+    }
+
+    List<String> restartSamples() {
+        return new ArrayList<>(restartSamples);
     }
 
     long[] sorted(String name) {
