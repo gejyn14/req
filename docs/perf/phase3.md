@@ -296,3 +296,68 @@ Hash Left Join (actual time=35.394..38.078 rows=50)
     ->  Bitmap Heap Scan on link l (BitmapOr on link_from, link_to) (actual time=0.012..0.013 rows=1)
   ...
 ```
+
+## 함께 쓰는 문서 (Y1)
+
+Y1 lets several people write one item's document at once (`/ws/doc/{itemId}`, `req.doc`). The question: does one
+document hold 50 people typing at human speed while 500 more sit on a list, and what do the log and the versions
+cost? Bounds: a keystroke reaches the others in under 200 ms (p95); opening the document takes under 2 s.
+
+**Machine:** as above (Apple M1 Max, 10 cores, 32 GB; JDK 25; PostgreSQL 16 in Testcontainers). Server, database and
+client on this one machine, with other agents' builds and tests beside every run; the load average is in the table.
+
+```bash
+# 1. The keystrokes, made by the web app's own Yjs: 50 typists x 1,000 updates, one per keystroke (a backspace now and
+#    then, a new paragraph every 70 characters), and the whole state every 50 keystrokes for answering compaction.
+node loadtest/doc/generate.mjs doc-updates.bin 50 1000 50
+# 2. A server with the CPU metric exposed, and users load001..load500 (BAs of 증거금, so all may write).
+./gradlew :server:bootTestRun --args="--spring.profiles.active=e2e --server.port=18280 --management.endpoints.web.exposure.include=health,metrics"
+./gradlew :loadtest:run --args="--base http://127.0.0.1:18280 --admin admin:<admin password> --setup --users 500 --duration 0s"
+# 3. The run: 500 sign in and open a list's socket; 50 of them type in one new 화면's document for 5 minutes.
+./gradlew :loadtest:run --args="doc --base http://127.0.0.1:18280 --data doc-updates.bin --typists 50 --idle 500 --duration 300s --dump join.bin"
+# 4. How long a browser's Yjs takes to apply a join (the frames the last join received).
+node loadtest/doc/generate.mjs --apply join.bin
+```
+
+Each typist sends a keystroke and its caret (an awareness update shaped like y-prosemirror's) every 150 to 450 ms:
+about 3.3 keystrokes a second, a fast typist without pauses, so some 167 updates a second into one document. Relay is
+from a keystroke's send to each other typist's receipt of the relayed bytes (49 receipts a keystroke); a join is a
+fresh socket of user 1 from the handshake to SYNCED. The load client does not run Yjs, so a join's apply time is
+measured apart, in Node with the web app's Yjs 13.6.33, on the bytes that join received.
+
+| run | compaction | keystrokes stored | relay p50 / p95 / p99 / max | server CPU, mean (max) | join, server / apply in Yjs | load average |
+|---|---|---|---|---|---|---|
+| 1 | at 2,000 updates (24 kept) | 49,646 of 49,646 | 4.9 / **14.4** / 20.6 / 101.7 ms (2,432,654) | 4.9% (32.9%) | 6–22 ms, 216 KB | 7.19 to 13.70 |
+| 2 | none while typing, then one | 49,656 of 49,656 | 4.7 / **14.0** / 20.2 / 93.0 ms (2,433,144) | 4.7% (27.7%) | 49,656 updates in the log: **32–51 ms**, 1.0 MB / 32–62 ms; after the compaction: **4–7 ms**, 183 KB / 3–11 ms | 8.47 to 11.07 |
+| 3 | at 10,000 updates (4 kept) | 49,654 of 49,654 | 4.8 / **14.4** / 20.6 / 44.1 ms (2,433,046) | 4.3% (4.8%) | 13–15 ms, 354 KB (9,655 updates) / 12–28 ms | 9.36 to 12.67 |
+
+CPU is the server process's share of all 10 cores, sampled every 5 s through the typing (59 samples); the maxima of
+runs 1 and 2 are single samples I did not attribute. No run had a refused update, a closed socket or a lost keystroke
+(every keystroke sent was acknowledged with its sequence number). **Met** with a wide margin: relay p95 14 ms, a join
+with the whole 5 minutes in the log under 0.12 s with the apply.
+
+**Database growth** (the document tables, `pg_total_relation_size`, from an empty database in run 3):
+
+| | run 1 (at 2,000) | run 3 (at 10,000) |
+|---|---|---|
+| `doc_snapshot` (every version kept) | +566 KB in 5 min (24 rows, 2.2 MB before TOAST compression) | 160 KB in 5 min (4 rows, 372 KB raw) |
+| `doc_update` | 1.9 MB, 4,125 rows | 3.6 MB, 19,654 rows |
+
+- Versions grow the database: about **2 MB an hour** at 10,000 for one document with 50 people typing without a
+  break (6.8 MB an hour at 2,000). A document that 2 or 3 people write grows by a version per quiet minute
+  (`compact-idle`), each the size of the document.
+- The log does not grow with time: a compaction deletes the updates the previous snapshot covered, so a document holds
+  at most two generations of updates (here about 20,000 rows, 3.6 MB with the index; autovacuum reuses the space).
+
+**The threshold.** A join with all 49,656 updates of run 2 still took 0.1 s, so the log's length is not what limits
+compaction. What the count decides is how often a version is made: at 2,000 the 50 typists made one every 12 s,
+which fills 버전 기록 with versions nobody can tell apart. `req.doc.compact-count` is now 10,000 (a version a minute in
+this run, about 170 KB of updates); `compact-size` stays 1 MB for a large paste. Compaction itself did not show in
+the relay times (run 3's max 44 ms with 4 compactions; run 2's 93 ms with none).
+
+- The test's compaction answer is the whole state at the next checkpoint (every 50 keystrokes), so a snapshot may hold
+  a few keystrokes not yet sent; the server accepts a state that covers more than the log, as it must for a browser
+  with edits still in flight. A browser uploads exactly its own state.
+- Run 2's compaction came 72 s after the typing stopped: the typists had let the earlier grants time out (30 s), and
+  the next one waits `compact-retry` (60 s).
+- After the typing, run 2 answered one readable-copy request (3 s quiet) and wrote one 이력 row for the document.

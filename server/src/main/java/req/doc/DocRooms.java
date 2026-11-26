@@ -80,7 +80,7 @@ public class DocRooms {
             @Value("${req.doc.doc-burst:2000}") int docBurst,
             @Value("${req.doc.readable-idle:3s}") Duration readableIdle,
             @Value("${req.doc.compact-size:1MB}") DataSize compactSize,
-            @Value("${req.doc.compact-count:2000}") int compactCount,
+            @Value("${req.doc.compact-count:10000}") int compactCount,
             @Value("${req.doc.compact-idle:60s}") Duration compactIdle,
             @Value("${req.doc.grant-timeout:30s}") Duration grantTimeout,
             @Value("${req.doc.compact-retry:60s}") Duration retry,

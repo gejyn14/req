@@ -73,6 +73,11 @@ final class Client {
             return call(null, "GET", path, null);
         }
 
+        /** The HTTP client this user's requests and sockets go through. */
+        HttpClient client() {
+            return client;
+        }
+
         Res post(String path, Object body) {
             return call(null, "POST", path, body);
         }
