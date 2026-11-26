@@ -581,11 +581,16 @@ export function Grid({
   // ---- mouse
 
   const dragging = useRef<'cells' | 'rows' | null>(null)
+  // A pressed cell comes whole into view when the press ends, not when it starts: scrolling under a pressed pointer
+  // would take the click (a chip's) somewhere else.
   useEffect(() => {
-    const up = () => (dragging.current = null)
+    const up = () => {
+      if (dragging.current === 'cells') ensureVisibleRef.current(getSel().focus)
+      dragging.current = null
+    }
     window.addEventListener('mouseup', up)
     return () => window.removeEventListener('mouseup', up)
-  }, [])
+  }, []) // getSel and ensureVisible go through refs
   const rowDrag = useRowDrag({
     scrollRef,
     headerHeight: HEADER_HEIGHT,
@@ -635,7 +640,7 @@ export function Grid({
     e.preventDefault()
     if (editRef.current) commit()
     lostEdit.unblock()
-    select(moveTo(getSel(), cell, e.shiftKey, latest.current.bounds))
+    setSel(moveTo(getSel(), cell, e.shiftKey, latest.current.bounds))
     dragging.current = 'cells'
     focusSink()
   }

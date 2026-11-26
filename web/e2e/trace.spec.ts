@@ -73,11 +73,7 @@ test('a USES link added in 연결 shows as a chip; the chip opens 연결 보기 
 
   await page.goBack()
   await scrollToHeader(page, grid, '사용')
-  // the cell first, so the grid scrolls it fully into view before the chip is pressed
-  const uses = await cell(page, 0, '사용')
-  await uses.click({ position: { x: 1, y: 1 } })
-  await expect(grid).toHaveAttribute('data-active', /^0:link:USES:out$/)
-  const chip = uses.getByRole('button', { name: p1 })
+  const chip = (await cell(page, 0, '사용')).getByRole('button', { name: p1 })
   await expect(chip).toBeVisible()
 
   // The chip opens the row's page on 연결, its trace rooted at the chip's item.

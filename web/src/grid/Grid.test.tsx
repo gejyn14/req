@@ -7,7 +7,9 @@ import type { ListRights } from '../permissions'
 import { attachmentApi } from '../attachments/api'
 import type { AttachmentView } from '../attachments/types'
 import { platform } from '../platform'
+import type { Meta } from '../meta'
 import { forgetCopy } from './actions'
+import { makeCellContext } from './cells'
 import type { CommentCounts } from './commentMarks'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { Grid, type GridHandle, type GridProps } from './Grid'
@@ -591,6 +593,33 @@ describe('Grid', () => {
       key('Enter')
       expect(screen.queryByRole('dialog')).toBeNull()
     })
+  })
+
+  it('a chip in a partly hidden cell opens on the first press: nothing moves under the pointer until the press ends', () => {
+    sizeGrids(600, 400)
+    const onChip = vi.fn()
+    const p1 = { id: 2, type: 'PROGRAM', code: 'P1', name: 'P1 이름', origin: 'CURRENT' as const, status: null, bizId: null }
+    const meta = {
+      itemTypes: [], roles: [], fieldTypes: [], build: 'dev',
+      linkTypes: [{ code: 'USES', pairs: [['SCREEN', 'PROGRAM']], forwardLabel: '사용', reverseLabel: '사용처', lateral: false, maxIncomingPerTarget: null, attrKeys: [] }],
+    } satisfies Meta
+    const links = [{ id: 9, type: 'USES', from: { ...p1, id: 1, type: 'SCREEN', code: 'S1', name: null }, to: p1, attrs: {} }]
+    const ctx = makeCellContext({ kind: 'DELIVERABLE', meta, links, bizList: [], onChip })
+    // 56 + 100 × 5 to the 사용 column's left edge at 556; the grid is 600 wide, so 사용 shows its first 44 px
+    const uses: ColumnDef = { key: 'link:USES:out', label: '사용', kind: 'link', fieldType: 'TEXT', readOnly: true, required: false, width: 100 }
+    const columns = [...COLUMNS.slice(0, 6), uses, ...COLUMNS.slice(6)]
+    const { grid } = renderWith([gridItem(1, { code: 'S1' })], { columns, ctx })
+    const chip = within(grid).getByRole('button', { name: 'P1' })
+    expect(grid.scrollLeft).toBe(0)
+
+    fireEvent.mouseDown(chip, { button: 0 })
+    expect(grid.scrollLeft).toBe(0)
+    fireEvent.mouseUp(chip, { button: 0 })
+    fireEvent.click(chip)
+    expect(onChip).toHaveBeenCalledWith(1, p1)
+    expect(grid.dataset.active).toBe('0:link:USES:out')
+    // once the press is over, the cell comes whole into view, as a key would bring it
+    expect(grid.scrollLeft).toBe(100)
   })
 
   it('Mod+Enter opens the active row\'s detail, Mod+Shift+Enter in its own window', () => {
