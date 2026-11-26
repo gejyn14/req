@@ -86,6 +86,11 @@ export class DiagramStore {
   private deleted = false
   private buffering = false
   private buffer: ServerMsg[] = []
+  /**
+   * Set when a message changed what the diagram shows; only then is there a new snapshot. The lists bring the other
+   * 업무's rows too, several a second on a busy day (R1), and each new snapshot draws all 500 boxes and 450 lines again.
+   */
+  private touched = false
   private gen = 0
   private refetchTimer: ReturnType<typeof setTimeout> | null = null
   private started = false
@@ -280,8 +285,9 @@ export class DiagramStore {
       this.buffer.push(m)
       return
     }
+    this.touched = false
     if (this.apply(m)) this.refetch()
-    this.changed()
+    if (this.touched) this.changed()
   }
 
   /** Applies one message; true when only reading the diagram again can bring it in whole. */
@@ -294,17 +300,24 @@ export class DiagramStore {
         return m.type === this.o.type ? this.applyItems(m) : this.applyChildren(m)
       case 'links':
         for (const l of resolveLinks(m.added, m.ends)) {
-          if (LINK_TYPES.has(l.type) && (this.items.has(l.from.id) || this.items.has(l.to.id))) this.links.set(l.id, l)
+          if (LINK_TYPES.has(l.type) && (this.items.has(l.from.id) || this.items.has(l.to.id))) {
+            this.links.set(l.id, l)
+            this.touched = true
+          }
         }
-        for (const id of m.removed) this.links.delete(id)
+        for (const id of m.removed) if (this.links.delete(id)) this.touched = true
         return false
       case 'diagram':
         if (m.deleted) this.deleted = true
         if (m.name !== undefined && this.diagram) this.diagram = { ...this.diagram, name: m.name }
+        this.touched ||= m.deleted === true || m.name !== undefined
         return m.nodes.some((n) => !n.hidden && !this.items.has(n.itemId))
       case 'diagrams': {
         const d = m.diagram
-        if (this.o.diagramId === null && !m.deleted && d.id !== null && d.name === null && d.bizId === this.o.bizId) this.diagram = d
+        if (this.o.diagramId === null && !m.deleted && d.id !== null && d.name === null && d.bizId === this.o.bizId) {
+          this.diagram = d
+          this.touched = true
+        }
         return false
       }
       default:
@@ -322,7 +335,10 @@ export class DiagramStore {
     for (const [id, l] of this.links) {
       const from = named(l.from)
       const to = named(l.to)
-      if (from !== l.from || to !== l.to) this.links.set(id, { ...l, from, to })
+      if (from !== l.from || to !== l.to) {
+        this.links.set(id, { ...l, from, to })
+        this.touched = true
+      }
     }
     return false
   }
@@ -338,6 +354,7 @@ export class DiagramStore {
       const belongs = byBiz ? it.bizId === d.bizId : !!cur || this.boardSnap.nodes.get(it.id)?.hidden === false
       if (belongs) {
         this.items.set(it.id, it)
+        this.touched = true
         if (!cur && it.version > 1) unseen = true // an older item came in: its 속성 are not here
       } else if (cur) {
         this.dropItem(it.id)
@@ -366,6 +383,7 @@ export class DiagramStore {
     rows.set(c.id, c)
     this.parentOf.set(c.id, c.parentId)
     this.sorted.delete(c.parentId)
+    this.touched = true
   }
 
   private dropChild(id: number): void {
@@ -374,10 +392,11 @@ export class DiagramStore {
     this.parentOf.delete(id)
     this.children.get(parent)?.delete(id)
     this.sorted.delete(parent)
+    this.touched = true
   }
 
   private dropItem(id: number): void {
-    this.items.delete(id)
+    if (this.items.delete(id)) this.touched = true
     const rows = this.children.get(id)
     if (rows) for (const c of rows.keys()) this.parentOf.delete(c)
     this.children.delete(id)

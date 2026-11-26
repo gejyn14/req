@@ -111,6 +111,28 @@ describe('DiagramStore', () => {
     expect(socket.of('dunsub')).toEqual([])
   })
 
+  it('a message about rows the diagram does not show leaves its snapshot as it was: the page draws nothing again', async () => {
+    const { socket, store } = setup(async () => payload())
+    await store.load()
+    const before = store.getSnapshot()
+    const heard = vi.fn()
+    store.subscribe(heard)
+    socket.emit({ t: 'items', project: P, type: 'ENTITY', parent: null, by: 2, batchId: 'b', items: [item(9, { bizId: OTHER })], deleted: [] })
+    socket.emit({ t: 'items', project: P, type: 'ENTITY', parent: null, by: 2, batchId: 'c', items: [], deleted: [8] })
+    socket.emit({ t: 'items', project: P, type: 'ENTITY_ATTR', parent: null, by: 2, batchId: 'd',
+      items: [item(91, { type: 'ENTITY_ATTR', parentId: 9 })], deleted: [] })
+    socket.emit({ t: 'items', project: P, type: 'TABLE', parent: null, by: 2, batchId: 'e', items: [item(302, { type: 'TABLE' })], deleted: [] })
+    socket.emit({ t: 'links', added: [{ id: 905, type: 'ERD_REL', fromId: 9, toId: 10, attrs: {} }], removed: [906],
+      ends: [{ id: 9, type: 'ENTITY', code: 'ENT-9', name: '엔터티9' }, { id: 10, type: 'ENTITY', code: 'ENT-10', name: '엔터티10' }] })
+    expect(heard).not.toHaveBeenCalled()
+    expect(store.getSnapshot()).toBe(before)
+
+    socket.emit({ t: 'items', project: P, type: 'ENTITY_ATTR', parent: null, by: 2, batchId: 'f',
+      items: [item(11, { type: 'ENTITY_ATTR', parentId: 1 })], deleted: [] })
+    expect(heard).toHaveBeenCalledTimes(1)
+    expect(store.getSnapshot().children.get(1)?.map((c) => c.id)).toEqual([11])
+  })
+
   it('a jump to the other ERD follows a rename made in the other list', async () => {
     const table = { id: 301, type: 'TABLE', code: 'TB_CUST', name: '고객' }
     const { socket, store } = setup(async () => payload({
