@@ -88,7 +88,7 @@ class DocRepository {
                 .query((rs, n) -> new Snapshot(rs.getLong(1), rs.getLong(2), rs.getBytes(3))).optional();
     }
 
-    /** The update the stored readable copy holds up to, and whether it came without markdown (sent before V31). */
+    /** The update the stored readable copy holds up to, and whether it came without markdown (sent before V30). */
     record ReadableState(long seq, boolean lacksMarkdown) {}
 
     ReadableState readableState(long itemId) {
