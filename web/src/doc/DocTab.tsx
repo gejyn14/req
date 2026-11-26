@@ -140,6 +140,14 @@ function Live({ session, item, me, notice, editor }: { session: Session; item: I
   const editable = started && snap.canWrite && snap.status !== 'gone' && snap.status !== 'ended'
   const upload = editable ? (file: File) => attachmentApi.toItem(item.id, file).then((a) => a.id) : undefined
   const down = snap.status === 'offline' || snap.status === 'syncing'
+  // A writer who opens an empty document (a new one) can type at once. The editor's own effect has set the ref by now.
+  const focused = useRef(false)
+  useEffect(() => {
+    const ed = editor.current
+    if (focused.current || !ed || ed.isDestroyed || snap.status !== 'live' || !editable || !ed.isEmpty) return
+    focused.current = true
+    ed.commands.focus('end')
+  }, [editor, snap.status, editable])
   return (
     <div className="doctab">
       <div className="docbar">

@@ -9,11 +9,11 @@ import {
 
 const meta: Meta = {
   itemTypes: [
-    { code: 'GOAL', label: '원장 목표', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: [], workflow: false },
-    { code: 'BIZ_REQ', label: '현업 요구사항', autoPrefix: 'REQ-H-', parent: null, kind: 'REQUIREMENT', defaultStatuses: [], workflow: true },
-    { code: 'BA_REQ', label: 'BA 요구사항', autoPrefix: 'REQ-B-', parent: null, kind: 'REQUIREMENT', defaultStatuses: [], workflow: true },
-    { code: 'SCREEN', label: '화면', autoPrefix: 'TMP-SCR-', parent: null, kind: 'DELIVERABLE', defaultStatuses: [], workflow: false },
-    { code: 'SCREEN_IO', label: '화면 IO 항목', autoPrefix: 'SIO-', parent: 'SCREEN', kind: 'CHILD', defaultStatuses: [], workflow: false },
+    { code: 'GOAL', label: '원장 목표', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: [], workflow: false, body: 'FIELDS' },
+    { code: 'BIZ_REQ', label: '현업 요구사항', autoPrefix: 'REQ-H-', parent: null, kind: 'REQUIREMENT', defaultStatuses: [], workflow: true, body: 'FIELDS' },
+    { code: 'BA_REQ', label: 'BA 요구사항', autoPrefix: 'REQ-B-', parent: null, kind: 'REQUIREMENT', defaultStatuses: [], workflow: true, body: 'FIELDS' },
+    { code: 'SCREEN', label: '화면', autoPrefix: 'TMP-SCR-', parent: null, kind: 'DELIVERABLE', defaultStatuses: [], workflow: false, body: 'FIELDS' },
+    { code: 'SCREEN_IO', label: '화면 IO 항목', autoPrefix: 'SIO-', parent: 'SCREEN', kind: 'CHILD', defaultStatuses: [], workflow: false, body: 'FIELDS' },
   ],
   linkTypes: [{ code: 'USES', pairs: [['SCREEN', 'PROGRAM']], forwardLabel: '사용 프로그램', reverseLabel: '사용 화면', lateral: false,
     maxIncomingPerTarget: null, attrKeys: [] }],

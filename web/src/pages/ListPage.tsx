@@ -34,6 +34,7 @@ import { useNotify, useSync, useSyncStatus } from '../sync/SyncContext'
 import { useNames, useRefs } from '../useLookups'
 import { exportList } from './exportList'
 import { canImport } from './import/model'
+import { NewDocumentItem } from './NewDocumentItem'
 import { TrashView } from './TrashView'
 
 const EMPTY: ListSnapshot = {
@@ -61,7 +62,7 @@ interface Drawer {
   listType: string
   type: string
   itemId: number
-  tab: DetailTab
+  tab: DetailTab | null
   traceRoot?: number
   /** Changes on every chip click, so 연결 보기 starts again at the chip's item. */
   traceKey: number
@@ -159,8 +160,20 @@ export function ListPage() {
   }, [type])
   const onOpenDetail = useCallback((itemId: number, inWindow: boolean) => {
     if (inWindow) platform.openWindow(`/items/${itemId}`)
-    else setDrawer({ listType: type, type, itemId, tab: 'info', traceKey: 0 })
+    else setDrawer({ listType: type, type, itemId, tab: null, traceKey: 0 })
   }, [type])
+  // A new item whose content is its document opens on 문서 once the server has given it its id.
+  const createDocument = useCallback((name: string) => {
+    if (!store) return
+    const op = store.applyBatch({ creates: [{ type, afterId: null, values: bizId === null ? { name } : { name, biz: bizId } }] })
+    const temp = op === null ? undefined : store.tempIdsOf(op)[0]
+    if (temp === undefined) return
+    const off = store.onTempMapped((t, real) => {
+      if (t !== temp) return
+      off()
+      if (real !== null) setDrawer({ listType: type, type, itemId: real, tab: null, traceKey: 0 })
+    })
+  }, [store, type, bizId])
   const onComment = useCallback((itemId: number, field: string | null) => {
     setDrawer({ listType: type, type, itemId, tab: 'comments', traceKey: 0, comment: { field, key: Date.now() } })
   }, [type])
@@ -319,6 +332,7 @@ export function ListPage() {
         <button type="button" className="btn" aria-pressed={commentsFor === type} onClick={() => setCommentsFor(commentsFor === type ? null : type)}>
           댓글
         </button>
+        {snap.loaded && store && !trash && canAddRow && typeMeta.body === 'DOCUMENT' && <NewDocumentItem label={typeMeta.label} onCreate={createDocument} />}
         {snap.loaded && store && !trash && canAddRow && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}>행 추가</button>}
         {snap.loaded && !trash && typeMeta.code === 'BIZ_REQ' && <WriteButton />}
         {snap.loaded && split && shown && projectId !== undefined && !trash && (
@@ -362,7 +376,7 @@ export function ListPage() {
           <DetailPanel mode="drawer" store={drawerStore} itemId={drawer.itemId} meta={meta} projectId={projectId} tab={drawer.tab}
             onTab={(tab) => setDrawer({ ...drawer, tab, comment: undefined })} traceRoot={drawer.traceRoot} traceKey={drawer.traceKey}
             comment={drawer.comment}
-            onOpen={(ref, comment) => setDrawer({ listType: type, type: ref.type, itemId: ref.id, tab: comment ? 'comments' : 'info', traceKey: 0, comment })}
+            onOpen={(ref, comment) => setDrawer({ listType: type, type: ref.type, itemId: ref.id, tab: comment ? 'comments' : null, traceKey: 0, comment })}
             onClose={() => {
               setDrawer(null)
               grid.current?.focus()

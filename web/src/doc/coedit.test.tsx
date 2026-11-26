@@ -182,6 +182,39 @@ describe('co-edited document', () => {
     expect(stored(server)).not.toContain('거절될')
   })
 
+  it('a writer who opens an empty document has the cursor in it; one with text, or a reader, does not', async () => {
+    const server = new MemoryServer(new Set(['ba1']))
+    const as = (user: string) => vi.stubGlobal('WebSocket', function socket() {
+      return server.connector(user)('')
+    })
+    const item = { id: 1, type: 'PROCESS', code: 'PRC-1' } as ItemDto
+    const me = { id: 9, displayName: '김민준' } as SessionUser
+    const box = (c: HTMLElement) => within(c).getByRole('textbox', { name: '문서' })
+
+    as('viewer')
+    const reader = render(<DocTab item={item} me={me} />)
+    await waitFor(() => expect(within(reader.container).getByRole('status').textContent).toBe('읽기 전용'))
+    expect(document.activeElement).not.toBe(box(reader.container))
+    reader.unmount()
+
+    as('ba1')
+    const writer = render(<DocTab item={item} me={me} />)
+    await waitFor(() => expect(document.activeElement).toBe(box(writer.container)))
+    const edit = writer.container.querySelector('.ProseMirror') as HTMLElement & { editor?: Editor }
+    act(() => {
+      edit.editor!.commands.insertContent('주문을 받는다')
+    })
+    await waitFor(() => expect(within(writer.container).getByRole('status').textContent).toBe('저장됨'))
+    await waitFor(() => expect(server.head()).toBeGreaterThan(0))
+    writer.unmount()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+
+    const again = render(<DocTab item={item} me={me} />)
+    await waitFor(() => expect(box(again.container).textContent).toBe('주문을 받는다'))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(document.activeElement).not.toBe(box(again.container))
+  })
+
   it('버전 기록 lists the kept versions with their people; one opens read-only, and 되돌리기 puts it back as one more change', async () => {
     const server = new MemoryServer(new Set(['ba1']))
     vi.stubGlobal('WebSocket', function socket() {

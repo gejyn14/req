@@ -37,7 +37,7 @@ const LIST_GROUPS: { title: string; kind: ItemKind }[] = [
 ]
 
 /** The lists by group, labelled from /api/meta, then 관리 for admins. */
-function SideNav({ admin }: { admin: boolean }) {
+export function SideNav({ admin }: { admin: boolean }) {
   const [meta, setMeta] = useState<Meta | null>(null)
   useEffect(() => {
     loadMeta().then(setMeta, () => {})

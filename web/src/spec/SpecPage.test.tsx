@@ -15,7 +15,7 @@ const META: metaModule.Meta = {
   ...TEST_META,
   itemTypes: [
     ...TEST_META.itemTypes,
-    { code: 'TABLE_COLUMN', label: '컬럼', autoPrefix: 'COL-', parent: 'TABLE', kind: 'CHILD', defaultStatuses: [], workflow: false },
+    { code: 'TABLE_COLUMN', label: '컬럼', autoPrefix: 'COL-', parent: 'TABLE', kind: 'CHILD', defaultStatuses: [], workflow: false, body: 'FIELDS' },
   ],
 }
 

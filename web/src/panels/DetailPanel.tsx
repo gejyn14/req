@@ -43,7 +43,8 @@ export interface DetailPanelProps {
   projectId: number
   /** A drawer beside the list, or the whole item page. */
   mode: 'drawer' | 'page'
-  tab: DetailTab
+  /** null: the tab the item opens on, 문서 when the document is its content and 정보 otherwise. */
+  tab: DetailTab | null
   onTab: (tab: DetailTab) => void
   /** Where 연결 보기 starts (a chip's item); changing `traceKey` starts it again. */
   traceRoot?: number
@@ -62,8 +63,9 @@ export interface DetailPanelProps {
 /**
  * One item in detail: a header (code, name, type, 구분, status; 진행 under it for a type with a workflow, with the status
  * and its actions, and for any item while it has 영향확인 flags, with their reasons) and the tabs 정보, 문서 (types whose
- * template has a document), 하위 항목 (types with children), 연결, 댓글, 이력, and 기준선 비교 once the project has a baseline. Each tab loads what it shows; every
- * item edit goes through `store.applyBatch`, as in the grid.
+ * template has a document; first for a type whose content it is), 하위 항목 (types with children), 연결, 댓글, 이력, and
+ * 기준선 비교 once the project has a baseline. Each tab loads what it shows; every item edit goes through
+ * `store.applyBatch`, as in the grid.
  */
 export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, onOpen, onClose }: DetailPanelProps) {
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot)
@@ -77,12 +79,15 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
   const tabs: DetailTab[] = childType
     ? ['info', 'children', 'links', 'comments', 'attachments', 'history']
     : ['info', 'links', 'comments', 'attachments', 'history']
-  if (hasDocument) tabs.splice(1, 0, 'document')
+  const documentBody = typeMeta?.body === 'DOCUMENT'
+  // Such a type's template always has the document, so the tab need not wait for the template to open on it.
+  if (documentBody) tabs.unshift('document')
+  else if (hasDocument) tabs.splice(1, 0, 'document')
   if (baselines?.length) tabs.push('baseline')
   const openComments = openOnRow(snap.commentCounts, itemId)
   const files = snap.attachmentCounts.get(itemId) ?? 0
   const flagged = (snap.impactCounts.get(itemId) ?? 0) > 0
-  const current = tabs.includes(tab) ? tab : 'info'
+  const current = tab && tabs.includes(tab) ? tab : tabs[0]
   const reqLinks = snap.links.filter((l) => l.type === 'REQ_ITEM' && l.to.id === itemId).length
   // The REFINES links of the item decide who a 확인요청 asks, so 진행 loads again when they change.
   const refines = snap.links.filter((l) => l.type === 'REFINES' && (l.from.id === itemId || l.to.id === itemId)).map((l) => l.id).sort().join(',')

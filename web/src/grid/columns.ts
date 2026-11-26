@@ -32,6 +32,7 @@ const CODE_NAME_LABELS: Record<string, [string, string]> = {
   BIZ_REQ: ['요구사항ID', '요구사항명'],
   BA_REQ: ['요구사항ID', '요구사항명'],
   SCREEN_IO: ['항목ID', '항목명'],
+  PROCESS: ['프로세스ID', '프로세스명'],
   PROGRAM_IO: ['항목ID', '항목명'],
   TABLE: ['테이블 물리명', '테이블 논리명'],
   TABLE_COLUMN: ['컬럼 물리명', '컬럼 논리명'],

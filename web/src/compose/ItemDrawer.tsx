@@ -19,7 +19,7 @@ export function ItemDrawer({ projectId, itemId, type, meta, onClose }: {
 }) {
   const socket = useSync()
   const [store, setStore] = useState<ListStore | null>(null)
-  const [tab, setTab] = useState<DetailTab>('info')
+  const [tab, setTab] = useState<DetailTab | null>(null)
   useEffect(() => {
     if (!socket) return
     const s = new ListStore({ project: projectId, type, itemId, socket, api })

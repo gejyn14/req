@@ -14,6 +14,8 @@ import type { ListSnapshot, ListStore } from '../sync/ListStore'
 import { DetailPanel, type DetailTab } from './DetailPanel'
 import { TEST_META } from './testing'
 
+vi.mock('../doc/DocTab', () => ({ DocTab: ({ item }: { item: ItemDto }) => <p>{item.code}의 문서</p> }))
+
 const ITEM: ItemDto = {
   id: 5, type: 'SCREEN', code: 'SCR-5', name: '주문 화면', bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, status: '작성중',
   parentId: null, sortKey: 'a', fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
@@ -32,9 +34,12 @@ function fakeStore(flags = 0, item = ITEM): ListStore {
   } as unknown as ListStore
 }
 
-function setup(tab: DetailTab, mode: 'drawer' | 'page' = 'drawer', flags = 0, pinned = false, item = ITEM, me = ME) {
+function setup(tab: DetailTab | null, mode: 'drawer' | 'page' = 'drawer', flags = 0, pinned = false, item = ITEM, me = ME, withDocument = false) {
   vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
     if (path === '/api/auth/me') return structuredClone(me)
+    if (withDocument && path.startsWith(`/api/projects/1/templates/${item.type}?`)) {
+      return { type: item.type, version: 1, statuses: ['작성중'], fields: [], document: true }
+    }
     if (path === '/api/items/5/flow') {
       return {
         itemId: 5, status: '작성중', actions: [], round: null,
@@ -90,6 +95,18 @@ describe('DetailPanel', () => {
     setup('info', 'drawer', 1)
     const strip = await screen.findByRole('region', { name: '진행' })
     expect(within(await within(strip).findByRole('group', { name: '영향확인 필요' })).getByRole('listitem').textContent).toMatch(/^TBL-9 · 김민준 · /)
+  })
+
+  it('a 프로세스명세서 opens on 문서, its first tab; a 화면 opens on 정보, with 문서 after it', async () => {
+    const tabs = () => screen.getAllByRole('tab').map((t) => t.textContent)
+    setup(null, 'drawer', 0, false, { ...ITEM, type: 'PROCESS', code: 'PRC-5', name: '주문 접수 처리' }, ME, true)
+    expect(await screen.findByText('PRC-5의 문서')).toBeTruthy()
+    expect(tabs()).toEqual(['문서', '정보', '연결', '댓글', '첨부', '이력'])
+    expect(screen.getByRole('tab', { name: '문서' }).getAttribute('aria-selected')).toBe('true')
+    cleanup()
+    setup(null, 'drawer', 0, false, ITEM, ME, true)
+    await waitFor(() => expect(tabs()).toEqual(['정보', '문서', '하위 항목', '연결', '댓글', '첨부', '이력']))
+    expect(screen.getByRole('tab', { name: '정보' }).getAttribute('aria-selected')).toBe('true')
   })
 
   it('명세 in the header opens the item\'s 개발 명세, in the drawer and on the item page', async () => {

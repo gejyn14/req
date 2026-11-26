@@ -12,6 +12,8 @@ export interface ItemTypeMeta {
   defaultStatuses: string[]
   /** The status moves only through the item's 진행 actions (현업 and BA 요구사항); its cell is read-only. */
   workflow: boolean
+  /** DOCUMENT: the co-edited document is what the item says, so it opens on 문서. */
+  body: 'FIELDS' | 'DOCUMENT'
 }
 
 export interface LinkTypeMeta {
