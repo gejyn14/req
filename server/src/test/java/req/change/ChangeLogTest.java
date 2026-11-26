@@ -283,10 +283,10 @@ class ChangeLogTest extends IntegrationTest {
 
         long first = asked.comments().getFirst().id();
         assertThat(drained()).isEqualTo(lanes(List.of(), List.of(), List.of(
-                new Change.Commented(screen, asked.id(), first, Change.CommentKind.THREAD, List.of(other)),
-                new Change.Commented(screen, asked.id(), reply.id(), Change.CommentKind.REPLY, List.of()),
-                new Change.Commented(screen, asked.id(), reply.id(), Change.CommentKind.EDIT, List.of(other)),
-                new Change.Commented(screen, asked.id(), reply.id(), Change.CommentKind.EDIT, List.of(admin.id())))));
+                new Change.Commented(screen, asked.id(), first, Change.CommentKind.THREAD, List.of(other), false),
+                new Change.Commented(screen, asked.id(), reply.id(), Change.CommentKind.REPLY, List.of(), false),
+                new Change.Commented(screen, asked.id(), reply.id(), Change.CommentKind.EDIT, List.of(other), false),
+                new Change.Commented(screen, asked.id(), reply.id(), Change.CommentKind.EDIT, List.of(admin.id()), false))));
     }
 
     @Test

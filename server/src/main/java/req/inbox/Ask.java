@@ -50,9 +50,13 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) 
         return new Ask(NoteKind.CHANGE, itemId, new Audience.Linked(itemId), detail);
     }
 
-    /** MENTION to the users it names (an edit: those it added); a REPLY also to the thread's people. */
+    /**
+     * MENTION to the users it names (an edit: those it added); a REPLY also to the thread's people. A thread on the
+     * document's text says so, for the bell to open it there.
+     */
     private static List<Ask> commented(Change.Commented x) {
-        Map<String, Object> where = Map.of("threadId", x.threadId(), "commentId", x.commentId());
+        Map<String, Object> where = x.document() ? Map.of("threadId", x.threadId(), "commentId", x.commentId(), "document", true)
+                : Map.of("threadId", x.threadId(), "commentId", x.commentId());
         Ask mention = new Ask(NoteKind.MENTION, x.itemId(), new Audience.Users(x.mentioned()), where);
         Ask reply = new Ask(NoteKind.REPLY, x.itemId(), new Audience.Thread(x.threadId()), where);
         return switch (x.kind()) {

@@ -36,13 +36,16 @@ class CommentRepository {
         }
     }
 
-    record ThreadRow(long id, long projectId, long itemId, String field, Instant resolvedAt, Long resolvedBy, long createdBy,
-            Instant createdAt) {}
+    record ThreadRow(long id, long projectId, long itemId, String field, RangeAnchor anchor, Instant resolvedAt, Long resolvedBy,
+            long createdBy, Instant createdAt) {}
 
     record CommentRow(long id, long threadId, long authorId, Instant deletedAt, List<Long> mentions) {}
 
     /** What the list panel asks for; {@code resolved} null for both states, {@code mentioned} null for anyone. */
     record ListQuery(long projectId, ItemType type, Long parentId, Boolean resolved, Long mentioned, int limit) {}
+
+    /** The counts' address of thread {@code t}: its field, {@code _row} for a row thread, {@code _doc} for a document range. */
+    private static final String ADDR = "coalesce(t.field, case when t.anchor is null then '_row' else '_doc' end) as addr";
 
     /** A live comment of thread {@code t}. */
     private static final String HAS_LIVE = "exists (select 1 from comment c where c.thread_id = t.id and c.deleted_at is null)";
@@ -52,11 +55,9 @@ class CommentRepository {
      * from the partial index comment_thread_open by project and type (a thread carries its item's, V13), each item by its
      * key, and each thread's live comment by one probe of comment_by_thread; no other project's rows are read and neither
      * comment table is scanned (CommentServiceTest.openCountsUsesThePartialIndex, CommentScopeTest). Parameters:
-     * project, type. {@code addr} is the field, or {@code _row} for a row thread. {@link #OPEN_COUNTS_IN_PARENT_SQL} narrows it to the
-     * children of one parent.
+     * project, type. {@code addr} is {@link #ADDR}. {@link #OPEN_COUNTS_IN_PARENT_SQL} narrows it to the children of one parent.
      */
-    static final String OPEN_COUNTS_SQL = """
-            select t.item_id, coalesce(t.field, '_row') as addr, count(*) as n
+    static final String OPEN_COUNTS_SQL = "select t.item_id, " + ADDR + ", count(*) as n\n" + """
             from item i
             join comment_thread t on t.item_id = i.id and t.resolved_at is null
             left join item p on p.id = i.parent_id
@@ -69,7 +70,9 @@ class CommentRepository {
     private static final String OPEN_COUNTS_IN_PARENT_SQL = OPEN_COUNTS_SQL.substring(0, OPEN_COUNTS_SQL.lastIndexOf("group by"))
             + "and i.parent_id = ?\n" + OPEN_COUNTS_SQL.substring(OPEN_COUNTS_SQL.lastIndexOf("group by"));
 
-    private static final String THREAD_COLS = "t.id, t.project_id, t.item_id, t.field, t.resolved_at, t.resolved_by, t.created_by, t.created_at";
+    private static final String THREAD_COLS = "t.id, t.project_id, t.item_id, t.field, t.anchor->>'kind' as anchor_kind, "
+            + "t.anchor->>'start' as anchor_start, t.anchor->>'end' as anchor_end, t.anchor->>'quote' as anchor_quote, "
+            + "t.resolved_at, t.resolved_by, t.created_by, t.created_at";
     private static final String COMMENT_COLS = "c.id, c.thread_id, c.author_id, c.body, c.mentions, c.created_at, c.edited_at, c.deleted_at";
     /** Latest comment or edit of the thread's live comments, or its resolve. */
     private static final String LAST_ACTIVITY = """
@@ -118,7 +121,10 @@ class CommentRepository {
     // ---- threads
 
     private ThreadRow threadRow(ResultSet rs, int n) throws SQLException {
-        return new ThreadRow(rs.getLong("id"), rs.getLong("project_id"), rs.getLong("item_id"), rs.getString("field"),
+        String kind = rs.getString("anchor_kind");
+        RangeAnchor anchor = kind == null ? null
+                : new RangeAnchor(kind, rs.getString("anchor_start"), rs.getString("anchor_end"), rs.getString("anchor_quote"));
+        return new ThreadRow(rs.getLong("id"), rs.getLong("project_id"), rs.getLong("item_id"), rs.getString("field"), anchor,
                 instant(rs, "resolved_at"), rs.getObject("resolved_by", Long.class), rs.getLong("created_by"), instant(rs, "created_at"));
     }
 
@@ -126,10 +132,23 @@ class CommentRepository {
         return jdbc.sql("select " + THREAD_COLS + " from comment_thread t where t.id = ?").param(threadId).query(this::threadRow).optional();
     }
 
-    long insertThread(long projectId, long itemId, String field, long userId, Instant now) {
-        return jdbc.sql("insert into comment_thread (project_id, item_id, field, created_by, created_at) values (?, ?, ?, ?, ?) returning id")
-                .param(projectId).param(itemId).param(new SqlParameterValue(Types.VARCHAR, field)).param(userId).param(utc(now))
+    /** {@code field} or {@code anchor}, never both; neither for a row thread. */
+    long insertThread(long projectId, long itemId, String field, RangeAnchor anchor, long userId, Instant now) {
+        return jdbc.sql("""
+                insert into comment_thread (project_id, item_id, field, anchor, created_by, created_at)
+                values (?, ?, ?, case when ?::text is not null
+                  then jsonb_build_object('kind', ?::text, 'start', ?::text, 'end', ?::text, 'quote', ?::text) end, ?, ?)
+                returning id""")
+                .param(projectId).param(itemId).param(text(field))
+                .param(text(anchor == null ? null : anchor.kind())).param(text(anchor == null ? null : anchor.kind()))
+                .param(text(anchor == null ? null : anchor.start())).param(text(anchor == null ? null : anchor.end()))
+                .param(text(anchor == null ? null : anchor.quote()))
+                .param(userId).param(utc(now))
                 .query(Long.class).single();
+    }
+
+    private static SqlParameterValue text(String s) {
+        return new SqlParameterValue(Types.VARCHAR, s);
     }
 
     void setResolved(long threadId, Instant at, Long by) {
@@ -209,7 +228,7 @@ class CommentRepository {
 
     private List<ThreadView> views(List<Head> heads) {
         Map<Long, List<CommentView>> byThread = comments(heads.stream().map(h -> h.t().id()).toList());
-        return heads.stream().map(h -> new ThreadView(h.t().id(), h.item(), h.t().field(), h.t().resolvedAt(), h.t().resolvedBy(),
+        return heads.stream().map(h -> new ThreadView(h.t().id(), h.item(), h.t().field(), h.t().anchor(), h.t().resolvedAt(), h.t().resolvedBy(),
                 h.t().createdBy(), h.t().createdAt(), h.lastAt(), byThread.getOrDefault(h.t().id(), List.of()))).toList();
     }
 
@@ -275,8 +294,7 @@ class CommentRepository {
     Map<Long, Map<String, Integer>> countsFor(Collection<Long> itemIds) {
         Map<Long, Map<String, Integer>> out = new LinkedHashMap<>();
         if (itemIds.isEmpty()) return out;
-        jdbc.sql("""
-                select i.id as item_id, coalesce(t.field, '_row') as addr, count(*) as n
+        jdbc.sql("select i.id as item_id, " + ADDR + ", count(*) as n\n" + """
                 from item i
                 join comment_thread t on t.item_id = i.id and t.resolved_at is null
                 left join item p on p.id = i.parent_id
@@ -292,8 +310,7 @@ class CommentRepository {
     Map<Long, Map<String, Integer>> restoredCounts(Collection<Long> itemIds, java.util.UUID batchId) {
         Map<Long, Map<String, Integer>> out = new LinkedHashMap<>();
         if (itemIds.isEmpty()) return out;
-        jdbc.sql("""
-                select t.item_id, coalesce(t.field, '_row') as addr, count(*) as n
+        jdbc.sql("select t.item_id, " + ADDR + ", count(*) as n\n" + """
                 from comment_thread t
                 where t.item_id = any(?) and t.resolved_at is null
                   and exists (select 1 from item_history h where h.item_id = t.item_id and h.batch_id = ? and h.op = 'RESTORE')

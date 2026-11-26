@@ -39,10 +39,14 @@ public sealed interface Change {
 
     record Linked(LinkType type, long fromId, long toId, LinkKind kind) implements Change {}
 
-    /** {@code mentioned}: the users the comment mentions; for an EDIT only those the edit added. */
-    record Commented(long itemId, long threadId, long commentId, CommentKind kind, List<Long> mentioned) implements Change {
+    /**
+     * {@code mentioned}: the users the comment mentions; for an EDIT only those the edit added. {@code document}: the
+     * thread is on a text range of the item's document.
+     */
+    record Commented(long itemId, long threadId, long commentId, CommentKind kind, List<Long> mentioned, Boolean document) implements Change {
         public Commented {
             mentioned = List.copyOf(mentioned);
+            document = Boolean.TRUE.equals(document); // a row queued before the field existed has none
         }
     }
 

@@ -7,19 +7,26 @@ import req.mention.MentionIndex;
 
 /**
  * One bell entry as the client draws it. The server writes the sentence, so the client keeps no text per kind.
- * {@code opens}: "item", "comments" (MENTION, REPLY), "document" (a TEXT_MENTION in the item's co-edited document: its
- * 문서 tab), "recheck" (IMPACT: the bell's 영향확인 대기 list) or "my-items" (an ASSIGNED note that counts several items:
- * the home's 내 담당 항목).
+ * {@code opens}: "item", "comments" (MENTION, REPLY), "document" (a TEXT_MENTION in the item's co-edited document, or a
+ * MENTION or REPLY in a thread on its text: its 문서 tab), "recheck" (IMPACT: the bell's 영향확인 대기 list) or
+ * "my-items" (an ASSIGNED note that counts several items: the home's 내 담당 항목). {@code thread}: the thread of a
+ * MENTION or REPLY, else null.
  */
-public record NotificationView(long id, NoteKind kind, ItemLabel item, String summary, int count, Instant at, boolean read, String opens) {
+public record NotificationView(long id, NoteKind kind, ItemLabel item, String summary, int count, Instant at, boolean read, String opens,
+        Long thread) {
 
     static NotificationView of(InboxRepository.Row r) {
         return new NotificationView(r.id(), r.kind(), r.item(), summary(r.kind(), r.actorName(), r.item().code(), r.count(), r.detail()), r.count(),
-                r.at(), r.read(), inDocument(r.kind(), r.detail()) ? "document" : r.kind().opens(r.count()).wire);
+                r.at(), r.read(), inDocument(r.kind(), r.detail()) ? "document" : r.kind().opens(r.count()).wire,
+                r.detail().get("threadId") instanceof Number n ? n.longValue() : null);
     }
 
     private static boolean inDocument(NoteKind kind, Map<String, Object> d) {
-        return kind == NoteKind.TEXT_MENTION && MentionIndex.DOCUMENT.equals(d.get("field"));
+        return switch (kind) {
+            case TEXT_MENTION -> MentionIndex.DOCUMENT.equals(d.get("field"));
+            case MENTION, REPLY -> Boolean.TRUE.equals(d.get("document"));
+            default -> false;
+        };
     }
 
     static String summary(NoteKind kind, String actor, String code, int count, Map<String, Object> d) {

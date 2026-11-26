@@ -31,9 +31,12 @@ import req.item.ItemService;
 import req.item.ItemsChangedEvent;
 import req.meta.ItemType;
 import req.project.Permissions;
+import req.template.TemplateRepository;
+import req.template.TemplateRepository.TemplateRow;
 
 /**
- * Comment threads on an item's row or on one of its cells, with replies, @-mentions, resolve and reopen.
+ * Comment threads on an item's row, on one of its cells or on a text range of its document, with replies, @-mentions,
+ * resolve and reopen.
  *
  * <p>Rules: every signed-in role may read and comment. Only its author edits or deletes a comment (delete is soft). The
  * thread's creator, those who may edit the item ({@link ItemService#canEdit}) and ADMIN resolve and reopen. A thread
@@ -55,16 +58,18 @@ public class CommentService {
 
     private final CommentRepository repo;
     private final ItemService items;
+    private final TemplateRepository templates;
     private final Mentions mentions;
     private final ApplicationEventPublisher events;
     private final ChangeLog changes;
     private final Clock clock;
     private final TransactionTemplate tx;
 
-    public CommentService(CommentRepository repo, ItemService items, Mentions mentions, ApplicationEventPublisher events, ChangeLog changes,
-            Clock clock, PlatformTransactionManager txManager) {
+    public CommentService(CommentRepository repo, ItemService items, TemplateRepository templates, Mentions mentions,
+            ApplicationEventPublisher events, ChangeLog changes, Clock clock, PlatformTransactionManager txManager) {
         this.repo = repo;
         this.items = items;
+        this.templates = templates;
         this.mentions = mentions;
         this.events = events;
         this.changes = changes;
@@ -76,18 +81,30 @@ public class CommentService {
 
     /** A new thread with its first comment; a null {@code field} is a row comment. */
     public ThreadView create(UserPrincipal u, long itemId, String field, String body) {
+        return start(u, itemId, field, null, body);
+    }
+
+    /** A new thread on a text range of the item's co-edited document; only a type whose template has a document takes one. */
+    public ThreadView createOnRange(UserPrincipal u, long itemId, RangeAnchor anchor, String body) {
+        return start(u, itemId, null, anchor, body);
+    }
+
+    private ThreadView start(UserPrincipal u, long itemId, String field, RangeAnchor anchor, String body) {
         String text = body(body);
         return tx.execute(status -> {
             ItemInfo item = liveItem(itemId);
             if (field != null && !items.hasCell(item.projectId(), item.type(), item.bizId(), field)) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FIELD", "이 항목에 없는 칸입니다: " + field);
             }
+            if (anchor != null && !templates.template(item.projectId(), item.type(), false).map(TemplateRow::document).orElse(false)) {
+                throw RangeAnchor.invalid("이 항목에는 문서가 없습니다.");
+            }
             repo.lockItem(itemId);
             Instant now = clock.instant();
             List<Long> mentioned = mentions.extract(text);
-            long threadId = repo.insertThread(item.projectId(), itemId, field, u.id(), now);
+            long threadId = repo.insertThread(item.projectId(), itemId, field, anchor, u.id(), now);
             long commentId = repo.insertComment(threadId, u.id(), text, mentioned, now);
-            queue(u, item, now, new Change.Commented(itemId, threadId, commentId, Change.CommentKind.THREAD, mentioned));
+            queue(u, item, now, new Change.Commented(itemId, threadId, commentId, Change.CommentKind.THREAD, mentioned, anchor != null));
             changed(item);
             return repo.view(threadId).orElseThrow();
         });
@@ -103,7 +120,7 @@ public class CommentService {
             Instant now = clock.instant();
             List<Long> mentioned = mentions.extract(text);
             long id = repo.insertComment(threadId, u.id(), text, mentioned, now);
-            queue(u, item, now, new Change.Commented(item.id(), threadId, id, Change.CommentKind.REPLY, mentioned));
+            queue(u, item, now, new Change.Commented(item.id(), threadId, id, Change.CommentKind.REPLY, mentioned, t.anchor() != null));
             changed(item);
             return repo.commentView(id).orElseThrow();
         });
@@ -114,14 +131,15 @@ public class CommentService {
         String text = body(body);
         return tx.execute(status -> {
             CommentRow c = ownComment(u, commentId, false);
-            ItemInfo item = itemOfThread(c.threadId());
+            ThreadRow t = repo.thread(c.threadId()).orElseThrow(CommentService::threadNotFound);
+            ItemInfo item = repo.item(t.itemId()).orElseThrow(CommentService::itemNotFound);
             repo.lockItem(item.id());
             Instant now = clock.instant();
             List<Long> mentioned = mentions.extract(text);
             repo.updateBody(commentId, text, mentioned, now);
             List<Long> added = new ArrayList<>(mentioned);
             added.removeAll(c.mentions());
-            queue(u, item, now, new Change.Commented(item.id(), c.threadId(), commentId, Change.CommentKind.EDIT, added));
+            queue(u, item, now, new Change.Commented(item.id(), c.threadId(), commentId, Change.CommentKind.EDIT, added, t.anchor() != null));
             changed(item);
             return repo.commentView(commentId).orElseThrow();
         });
@@ -135,7 +153,7 @@ public class CommentService {
             repo.lockItem(item.id());
             Instant now = clock.instant();
             repo.softDelete(commentId, now);
-            queue(u, item, now, new Change.Commented(item.id(), c.threadId(), commentId, Change.CommentKind.DELETE, List.of()));
+            queue(u, item, now, new Change.Commented(item.id(), c.threadId(), commentId, Change.CommentKind.DELETE, List.of(), false));
             changed(item);
         });
     }

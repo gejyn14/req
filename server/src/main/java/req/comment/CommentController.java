@@ -14,13 +14,14 @@ import org.springframework.web.bind.annotation.RestController;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
 import req.meta.ItemType;
+import tools.jackson.databind.JsonNode;
 
 /** Comments over REST, for every signed-in role; the rules are in {@link CommentService}. */
 @RestController
 public class CommentController {
 
-    /** POST /api/items/{id}/comments: {@code field} null for a row comment. */
-    record NewThread(String field, String body) {}
+    /** POST /api/items/{id}/comments: {@code field} null for a row comment; {@code anchor} for a text range of the document. */
+    record NewThread(String field, String body, JsonNode anchor) {}
 
     record Body(String body) {}
 
@@ -37,7 +38,9 @@ public class CommentController {
 
     @PostMapping("/api/items/{id}/comments")
     ThreadView create(UserPrincipal u, @PathVariable long id, @RequestBody NewThread b) {
-        return comments.create(u, id, b.field(), b.body());
+        if (b.anchor() == null || b.anchor().isNull()) return comments.create(u, id, b.field(), b.body());
+        if (b.field() != null) throw RangeAnchor.invalid("문서의 글에 단 댓글은 칸을 고르지 않습니다.");
+        return comments.createOnRange(u, id, RangeAnchor.parse(b.anchor()), b.body());
     }
 
     /** One item's open threads by field ({@code _row} for row threads), for a store of that item alone. */
