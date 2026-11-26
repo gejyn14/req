@@ -60,4 +60,15 @@ describe('keys', () => {
       { type: 'paragraph', content: [{ type: 'text', text: '화면 개요입니다.주문일자는 영업일 기준으로 정합니다.' }] },
     ])
   })
+
+  it('an input method key leaves the caret where the editor has it', () => {
+    const element = document.body.appendChild(document.createElement('div'))
+    editor = new Editor({ element, extensions: richExtensions(), content: '<p>화면 개요입니다.</p><p>주문일자는 영업일 기준으로 정합니다.</p>' })
+    const { view } = editor
+    view.focus()
+    document.getSelection()!.collapse(view.dom.querySelectorAll('p')[1].firstChild!, 0)
+
+    fireEvent.keyDown(view.dom, { key: 'Process', keyCode: 229 })
+    expect(editor.state.selection.from).toBe(1)
+  })
 })

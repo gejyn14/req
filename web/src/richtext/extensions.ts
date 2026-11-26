@@ -112,8 +112,9 @@ const PageSelection = Extension.create({
   addProseMirrorPlugins() {
     return [new Plugin({
       props: {
-        handleKeyDown: (view) => {
-          ;(view as EditorView & { domObserver?: { flush?: () => void } }).domObserver?.flush?.()
+        handleKeyDown: (view, event) => {
+          // An input method's key (229) is ProseMirror's to leave alone too: reading the page mid-syllable breaks 한글.
+          if (event.keyCode !== 229 && !event.isComposing) (view as EditorView & { domObserver?: { flush?: () => void } }).domObserver?.flush?.()
           return false
         },
         handleTripleClick: (view, pos) => {
