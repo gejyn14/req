@@ -65,7 +65,8 @@
         "options" : { },
         "required" : false,
         "bizId" : null
-      } ]
+      } ],
+      "document" : false
     },
     "names" : {
       "biz" : {
@@ -140,7 +141,8 @@
         "options" : { },
         "required" : false,
         "bizId" : null
-      } ]
+      } ],
+      "document" : false
     },
     "names" : {
       "biz" : {
@@ -196,7 +198,8 @@
         "options" : { },
         "required" : false,
         "bizId" : null
-      } ]
+      } ],
+      "document" : false
     },
     "names" : {
       "biz" : {
@@ -252,7 +255,8 @@
         "options" : { },
         "required" : false,
         "bizId" : null
-      } ]
+      } ],
+      "document" : false
     },
     "names" : {
       "biz" : {

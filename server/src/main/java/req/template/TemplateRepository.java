@@ -15,7 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Repository
 public class TemplateRepository {
 
-    public record TemplateRow(long id, int version, List<String> statuses) {}
+    public record TemplateRow(long id, int version, List<String> statuses, boolean document) {}
 
     public record FieldRow(long id, Long bizId, String key, String label, FieldType type, Map<String, Object> options,
             boolean required, String sortKey, boolean deleted) {
@@ -47,19 +47,19 @@ public class TemplateRepository {
     }
 
     public Optional<TemplateRow> template(long projectId, ItemType type, boolean lock) {
-        return jdbc.sql("select id, version, statuses::text from template where project_id = ? and item_type = ?"
+        return jdbc.sql("select id, version, statuses::text, document from template where project_id = ? and item_type = ?"
                 + (lock ? " for update" : "")).param(projectId).param(type.name())
                 .query((rs, n) -> new TemplateRow(rs.getLong(1), rs.getInt(2),
-                        json.readValue(rs.getString(3), new TypeReference<List<String>>() {})))
+                        json.readValue(rs.getString(3), new TypeReference<List<String>>() {}), rs.getBoolean(4)))
                 .optional();
     }
 
     /** The new template id, or empty when the project already has one for the type. */
-    public Optional<Long> insertTemplate(long projectId, ItemType type, List<String> statuses) {
+    public Optional<Long> insertTemplate(long projectId, ItemType type, List<String> statuses, boolean document) {
         return jdbc.sql("""
-                insert into template (project_id, item_type, statuses) values (?, ?, ?::jsonb)
+                insert into template (project_id, item_type, statuses, document) values (?, ?, ?::jsonb, ?)
                 on conflict (project_id, item_type) do nothing returning id""")
-                .param(projectId).param(type.name()).param(toJson(statuses)).query(Long.class).optional();
+                .param(projectId).param(type.name()).param(toJson(statuses)).param(document).query(Long.class).optional();
     }
 
     public long insertField(long templateId, Long bizId, String key, String label, FieldType type, Map<String, Object> options,

@@ -77,3 +77,27 @@ req:
     # under MAX_BATCH_BYTES (web/src/sync/SyncSocket.ts, a little under this), and after a 1009 it fails the batch it
     # sent first rather than sending it again. Lowering this needs that constant lowered too.
     max-message-size: 8MB
+  # Co-edited documents (req.doc.DocRooms): docs/perf/phase3.md has the measure behind each number.
+  doc:
+    # A whole state uploaded for compaction is the largest message; a 화면설계서 with many pages is a few hundred KB.
+    max-message-size: 8MB
+    # The stored state a joining socket is sent goes in frames of up to this many bytes.
+    frame-size: 256KB
+    queue-limit: 2000
+    # Messages a second one socket may send (updates and awareness), with a burst; past it the socket closes with 4429
+    # and the client reconnects. A fast typist sends some 15 a second, its caret 20 more.
+    socket-rate: 100
+    socket-burst: 500
+    # Updates a second one document stores; past it each sender waits its turn.
+    doc-rate: 1000
+    doc-burst: 2000
+    # Quiet this long after the last update, a writer is asked for the readable copy (search, 이력, 개발 명세).
+    readable-idle: 3s
+    # Past either, a writer is asked for its whole state, which replaces the updates; quiet this long, too.
+    compact-size: 1MB
+    compact-count: 2000
+    compact-idle: 60s
+    grant-timeout: 30s
+    compact-retry: 60s
+    # A room with no sockets is forgotten after this; the next socket reads it again from the database.
+    linger: 30s

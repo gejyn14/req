@@ -17,16 +17,16 @@ import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
 
 /**
- * The only guard on /ws (Spring Security lets it through): the upgrade needs a signed-in HTTP session whose user is
+ * The only guard on /ws and /ws/doc/* (Spring Security lets them through): the upgrade needs a signed-in HTTP session whose user is
  * active and has no pending password change; 401 or 403 otherwise. Spring's same-origin check runs after this one.
  * The user id and the HTTP session (and its id) go into the socket's attributes.
  */
 @Component
 public class HandshakeAuth implements HandshakeInterceptor {
 
-    static final String USER_ID = HandshakeAuth.class.getName() + ".userId";
-    static final String HTTP_SESSION_ID = HandshakeAuth.class.getName() + ".httpSessionId";
-    static final String HTTP_SESSION = HandshakeAuth.class.getName() + ".httpSession";
+    public static final String USER_ID = HandshakeAuth.class.getName() + ".userId";
+    public static final String HTTP_SESSION_ID = HandshakeAuth.class.getName() + ".httpSessionId";
+    public static final String HTTP_SESSION = HandshakeAuth.class.getName() + ".httpSession";
 
     private final UserDirectory directory;
 
@@ -57,7 +57,7 @@ public class HandshakeAuth implements HandshakeInterceptor {
     public void afterHandshake(ServerHttpRequest request, ServerHttpResponse response, WebSocketHandler handler, Exception e) {}
 
     /** False once the HTTP session has been invalidated or has changed id since the handshake. */
-    static boolean stillCurrent(HttpSession session, String handshakeId) {
+    public static boolean stillCurrent(HttpSession session, String handshakeId) {
         try {
             session.getLastAccessedTime();
             return session.getId().equals(handshakeId);

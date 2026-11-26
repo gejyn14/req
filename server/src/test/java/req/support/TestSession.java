@@ -168,6 +168,14 @@ public class TestSession {
         }
     }
 
+    /** A socket on /ws/doc/{itemId} carrying this session's cookies. */
+    public TestDocWs docWs(long itemId) {
+        TestDocWs ws = new TestDocWs();
+        URI uri = URI.create(base.replace("http://", "ws://") + "/ws/doc/" + itemId);
+        ws.attach(wsBuilder(Map.of()).buildAsync(uri, ws.listener()).orTimeout(10, TimeUnit.SECONDS).join());
+        return ws;
+    }
+
     private WebSocket.Builder wsBuilder(Map<String, String> headers) {
         WebSocket.Builder b = client.newWebSocketBuilder();
         headers.forEach(b::header);

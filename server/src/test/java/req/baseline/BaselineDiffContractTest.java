@@ -40,7 +40,7 @@ class BaselineDiffContractTest {
     private static Map<String, Object> generate() {
         var baseline = new BaselineView(7, "현행 기준선", new BaselineView.UserRef(1, "관리자"), Instant.parse("2026-11-25T00:00:00Z"), 120, 300);
         var template = new ResolvedTemplate(ItemType.SCREEN, 3, List.of("작성중", "검토중"),
-                List.of(new FieldDef("menu_path", "메뉴 경로", FieldType.TEXT, Map.of(), false, null)));
+                List.of(new FieldDef("menu_path", "메뉴 경로", FieldType.TEXT, Map.of(), false, null)), false);
         var names = new FrozenNames(Map.of(3L, "증거금"), Map.of(), Map.of());
         ItemDto before = screen("계좌조회", "증거금 > 조회");
         Map<DiffState, BaselineDiff> diffs = new LinkedHashMap<>();

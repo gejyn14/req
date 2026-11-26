@@ -269,13 +269,20 @@ function compaction() {
   log.push(del)
   const lacksDelete = beforeDelete // a never got b's delete: same clocks, one delete fewer
   Y.applyUpdate(a, del, 'remote')
+  const snapshot = Y.encodeStateAsUpdate(a)
+  const stateVector = Y.encodeStateVector(a)
+  const next = capture(a, () => a.getText('t').insert(0, '다음 '))
   return {
     log: log.map(b64),
-    snapshot: b64(Y.encodeStateAsUpdate(a)),
-    stateVector: b64(Y.encodeStateVector(a)),
+    snapshot: b64(snapshot),
+    stateVector: b64(stateVector),
     lacksInsert: b64(lacksInsert),
     lacksDelete: b64(lacksDelete),
     lacksDeleteStateVector: b64(beforeDeleteSv),
+    // one more change after the log, and the whole state with it: a second snapshot
+    next: b64(next),
+    nextSnapshot: b64(Y.encodeStateAsUpdate(a)),
+    nextStateVector: b64(Y.encodeStateVector(a)),
   }
 }
 

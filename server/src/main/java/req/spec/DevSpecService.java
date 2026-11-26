@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import req.comment.CommentService;
+import req.doc.DocService;
 import req.impact.ImpactService;
 import req.item.ItemDto;
 import req.item.ItemService;
@@ -45,13 +46,16 @@ public class DevSpecService {
     private final ImpactService impact;
     private final CommentService comments;
     private final TemplateService templates;
+    private final DocService docs;
 
-    public DevSpecService(ItemService items, TraceService traces, ImpactService impact, CommentService comments, TemplateService templates) {
+    public DevSpecService(ItemService items, TraceService traces, ImpactService impact, CommentService comments, TemplateService templates,
+            DocService docs) {
         this.items = items;
         this.traces = traces;
         this.impact = impact;
         this.comments = comments;
         this.templates = templates;
+        this.docs = docs;
     }
 
     /**
@@ -86,7 +90,7 @@ public class DevSpecService {
         all.addAll(parts.keySet());
         children.values().forEach(c -> all.addAll(ids(c)));
         return new DevSpec(new SpecItem(root, List.of(), rootChildren), sections, templates(projectId, root, rootChildren, inFull, linked, children),
-                impact.reasons(all), openComments(all), traces.reqLinked(all));
+                impact.reasons(all), openComments(all), traces.reqLinked(all), docs.readable(all));
     }
 
     /**

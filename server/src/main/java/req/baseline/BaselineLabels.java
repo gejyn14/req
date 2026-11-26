@@ -24,7 +24,7 @@ public record BaselineLabels(FrozenNames names, Map<ItemType, FrozenTemplate> te
         public ResolvedTemplate resolve(ItemType type, Long bizId) {
             Set<String> hidden = bizId == null ? Set.of() : hiddenByBiz.getOrDefault(bizId, Set.of());
             return new ResolvedTemplate(type, version, statuses,
-                    fields.stream().filter(f -> TemplateService.shows(f.bizId(), f.key(), bizId, hidden)).toList());
+                    fields.stream().filter(f -> TemplateService.shows(f.bizId(), f.key(), bizId, hidden)).toList(), false);
         }
     }
 }

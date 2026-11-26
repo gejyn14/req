@@ -56,7 +56,7 @@ public class TemplateService {
         Set<String> hidden = bizId == null ? Set.of() : repo.hidden(t.id(), bizId);
         List<FieldDef> fields = repo.liveFields(t.id()).stream().filter(f -> shows(f.bizId(), f.key(), bizId, hidden))
                 .map(FieldRow::def).toList();
-        return new ResolvedTemplate(type, t.version(), t.statuses(), fields);
+        return new ResolvedTemplate(type, t.version(), t.statuses(), fields, t.document());
     }
 
     /** A project-wide field shows to the items of every 업무 that does not hide it; a field an 업무 added, to its items only. */
@@ -109,7 +109,7 @@ public class TemplateService {
     @Transactional
     public void seedDefaults(long projectId) {
         for (ItemType type : ItemType.values()) {
-            repo.insertTemplate(projectId, type, type.defaultStatuses()).ifPresent(id -> {
+            repo.insertTemplate(projectId, type, type.defaultStatuses(), DefaultTemplates.document(type)).ifPresent(id -> {
                 int n = 0;
                 for (FieldDef d : DefaultTemplates.fields(type)) {
                     n += STEP;
@@ -128,7 +128,7 @@ public class TemplateService {
         for (ItemType type : ItemType.values()) {
             var src = repo.template(fromProject, type, false);
             if (src.isEmpty()) continue;
-            repo.insertTemplate(toProject, type, type.hasWorkflow() ? type.defaultStatuses() : src.get().statuses()).ifPresent(id -> {
+            repo.insertTemplate(toProject, type, type.hasWorkflow() ? type.defaultStatuses() : src.get().statuses(), src.get().document()).ifPresent(id -> {
                 for (FieldRow f : repo.liveFields(src.get().id())) {
                     if (f.bizId() == null) repo.insertField(id, null, f.key(), f.label(), f.type(), f.options(), f.required(), f.sortKey());
                 }

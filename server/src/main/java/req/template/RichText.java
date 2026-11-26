@@ -106,6 +106,28 @@ public final class RichText {
         return value(doc);
     }
 
+    /**
+     * The largest readable copy of a co-edited document (req.doc), as JSON. A 화면설계서 runs to many pages, and the copy
+     * is read one item at a time, never with a list.
+     */
+    public static final int DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
+
+    /**
+     * A co-edited document's ProseMirror JSON (the same editor nodes as a rich field) as a value {@code {doc, text}}, or
+     * refused like a field value. A blank document is a value too: it was emptied on purpose.
+     */
+    public static Map<String, Object> document(Object rawDoc) {
+        if (!(rawDoc instanceof Map<?, ?> doc)) throw invalid("문서는 {doc} 형식이어야 합니다.");
+        Map<String, Object> clean = node(doc, null);
+        if (JSON.writeValueAsBytes(clean).length > DOCUMENT_MAX_BYTES) {
+            throw new FieldValueException("RICH_TEXT_TOO_LARGE", "문서가 너무 깁니다 (최대 " + DOCUMENT_MAX_BYTES / 1024 / 1024 + "MB).");
+        }
+        Map<String, Object> v = new LinkedHashMap<>();
+        v.put("doc", clean);
+        v.put("text", text(clean));
+        return v;
+    }
+
     /** The text of a stored value: a rich value's projection, an older plain value as it is, otherwise null. */
     public static String textOf(Object value) {
         if (value instanceof String s) return s;

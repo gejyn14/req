@@ -6809,7 +6809,10 @@
   "stateVector": "AhYFCwk=",
   "lacksInsert": "AgEWAEQLAAfslZ7sl5AgAgsABAEBdBTssqsg66y464uo7J6F64uI64ukLigBAW0BawF9AQA=",
   "lacksDelete": "AgEWAEQLAA3slZ7sl5Ag64G87JuAAgsABAEBdBTssqsg66y464uo7J6F64uI64ukLigBAW0BawF9AQA=",
-  "lacksDeleteStateVector": "AhYFCwk="
+  "lacksDeleteStateVector": "AhYFCwk=",
+  "next": "AQELCcQWARYCB+uLpOydjCAA",
+  "nextSnapshot": "AgIWAEELAALEFgELAAcg64G87JuAAwsABAEBdBTssqsg66y464uo7J6F64uI64ukLigBAW0BawF9AcQWARYCB+uLpOydjCABFgEAAg==",
+  "nextStateVector": "AhYFCww="
  },
  "messages": {
   "syncStep1": {
