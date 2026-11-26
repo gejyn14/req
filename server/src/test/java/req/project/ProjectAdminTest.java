@@ -156,11 +156,11 @@ class ProjectAdminTest extends IntegrationTest {
     }
 
     @Test
-    void metaListsThirteenItemTypesWithLabels() {
+    void metaListsFourteenItemTypesWithLabels() {
         TestResponse r = user(Role.VIEWER).get("/api/meta");
         assertThat(r.status()).isEqualTo(200);
         JsonNode types = r.json().path("itemTypes");
-        assertThat(types).hasSize(13);
+        assertThat(types).hasSize(14);
         boolean screen = false, io = false;
         for (JsonNode t : types) {
             if (t.path("code").asString().equals("SCREEN") && t.path("label").asString().equals("화면") && t.path("parent").isNull()) screen = true;
@@ -168,7 +168,7 @@ class ProjectAdminTest extends IntegrationTest {
         }
         assertThat(screen).isTrue();
         assertThat(io).isTrue();
-        assertThat(r.json().path("linkTypes")).hasSize(7);
+        assertThat(r.json().path("linkTypes")).hasSize(8);
         assertThat(r.json().path("roles")).hasSize(5);
         assertThat(r.json().path("fieldTypes")).hasSize(10);
         assertThat(r.json().path("build").asString()).isNotEmpty();
