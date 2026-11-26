@@ -3,12 +3,14 @@ import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { ResolvedLink } from '../api/links'
 import type { ItemDto, ItemRef, SessionUser } from '../api/types'
+import type { BizItem } from '../biz/BizContext'
 import { isImeKey } from '../keymap'
 import { HitLabel } from '../search/hits'
 import { useSearch } from '../search/useSearch'
 import type { Meta } from '../meta'
 import { canEdit } from '../permissions'
 import { attrEditors, CARDINALITIES, CRUD, itemLinks, linkOptions, withAttr, withCrud, type ItemLink, type LinkOption } from './linkOptions'
+import { useSuggestions, WHY, type LinkSuggestion } from './linkSuggest'
 import { attrText, TraceTree } from './TraceTree'
 import { useTrace, type TrailStep } from './useTrace'
 
@@ -24,6 +26,8 @@ export interface LinksTabProps {
   projectId: number
   /** The signed-in user (null: not known yet): only one who may edit the item changes its links here. */
   me: SessionUser | null
+  /** The project's 업무, to name a suggestion's. */
+  bizList?: BizItem[]
   /** 연결 보기 starts here (a chip's item), else at the item. */
   traceRoot?: number
   /** 열기 on a node. */
@@ -34,14 +38,14 @@ export interface LinksTabProps {
  * 연결: the item's links (add, remove, CRUD and ERD attributes, for one who may edit the item), then 연결 보기 from it,
  * hop by hop. The server takes a link change from one who may edit either end; here the item shown decides.
  */
-export function LinksTab({ item, links, meta, projectId, me, traceRoot, onOpen }: LinksTabProps) {
+export function LinksTab({ item, links, meta, projectId, me, bizList = [], traceRoot, onOpen }: LinksTabProps) {
   const mine = useMemo(() => itemLinks(meta, links, item.id), [meta, links, item.id])
   // The trace follows link changes: their ids and attributes.
   const signature = mine.map((l) => `${l.link.id}:${JSON.stringify(l.link.attrs)}`).join(',')
   const t = useTrace(traceRoot ?? item.id, [], signature)
   return (
     <div className="linkstab">
-      <LinkEditor item={item} meta={meta} projectId={projectId} mine={mine}
+      <LinkEditor item={item} meta={meta} projectId={projectId} mine={mine} bizList={bizList}
         editable={me !== null && canEdit(me, item.type, item.bizId, item.createdBy)} />
       <TraceTree trace={t.trace} meta={meta} trail={t.nav.trail} depth={t.depth} onDepth={t.setDepth} onReroot={t.reroot} onOpen={onOpen}
         onBack={t.back} error={t.error}
@@ -50,11 +54,12 @@ export function LinksTab({ item, links, meta, projectId, me, traceRoot, onOpen }
   )
 }
 
-function LinkEditor({ item, meta, projectId, mine, editable }: {
+function LinkEditor({ item, meta, projectId, mine, bizList, editable }: {
   item: ItemDto
   meta: Meta
   projectId: number
   mine: ItemLink[]
+  bizList: BizItem[]
   /** May add and remove the item's links and set their attributes. */
   editable: boolean
 }) {
@@ -66,21 +71,28 @@ function LinkEditor({ item, meta, projectId, mine, editable }: {
   const [target, setTarget] = useState<ItemRef | null>(null)
   const [query, setQuery] = useState('')
 
-  const add = async () => {
-    if (!option || !target) return
+  const link = async (other: ItemRef): Promise<boolean> => {
+    if (!option) return false
     setBusy(true)
     setError(null)
     try {
-      const [fromId, toId] = option.dir === 'out' ? [item.id, target.id] : [target.id, item.id]
+      const [fromId, toId] = option.dir === 'out' ? [item.id, other.id] : [other.id, item.id]
       await api.post('/api/links', { type: option.type, fromId, toId, attrs: {} })
-      setTarget(null)
-      setQuery('')
+      return true
     } catch (e) {
       setError(errorText(e))
+      return false
     } finally {
       setBusy(false)
     }
   }
+  const add = async () => {
+    if (target && (await link(target))) {
+      setTarget(null)
+      setQuery('')
+    }
+  }
+  const taken = option ? takenBy(meta, mine, option) : new Set<number>()
 
   const run = async (f: () => Promise<unknown>) => {
     setError(null)
@@ -103,7 +115,7 @@ function LinkEditor({ item, meta, projectId, mine, editable }: {
             {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
           </select>
           {option && (
-            <TargetPicker key={option.key} projectId={projectId} option={option} item={item} taken={takenBy(meta, mine, option)} query={query}
+            <TargetPicker key={option.key} projectId={projectId} option={option} item={item} taken={taken} query={query}
               onQuery={(q) => {
                 setQuery(q)
                 setTarget(null)
@@ -115,6 +127,10 @@ function LinkEditor({ item, meta, projectId, mine, editable }: {
           )}
           <button type="button" className="btn primary sm" disabled={!target || busy} onClick={() => void add()}>연결 추가</button>
         </div>
+      )}
+      {editable && option && (
+        <Suggestions itemId={item.id} option={option} meta={meta} bizList={bizList} taken={taken} busy={busy}
+          again={mine.map((l) => l.link.id).join(',')} onLink={link} />
       )}
       {error && <p className="error" role="alert">{error}</p>}
       {mine.length === 0 ? <p className="meta">연결이 없습니다.</p> : (
@@ -177,6 +193,50 @@ function AttrEditor({ l, onSave }: { l: ItemLink; onSave: (attrs: Record<string,
           }} />
       )}
     </span>
+  )
+}
+
+/**
+ * 추천 under 연결 추가: the likely other ends of the chosen link, each with why (req.search.LinkRanking), one click to link.
+ * One just linked leaves the list at once; the list is asked again when the item's links change (`again`).
+ */
+function Suggestions({ itemId, option, meta, bizList, taken, busy, again, onLink }: {
+  itemId: number
+  option: LinkOption
+  meta: Meta
+  bizList: BizItem[]
+  taken: ReadonlySet<number>
+  busy: boolean
+  again: string
+  onLink: (other: ItemRef) => Promise<boolean>
+}) {
+  const { list, error, drop } = useSuggestions(itemId, option, again)
+  const typeLabel = (type: string) => meta.itemTypes.find((t) => t.code === type)?.label ?? type
+  const bizName = (id: number | null) => bizList.find((b) => b.id === id)?.name
+  const shown = (list ?? []).filter((s) => !taken.has(s.item.id))
+  const pick = async (s: LinkSuggestion) => {
+    if (await onLink(s.item)) drop(s.item.id)
+  }
+  return (
+    <section className="suggest" aria-label="추천">
+      <h4>추천</h4>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!error && list === null && <p className="meta">추천을 찾는 중…</p>}
+      {!error && list !== null && shown.length === 0 && <p className="meta">추천할 항목이 없습니다. 위에서 코드나 이름으로 찾으세요.</p>}
+      {shown.length > 0 && (
+        <ul className="suggestlist" aria-label="추천 항목">
+          {shown.map((s) => (
+            <li key={s.item.id}>
+              <span className="pill">{typeLabel(s.item.type)}</span>
+              <span className="tcode">{s.item.code}</span>
+              <span className="tname">{s.item.name}</span>
+              <span className="nmeta">{[bizName(s.item.bizId), ...s.why.map((w) => WHY[w])].filter(Boolean).join(' · ')}</span>
+              <button type="button" className="btn sm" aria-label={`${s.item.code} 연결`} disabled={busy} onClick={() => void pick(s)}>연결</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

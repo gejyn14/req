@@ -5,6 +5,7 @@ import { filesOf } from '../attachments/files'
 import { BaselineCompare } from '../baseline/BaselineCompare'
 import { useBaselines } from '../baseline/useBaselines'
 import { useAuth } from '../auth/AuthContext'
+import { useBiz } from '../biz/BizContext'
 import { canResume } from '../compose/draft'
 import { FlowStrip } from '../flow/FlowStrip'
 import { openOnRow } from '../grid/commentMarks'
@@ -62,6 +63,7 @@ export interface DetailPanelProps {
 export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, onOpen, onClose }: DetailPanelProps) {
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const { user } = useAuth()
+  const { bizList } = useBiz()
   const item = snap.byId.get(itemId)
   const typeMeta = meta.itemTypes.find((t) => t.code === (item?.type ?? store.type))
   const childType = meta.itemTypes.find((t) => t.parent === typeMeta?.code)
@@ -113,7 +115,7 @@ export function DetailPanel({ store, itemId, meta, projectId, mode, tab, onTab, 
           onComment={(child, field) => onOpen(child, { field, key: Date.now() })} /> : null
       case 'links':
         return <LinksTab key={`${item.id}:${traceRoot ?? ''}:${traceKey ?? 0}`} item={item} links={snap.links} meta={meta} projectId={projectId}
-          me={user ?? null} traceRoot={traceRoot} onOpen={onOpen} />
+          me={user ?? null} bizList={bizList} traceRoot={traceRoot} onOpen={onOpen} />
       case 'comments':
         return <CommentsTab key={item.id} item={item} columns={columns} watch={store.watchComments} projectId={projectId}
           me={user ?? null} compose={comment} />

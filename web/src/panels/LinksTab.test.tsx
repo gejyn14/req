@@ -1,10 +1,13 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
+import type { ResolvedLink } from '../api/links'
 import type { ItemDto, SessionUser } from '../api/types'
+import type { BizItem } from '../biz/BizContext'
 import { gridItem, testUser } from '../grid/testing'
 import { LinksTab } from './LinksTab'
+import type { LinkSuggestion } from './linkSuggest'
 import { link, ref, TEST_META } from './testing'
 
 /** A 프로그램 in 업무 3 that uses a 테이블 (CRUD CR). */
@@ -51,4 +54,92 @@ describe('LinksTab', () => {
     expect(within(edit).queryAllByRole('checkbox')).toEqual([])
     expect(within(edit).queryAllByRole('textbox')).toEqual([])
   })
+
+  describe('추천', () => {
+    /** A BA 요구사항 in 업무 3, its link kind set to 반영 항목 (화면). */
+    const BA: ItemDto = gridItem(20, { type: 'BA_REQ', code: 'REQ-B-20', name: '계좌 잔고 엑셀 다운로드', bizId: 3 })
+    const BIZ: BizItem[] = [{ id: 3, code: 'B3', name: '수신 업무', active: true }, { id: 4, code: 'B4', name: '여신 업무', active: true }]
+    const suggestion = (id: number, code: string, why: LinkSuggestion['why'], bizId = 3): LinkSuggestion =>
+      ({ item: ref(id, 'SCREEN', code, { name: `${code} 화면`, bizId }), score: 0.5, why })
+    const PATH = '/api/items/20/link-suggestions?type=REQ_ITEM&dir=out&other=SCREEN'
+
+    /**
+     * api.get answers the suggestions for 반영 항목 (화면) in turn (the last one again after), none for another link kind,
+     * and leaves 연결 보기 loading.
+     */
+    function answer(...lists: LinkSuggestion[][]) {
+      let n = 0
+      return vi.spyOn(api, 'get').mockImplementation(((path: string) => {
+        if (!path.includes('/link-suggestions')) return new Promise(() => {})
+        return Promise.resolve(path === PATH ? lists[Math.min(n++, lists.length - 1)] : [])
+      }) as typeof api.get)
+    }
+
+    function show(links: ResolvedLink[] = []) {
+      const view = (l: ResolvedLink[]) => (
+        <MemoryRouter>
+          <LinksTab item={BA} links={l} meta={TEST_META} projectId={1} me={testUser(7, 'BA')} bizList={BIZ} onOpen={() => {}} />
+        </MemoryRouter>
+      )
+      const r = render(view(links))
+      fireEvent.change(screen.getByRole('combobox', { name: '연결 종류' }), { target: { value: 'REQ_ITEM:out:SCREEN' } })
+      return { rerender: (l: ResolvedLink[]) => r.rerender(view(l)) }
+    }
+
+    it('lists the likely other ends with code, name, type, 업무 and why, and the search box stays', async () => {
+      const get = answer([suggestion(5, 'SCR-5', ['NAME', 'SAME_BIZ']), suggestion(6, 'SCR-6', ['NEIGHBOUR'], 4)])
+      show()
+      const rows = within(await screen.findByRole('list', { name: '추천 항목' })).getAllByRole('listitem')
+      expect(get).toHaveBeenCalledWith(PATH)
+      expect(rows.map((r) => r.textContent)).toEqual([
+        '화면SCR-5SCR-5 화면수신 업무 · 이름이 비슷함 · 같은 업무연결',
+        '화면SCR-6SCR-6 화면여신 업무 · 이웃이 연결함연결',
+      ])
+      expect(screen.getByRole('combobox', { name: '연결할 항목' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: '연결 추가' })).toBeTruthy()
+    })
+
+    it('one click links the suggestion, which leaves the list, and the list is asked again when the links change', async () => {
+      const get = answer([suggestion(5, 'SCR-5', ['NAME']), suggestion(6, 'SCR-6', ['NAME'])], [suggestion(6, 'SCR-6', ['NAME']), suggestion(7, 'SCR-7', ['NAME'])])
+      const post = vi.spyOn(api, 'post').mockResolvedValue({})
+      const { rerender } = show()
+      fireEvent.click(await screen.findByRole('button', { name: 'SCR-5 연결' }))
+      expect(post).toHaveBeenCalledWith('/api/links', { type: 'REQ_ITEM', fromId: 20, toId: 5, attrs: {} })
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'SCR-5 연결' })).toBeNull())
+      expect(screen.getByRole('button', { name: 'SCR-6 연결' })).toBeTruthy()
+
+      const asked = get.mock.calls.filter(([p]) => p === PATH).length
+      await act(async () => rerender([link(30, 'REQ_ITEM', ref(20, 'BA_REQ', 'REQ-B-20'), ref(5, 'SCREEN', 'SCR-5'))]))
+      expect(await screen.findByRole('button', { name: 'SCR-7 연결' })).toBeTruthy()
+      expect(get.mock.calls.filter(([p]) => p === PATH).length).toBe(asked + 1)
+      expect(screen.queryByRole('button', { name: 'SCR-5 연결' })).toBeNull()
+    })
+
+    it('a link refused stays suggested, with the reason', async () => {
+      answer([suggestion(5, 'SCR-5', ['NAME'])])
+      vi.spyOn(api, 'post').mockRejectedValue(new Error('연결할 수 없습니다.'))
+      show()
+      fireEvent.click(await screen.findByRole('button', { name: 'SCR-5 연결' }))
+      expect(await screen.findByRole('alert')).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'SCR-5 연결' })).toBeTruthy()
+    })
+
+    it('with nothing to suggest it says so and points to the search', async () => {
+      answer([])
+      show()
+      expect(await screen.findByText('추천할 항목이 없습니다. 위에서 코드나 이름으로 찾으세요.')).toBeTruthy()
+    })
+
+    it('one who may not edit the item is not asked for suggestions', () => {
+      const get = answer([suggestion(5, 'SCR-5', ['NAME'])])
+      render(
+        <MemoryRouter>
+          <LinksTab item={BA} links={[]} meta={TEST_META} projectId={1} me={testUser(7, 'VIEWER')} bizList={BIZ} onOpen={() => {}} />
+        </MemoryRouter>,
+      )
+      expect(screen.queryByRole('region', { name: '추천' })).toBeNull()
+      expect(get.mock.calls.some(([p]) => String(p).includes('/link-suggestions'))).toBe(false)
+    })
+  })
 })
+

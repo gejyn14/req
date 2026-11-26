@@ -32,6 +32,11 @@ describe('help sections', () => {
     for (const w of ['비슷한 요구사항', '제출', '작성 계속', '행 추가']) expect(write).toContain(w)
   })
 
+  it('상세 → 연결 says what 추천 lists and that one click links', () => {
+    const links = HELP.find((s) => s.id === 'detail')!.items.find((i) => i.term === '연결')!.text
+    for (const w of ['연결 추가', '추천', '이름이 비슷', '이웃', '바로']) expect(links).toContain(w)
+  })
+
   it('the ? of each page opens the section of that page', () => {
     expect(helpLink('/')).toBe('/help#home')
     expect(helpLink('/write')).toBe('/help#write')

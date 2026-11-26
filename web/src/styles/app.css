@@ -1039,6 +1039,43 @@ main > .meta {
   align-items: center;
   gap: 4px;
 }
+.suggest h4 {
+  margin: 10px 0 2px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.suggestlist {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+.suggestlist li {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.suggestlist .pill {
+  color: var(--grey);
+  background: var(--grey-weak);
+}
+.suggestlist .tname {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.suggestlist .nmeta {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  color: var(--muted);
+  font-size: 12px;
+}
+.suggestlist .btn {
+  grid-column: 4;
+  grid-row: 1 / 3;
+}
 
 /* 연결 보기 */
 .trace {
