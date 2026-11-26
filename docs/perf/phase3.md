@@ -361,3 +361,37 @@ the relay times (run 3's max 44 ms with 4 compactions; run 2's 93 ms with none).
 - Run 2's compaction came 72 s after the typing stopped: the typists had let the earlier grants time out (30 s), and
   the next one waits `compact-retry` (60 s).
 - After the typing, run 2 answered one readable-copy request (3 s quiet) and wrote one 이력 row for the document.
+
+## 멘션 (V4a)
+
+A body's `#` picker searches items with the top bar's search (`GET /api/projects/{p}/search?q=&comments=false&limit=8`)
+after each pause in typing; its chips ask `GET /api/projects/{p}/items/refs?ids=` once for every chip of a page; each
+write of a rich-text field replaces that field's `item_mention` rows (V29) in the writer's transaction.
+
+`MentionTimingTest` (`IMPORT_TIMING_50K=1`) builds U1's `ProjectSeed` (50,050 items; every name is `<type> 증거금 일일
+정산 내역 조회 <n>` or `<type> 계좌별 거래 <n>`, so a few syllables match half the project), fills every item's
+`search_text`, vacuums and analyzes `item`, then over HTTP as an admin: 12 queries a writer types after `#` (one and two
+syllables, part of a name, part of a code), 10 timed GETs each after one warm-up; 40 writes of a BA 요구사항's 요구사항
+with 10 item chips (two sets of 10 화면 in turn, so each write replaces 10 rows) and 40 with none, after 5 warm-up rounds;
+40 refs batches of 50 화면. Client wall time, loopback.
+
+| run | picker, all 120: p50 / p95 / max | slowest query: p50 / p95 | write, no chip: p50 / p95 | write, 10 chips: p50 / p95 | refs, 50 ids: p50 / p95 | load (1 min, 10 cores) |
+|---|---|---|---|---|---|---|
+| before the fix below | 14 / **208** / 214 | 계좌별 210 / **214** | 8 / 9 | 9 / 11 | 2 / 2 | 5.37 |
+| 1 | 7 / **45** / 46 | SCR-0 45 / **46** | 8 / 9 | 9 / **9** | 2 / 2 | 4.23 |
+| 2 | 8 / **45** / 50 | SCR-0 45 / **50** | 9 / 12 | 10 / **14** | 2 / 2 | 5.06 |
+
+All in ms. Bounds: the picker's p95 under 100 ms, and a write with 10 chips within 20 ms of one with none at p95; the
+test fails past either. **Both met**, after one change to the search:
+
+- **A query more than 1,000 live items match now orders by code**, as one or two characters already did (exact code,
+  code prefix, the rest; each part a walk of the code index cut at the limit). `계좌별` matches 46,000 of the 50,050:
+  scoring every match's closeness was a parallel scan of them and a sort that spilled to disk, 205 ms in `explain
+  analyze`. A count read of at most 1,001 matches decides it first (`SearchRepository.matchesMoreThan`). Queries with
+  fewer matches are ranked by closeness as before; with that many matches, closeness hardly tells them apart. The top
+  bar's search takes the same path.
+- The slowest left is `SCR-0` (4,000 matches): the count's trigram bitmap and recheck, then the code walk.
+- 10 chips add about 1 ms to a write: one delete and one insert from arrays for the whole batch. The target has no
+  foreign key (V29's comment says why), so the insert takes no lock on the 화면.
+- `LinkSuggestTimingTest` after V4a added mentions to 연결 추천's candidates: all 680 reads p50 11, p95 32, max 119 ms
+  (load 4.82), as before.
