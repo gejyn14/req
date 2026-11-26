@@ -51,7 +51,7 @@ Last week's totals in run 1: 새 현업 요구사항 46, 새 BA 요구사항 35,
 
 - The 현황's time is the 추적표's gap lists (`TraceMatrixService.view`, about 170 ms here, as in Phase 2) and the status
   counts; one 업무 reads the same build, so it costs the same. 26 weeks add about 50 ms for the longer history read.
-- The 주간 보고 reads one week of history through V26's partial index `item_history_report (changed_at) where op =
+- The 주간 보고 reads one week of history through V25's partial index `item_history_report (changed_at) where op =
   'CREATE' or field in the counted ones`. The plan the test prints for last week:
 
   ```

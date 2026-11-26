@@ -29,7 +29,7 @@ class StatusRepository {
         ALL("(h.op = 'CREATE' or h.field = 'status' or h.field = 'impact' or h.field like 'link.%')"),
         CREATED_OR_MOVED("(h.op = 'CREATE' or h.field = 'status')");
 
-        /** Implies V26's item_history_report predicate, so the time range reads that index. */
+        /** Implies V25's item_history_report predicate, so the time range reads that index. */
         final String where;
 
         Rows(String where) {
@@ -154,7 +154,7 @@ class StatusRepository {
                 rs.getObject("biz_id", Long.class), instant(rs, "since"), null, "원인: " + rs.getString("sources"))).list();
     }
 
-    /** When the record began (V26's recorded_since). */
+    /** When the record began (V25's recorded_since). */
     Optional<Instant> recordedSince(String what) {
         return jdbc.sql("select since from recorded_since where what = ?").param(what).query(OffsetDateTime.class).optional()
                 .map(OffsetDateTime::toInstant);

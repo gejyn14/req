@@ -81,7 +81,7 @@ class StatusTest extends IntegrationTest {
     private final Map<String, Long> ids = new HashMap<>();
 
     /**
-     * On a Wednesday after V26 began (so its 영향확인 발생 is on record): 현업 h1 작성중, h2 분석중 (refined by b2 to b4), h3
+     * On a Wednesday after V25 began (so its 영향확인 발생 is on record): 현업 h1 작성중, h2 분석중 (refined by b2 to b4), h3
      * 반려 in 현황 가 and h4 제출 in 현황 나; BA b1 작성중, b2 확인요청, b3 확인완료, b4 보완요청, all in 현황 가. b3 names
      * screen1 (현행, so 변경). screen2, screen3 (in the 현행 시스템) and the programs miss required fields; h2 and b3 have
      * their content. Program2 (가) and program1 (나) use the 신규 table t1, whose rename flags both; program1 is cleared.
