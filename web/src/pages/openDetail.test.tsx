@@ -76,10 +76,32 @@ describe('opening an item from a list', () => {
     // another type: its template says where
     act(() => open(target('ENTITY', 7, { tab: 'links', traceRoot: 5, traceKey: 3 })))
     await waitFor(() => expect(drawn).toEqual([target('ENTITY', 7, { tab: 'links', traceRoot: 5, traceKey: 3 })]))
-    act(() => open(target('PROCESS', 9, { tab: 'comments', comment: { field: 'name', key: 4 } })))
-    await waitFor(() => expect(screen.getByTestId('where').textContent)
-      .toBe('/items/9 {"tab":"comments","traceKey":0,"comment":{"field":"name","key":4}}'))
+    act(() => open(target('PROCESS', 9, { tab: 'links', traceRoot: 2, traceKey: 4 })))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/items/9 {"tab":"links","traceRoot":2,"traceKey":4}'))
     expect(drawn).toHaveLength(1)
+  })
+
+  it('a comment stays in the list: 댓글 opens in the drawer even for an item whose type has a document', () => {
+    const get = vi.spyOn(api, 'get').mockRejectedValue(new Error('no template is asked for a comment'))
+    const grid = createRef<GridHandle>() as RefObject<GridHandle | null>
+    grid.current = fakeGrid(SPOT).handle
+    setUp(grid)
+
+    // Shift+F2 on a cell, and a thread picked in the list's 댓글 panel
+    const onCell = target('SCREEN', 5, { tab: 'comments', comment: { field: 'name', key: 1 } })
+    act(() => open(onCell))
+    const picked = target('SCREEN', 6, { tab: 'comments' })
+    act(() => open(picked))
+    // Shift+F2 in the drawer's 하위 항목, and a document type's item opened on 댓글 from the drawer
+    const child = target('PROCESS', 9, { tab: 'comments', comment: { field: null, key: 2 } })
+    act(() => open(child))
+    expect(drawn).toEqual([onCell, picked, child])
+    expect(screen.getByTestId('where').textContent).toBe('/lists/SCREEN?biz=3 null')
+    expect(get).not.toHaveBeenCalled()
+
+    // opening the item itself still goes to its page
+    act(() => open(target('SCREEN', 5)))
+    expect(screen.getByTestId('where').textContent).toBe('/items/5 {"tab":null,"traceKey":0}')
   })
 
   it('going back to the list returns to the row and scroll it was left at', () => {

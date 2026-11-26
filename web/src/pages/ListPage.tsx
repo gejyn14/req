@@ -147,8 +147,8 @@ export function ListPage() {
   )
   const refs = useRefs(projectId, refIdList, snap.byId)
 
-  // The detail drawer: Mod+Enter on a row, a chip (연결 보기 at the chip's item), 열기 on a trace node. Every way in goes
-  // through openDetail, which opens an item with a document on its own page instead.
+  // The detail drawer: Mod+Enter on a row, a chip (연결 보기 at the chip's item), 열기 on a trace node, a comment. Every
+  // way in goes through openDetail, which opens an item with a document on its own page instead, but for a comment.
   const [drawerState, setDrawer] = useState<Drawer | null>(null)
   const drawer = drawerState?.listType === type ? drawerState : null
   const grid = useRef<GridHandle>(null)

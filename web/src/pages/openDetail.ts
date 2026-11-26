@@ -17,13 +17,14 @@ export interface DetailTarget {
   comment?: CommentCompose
 }
 
-/** What the item page reads of the state it was opened with (ItemPage). */
-export type ItemPageState = Pick<DetailTarget, 'tab' | 'traceRoot' | 'traceKey' | 'comment'>
+/** What the item page reads of the state a list opened it with (ItemPage); a comment never goes there. */
+export type ItemPageState = Pick<DetailTarget, 'tab' | 'traceRoot' | 'traceKey'>
 
 /**
- * Where a list shows an item in detail. An item whose type has a document (화면, 프로세스명세서) opens on its own page
- * in this window, which has every tab, 그림 too; any other opens in the list's drawer. `leaving` runs first, so going
- * back returns to where the list was. `listDocument`: whether the list's own type has a document, null while unknown;
+ * Where a list shows an item in detail. A comment (댓글, with or without a composer) is written beside the list, in its
+ * drawer, whatever the item. Otherwise an item whose type has a document (화면, 프로세스명세서) opens on its own page in
+ * this window, which has every tab, 그림 too, and any other opens in the drawer. `leaving` runs first, so going back
+ * returns to where the list was. `listDocument`: whether the list's own type has a document, null while unknown;
  * another type's template is asked.
  */
 export function useOpenDetail({ projectId, listType, listDocument, drawer, leaving }: {
@@ -41,9 +42,10 @@ export function useOpenDetail({ projectId, listType, listDocument, drawer, leavi
     const go = (page: boolean) => {
       if (!page) return latest.current.drawer(t)
       latest.current.leaving()
-      const state: ItemPageState = { tab: t.tab, traceRoot: t.traceRoot, traceKey: t.traceKey, comment: t.comment }
+      const state: ItemPageState = { tab: t.tab, traceRoot: t.traceRoot, traceKey: t.traceKey }
       navigate(`/items/${t.itemId}`, { state })
     }
+    if (t.tab === 'comments') return go(false)
     if (t.type === own && known !== null) return go(known)
     if (p === undefined) return go(false)
     api.get<ResolvedTemplate>(`/api/projects/${p}/templates/${t.type}?biz=`).then((x) => go(x.document === true), () => go(false))

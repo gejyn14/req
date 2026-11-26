@@ -49,11 +49,14 @@ test('ba1 comments on a cell with Shift+F2, mentioning dev1; dev1 sees the corne
   await expect(seenByB).toHaveText(name)
   await expect(seenByB).not.toHaveClass(/hascmt/)
 
-  // ba1: Shift+F2 on the cell opens the 화면's page on 댓글 with a composer anchored to it, focused.
+  // ba1: Shift+F2 on the cell opens the drawer on 댓글 with a composer anchored to it, focused; a 화면 has a document,
+  // and still the list stays.
   await (await cell(a, 0, '화면명')).click()
   await a.keyboard.press('Shift+F2')
-  const drawer = a.getByRole('region', { name: '항목 상세' })
+  const drawer = a.getByRole('complementary', { name: '항목 상세' })
   await expect(drawer.getByRole('tab', { name: '댓글' })).toHaveAttribute('aria-selected', 'true')
+  await expect(a).toHaveURL(/\/lists\/SCREEN$/)
+  await expect(a.getByRole('grid', { name: '화면' })).toBeVisible()
   const box = drawer.getByRole('textbox', { name: '새 댓글' })
   await expect(box).toBeFocused()
   await expect(drawer.getByLabel('댓글 대상')).toHaveValue('name')
@@ -71,51 +74,50 @@ test('ba1 comments on a cell with Shift+F2, mentioning dev1; dev1 sees the corne
   await expect(seenByB).toHaveClass(/hascmt/, { timeout: 2000 })
   await expect(b.locator('[role=rowheader][data-rh="0"] .grncmt')).toHaveText('1')
 
-  // dev1: the list's 댓글 panel, 나를 언급; picking the thread selects the cell and opens the 화면's page on 댓글.
+  // dev1: the list's 댓글 panel, 나를 언급; picking the thread selects the cell and opens the drawer on 댓글.
   await b.getByRole('button', { name: '댓글', exact: true }).click()
   const panel = b.getByRole('complementary', { name: '댓글' })
   await panel.getByRole('tab', { name: '나를 언급' }).click()
   await panel.getByRole('button', { name: new RegExp(name) }).click()
-  const drawerB = b.getByRole('region', { name: '항목 상세' })
+  const drawerB = b.getByRole('complementary', { name: '항목 상세' })
   await expect(drawerB.getByRole('tab', { name: /댓글/ })).toHaveAttribute('aria-selected', 'true')
   const threadB = drawerB.getByRole('article', { name: '댓글 스레드 · 화면명' })
   await expect(threadB).toContainText('화면명 확인 부탁드립니다')
   await expect(threadB.locator('.mention')).toHaveText('@박개발')
+  await expect(b.getByRole('grid', { name: '화면' })).toHaveAttribute('data-active', '0:name')
+  await expect(b).toHaveURL(/\/lists\/SCREEN$/)
 
-  // dev1 replies; ba1 sees the reply live; dev1 goes back to the list, on the cell picked; ba1 (who started it)
-  // resolves, and the mark goes for dev1.
+  // dev1 replies; ba1 sees the reply live; ba1 (who started it) resolves, and the mark goes for dev1.
   await threadB.getByRole('button', { name: '답글' }).click()
   await b.keyboard.type('확인했습니다')
   await b.keyboard.press('ControlOrMeta+Enter')
   await expect(threadB).toContainText('확인했습니다')
   await expect(threadA).toContainText('확인했습니다', { timeout: 2000 })
-  await b.goBack()
-  await expect(b.getByRole('grid', { name: '화면' })).toHaveAttribute('data-active', '0:name')
   await threadA.getByRole('button', { name: '해결' }).click()
   await expect(seenByB).not.toHaveClass(/hascmt/, { timeout: 2000 })
   await expect(b.locator('[role=rowheader][data-rh="0"] .grncmt')).toHaveCount(0)
 })
 
-test('Shift+F2 on the row number starts a row thread; Esc closes the composer, not the page', async ({ page }) => {
+test('Shift+F2 on the row number starts a row thread in the drawer; Esc closes the composer, not the drawer', async ({ page }) => {
   await topScreen(`행 댓글 ${Date.now()}`)
   await loginAs(page, 'ba1')
   const grid = await openScreens(page)
   await grid.locator('[role=rowheader][data-rh="0"]').click()
   await page.keyboard.press('Shift+F2')
-  const drawer = page.getByRole('region', { name: '항목 상세' })
+  const drawer = page.getByRole('complementary', { name: '항목 상세' })
   await expect(drawer.getByLabel('댓글 대상')).toHaveValue('')
   await expect(drawer.getByRole('textbox', { name: '새 댓글' })).toBeFocused()
+  await expect(page).toHaveURL(/\/lists\/SCREEN$/)
   await page.keyboard.type('행 전체에 대한 의견')
   await page.keyboard.press('ControlOrMeta+Enter')
   await expect(drawer.getByRole('article', { name: '댓글 스레드 · 행 전체' })).toContainText('행 전체에 대한 의견')
+  await expect(grid.locator('[role=rowheader][data-rh="0"] .grncmt')).toHaveText('1')
 
   await drawer.getByRole('button', { name: '댓글 쓰기' }).click()
   await expect(drawer.getByRole('textbox', { name: '새 댓글' })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(drawer.getByRole('textbox', { name: '새 댓글' })).toHaveCount(0)
   await expect(drawer).toBeVisible()
-  await page.goBack()
-  await expect(grid.locator('[role=rowheader][data-rh="0"] .grncmt')).toHaveText('1')
 })
 
 test('a 화면 IO 항목\'s comments mark its cells in the 화면\'s 하위 항목 grid, live; Shift+F2 there opens that row\'s 댓글', async ({ page }) => {
