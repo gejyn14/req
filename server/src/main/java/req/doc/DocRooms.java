@@ -69,6 +69,7 @@ public class DocRooms {
     private final double docRate;
     private final int docBurst;
     private final long readableIdleNanos;
+    private final long readableBusyNanos;
     private final long compactBytes;
     private final int compactCount;
     private final long compactIdleNanos;
@@ -85,6 +86,7 @@ public class DocRooms {
             @Value("${req.doc.doc-rate:1000}") double docRate,
             @Value("${req.doc.doc-burst:2000}") int docBurst,
             @Value("${req.doc.readable-idle:3s}") Duration readableIdle,
+            @Value("${req.doc.readable-busy:30s}") Duration readableBusy,
             @Value("${req.doc.compact-size:1MB}") DataSize compactSize,
             @Value("${req.doc.compact-count:10000}") int compactCount,
             @Value("${req.doc.compact-idle:60s}") Duration compactIdle,
@@ -100,6 +102,7 @@ public class DocRooms {
         this.docRate = docRate;
         this.docBurst = docBurst;
         this.readableIdleNanos = readableIdle.toNanos();
+        this.readableBusyNanos = readableBusy.toNanos();
         this.compactBytes = compactSize.toBytes();
         this.compactCount = compactCount;
         this.compactIdleNanos = compactIdle.toNanos();
@@ -176,6 +179,7 @@ public class DocRooms {
         room.readableStored = copy.seq();
         // a copy kept before documents had markdown is asked for again, once, so the export has it
         room.readableAsked = copy.lacksMarkdown() && room.head > 0 ? Math.min(copy.seq(), room.head - 1) : copy.seq();
+        room.unaskedSinceNanos = room.lastAppendNanos;
         room.loaded = true;
         return s;
     }
@@ -232,6 +236,7 @@ public class DocRooms {
             long seq = room.head + 1;
             docs.append(room.itemId, seq, update, u.id(), clock.instant());
             long now = System.nanoTime();
+            if (room.head <= room.readableAsked) room.unaskedSinceNanos = now;
             room.head = seq;
             settleClaim(room, m);
             room.coverage.add(cov);
@@ -449,7 +454,10 @@ public class DocRooms {
                         continue;
                     }
                     long idle = now - room.lastAppendNanos;
-                    if (room.head > room.readableAsked && idle >= readableIdleNanos && writer(room) != null) askReadable(room);
+                    if (room.head > room.readableAsked && (idle >= readableIdleNanos || now - room.unaskedSinceNanos >= readableBusyNanos)
+                            && writer(room) != null) {
+                        askReadable(room);
+                    }
                     if (room.grant != null && now - room.grant.atNanos() >= grantTimeoutNanos) {
                         room.grant = null;
                         room.nextGrantNanos = now + retryNanos;

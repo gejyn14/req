@@ -93,6 +93,10 @@ req:
     doc-burst: 2000
     # Quiet this long after the last update, a writer is asked for the readable copy (search, 이력, 개발 명세).
     readable-idle: 3s
+    # Writing with no quiet that long is asked anyway this long after its oldest unasked update. In R1's day, 2 to 5
+    # people typing in one document left no 3 s gap, and an @mention there waited for its bell 25 s at p50 and 124 s at
+    # p95. Each copy is one 이력 row, so a busy document writes one about this often.
+    readable-busy: 30s
     # Past either, a writer is asked for its whole state, which replaces the updates; quiet this long, too. Each
     # compaction is a version in 버전 기록. A join with 50,000 updates in the log took under 0.2 s, so the count only
     # keeps 50 typists from making a version every 12 s; 1MB catches a large paste.
