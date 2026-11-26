@@ -2,7 +2,7 @@ import { Extension, type Extensions } from '@tiptap/core'
 import Image from '@tiptap/extension-image'
 import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
-import { Plugin } from '@tiptap/pm/state'
+import { Plugin, Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
 import { fileUrl } from '../attachments/api'
@@ -97,20 +97,27 @@ export interface RichOptions {
 }
 
 /**
- * Keys act where the page shows the caret. The editor learns of a caret the browser moved (a click, an arrow key it
- * leaves to the browser) from `selectionchange`, which a busy page may run after the next key, since the browser takes
- * input first; Backspace right after a click then worked on the old caret, or did nothing. So before any key the
- * editor reads the page's selection, with ProseMirror's own reader (DOMObserver.flush, which leaves a selection it set
- * itself, a table's cells or a picture, as it is).
+ * The selection the editor works on is the one the page shows. The editor learns of a selection the browser made (a
+ * click, a double click's word, an arrow key it leaves to the browser) from `selectionchange`, which a busy page may run
+ * after the next key, since the browser takes input first. So:
+ * - Before any key, the editor reads the page's selection, with ProseMirror's own reader (DOMObserver.flush, which
+ *   leaves a selection it set itself, a table's cells or a picture, as it is). Backspace right after a click worked on
+ *   the old caret, or did nothing.
+ * - A triple click selects its paragraph even when that paragraph is the selection already. ProseMirror's own then sets
+ *   nothing, and the page goes on showing the word the second click selected, which the editor takes next.
  */
-const KeysAtCaret = Extension.create({
-  name: 'keysAtCaret',
+const PageSelection = Extension.create({
+  name: 'pageSelection',
   priority: 10_000,
   addProseMirrorPlugins() {
     return [new Plugin({
       props: {
         handleKeyDown: (view) => {
           ;(view as EditorView & { domObserver?: { flush?: () => void } }).domObserver?.flush?.()
+          return false
+        },
+        handleTripleClick: (view, pos) => {
+          if (!view.state.selection.empty) view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(pos))))
           return false
         },
       },
@@ -144,6 +151,6 @@ export function richExtensions({ placeholder, pictureGone, mentions, shared = fa
     ...mentionExtensions(mentions),
     ...(document ? [ScreenIo, ScreenDrawing] : []),
     ...(placeholder ?[Placeholder.configure({ placeholder })] : []),
-    KeysAtCaret,
+    PageSelection,
   ]
 }
