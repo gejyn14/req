@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -24,6 +25,9 @@ public class CommentController {
     record NewThread(String field, String body, JsonNode anchor) {}
 
     record Body(String body) {}
+
+    /** PUT /api/threads/{t}/anchor: the anchor the caller saw, and where its words are now. */
+    record Move(JsonNode from, JsonNode to) {}
 
     private final CommentService comments;
 
@@ -63,6 +67,11 @@ public class CommentController {
     Map<String, Object> delete(UserPrincipal u, @PathVariable long c) {
         comments.delete(u, c);
         return Map.of("ok", true);
+    }
+
+    @PutMapping("/api/threads/{t}/anchor")
+    ThreadView move(UserPrincipal u, @PathVariable long t, @RequestBody Move b) {
+        return comments.moveAnchor(u, t, RangeAnchor.parse(b.from()), RangeAnchor.parse(b.to()));
     }
 
     @PostMapping("/api/threads/{t}/resolve")

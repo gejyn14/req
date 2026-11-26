@@ -151,6 +151,12 @@ class CommentRepository {
         return new SqlParameterValue(Types.VARCHAR, s);
     }
 
+    /** The range thread's new place; its kind and quote stay. */
+    void setAnchor(long threadId, RangeAnchor anchor) {
+        jdbc.sql("update comment_thread set anchor = anchor || jsonb_build_object('start', ?::text, 'end', ?::text) where id = ? and anchor is not null")
+                .param(anchor.start()).param(anchor.end()).param(threadId).update();
+    }
+
     void setResolved(long threadId, Instant at, Long by) {
         Object when = at == null ? new SqlParameterValue(Types.TIMESTAMP_WITH_TIMEZONE, null) : utc(at);
         jdbc.sql("update comment_thread set resolved_at = ?, resolved_by = ? where id = ?")

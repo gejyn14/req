@@ -41,10 +41,12 @@ import req.template.TemplateRepository.TemplateRow;
  * <p>Rules: every signed-in role may read and comment. Only its author edits or deletes a comment (delete is soft). The
  * thread's creator, those who may edit the item ({@link ItemService#canEdit}) and ADMIN resolve and reopen. A thread
  * whose comments are all deleted is gone for clients; threads of a deleted item (or of a child of a deleted parent) are
- * left out of counts and the list panel until it is restored.
+ * left out of counts and the list panel until it is restored. Who may rewrite the item moves a range thread's anchor
+ * when its words are written again ({@link #moveAnchor}).
  *
  * <p>Each change runs in one transaction holding the item's comment lock, queues a {@link Change.Commented} or
- * {@link Change.Resolved}, reads the item's open counts there and publishes a {@link CommentsChangedEvent} after commit.
+ * {@link Change.Resolved} (a move of an anchor queues none), reads the item's open counts there and publishes a
+ * {@link CommentsChangedEvent} after commit.
  */
 @Service
 public class CommentService {
@@ -155,6 +157,33 @@ public class CommentService {
             repo.softDelete(commentId, now);
             queue(u, item, now, new Change.Commented(item.id(), c.threadId(), commentId, Change.CommentKind.DELETE, List.of(), false));
             changed(item);
+        });
+    }
+
+    /**
+     * The thread's words were written again (a join, a heading, a restored version) and the side that did it found them:
+     * the anchor moves there if it is still {@code from}. Whoever may rewrite the document may move it, not its author as
+     * such; the quote never changes. Already at {@code to}: nothing to do. Elsewhere: 409 STALE_ANCHOR, as when two sides
+     * move it at once. A move tells the item's lists to load its threads again and is not a change of the item: no note,
+     * no history.
+     */
+    public ThreadView moveAnchor(UserPrincipal u, long threadId, RangeAnchor from, RangeAnchor to) {
+        return tx.execute(status -> {
+            ThreadRow t = repo.thread(threadId).orElseThrow(CommentService::threadNotFound);
+            ItemInfo item = liveItem(t.itemId());
+            repo.lockItem(item.id());
+            if (!repo.hasLiveComment(threadId)) throw threadNotFound();
+            if (!items.canRewrite(u, item.id())) throw Permissions.forbidden();
+            RangeAnchor now = repo.thread(threadId).orElseThrow(CommentService::threadNotFound).anchor(); // as of the lock
+            if (now == null) throw RangeAnchor.invalid("문서의 글에 단 댓글이 아닙니다.");
+            if (!now.quote().equals(to.quote())) throw RangeAnchor.invalid("댓글을 단 글은 바꿀 수 없습니다.");
+            if (now.samePlace(to)) return repo.view(threadId).orElseThrow();
+            if (!now.samePlace(from)) {
+                throw new ApiException(HttpStatus.CONFLICT, "STALE_ANCHOR", "그 사이에 다른 사람이 이 댓글의 위치를 고쳤습니다.");
+            }
+            repo.setAnchor(threadId, to);
+            changed(item);
+            return repo.view(threadId).orElseThrow();
         });
     }
 
