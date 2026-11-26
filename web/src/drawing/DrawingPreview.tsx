@@ -66,8 +66,7 @@ function Live({ doc, screen, socket, projectId, meta, bizList, childType }: Draw
           open()
         }}>그림 탭에서 열기</a>
       </div>
-      <div ref={stage} className="dwstage" role="link" tabIndex={-1} aria-label={`${screen.code} 화면 그림, 그림 탭에서 열기`} onClick={open}
-        style={{ height: views.length ? h * scale : undefined }}>
+      <div ref={stage} className="dwstage" title="누르면 그림 탭에서 엽니다" onClick={open} style={{ height: views.length ? h * scale : undefined }}>
         {views.length === 0 ? <p className="meta">아직 그린 것이 없습니다. 그림 탭에서 그립니다.</p> : (
           <div className="dwinner" style={{ width: w, height: h, transform: `scale(${scale})` }}>
             {views.map((v) => (

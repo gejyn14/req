@@ -104,11 +104,13 @@ describe('the drawing in a 화면설계서', () => {
     expect(toMarkdown(json, { itemUrl: () => '', itemText: () => '', userName: () => '', ioTable: () => null }).markdown).toBe('')
   })
 
-  it('a click on the drawing opens the 화면’s 그림 tab', async () => {
+  it('a click on the drawing, or on its link, opens the 화면’s 그림 tab', async () => {
     const doc = new Y.Doc()
     open(doc)
     fireEvent.click(await screen.findByRole('button', { name: '화면 그림 넣기' }))
     await waitFor(() => expect(block()).not.toBeNull())
+    fireEvent.click(block()!.querySelector('.dwstage')!)
+    expect(screen.getByTestId('where').textContent).toBe('/items/5?tab=drawing')
     fireEvent.click(within(block()!).getByRole('link', { name: '그림 탭에서 열기' }))
     expect(screen.getByTestId('where').textContent).toBe('/items/5?tab=drawing')
   })
