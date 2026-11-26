@@ -10,6 +10,8 @@ import type { RangeAnchor, ThreadView } from '../comments/types'
 import { loadUsers, type UserRef } from '../lookups'
 import type { Meta } from '../meta'
 import { platform } from '../platform'
+import { DrawingPreview } from '../drawing/DrawingPreview'
+import { DrawingViewContext, type DrawingViewRenderer } from '../richtext/drawingView'
 import { IoViewContext, type IoViewRenderer } from '../richtext/ioView'
 import { toMarkdown, type IoTable, type MarkdownOut } from '../richtext/markdown'
 import type { RichNode } from '../richtext/value'
@@ -78,14 +80,20 @@ export function DocTab({ item, me, meta, projectId, bizList = NO_BIZ, watch = NO
     (screen) => <IoView screenId={screen ?? item.id} own={item} socket={socket} projectId={projectId} meta={meta} bizList={bizList} onTable={onTable} />,
     [item, socket, projectId, meta, bizList, onTable],
   )
+  const drawn = useCallback<DrawingViewRenderer>(
+    (doc) => <DrawingPreview doc={doc} screen={item} socket={socket} projectId={projectId} meta={meta} bizList={bizList} />,
+    [item, socket, projectId, meta, bizList],
+  )
   const out = useCallback(() => markdownOut(projectId, item.id, () => users.current, tables.current), [projectId, item.id])
   return (
     <IoViewContext.Provider value={io}>
-      <DocSession key={`${item.id}:${round}`} item={item} me={me} notice={notice} out={out} notes={{ projectId, watch, focus }}
-        onDenied={(reason) => {
-          setNotice(`${reason} 저장된 내용으로 다시 열었습니다.`)
-          setRound((r) => r + 1)
-        }} />
+      <DrawingViewContext.Provider value={drawn}>
+        <DocSession key={`${item.id}:${round}`} item={item} me={me} notice={notice} out={out} notes={{ projectId, watch, focus }}
+          onDenied={(reason) => {
+            setNotice(`${reason} 저장된 내용으로 다시 열었습니다.`)
+            setRound((r) => r + 1)
+          }} />
+      </DrawingViewContext.Provider>
     </IoViewContext.Provider>
   )
 }

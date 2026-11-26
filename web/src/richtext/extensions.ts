@@ -5,6 +5,7 @@ import { Placeholder } from '@tiptap/extensions'
 import StarterKit from '@tiptap/starter-kit'
 import { fileUrl } from '../attachments/api'
 import { mentionExtensions, type MentionHooks } from './mention'
+import { ScreenDrawing } from './screenDrawing'
 import { ScreenIo } from './screenIo'
 import { allowedHref, allowedSchemeless, attachmentIdOf, attachmentSrc } from './value'
 
@@ -117,7 +118,7 @@ export function richExtensions({ placeholder, pictureGone, mentions, shared = fa
     pictureGone ? pictureOr(pictureGone) : AttachmentImage,
     TableKit.configure({ table: { resizable: false } }),
     ...mentionExtensions(mentions),
-    ...(document ? [ScreenIo] : []),
+    ...(document ? [ScreenIo, ScreenDrawing] : []),
     ...(placeholder ?[Placeholder.configure({ placeholder })] : []),
   ]
 }

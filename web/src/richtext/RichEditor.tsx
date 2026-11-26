@@ -315,7 +315,7 @@ export interface ToolbarProps {
   uploading: number
   /** Pictures chosen with 그림 넣기; absent: no picture can be added here. */
   onPick?: (files: File[]) => void
-  /** A 화면's document: IO 항목 넣기 puts the live view of its IO 항목 at the cursor. */
+  /** A 화면's document: IO 항목 넣기 puts the live view of its IO 항목 at the cursor, 화면 그림 넣기 its drawing. */
   io?: boolean
 }
 
@@ -387,6 +387,11 @@ export function Toolbar({ editor, uploading, onPick, io }: ToolbarProps) {
         const at = 'node' in sel ? sel.to : { from: sel.from, to: sel.to }
         chain().insertContentAt(at, { type: 'screenIo', attrs: { screen: null } }).run()
       }, '이 화면의 IO 항목을 표로 넣기 (목록이 바뀌면 함께 바뀜)')}
+      {io && button('화면 그림 넣기', '화면 그림', null, () => {
+        const sel = editor.state.selection
+        const at = 'node' in sel ? sel.to : { from: sel.from, to: sel.to }
+        chain().insertContentAt(at, { type: 'screenDrawing' }).run()
+      }, '이 화면의 그림을 넣기 (그림 탭에서 고치면 함께 바뀜)')}
       {onPick && (
         <>
           {button('그림 넣기', '그림', null, () => fileRef.current?.click())}

@@ -212,3 +212,23 @@
   max-height: 100%;
   object-fit: contain;
 }
+
+/* The drawing inside a 화면설계서: scaled to the page from its top left corner. */
+.drawpreview .dwstage {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.drawpreview .dwstage > .meta {
+  margin: 8px;
+}
+.dwinner {
+  position: relative;
+  transform-origin: 0 0;
+}
+.dwat {
+  position: absolute;
+}
