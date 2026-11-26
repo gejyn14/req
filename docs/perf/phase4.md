@@ -61,3 +61,40 @@ All three bounds hold with room: first render about 0.8 s of 2 s, p95 frame one 
 - One viewer. Each further viewer of the same diagram gets the same `items`, `diagram` and `drag` messages; a drag sends
   at most 20 messages a second per mover to each viewer of the diagram.
 - The diagram payload is 1.8 MB of JSON for 5,500 items. It is read once per visit and after a reconnect, not on edits.
+
+## 화면 그리기 (P4b)
+
+Same machine and setup as above. `web/e2e/screen-drawing-perf.spec.ts` (tagged `@perf`, so only
+`PERF=1 E2E_PORT=… npx playwright test e2e/screen-drawing-perf.spec.ts` runs it) makes its own 업무 and one 화면, gives it
+60 IO 항목 through the list's batch path, and writes a drawing of 150 elements to the 화면's document over `/ws/doc` the
+way the 그림 tab writes it (one update, then the server's ACK):
+
+| | count |
+|---|---|
+| bound widgets (입력칸, 선택, 체크, 날짜, 출력 in turn), one per IO 항목, in three columns | 60 |
+| free elements (버튼, 상자, 글, 표, 그림 in turn) beside them | 90 |
+
+All 150 are in view at the fitted zoom, so all are in the DOM.
+
+- **Open** under 1 s: navigation start to the frame in which all 150 boxes are in the DOM, measured and shown. That covers
+  the page, the lazy 그림 chunk, the document's sync over `/ws/doc`, the IO 항목 list, and the first fit.
+- **Drag** p95 frame under 33 ms: `requestAnimationFrame` intervals while the mouse drags one widget 40 steps out and 40
+  back (85 frames). The test checks that the widget moved, not the pane.
+- **Another viewer** within 300 ms: ba2 has the drawing open; ba1 nudges a chosen widget with the arrow key. The time runs
+  from just before the key press to the `MutationObserver` that sees the box move on ba2's page. That is the whole trip:
+  the move into the Y.Doc, the update over `/ws/doc`, the store, the relay, ba2's Y.Doc and the redraw.
+
+| run | measure | result | load average |
+|---|---|---|---|
+| 1 | open, all 150 shown (first visit, then three more) | 450, 413, 414, **411** ms (max 450) | 12.43 5.78 4.76 |
+| | drag, 85 frames | p50 16.7, **p95 16.7**, max 16.8 ms | 11.51 5.70 4.74 |
+| | to the other viewer, 6 nudges | 66, 66, 64, 62, 67, 63 ms (**max 67**) | 11.51 5.70 4.74 |
+| 2 | open, all 150 shown | 437, 429, 415, 412 ms (**max 437**) | 8.90 5.48 4.68 |
+| | drag, 85 frames | p50 16.7, **p95 16.7**, max 16.8 ms | 8.90 5.48 4.68 |
+| | to the other viewer, 6 nudges | 65, 62, 63, 70, 59, 63 ms (**max 70**) | 8.82 5.52 4.70 |
+
+All three bounds hold with room: open under half of 1 s, the p95 frame one 60 Hz frame, a move on the other screen
+under a quarter of 300 ms. The load average was two to three times the ERD runs' because other agents' suites ran beside.
+
+Not covered: drawings past 150 elements, where the canvas draws only the boxes in view; and more than two viewers. A drag
+sends the mover's place on awareness at most every 50 ms, so each further viewer adds at most 20 small messages a second.
