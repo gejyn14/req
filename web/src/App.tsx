@@ -22,6 +22,8 @@ const BaselinesPage = lazyChunk(() => import('./baseline/BaselinesPage').then((m
 const BaselineListPage = lazyChunk(() => import('./baseline/BaselineListPage').then((m) => ({ default: m.BaselineListPage })))
 const SpecPage = lazyChunk(() => import('./spec/SpecPage').then((m) => ({ default: m.SpecPage })))
 const HelpPage = lazyChunk(() => import('./help/HelpPage'))
+const StatusPage = lazyChunk(() => import('./status/StatusPage').then((m) => ({ default: m.StatusPage })))
+const WeeklyPage = lazyChunk(() => import('./status/WeeklyPage').then((m) => ({ default: m.WeeklyPage })))
 
 export function App() {
   return (
@@ -39,6 +41,8 @@ export function App() {
           <Route path="/items/:id" element={<ItemPage />} />
           <Route path="/items/:id/trace" element={<TracePage />} />
           <Route path="/items/:id/spec" element={<StaleChunkBoundary><Suspense fallback={null}><SpecPage /></Suspense></StaleChunkBoundary>} />
+          <Route path="/status" element={<StaleChunkBoundary><Suspense fallback={null}><StatusPage /></Suspense></StaleChunkBoundary>} />
+          <Route path="/status/weekly" element={<StaleChunkBoundary><Suspense fallback={null}><WeeklyPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/help" element={<StaleChunkBoundary><Suspense fallback={null}><HelpPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/admin/project" element={<ProjectPage />} />
           <Route path="/admin/templates" element={<TemplatesPage />} />

@@ -1,0 +1,162 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { inflateRawSync } from 'node:zlib'
+import { apiAs, loginAs, type ApiClient } from './support'
+
+test.describe.configure({ mode: 'serial' })
+
+let admin: ApiClient
+let projectId: number
+/** Two 업무 made for this run, so a filtered 현황 counts this run's items and nothing else. */
+let here: { id: number; name: string }
+let there: { id: number; name: string }
+const t = Date.now()
+const codes = { h1: `REQ-H-${t}-1`, h2: `REQ-H-${t}-2`, h3: `REQ-H-${t}-3`, screen: `SCR-${t}-1`, done: `SCR-${t}-2`, away: `SCR-${t}-3` }
+const ids: Record<keyof typeof codes, number> = {} as Record<keyof typeof codes, number>
+
+/** This week's Monday in Asia/Seoul, as the reports name a week. */
+function thisMonday(): string {
+  const d = new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7))
+  return d.toISOString().slice(0, 10)
+}
+
+async function create(key: keyof typeof codes, type: string, name: string, biz: number, fields: Record<string, string> = {}): Promise<void> {
+  const values = { code: codes[key], name, biz, ...fields }
+  const r = (await admin.post(`/api/projects/${projectId}/batch`, { creates: [{ type, values }] })) as {
+    createdIds: (number | null)[]
+    rejected: unknown[]
+  }
+  expect(r.rejected).toEqual([])
+  ids[key] = r.createdIds[0]!
+}
+
+test.beforeAll(async () => {
+  admin = await apiAs('admin')
+  projectId = ((await (await apiAs('ba1')).get('/api/projects')) as { id: number }[])[0].id
+  const biz = (code: string, name: string) =>
+    admin.post(`/api/admin/projects/${projectId}/biz`, { code, name }) as Promise<{ id: number; name: string }>
+  here = await biz(`V${t}`, `현황 ${t}`)
+  there = await biz(`W${t}`, `다른 현황 ${t}`)
+  await create('h1', 'BIZ_REQ', '현황 제출한 요구사항', here.id)
+  await create('h2', 'BIZ_REQ', '현황 작성중 요구사항', here.id)
+  await create('screen', 'SCREEN', '현황 화면', here.id)
+  await create('done', 'SCREEN', '현황 다 쓴 화면', here.id, { 'fields.screen_type': '조회', 'fields.content': '한도를 조회한다' })
+  await create('away', 'SCREEN', '다른 업무의 화면', there.id)
+  await create('h3', 'BIZ_REQ', '다른 업무의 요구사항', there.id)
+  await admin.post(`/api/items/${ids.h1}/flow`, { action: 'SUBMIT', seenStatus: null })
+})
+
+async function openStatus(page: Page): Promise<void> {
+  await loginAs(page, 'ba1')
+  await page.getByRole('navigation', { name: '목록' }).getByRole('link', { name: '현황', exact: true }).click()
+  await expect(page.getByRole('table', { name: '현업 요구사항' })).toBeVisible()
+  await page.getByRole('group', { name: '업무' }).getByRole('button', { name: here.name, exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/status\\?biz=${here.id}$`))
+  await expect(page.getByRole('table', { name: '현업 요구사항' }).getByRole('rowheader')).toHaveText([here.name, '합계'])
+}
+
+test('ba1 filters the 현황 to one 업무, and a status count opens the list of just those rows', async ({ page }) => {
+  await openStatus(page)
+  await expect(page.getByRole('link', { name: `${here.name} 현업 요구사항 작성중 1` })).toBeVisible()
+  await page.getByRole('link', { name: `${here.name} 현업 요구사항 제출 1` }).click()
+  await expect(page).toHaveURL(new RegExp(`/lists/BIZ_REQ\\?status=%EC%A0%9C%EC%B6%9C&biz=${here.id}$`))
+  const grid = page.getByRole('grid', { name: '현업 요구사항' })
+  await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.h1 })).toBeVisible()
+  await expect(page.getByLabel('건수')).toContainText(/^1 \/ /)
+  await expect(page.getByRole('button', { name: `업무 ${here.name} 조건 지우기` })).toBeVisible()
+  await expect(page.getByRole('button', { name: '내 것만' })).toHaveAttribute('aria-pressed', 'false')
+
+  // A 업무 picked in the top bar takes over from the link's; a link opened later still opens its own.
+  const link = page.url()
+  await page.getByRole('banner').getByLabel('업무').selectOption(String(there.id))
+  await expect(page).toHaveURL(/\/lists\/BIZ_REQ\?status=%EC%A0%9C%EC%B6%9C$/)
+  await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.h1 })).toHaveCount(0)
+  await page.goto(link)
+  await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.h1 })).toBeVisible()
+  await expect(page.getByRole('button', { name: `업무 ${here.name} 조건 지우기` })).toBeVisible()
+})
+
+test('a 누락 점검 count opens the list of that gap in that 업무', async ({ page }) => {
+  await openStatus(page)
+  await page.getByRole('link', { name: `${here.name} 문서화 미완료 화면 1` }).click()
+  await expect(page).toHaveURL(new RegExp(`/lists/SCREEN\\?biz=${here.id}&gap=UNDOCUMENTED$`))
+  const grid = page.getByRole('grid', { name: '화면' })
+  await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.screen })).toBeVisible()
+  // The 화면 of this run: one undocumented here, one documented here, one undocumented in the other 업무.
+  await expect(page.getByLabel('건수')).toContainText(/^1 \/ /)
+  await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.done })).toHaveCount(0)
+  await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.away })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '누락 점검 문서화 미완료 조건 지우기' })).toBeVisible()
+})
+
+test("ba1 reads this week's 주간 보고 for the 업무 and downloads it as one workbook", async ({ page }) => {
+  await loginAs(page, 'ba1')
+  await page.goto(`/status/weekly?week=${thisMonday()}&biz=${here.id}`)
+  const counts = page.getByRole('table', { name: '주간 변경' })
+  await expect(counts.getByRole('link', { name: `${here.name} 새 현업 요구사항 2` })).toBeVisible()
+  await expect(counts.getByRole('link', { name: `${here.name} 제출 1` })).toBeVisible()
+  const changes = page.getByRole('region', { name: `${here.name} 변경` })
+  await expect(changes.getByRole('table', { name: `${here.name} 제출` }).getByRole('link', { name: codes.h1 })).toBeVisible()
+  await expect(page.getByText(codes.h3)).toHaveCount(0)
+
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '엑셀 내보내기' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/_주간보고_\d{8}\.xlsx$/)
+  const parts = unzip(readFileSync((await file.path())!))
+  const sheets = [...parts.get('xl/workbook.xml')!.matchAll(/<sheet name="([^"]*)"/g)].map(([, name]) => xmlText(name))
+  expect(sheets).toEqual(['요약', here.name, '확인요청 대기', '영향확인 대기'])
+  const summary = rowsOf(parts.get('xl/worksheets/sheet1.xml')!)
+  expect(summary[1]).toMatchObject({ A: '업무', B: '새 현업 요구사항', D: '제출' })
+  expect(summary[2]).toMatchObject({ A: here.name, B: '2', D: '1' })
+  expect(summary[3]).toMatchObject({ A: '합계', B: '2', D: '1' })
+  const mine = rowsOf(parts.get('xl/worksheets/sheet2.xml')!).slice(2)
+  expect(mine.map((r) => [r.A, r.B])).toEqual([['새 현업 요구사항', codes.h2], ['새 현업 요구사항', codes.h1], ['제출', codes.h1]])
+})
+
+test('screenshots of the 현황 and the 주간 보고', async ({ page }) => {
+  const dir = process.env.STATUS_SHOTS
+  test.skip(!dir, 'STATUS_SHOTS names the folder')
+  await loginAs(page, 'ba1')
+  for (const width of [1440, 1280]) {
+    await page.setViewportSize({ width, height: 2000 })
+    await page.goto('/status')
+    await expect(page.getByRole('list', { name: '주별 추이' })).toBeVisible()
+    await page.screenshot({ path: join(dir!, `status-${width}.png`), fullPage: true })
+    await page.goto(`/status/weekly?week=${thisMonday()}`)
+    await expect(page.getByRole('table', { name: '주간 변경' })).toBeVisible()
+    await page.screenshot({ path: join(dir!, `weekly-${width}.png`), fullPage: true })
+  }
+})
+
+/** The parts of a zip (an xlsx is one) as text, read through its central directory. */
+function unzip(bytes: Buffer): Map<string, string> {
+  const parts = new Map<string, string>()
+  const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
+  let at = bytes.readUInt32LE(end + 16)
+  for (let n = bytes.readUInt16LE(end + 10); n > 0; n--) {
+    const nameLength = bytes.readUInt16LE(at + 28)
+    const local = bytes.readUInt32LE(at + 42)
+    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28)
+    const raw = bytes.subarray(start, start + bytes.readUInt32LE(at + 20))
+    const name = bytes.toString('utf8', at + 46, at + 46 + nameLength)
+    parts.set(name, (bytes.readUInt16LE(at + 10) === 8 ? inflateRawSync(raw) : raw).toString('utf8'))
+    at += 46 + nameLength + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32)
+  }
+  return parts
+}
+
+const xmlText = (s: string) => s
+  .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
+  .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
+  .replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&')
+
+/** A sheet's rows in order, each as its cells' text (inline strings and numbers) by column letter. */
+function rowsOf(sheet: string): Record<string, string>[] {
+  return [...sheet.matchAll(/<row r="\d+"[^>]*>(.*?)<\/row>/g)].map(([, cells]) => Object.fromEntries(
+    [...cells.matchAll(/<c r="([A-Z]+)\d+"[^>]*>(?:<is><t[^>]*>(.*?)<\/t><\/is>|<v>(.*?)<\/v>)?<\/c>/g)]
+      .map(([, col, text, value]) => [col, xmlText(text ?? value ?? '')]),
+  ))
+}

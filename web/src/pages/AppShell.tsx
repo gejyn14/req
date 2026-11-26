@@ -56,6 +56,13 @@ function SideNav({ admin }: { admin: boolean }) {
         </section>
       ))}
       <section>
+        <h3>보고</h3>
+        <ul>
+          <li><NavLink to="/status" end>현황</NavLink></li>
+          <li><NavLink to="/status/weekly">주간 보고</NavLink></li>
+        </ul>
+      </section>
+      <section>
         <h3>합의</h3>
         <ul>
           <li><NavLink to="/baselines">기준선</NavLink></li>

@@ -1,0 +1,246 @@
+/* 현황 and 주간 보고 (status/StatusPage.tsx, status/WeeklyPage.tsx) */
+.statuspage,
+.weeklypage {
+  overflow: auto;
+}
+.sfilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.sfilters label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bizpick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.bizpick .btn[aria-pressed='true'] {
+  background: var(--accent-weak);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.sbody h3 {
+  margin: 20px 0 4px;
+  font-size: 15px;
+}
+.sbody > .meta {
+  margin: 0;
+  font-size: 12.5px;
+}
+.tbl.stbl {
+  width: auto;
+  min-width: 480px;
+  font-size: 13px;
+  margin-top: 8px;
+}
+.tbl.stbl caption {
+  caption-side: top;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding-bottom: 4px;
+}
+.tbl.stbl th,
+.tbl.stbl td {
+  padding: 4px 10px;
+}
+.tbl.stbl td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tbl.stbl tbody th {
+  background: none;
+  color: var(--fg);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.tbl.stbl tr.stotal th,
+.tbl.stbl tr.stotal td {
+  font-weight: 600;
+  border-top: 1px solid var(--line-strong);
+}
+.tbl.stbl .zero {
+  color: var(--muted);
+}
+.tbl.stbl a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.tbl.stbl a:hover {
+  text-decoration: underline;
+}
+.tbl.sgaps td {
+  text-align: left;
+  vertical-align: top;
+}
+.sbytype {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sbytype b {
+  font-variant-numeric: tabular-nums;
+}
+
+.strendbox {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.slegend {
+  display: flex;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.slegend i {
+  display: inline-block;
+  inline-size: 10px;
+  block-size: 10px;
+  margin-inline-end: 4px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.strend {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.strend > li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.sbars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  block-size: 120px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.sbar {
+  position: relative;
+  inline-size: 12px;
+  min-block-size: 1px;
+  border-radius: 2px 2px 0 0;
+}
+.sbar em {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.s-created {
+  background: var(--accent);
+}
+.s-submitted {
+  background: var(--warn);
+}
+.s-confirmed {
+  background: var(--ok);
+}
+.strend a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+/* 주간 보고 */
+.wweek {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.wnotes {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.wnotes li.wwarn {
+  color: var(--warn);
+}
+.wchanges h4 {
+  margin: 12px 0 2px;
+  font-size: 13px;
+}
+.tbl.wlist {
+  width: 100%;
+  max-width: 1100px;
+  font-size: 12.5px;
+  margin-top: 4px;
+}
+.tbl.wlist td,
+.tbl.wlist th {
+  padding: 3px 8px;
+}
+.tbl.wlist td.wnum {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.tbl.wlist .wdel {
+  color: var(--muted);
+}
+.wmore {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media print {
+  html:has(.weeklypage),
+  html:has(.weeklypage) :is(body, #root, .app, .appbody, main) {
+    display: block;
+    height: auto;
+    overflow: visible;
+    padding: 0;
+    background: #fff;
+  }
+  html:has(.weeklypage) :is(.top, .side, .reloadbar, .toasts),
+  .weeklypage .sfilters,
+  .weeklypage .listhead .btn {
+    display: none !important;
+  }
+  .weeklypage {
+    overflow: visible;
+  }
+  .weeklypage a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .weeklypage h3,
+  .weeklypage h4 {
+    break-after: avoid;
+  }
+  .weeklypage tr {
+    break-inside: avoid;
+  }
+  .weeklypage thead {
+    display: table-header-group;
+  }
+}
