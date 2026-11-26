@@ -1,7 +1,7 @@
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 import type { MarkdownOut } from '../richtext/markdown'
-import { encode, MAX_MENTIONS, readFrame, type ServerMessage } from './protocol'
+import { encode, MAX_MENTIONS, readFrame, type ServerMessage, withSaneCarets } from './protocol'
 import { readableCopy } from './readable'
 
 /** What a document's socket needs of a WebSocket; the tests give an in-memory one. */
@@ -157,7 +157,7 @@ export class DocProvider {
         this.serverVector = m.stateVector
         break
       case 'awareness':
-        applyAwarenessUpdate(this.awareness, m.update, this)
+        applyAwarenessUpdate(this.awareness, withSaneCarets(m.update), this)
         break
       case 'synced':
         this.synced(m.head, m.canWrite)

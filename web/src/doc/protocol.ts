@@ -87,6 +87,41 @@ export function readFrame(frame: Uint8Array): ServerMessage[] {
   return out
 }
 
+/**
+ * A peer's awareness update, less any caret that lacks an end. The server relays awareness as it comes, and y-tiptap's
+ * caret plugin reads `cursor.anchor` and `cursor.head` of every peer each time it paints: one caret without them throws
+ * there and blanks the page of everyone in the document.
+ */
+export function withSaneCarets(update: Uint8Array): Uint8Array {
+  const d = decoding.createDecoder(update)
+  const entries: { client: number; clock: number; json: string }[] = []
+  let dropped = false
+  for (let n = decoding.readVarUint(d); n > 0; n--) {
+    const client = decoding.readVarUint(d)
+    const clock = decoding.readVarUint(d)
+    let json = decoding.readVarString(d)
+    const state = JSON.parse(json) as { cursor?: { anchor?: unknown; head?: unknown } | null } | null
+    const c = state?.cursor
+    if (c != null && !(isObject(c.anchor) && isObject(c.head))) {
+      delete state!.cursor
+      json = JSON.stringify(state)
+      dropped = true
+    }
+    entries.push({ client, clock, json })
+  }
+  if (!dropped) return update
+  return message((e) => {
+    encoding.writeVarUint(e, entries.length)
+    for (const x of entries) {
+      encoding.writeVarUint(e, x.client)
+      encoding.writeVarUint(e, x.clock)
+      encoding.writeVarString(e, x.json)
+    }
+  })
+}
+
+const isObject = (v: unknown) => typeof v === 'object' && v !== null
+
 export function message(write: (e: encoding.Encoder) => void): Uint8Array {
   const e = encoding.createEncoder()
   write(e)

@@ -1,12 +1,14 @@
 import { act, cleanup, render, waitFor, within } from '@testing-library/react'
 import type { Editor } from '@tiptap/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { Awareness, encodeAwarenessUpdate } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 import { api } from '../api/http'
 import type { ItemDto, SessionUser } from '../api/types'
 import { DocEditor } from './DocEditor'
 import { FIELD } from './readable'
 import { DocProvider } from './DocProvider'
+import { encode } from './protocol'
 import { DocTab } from './DocTab'
 import { TEST_META } from '../panels/testing'
 import { MemoryServer, PLAIN_OUT } from './memoryServer'
@@ -294,5 +296,27 @@ describe('co-edited document', () => {
     expect(stored(server)).not.toContain('새 내용')
     expect(versions.getByText('되돌렸습니다. 지금 내용은 Ctrl+Z로 다시 살릴 수 있습니다.')).toBeTruthy()
     expect(post).toHaveBeenCalledWith('/api/items/1/document/versions/7/restored') // so thinning keeps it a week
+  })
+
+  it('a peer\'s caret without its ends is dropped: the page keeps working and still shows the peer', async () => {
+    const server = new MemoryServer(new Set(['ba1']))
+    const a = open(server, 'ba1')
+    await waitFor(() => expect(a.provider.getSnapshot().status).toBe('live'))
+    act(() => {
+      a.editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '첫째' }] }] })
+    })
+    const peer = new Awareness(new Y.Doc())
+    peer.setLocalState({ user: { name: 'ba9', color: '#1971c2' }, cursor: { step: 3 } })
+    const raw = server.connector('ba9')('ws://test/ws/doc/1')
+    await new Promise<void>((resolve) => {
+      raw.onopen = resolve
+    })
+    raw.send(encode.awareness(encodeAwarenessUpdate(peer, [peer.clientID])))
+    await waitFor(() => expect(a.provider.awareness.getStates().get(peer.clientID)).toEqual({ user: { name: 'ba9', color: '#1971c2' } }))
+
+    act(() => {
+      a.editor.commands.insertContentAt(endOf(a.editor, 0), ' 둘째')
+    })
+    expect(text(a.editor)).toBe('첫째 둘째')
   })
 })
