@@ -395,3 +395,47 @@ test fails past either. **Both met**, after one change to the search:
   foreign key (V28's comment says why), so the insert takes no lock on the 화면.
 - `LinkSuggestTimingTest` after V4a added mentions to 연결 추천's candidates: all 680 reads p50 11, p95 32, max 119 ms
   (load 4.82), as before.
+
+## 버전 기록 정리 (V5a)
+
+V5a thins 버전 기록 out: every version of the last 7 days, the last of each day to 90 days, the last of each week
+before, always the newest and a version a restore came from in the last 7 days (`DocThinner`, nightly at 03:20 Seoul,
+50 documents a transaction). The question: what does it reclaim on Y1's load document, and does it touch the typing?
+
+```bash
+# Y1's steps 1 and 2 on port 18180, with the thinner every minute instead of nightly:
+SPRING_APPLICATION_JSON='{"req":{"doc":{"thin-cron":"0 * * * * *"}}}' ./gradlew :server:bootTestRun --args="..."
+./gradlew :loadtest:run --args="doc --base http://127.0.0.1:18180 --data doc-updates.bin --typists 50 --idle 500 --duration 300s"
+# 200 days of history behind the document's real versions: 12 a weekday (09:00 to 17:15 Seoul), each a copy of a real
+# version in turn (1,716 rows), put in with psql; the next minute's run thins them.
+```
+
+Five minutes of 50 typists made 4 versions (`compact-count` 10,000), all younger than 7 days, so thinning alone
+reclaims nothing from a fresh document: the history is what a document written daily for 200 days would hold.
+
+| | versions | stored bytes (state + state vector) | `doc_snapshot` on disk |
+|---|---|---|---|
+| the load document | 4 | 372,974 | 160 kB |
+| with 200 days of history | 1,720 | 160,378,820 | 33 MB |
+| after one run | **128** (50 of the last 7 days, 59 of days 8 to 90, 15 weeks before, 4 real) | **15,695,782** | 33 MB; 33 MB after `vacuum`; 3.3 MB after `vacuum full` |
+
+| run | what it did | took | load average (1 min) | the typing around it (relay p50 / p95 / p99 / max, 5 min) |
+|---|---|---|---|---|
+| 1, after the typing | 1,592 versions of 1 document, 144,683,038 bytes | 115 ms | 6.0 | none |
+| the next minute | nothing | 2 ms | 6.6 | none |
+| 2, while 50 typed in another document | 1,666 versions of 1 document (run 1's 128 and a second 200-day history), 204,331,476 bytes | 23 ms | 8.7 | run 2: 3.2 / **11.8** / 17.5 / 64.3 ms |
+| every other minute, 9 of them while 50 typed | nothing | 0 to 14 ms | 7 to 13 | run 1: 2.4 / **10.7** / 15.9 / 37.9 ms |
+
+- **The rows go, the file stays.** A delete frees the rows (and their TOAST chunks) for reuse: after `vacuum` the
+  table is still 33 MB, and new versions fill that space before it grows again. Only `vacuum full` (which locks the
+  table) gives the space back to the disk: 3.3 MB here. Nightly thinning keeps the table from growing past its high
+  mark; it does not shrink it.
+- **About 90% of the stored bytes** of a document written every weekday for 200 days go: 1,720 versions to 128.
+  Such a document then holds about 60 versions of its last 7 days, 59 of days 8 to 90 and one a week before: some
+  160 for a year, growing by one a week.
+- Run 2's second document had its 4 compactions and every keystroke stored while the thinner deleted 1,666 rows in
+  another; relay p95 11.8 ms against 10.7 ms in run 1 and 14 ms in Y1. Its max (64 ms) is one sample I did not
+  attribute; Y1's runs had maxima of 44 to 102 ms with no thinning.
+- One transaction a page: 50 such documents would be some 80,000 deletes, 1 to 6 s at these runs' pace, the first
+  night only; after that a night deletes about one day's versions a document. It locks only the rows it deletes; a
+  restore mark on one of them waits for it, and the delete re-checks the mark.
