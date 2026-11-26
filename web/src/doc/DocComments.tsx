@@ -38,9 +38,9 @@ export type RangeThread = ThreadView & { anchor: RangeAnchor }
 /**
  * The item's threads on its document's text, loaded again after each comments message for the item. `move` shows a
  * thread at its new anchor at once and saves it; one thread's moves go one after another, each from the last. Until the
- * server has it, a load that returns an anchor the thread was moved from shows the new one; a refused move (moved by
- * someone else meanwhile, rights gone) loads again. A move refused because someone moved the thread first resolves to
- * the anchor the server has (rangeMarks finds the words again from it), any other move to null.
+ * server has it, a load that returns an anchor the thread was moved from shows the new one. A move refused because
+ * someone moved the thread first (409 STALE_ANCHOR) shows the anchor the refusal carries and resolves to it (rangeMarks
+ * finds the words again from it); any other refusal (rights gone) loads again, and every other move resolves to null.
  */
 export function useRangeThreads(itemId: number, watch: (cb: (itemId: number) => void) => () => void) {
   const [threads, setThreads] = useState<RangeThread[] | null>(null)
@@ -78,18 +78,25 @@ export function useRangeThreads(itemId: number, watch: (cb: (itemId: number) => 
   const move = useCallback((id: number, from: RangeAnchor, to: RangeAnchor): Promise<RangeAnchor | null> => {
     const before = moving.current.get(id)
     const sent: Promise<RangeAnchor | null> = (before?.sent ?? Promise.resolve()).then(() => commentApi.moveAnchor(id, from, to)).then(() => null,
-      async (e: unknown) => {
+      (e: unknown) => {
         if (moving.current.get(id)?.sent === sent) moving.current.delete(id)
-        const stale = e instanceof ApiError && e.status === 409
-        const now = stale ? (await commentApi.forItem(itemId).catch(() => [])).find((t) => t.id === id)?.anchor : undefined
-        setTick((n) => n + 1)
-        return now?.kind === 'range' ? now : null
+        const server = staleAnchor(e)
+        if (server) setThreads((list) => list && list.map((t) => (t.id === id ? { ...t, anchor: server } : t)))
+        else setTick((n) => n + 1)
+        return server
       })
     moving.current.set(id, { from: [...(before?.from ?? []), from], to, sent })
     setThreads((list) => list && list.map((t) => (t.id === id ? { ...t, anchor: to } : t)))
     return sent
-  }, [itemId])
+  }, [])
   return { threads, error, reload: () => setTick((n) => n + 1), move }
+}
+
+/** The anchor a refused move says the server has: 409 STALE_ANCHOR carries it. */
+function staleAnchor(e: unknown): RangeAnchor | null {
+  if (!(e instanceof ApiError) || e.code !== 'STALE_ANCHOR') return null
+  const a = e.extra.anchor as Partial<RangeAnchor> | null | undefined
+  return a?.kind === 'range' && typeof a.start === 'string' && typeof a.end === 'string' && typeof a.quote === 'string' ? (a as RangeAnchor) : null
 }
 
 /** The text selected in the editor, by ProseMirror positions: its own selection, or the page's in a read-only one. */

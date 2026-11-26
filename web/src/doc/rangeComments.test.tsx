@@ -250,7 +250,7 @@ describe('문서 댓글', () => {
     await waitFor(() => expect(box.querySelector('[data-thread="1"]')).toBeNull())
   })
 
-  it('a join of its paragraph saves the thread at its new place, shown at once; a refused save loads the threads again', async () => {
+  it('a join of its paragraph saves the thread at its new place, shown at once; a refused save shows the place the refusal carries', async () => {
     let served: ThreadView[] = []
     const { tab, editor, fire } = await docTab([para('머리말입니다.'), para('주문일자는 영업일 기준으로 정합니다.'), para('끝 문단입니다.')], () => served)
     const r = rangeOf(editor, '영업일 기준으로')
@@ -281,18 +281,23 @@ describe('문서 댓글', () => {
     await new Promise((done) => setTimeout(done, 50))
     expect(marked(box, 1)).toBe('영업일 기준으로')
 
-    // a refused move (someone else moved it first) loads the threads again and shows the place the server has
+    // a move refused because someone else moved it first shows the place the refusal says the server has, read from
+    // nowhere else
     served = [thread(1, body.to, '기준 확인')]
     fire()
     await waitFor(() => expect(marked(box, 1)).toBe('영업일 기준으로'))
+    await new Promise((done) => setTimeout(done, 50))
     const end = rangeOf(editor, '끝 문단')
-    served = [thread(1, { ...anchorOf(editor.state, end.from, end.to)!, quote: '영업일 기준으로' }, '기준 확인')]
-    put.mockRejectedValueOnce(new ApiError(409, 'STALE_ANCHOR', '그 사이에 다른 사람이 이 댓글의 위치를 고쳤습니다.'))
+    const server = { ...anchorOf(editor.state, end.from, end.to)!, quote: '영업일 기준으로' }
+    put.mockRejectedValueOnce(new ApiError(409, 'STALE_ANCHOR', '그 사이에 다른 사람이 이 댓글의 위치를 고쳤습니다.', { anchor: server }))
+    const before = get.mock.calls.length
     act(() => {
       editor.chain().setTextSelection(rangeOf(editor, '정합니다').from).setNode('heading', { level: 2 }).run()
     })
     await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(marked(box, 1)).toBe('끝 문단'))
+    await new Promise((done) => setTimeout(done, 50))
+    expect(get.mock.calls.length).toBe(before)
   })
 
   it('selected words and keymap.comment open a composer for them; 등록 makes the thread on that range', async () => {

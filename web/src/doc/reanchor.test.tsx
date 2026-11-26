@@ -30,7 +30,7 @@ afterEach(() => {
 /**
  * The server's side of the threads: each one's anchor, a compare-and-set move as PUT /api/threads/{id}/anchor makes
  * it, and the comments message after which every side loads the threads again. A refused move answers with the
- * thread's anchor as the server has it, and that side loads the threads again, as useRangeThreads does on a 409.
+ * thread's anchor as the server has it, and that side shows it, as useRangeThreads does with a 409's anchor.
  */
 class Threads {
   readonly anchors = new Map<number, RangeAnchor>()

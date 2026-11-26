@@ -163,9 +163,9 @@ public class CommentService {
     /**
      * The thread's words were written again (a join, a heading, a restored version) and the side that did it found them:
      * the anchor moves there if it is still {@code from}. Whoever may rewrite the document may move it, not its author as
-     * such; the quote never changes. Already at {@code to}: nothing to do. Elsewhere: 409 STALE_ANCHOR, as when two sides
-     * move it at once. A move tells the item's lists to load its threads again and is not a change of the item: no note,
-     * no history.
+     * such; the quote never changes. Already at {@code to}: nothing to do. Elsewhere: 409 STALE_ANCHOR with the anchor it
+     * has, as when two sides move it at once. A move tells the item's lists to load its threads again and is not a change
+     * of the item: no note, no history.
      */
     public ThreadView moveAnchor(UserPrincipal u, long threadId, RangeAnchor from, RangeAnchor to) {
         return tx.execute(status -> {
@@ -179,7 +179,7 @@ public class CommentService {
             if (!now.quote().equals(to.quote())) throw RangeAnchor.invalid("댓글을 단 글은 바꿀 수 없습니다.");
             if (now.samePlace(to)) return repo.view(threadId).orElseThrow();
             if (!now.samePlace(from)) {
-                throw new ApiException(HttpStatus.CONFLICT, "STALE_ANCHOR", "그 사이에 다른 사람이 이 댓글의 위치를 고쳤습니다.");
+                throw new ApiException(HttpStatus.CONFLICT, "STALE_ANCHOR", "그 사이에 다른 사람이 이 댓글의 위치를 고쳤습니다.", Map.of("anchor", now));
             }
             repo.setAnchor(threadId, to);
             changed(item);

@@ -359,6 +359,7 @@ class RangeCommentTest extends IntegrationTest {
         JsonNode kept = ba.get("/api/items/" + screen + "/comments").json().get(0).path("anchor");
         assertThat(kept.path("start").asString()).isEqualTo(START);
         assertThat(kept.path("end").asString()).isEqualTo(END);
+        assertThat(stale.json().path("anchor")).as("the refusal carries the anchor the server has").isEqualTo(kept);
     }
 
     @Test
