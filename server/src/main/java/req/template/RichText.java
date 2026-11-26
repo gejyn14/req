@@ -41,8 +41,9 @@ public final class RichText {
     /**
      * Blocks only a co-edited document holds: {@code screenIo} is the live view of a 화면's IO 항목. It names the 화면
      * (null: the document's own) and never holds rows, so a document never keeps a copy that goes stale.
+     * {@code screenDrawing} shows the drawing kept in the same document's Y.Doc beside its text: it names nothing.
      */
-    private static final Set<String> DOCUMENT_BLOCKS = Set.of("screenIo");
+    private static final Set<String> DOCUMENT_BLOCKS = Set.of("screenIo", "screenDrawing");
 
     /** A chip: the item's or the person's id, and what the writer saw, which only the text reads. */
     private static final Map<String, Predicate<Object>> CHIP = Map.of("id", n -> whole(n, 1, Long.MAX_VALUE),
@@ -79,6 +80,7 @@ public final class RichText {
             Map.entry("itemMention", new Rule(LEAF, CHIP)),
             Map.entry("userMention", new Rule(LEAF, CHIP)),
             Map.entry("screenIo", new Rule(LEAF, Map.of("screen", v -> v == null || whole(v, 1, Long.MAX_VALUE)))),
+            Map.entry("screenDrawing", new Rule(LEAF, Map.of())),
             Map.entry("text", new Rule(LEAF, Map.of())));
 
     private static final Map<String, Map<String, Predicate<Object>>> MARKS = Map.of(
@@ -321,7 +323,7 @@ public final class RichText {
     private static void lines(Map<?, ?> node, List<String> out) {
         switch ((String) node.get("type")) {
             case "paragraph", "heading", "codeBlock" -> out.add(inline(node));
-            case "horizontalRule", "image", "screenIo" -> { }
+            case "horizontalRule", "image", "screenIo", "screenDrawing" -> { }
             case "table" -> {
                 for (Object row : children(node)) {
                     List<String> cells = new ArrayList<>();

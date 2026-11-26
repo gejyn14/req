@@ -294,6 +294,21 @@ class RichTextTest {
     }
 
     @Test
+    void aDocumentHoldsTheDrawingAsABlockWithNothingInItAndNoText() {
+        Map<String, Object> body = doc(p("화면 그림"), node("screenDrawing"), node("blockquote", node("screenDrawing")));
+        Map<String, Object> v = RichText.document(body);
+        assertThat(v.get("doc")).isEqualTo(body);
+        assertThat(v.get("text")).isEqualTo("화면 그림");
+
+        Map<String, Object> named = withAttrs(node("screenDrawing"), Map.of("screen", 3));
+        assertThat(documentRefusal(doc(named))).as("it shows its own document's drawing only").isEqualTo("RICH_TEXT_INVALID");
+        Map<String, Object> filled = node("screenDrawing");
+        filled.put("content", List.of(p("입력칸")));
+        assertThat(documentRefusal(doc(filled))).as("the drawing is never copied into the text").isEqualTo("RICH_TEXT_INVALID");
+        assertThat(refusal(value(doc(node("screenDrawing"))))).as("a rich field refuses it").isEqualTo("RICH_TEXT_NODE");
+    }
+
+    @Test
     void readsTheTextAndTheImagesOfAStoredValue() {
         Map<String, Object> v = co(value(doc(p("본문"), image("attachment:7"), node("bulletList", node("listItem", image("attachment:9"))))));
         assertThat(RichText.textOf(v)).isEqualTo("본문");
