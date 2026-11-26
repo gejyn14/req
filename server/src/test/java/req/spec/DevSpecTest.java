@@ -194,6 +194,29 @@ class DevSpecTest extends IntegrationTest {
     }
 
     @Test
+    void aProgramHasItsProcessSpecAboveAndTheRequirementsAboveThatAndTheProcessSpecHasItsProgramsBelow() {
+        long order = create(ItemType.BA_REQ, "REQ-B-2", "주문 흐름", Map.of("fields.content", "주문을 접수하고 확인한다"));
+        long process = create(ItemType.PROCESS, "PRC-1", "주문 접수 처리", Map.of("fields.summary", "접수부터 확인까지"));
+        long intake = create(ItemType.PROGRAM, "PGM-7", "주문 접수", Map.of());
+        link(LinkType.REQ_ITEM, order, process);
+        link(LinkType.DESCRIBES, process, intake);
+        link(LinkType.DESCRIBES, process, program);
+
+        DevSpec s = specs.spec(intake);
+        assertThat(layout(s)).containsExactly("ABOVE BA_REQ", "ABOVE PROCESS");
+        assertThat(item(s, process).via()).extracting(DevSpec.Via::type, DevSpec.Via::up, DevSpec.Via::through)
+                .containsExactly(tuple(LinkType.DESCRIBES, true, null));
+        assertThat(item(s, process).item().fields()).containsEntry("summary", "접수부터 확인까지");
+        assertThat(item(s, order).via()).extracting(DevSpec.Via::type, DevSpec.Via::up, DevSpec.Via::through)
+                .containsExactly(tuple(LinkType.REQ_ITEM, true, process));
+
+        DevSpec ofProcess = specs.spec(process);
+        assertThat(layout(ofProcess)).containsExactly("ABOVE BA_REQ", "BELOW PROGRAM");
+        assertThat(codes(section(ofProcess, Part.BELOW, ItemType.PROGRAM))).containsExactly("PGM-1", "PGM-7");
+        assertThat(layout(specs.spec(program))).contains("ABOVE PROCESS", "ABOVE BA_REQ");
+    }
+
+    @Test
     void aTableHasItsColumnsAndTheRequirementsOfItsColumnsAbove() {
         DevSpec s = specs.spec(table);
 

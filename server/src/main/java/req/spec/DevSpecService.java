@@ -94,12 +94,13 @@ public class DevSpecService {
     }
 
     /**
-     * Where a link puts the item it reaches: a requirement it leads up from is ABOVE, an item that uses the root is
-     * USED_BY, everything else BELOW. An item reached by several links takes the first part of theirs.
+     * Where a link puts the item it reaches: a requirement it leads up from, or a 프로세스명세서 that describes the root, is
+     * ABOVE; an item that uses the root is USED_BY; everything else BELOW. An item reached by several links takes the first
+     * part of theirs.
      */
     static Part part(Hop h) {
         if (!h.up()) return Part.BELOW;
-        if (h.item().type().kind() == ItemType.Kind.REQUIREMENT) return Part.ABOVE;
+        if (h.item().type().kind() == ItemType.Kind.REQUIREMENT || h.via() == LinkType.DESCRIBES) return Part.ABOVE;
         return h.via() == LinkType.USES ? Part.USED_BY : Part.BELOW;
     }
 

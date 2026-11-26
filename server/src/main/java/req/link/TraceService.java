@@ -56,8 +56,9 @@ public class TraceService {
 
     /**
      * 개발 명세's reach: every link of the item or of its {@code childIds} one hop each way (lateral ones of the item
-     * itself), then the requirements above every requirement met going up, to the top. A child counts as its parent, so a
-     * 테이블 has the BA 요구사항 of its 컬럼. Live items only; 404 when the item is not live.
+     * itself), then the requirements above every requirement met going up, to the top. A 프로세스명세서 that describes the
+     * item counts as a requirement here, so a 프로그램 has the BA 요구사항 of its 프로세스명세서. A child counts as its
+     * parent, so a 테이블 has the BA 요구사항 of its 컬럼. Live items only; 404 when the item is not live.
      */
     public Reach reach(long itemId, Collection<Long> childIds) {
         ItemRef root = live(itemId);
@@ -78,11 +79,12 @@ public class TraceService {
         return new Reach(root, hops);
     }
 
-    /** The requirements among the rows' new ends not met before, now met. */
+    /** The requirements (and 프로세스명세서 that describe what was met) among the rows' new ends not met before, now met. */
     private static Set<Long> requirements(List<TraceRow> rows, Set<Long> met) {
         Set<Long> out = new LinkedHashSet<>();
         for (TraceRow r : rows) {
-            if (r.other().type().kind() == ItemType.Kind.REQUIREMENT && met.add(r.other().id())) out.add(r.other().id());
+            boolean above = r.other().type().kind() == ItemType.Kind.REQUIREMENT || r.type() == LinkType.DESCRIBES;
+            if (above && met.add(r.other().id())) out.add(r.other().id());
         }
         return out;
     }

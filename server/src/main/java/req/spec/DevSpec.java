@@ -21,7 +21,8 @@ public record DevSpec(SpecItem root, List<Section> sections, List<Template> temp
         Map<Long, Integer> openComments, Set<Long> reqLinked, Map<Long, Map<String, Object>> documents) {
 
     /**
-     * Where a linked item sits. ABOVE: a requirement the root realizes, and the requirements above that one. USED_BY: an
+     * Where a linked item sits. ABOVE: a requirement the root realizes or a 프로세스명세서 that describes it, and the
+     * requirements above those. USED_BY: an
      * item that uses the root (a 화면 or 프로그램 calling it), listed without its fields. BELOW: the rest, in full.
      */
     public enum Part { ABOVE, BELOW, USED_BY }
