@@ -33,11 +33,12 @@ public final class LiveItems {
      */
     public static String undocumented(String columns) {
         // Materialized, each key array is built once; inlined, the planner builds it again for every item (about 2x on
-        // 50k items). jsonb_exists_all is the ?& operator, whose ? JDBC would take for a parameter.
+        // 50k items). The document is a join: as a not-exists subplan its estimate passed jit_above_cost, and JIT took
+        // longer than the query. jsonb_exists_all is the ?& operator, whose ? JDBC would take for a parameter.
         return "with req as materialized (select r.key as k, array(select jsonb_array_elements_text(r.value)) as keys "
                 + "from jsonb_each(?::jsonb) r) select " + columns + " from item i join req on req.k = i.item_type || ':' || coalesce(i.biz_id::text, '') "
-                + "left join item p on p.id = i.parent_id where " + WHERE + " and (not jsonb_exists_all(i.fields, req.keys) or i.item_type in "
-                + DOCUMENT_BODIES + " and not exists (select 1 from doc d where d.item_id = i.id and d.text <> ''))";
+                + "left join item p on p.id = i.parent_id left join doc d on d.item_id = i.id where " + WHERE
+                + " and (not jsonb_exists_all(i.fields, req.keys) or i.item_type in " + DOCUMENT_BODIES + " and coalesce(d.text, '') = '')";
     }
 
     /** The first parameter of {@link #undocumented}. */
