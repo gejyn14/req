@@ -34,7 +34,8 @@ const flow = (api: ApiClient, id: number, action: string) => api.post(`/api/item
 const statusOf = async (id: number) => ((await ba1.get(`/api/items/${id}`)) as { status: string }).status
 
 async function signedIn(browser: Browser, login: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage()
+  // Wide enough that a list beside an open drawer still draws 상태, with 현행 시스템 shown.
+  const page = await (await browser.newContext({ viewport: { width: 1600, height: 900 } })).newPage()
   await loginAs(page, login)
   return page
 }
