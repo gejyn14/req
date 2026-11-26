@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { Link, useParams } from 'react-router'
 import { api } from '../api/http'
 import type { ItemLabel, ResolvedTemplate, SessionUser } from '../api/types'
@@ -12,6 +12,7 @@ import { buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
 import { Grid, type GridCursor, type GridHandle } from '../grid/Grid'
 import type { HeaderControls } from '../grid/HeaderRow'
+import { rowNumWidth } from '../grid/layout'
 import { usePins } from '../grid/pins'
 import type { PresenceMark } from '../grid/PresenceLayer'
 import { listBizId, ownView, scopedView } from '../grid/listLink'
@@ -227,6 +228,8 @@ function TypeList({ type }: { type: string }) {
   )
   const viewRows = columns && rctx ? rowsMemo(snap.items, view, columns, rctx) : null
   const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
+  // As wide as the grid draws its row number: the drawer leaves the grid room for it (app.css, DrawerEdge).
+  const rowNum = useMemo(() => rowNumWidth(split?.items ?? [], snap.commentCounts, snap.impactCounts), [split, snap.commentCounts, snap.impactCounts])
   const active = useRef<number | null>(null)
   const editing = useMemo(() => pendingRows(snap.pending), [snap.pending])
   if (split) {
@@ -361,7 +364,7 @@ function TypeList({ type }: { type: string }) {
       </header>
       {snap.error && <p className="error" role="alert">{snap.error}</p>}
       {snap.notice && noticeShown === snap.notice.at && <p className="error" role="status">{snap.notice.message}</p>}
-      <div className="listbody">
+      <div className="listbody" style={{ '--rownum-w': `${rowNum}px` } as CSSProperties}>
         {!snap.loaded || !columns || !shown || !split || !cells || !store || !list ? (
           <p className="meta">목록을 불러오는 중…</p>
         ) : trash ? (

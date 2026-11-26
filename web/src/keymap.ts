@@ -7,7 +7,7 @@ export type KeyAction =
   | 'insertRow' | 'deleteRow'
   | 'search' | 'searchTrace' | 'comment' | 'commentSubmit' | 'commentCancel' | 'editCell' | 'clearCells'
   | 'find' | 'replace' | 'findNext' | 'findPrevious' | 'columnMenu'
-  | 'closePanel' | 'closeViewer'
+  | 'closePanel' | 'closeViewer' | 'drawerStep' | 'drawerStepLarge' | 'drawerReset'
   | 'nudge' | 'nudgeFine' | 'fitView' | 'removeBoxes' | 'openLine' | 'removeLine'
   | 'bringForward' | 'sendBackward' | 'bringToFront' | 'sendToBack'
   | 'alignLeft' | 'alignRight' | 'alignTop' | 'alignBottom'
@@ -50,6 +50,10 @@ export const keymap: Record<KeyAction, string | string[]> = {
   closePanel: 'Escape',
   /** Closes an attachment image shown full size (before the drawer's Esc). */
   closeViewer: 'Escape',
+  /** On the drawer's left edge: ← widens the drawer 16 px, → narrows it; with Shift, 64 px; Home, its default width. */
+  drawerStep: ['ArrowLeft', 'ArrowRight'],
+  drawerStepLarge: ['Shift+ArrowLeft', 'Shift+ArrowRight'],
+  drawerReset: 'Home',
   /** On a diagram: moves the chosen boxes 10 points, or 1 with Shift. */
   nudge: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'],
   nudgeFine: ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowUp', 'Shift+ArrowDown'],

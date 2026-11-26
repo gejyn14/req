@@ -11,6 +11,8 @@ test.beforeAll(async () => {
   })) as { createdIds: number[]; rejected: unknown[] }
   expect(r.rejected).toEqual([])
   await admin.post(`/api/projects/${projectId}/batch`, { moves: [{ itemId: r.createdIds[0], afterId: null }] })
+  // an open comment: the row number is wider with its count, and the grid still keeps its first two columns
+  await admin.post(`/api/items/${r.createdIds[0]}/comments`, { field: 'name', body: '너비 확인' })
 })
 
 const header = (page: Page, label: string) => page.getByRole('columnheader', { name: label, exact: true })
@@ -90,6 +92,32 @@ for (const width of [1280, 1440]) {
 
       await page.getByRole('separator', { name: '상세 너비' }).dblclick()
       await expect.poll(() => widthOf(again)).toBeCloseTo(opened, 0)
+    })
+
+    test('the drawer\'s edge takes the keyboard: ← and → by 16 px, with Shift by 64, Home back to the default', async ({ page }) => {
+      await loginAs(page, 'ba1')
+      const grid = await openRequirements(page)
+      await expect(grid.locator('[role=rowheader][data-rh="0"] .grncmt')).toHaveText('1')
+      const drawer = await openDrawer(page, grid)
+      const opened = Math.round(await widthOf(drawer))
+      const edge = page.getByRole('separator', { name: '상세 너비' })
+      await edge.focus()
+      await expect(edge).toHaveAttribute('aria-orientation', 'vertical')
+      await expect(edge).toHaveAttribute('aria-valuenow', String(opened))
+      await expect(edge).toHaveAttribute('aria-valuemin', '420')
+
+      await page.keyboard.press('ArrowLeft')
+      await expect.poll(() => widthOf(drawer)).toBeCloseTo(opened + 16, 0)
+      await expect(edge).toHaveAttribute('aria-valuenow', String(opened + 16))
+      await page.keyboard.press('Shift+ArrowRight')
+      await expect.poll(() => widthOf(drawer)).toBeCloseTo(opened - 48, 0)
+      for (let i = 0; i < 12; i++) await page.keyboard.press('Shift+ArrowLeft')
+      const most = Number(await edge.getAttribute('aria-valuemax'))
+      await expect.poll(() => widthOf(drawer)).toBeCloseTo(most, 0)
+      await firstColumnsShown(page, grid)
+      await page.keyboard.press('Home')
+      await expect.poll(() => widthOf(drawer)).toBeCloseTo(opened, 0)
+      await expect(edge).toHaveAttribute('aria-valuenow', String(opened))
     })
   })
 }

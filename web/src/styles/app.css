@@ -411,15 +411,18 @@ main > .meta {
   flex: none;
   overflow: hidden;
 }
-/* The limits DrawerEdge drags within, so a width saved on a wider window still leaves the grid its first columns. */
+/*
+ * The limits DrawerEdge drags within, so a width saved on a wider window still leaves the grid its first columns: the
+ * gap (12), 요구사항ID and 요구사항명 (364), and the row number as wide as the list draws it (`--rownum-w`, ListPage).
+ */
 .listbody > .detail.drawer {
   width: var(--drawer-w, min(760px, 55%));
   min-width: 420px;
-  max-width: min(75vw, calc(100% - 432px));
+  max-width: min(75vw, calc(100% - 376px - var(--rownum-w, 56px)));
 }
 /* With the list's 댓글 panel open too (at most 340px and its gap), the drawer gives way first. */
 .listbody:has(> .cpanel) > .detail.drawer {
-  max-width: min(75vw, calc(100% - 784px));
+  max-width: min(75vw, calc(100% - 728px - var(--rownum-w, 56px)));
 }
 /* Over the gap before the drawer, taking no room of its own. */
 .drawer-edge {
@@ -437,8 +440,12 @@ main > .meta {
   border-radius: 1px;
 }
 .drawer-edge:hover::after,
-.drawer-edge.on::after {
+.drawer-edge.on::after,
+.drawer-edge:focus-visible::after {
   background: var(--accent);
+}
+.drawer-edge:focus-visible {
+  outline: none;
 }
 .detail.page {
   flex: 1;
