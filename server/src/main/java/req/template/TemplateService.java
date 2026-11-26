@@ -67,7 +67,11 @@ public class TemplateService {
     /** The keys of the required fields of one item type that the items of one 업무 (null: none) show. */
     public record Required(ItemType type, Long bizId, List<String> keys) {}
 
-    /** Every (item type, 업무) of the project whose items show a required field, with those fields' keys. */
+    /**
+     * Every (item type, 업무) of the project whose items show a required field, with those fields' keys, and every one of
+     * a type whose document is its content, whose items must say something there (keys empty when it has no required
+     * field).
+     */
     @Transactional(readOnly = true)
     public List<Required> required(long projectId) {
         Map<ItemType, List<FieldRow>> fields = new LinkedHashMap<>();
@@ -78,13 +82,16 @@ public class TemplateService {
         bizIds.add(null);
         bizIds.addAll(repo.bizIds(projectId));
         List<Required> out = new ArrayList<>();
-        fields.forEach((type, defs) -> {
+        for (ItemType type : ItemType.values()) {
+            List<FieldRow> defs = fields.getOrDefault(type, List.of());
+            boolean document = type.body() == ItemType.Body.DOCUMENT;
+            if (defs.isEmpty() && !document) continue;
             for (Long biz : bizIds) {
                 Set<String> hides = biz == null ? Set.of() : hidden.getOrDefault(type + ":" + biz, Set.of());
                 List<String> keys = defs.stream().filter(f -> shows(f.bizId(), f.key(), biz, hides)).map(FieldRow::key).toList();
-                if (!keys.isEmpty()) out.add(new Required(type, biz, keys));
+                if (!keys.isEmpty() || document) out.add(new Required(type, biz, keys));
             }
-        });
+        }
         return out;
     }
 
