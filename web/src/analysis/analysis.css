@@ -91,7 +91,12 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* the page's width, not a card's 380 px: the problems table needs room for its messages */
+  width: 100%;
   padding: 12px 16px;
+}
+.analysispage .arun > p {
+  max-inline-size: 72ch;
 }
 .analysispage .arunhead {
   display: flex;
