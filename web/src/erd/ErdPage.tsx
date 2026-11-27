@@ -12,6 +12,7 @@ import { layoutAll, placeNew, type Pair as LayoutPair } from '../canvas/layout'
 import { canCreate, canEdit } from '../permissions'
 import { useNotify, useSync } from '../sync/SyncContext'
 import { searchProject } from '../search/api'
+import { namesCode } from '../search/code'
 import { diagramApi, ERD, type Cardinality, type Diagram, type ErdKind } from './api'
 import { DiagramStore, type DiagramSnapshot, type DiagramSocket } from './DiagramStore'
 import { AddBoxDialog, ConfirmDialog, ConnectDialog, NameDialog, PickItemsDialog, reason, RelationDialog, type Pair, type ProgramPick } from './dialogs'
@@ -170,7 +171,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       findWaiting.current?.done(false)
       return new Promise<boolean>((done) => (findWaiting.current = { code, done }))
     }
-    const same = (c: string) => c.toLowerCase() === code.toLowerCase()
+    const same = (c: string) => namesCode(code, c)
     const here = snap.items.find((i) => same(i.code))
     if (here) {
       handle.current?.focus(here.id)
@@ -451,7 +452,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
   const programTables = useCallback(async (code: string): Promise<ProgramPick | string> => {
     if (projectId === undefined) return '프로젝트를 아직 불러오는 중입니다.'
     const r = await searchProject(projectId, code, { types: ['PROGRAM'], limit: 5, comments: false })
-    const hit = r.items.find((h) => h.item.code.toLowerCase() === code.toLowerCase())
+    const hit = r.items.find((h) => namesCode(code, h.item.code))
     if (!hit) return `프로그램에 없는 코드입니다: ${code}`
     const set = await api.get<LinkSet>(`/api/items/${hit.item.id}/links`)
     const tables = new Set(set.ends.filter((e) => e.type === spec.type).map((e) => e.id))

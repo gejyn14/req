@@ -376,6 +376,36 @@ describe('ErdPage', () => {
     expect(await screen.findByText('엔터티에 없는 코드입니다: ENT-404')).toBeTruthy()
   })
 
+  it('코드로 찾기 takes a code without its zeros, as the search at the top does (W1 개발자 v2 finding 9)', async () => {
+    const search = vi.spyOn(searchApi, 'searchProject').mockImplementation(async (_p, q) => ({
+      items: q === 'ent-153'
+        ? [{ item: { id: 253, type: 'ENTITY', code: 'ENT-0153', name: '다른 업무 엔터티', origin: 'NEW', status: null, bizId: 99 }, parentCode: null, snippet: '' },
+          { item: { id: 254, type: 'ENTITY', code: 'ENT-1530', name: '비슷한 코드', origin: 'NEW', status: null, bizId: 99 }, parentCode: null, snippet: '' }]
+        : [],
+      comments: [],
+    }))
+    const get = api.get as unknown as { getMockImplementation: () => (path: string) => Promise<unknown> }
+    const loaded = get.getMockImplementation()
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      const r = await loaded(path)
+      if (path !== '/api/diagrams/50') return r
+      const d = r as DiagramPayload
+      return { ...d, items: d.items.map((i) => (i.code === 'ENT-3' ? { ...i, code: 'ENT-0003' } : i)) }
+    })
+    open()
+    await canvas()
+    await waitFor(() => expect(box('상품')).toBeTruthy())
+    const find = screen.getByRole('searchbox', { name: '코드로 찾기' })
+    fireEvent.change(find, { target: { value: 'ent-3' } })
+    fireEvent.keyDown(find, { key: 'Enter' })
+    await waitFor(() => expect(box('상품').classList.contains('selected')).toBe(true))
+    expect(search).not.toHaveBeenCalled()
+
+    fireEvent.change(find, { target: { value: 'ent-153' } })
+    fireEvent.keyDown(find, { key: 'Enter' })
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/erd/logical?focus=253'))
+  })
+
   it('a code typed in 코드로 찾기 before the view has loaded chooses its box once it loads', async () => {
     const search = vi.spyOn(searchApi, 'searchProject').mockResolvedValue({ items: [], comments: [] })
     let release = () => {}
