@@ -127,6 +127,10 @@ function RequestDialog({ view, label, onSubmit, onClose }: {
   )
 }
 
+/** Who opened a round, and why when it is not a 확인요청 pressed: a change to the item opens the next round itself. */
+const opener = (round: FlowRound) =>
+  round.reason === 'CONTENT_CHANGED' ? `${round.requestedBy.name}님이 내용을 바꿔 다시 묻습니다.` : `${round.requestedBy.name}님이 요청했습니다.`
+
 /**
  * The latest round: its number, why it opened, who asked, how it ended, and each recipient's answer; the BA's 한마디, and
  * while it is open from round 2 on, the parts changed since round 1.
@@ -135,7 +139,7 @@ function RoundLine({ round, changed }: { round: FlowRound; changed: string[] }) 
   return (
     <div className="flowround" aria-label="확인 회차">
       <span className="meta">
-        {round.seq}차 {round.reasonLabel} · {round.requestedBy.name} · {round.open ? '진행 중' : round.outcomeLabel}
+        {round.seq}차 확인요청입니다. {opener(round)} {round.open ? '답을 기다립니다.' : `결과는 ${round.outcomeLabel}입니다.`}
       </span>
       {round.note && <p className="roundnote" aria-label="한마디">{round.note}</p>}
       {changed.length > 0 && <span className="meta" aria-label="1차 뒤로 바뀐 칸">1차 뒤로 바뀐 칸: {changed.join(', ')}</span>}

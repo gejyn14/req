@@ -28,8 +28,8 @@ public record FlowView(long itemId, String status, List<ActionView> actions, Rou
     /** {@code refusal}: why the action cannot be taken now, or null when it can. */
     public record ActionView(Action action, String label, boolean needsText, String refusal) {}
 
-    /** {@code note}: what the BA asked the recipients to look at; null without one. */
-    public record RoundView(long id, int seq, UserRef requestedBy, Instant requestedAt, String reasonLabel, boolean open,
+    /** {@code reason}: REQUEST or CONTENT_CHANGED. {@code note}: what the BA asked the recipients to look at; null without one. */
+    public record RoundView(long id, int seq, UserRef requestedBy, Instant requestedAt, String reason, String reasonLabel, boolean open,
             String outcomeLabel, List<RecipientView> recipients, String note) {}
 
     /** {@code answer}: null while waiting, CONFIRMED or REVISION. {@code active}: false once the user was deactivated (O5). */

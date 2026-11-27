@@ -127,7 +127,7 @@ test('a 현업 요구사항 is reflected within 1 s of the last 확인 of its BA
   await rename(a2, baOfA, baName, changed)
   await expect(baStatus).toHaveText('확인요청')
   await expect(bizStatus).toHaveText('분석중')
-  await expect(stripOfA.getByLabel('확인 회차')).toContainText('2차 내용 변경')
+  await expect(stripOfA.getByLabel('확인 회차')).toContainText(/2차 확인요청입니다\. \S+님이 내용을 바꿔 다시 묻습니다\./)
   await expect(stripOfA.getByRole('listitem')).toHaveText(['최현업 대기'])
   expect(await statusOf(bizId)).toBe('분석중')
 

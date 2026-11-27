@@ -423,6 +423,8 @@ export interface FlowRound {
   seq: number
   requestedBy: { id: number; name: string }
   requestedAt: string
+  /** Why the round opened: a 확인요청 pressed, or a change to the item while one was open. */
+  reason: 'REQUEST' | 'CONTENT_CHANGED'
   reasonLabel: string
   open: boolean
   outcomeLabel: string | null

@@ -20,7 +20,7 @@ const requested: FlowView = {
     { action: 'ASK_REVISION', label: '보완요청', needsText: true, refusal: null },
   ],
   round: {
-    id: 4, seq: 2, requestedBy: { id: 3, name: '박BA' }, requestedAt: '2026-11-25T00:00:00Z', reasonLabel: '내용 변경', open: true,
+    id: 4, seq: 2, requestedBy: { id: 3, name: '박BA' }, requestedAt: '2026-11-25T00:00:00Z', reason: 'CONTENT_CHANGED', reasonLabel: '내용 변경', open: true,
     outcomeLabel: null,
     recipients: [
       { user: { id: 7, name: '김현업' }, answer: 'CONFIRMED', answerLabel: '확인', answeredAt: '2026-11-25T00:01:00Z', active: true },
@@ -54,7 +54,7 @@ describe('FlowStrip', () => {
     expect(await within(strip).findByRole('button', { name: '확인' })).toBeTruthy()
     expect(within(strip).getByLabelText('상태').textContent).toBe('확인요청')
     const round = within(strip).getByLabelText('확인 회차')
-    expect(round.textContent).toContain('2차 내용 변경 · 박BA · 진행 중')
+    expect(round.textContent).toContain('2차 확인요청입니다. 박BA님이 내용을 바꿔 다시 묻습니다. 답을 기다립니다.')
     expect(within(round).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['김현업 확인', '이현업 대기', '최현업 대기 (비활성)'])
     expect(api.get).toHaveBeenCalledWith('/api/items/1/flow')
   })
@@ -172,7 +172,7 @@ describe('FlowStrip', () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue(confirmed)
     render(<FlowStrip item={item} workflow again="" />)
     await confirmOnce()
-    expect(await screen.findByText(/확인완료$/, { selector: '.meta' })).toBeTruthy()
+    expect(await screen.findByText(/결과는 확인완료입니다\.$/, { selector: '.meta' })).toBeTruthy()
     expect(post).toHaveBeenCalledWith('/api/items/1/flow', { action: 'CONFIRM', text: null, seenStatus: '확인요청', seenVersion: 4 })
     expect(screen.queryByRole('button', { name: '확인' })).toBeNull()
   })
@@ -196,7 +196,7 @@ describe('FlowStrip', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(why)
     rerender(<FlowStrip item={{ ...item, name: '고친 BA 요구사항', version: 5 }} workflow again="" />)
     await confirmOnce()
-    expect(await screen.findByText(/확인완료$/, { selector: '.meta' })).toBeTruthy()
+    expect(await screen.findByText(/결과는 확인완료입니다\.$/, { selector: '.meta' })).toBeTruthy()
     expect(post.mock.calls.map((c) => (c[1] as { seenVersion: number }).seenVersion)).toEqual([4, 5])
   })
 
@@ -229,7 +229,7 @@ describe('FlowStrip', () => {
     get.mockResolvedValue(confirmed)
     act(() => heard!(2))
     act(() => heard!(1))
-    expect(await screen.findByText(/확인완료$/, { selector: '.meta' })).toBeTruthy()
+    expect(await screen.findByText(/결과는 확인완료입니다\.$/, { selector: '.meta' })).toBeTruthy()
     expect(get).toHaveBeenCalledTimes(2)
   })
 

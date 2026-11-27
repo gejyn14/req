@@ -276,6 +276,7 @@ class FlowReactorTest extends IntegrationTest {
         assertThat(status(h1)).as("settled by the next pass, from the Status change the reopen queued").isEqualTo("분석중");
         FlowView.RoundView round = workflow.view(ba, req).round();
         assertThat(round.seq()).isEqualTo(2);
+        assertThat(round.reason()).isEqualTo("CONTENT_CHANGED");
         assertThat(round.reasonLabel()).isEqualTo("내용 변경");
         assertThat(round.requestedBy().id()).as("as the one who changed it").isEqualTo(ba.id());
         assertThat(round.recipients()).extracting(r -> r.user().id()).containsExactlyInAnyOrder(biz1.id(), biz2.id());

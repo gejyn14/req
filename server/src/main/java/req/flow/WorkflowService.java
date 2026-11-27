@@ -279,7 +279,7 @@ public class WorkflowService {
                     .toList();
             String outcome = r.outcome() == null ? null : Outcome.valueOf(r.outcome()).label;
             return new FlowView.RoundView(r.id(), r.seq(), new FlowView.UserRef(r.requestedBy(), repo.userName(r.requestedBy())), r.requestedAt(),
-                    Reason.valueOf(r.reason()).label, r.open(), outcome, rs, r.note());
+                    r.reason(), Reason.valueOf(r.reason()).label, r.open(), outcome, rs, r.note());
         }
     }
 
