@@ -136,3 +136,32 @@ test.describe('at 1440 px with the 댓글 panel open', () => {
     await firstColumnsShown(page, grid)
   })
 })
+
+/** How many lines the element's text takes. */
+const lines = (el: Locator) => el.evaluate((e) => {
+  const r = document.createRange()
+  r.selectNodeContents(e)
+  return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size
+})
+
+// F16: the title and 건수 never break, and the toolbar wraps instead of running past the edge, with two condition chips.
+for (const width of [1280, 1440]) {
+  test(`at ${width} px with two condition chips, the title and 건수 keep one line and the toolbar stays inside`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await loginAs(page, 'ba1')
+    for (const type of ['BIZ_REQ', 'SCREEN', 'PROGRAM']) {
+      await page.goto(`/lists/${type}?status=${encodeURIComponent('작성중')}&biz=all`)
+      await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
+      const head = page.locator('header.listhead')
+      await expect(head.getByRole('button', { name: /조건 지우기$/ })).toHaveCount(2)
+      expect(await lines(head.locator('h2')), `${type} title`).toBe(1)
+      expect(await lines(head.getByLabel('건수')), `${type} 건수`).toBe(1)
+      const edge = await page.evaluate(() => document.documentElement.clientWidth)
+      for (const el of await head.locator(':scope > *').all()) {
+        const box = await el.boundingBox()
+        if (box) expect(box.x + box.width, `${type}: ${await el.textContent()}`).toBeLessThanOrEqual(edge + 0.5)
+      }
+      await expect(head.getByRole('link', { name: '엑셀 가져오기' })).toBeInViewport({ ratio: 1 })
+    }
+  })
+}
