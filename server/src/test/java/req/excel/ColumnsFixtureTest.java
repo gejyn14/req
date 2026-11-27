@@ -51,7 +51,8 @@ class ColumnsFixtureTest {
             new Case(ItemType.UNIT_TEST, true, List.of(f("tested_on", "수행일", FieldType.DATE, null))),
             new Case(ItemType.GOAL, true, List.of()),
             new Case(ItemType.BIZ_REQ, true, List.of()),
-            new Case(ItemType.BA_REQ, true, List.of(f("priority", "우선순위", FieldType.SELECT, null))));
+            new Case(ItemType.BA_REQ, true, List.of(f("priority", "우선순위", FieldType.SELECT, null))),
+            new Case(ItemType.IT_REQ, true, List.of(f("category", "분류", FieldType.SELECT, null), f("content", "내용", FieldType.RICH_TEXT, null))));
 
     private static Map<String, Object> generate() {
         var root = new LinkedHashMap<String, Object>();

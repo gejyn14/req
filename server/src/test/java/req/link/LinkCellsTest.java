@@ -142,7 +142,7 @@ class LinkCellsTest extends LinkTestSupport {
         assertThat(r.get(0).path("error").path("message").asString()).isEqualTo("REQ-B-79999는 이 프로젝트에 없습니다.");
         assertThat(r.get(1).path("error").path("message").asString()).isEqualTo(Josa.topic(code(gone)) + " 삭제된 항목입니다.");
         assertThat(r.get(2).path("error").path("message").asString())
-                .isEqualTo(Josa.topic(code(pgm)) + " 프로그램입니다. 관련 요구사항에는 BA 요구사항만 넣을 수 있습니다.");
+                .isEqualTo(Josa.topic(code(pgm)) + " 프로그램입니다. 관련 요구사항에는 BA 요구사항, IT 요건만 넣을 수 있습니다.");
         assertThat(r.get(3).path("error").path("message").asString()).isEqualTo("자기 자신과는 연결할 수 없습니다.");
         assertThat(relatedOf(scr)).isEmpty();
         assertThat(ba).isPositive();

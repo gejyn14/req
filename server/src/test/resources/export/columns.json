@@ -16,6 +16,11 @@
     "kind" : "REQUIREMENT",
     "parent" : null
   }, {
+    "code" : "IT_REQ",
+    "label" : "IT 요건",
+    "kind" : "REQUIREMENT",
+    "parent" : null
+  }, {
     "code" : "ENTITY",
     "label" : "엔터티",
     "kind" : "DELIVERABLE",
@@ -88,7 +93,19 @@
     "forwardLabel" : "반영 항목",
     "reverseLabel" : "관련 요구사항",
     "lateral" : false,
-    "pairs" : [ [ "BA_REQ", "ENTITY" ], [ "BA_REQ", "ENTITY_ATTR" ], [ "BA_REQ", "SCREEN" ], [ "BA_REQ", "SCREEN_IO" ], [ "BA_REQ", "PROCESS" ], [ "BA_REQ", "PROGRAM" ], [ "BA_REQ", "PROGRAM_IO" ], [ "BA_REQ", "INTERFACE" ], [ "BA_REQ", "TABLE" ], [ "BA_REQ", "TABLE_COLUMN" ], [ "BA_REQ", "UNIT_TEST" ] ]
+    "pairs" : [ [ "BA_REQ", "ENTITY" ], [ "BA_REQ", "ENTITY_ATTR" ], [ "BA_REQ", "SCREEN" ], [ "BA_REQ", "SCREEN_IO" ], [ "BA_REQ", "PROCESS" ], [ "BA_REQ", "PROGRAM" ], [ "BA_REQ", "PROGRAM_IO" ], [ "BA_REQ", "INTERFACE" ], [ "BA_REQ", "TABLE" ], [ "BA_REQ", "TABLE_COLUMN" ], [ "BA_REQ", "UNIT_TEST" ], [ "IT_REQ", "ENTITY" ], [ "IT_REQ", "ENTITY_ATTR" ], [ "IT_REQ", "SCREEN" ], [ "IT_REQ", "SCREEN_IO" ], [ "IT_REQ", "PROCESS" ], [ "IT_REQ", "PROGRAM" ], [ "IT_REQ", "PROGRAM_IO" ], [ "IT_REQ", "INTERFACE" ], [ "IT_REQ", "TABLE" ], [ "IT_REQ", "TABLE_COLUMN" ], [ "IT_REQ", "UNIT_TEST" ] ]
+  }, {
+    "code" : "GOAL_IT",
+    "forwardLabel" : "IT 요건",
+    "reverseLabel" : "원장 목표",
+    "lateral" : false,
+    "pairs" : [ [ "GOAL", "IT_REQ" ] ]
+  }, {
+    "code" : "IT_BA",
+    "forwardLabel" : "관련 BA 요구사항",
+    "reverseLabel" : "관련 IT 요건",
+    "lateral" : false,
+    "pairs" : [ [ "IT_REQ", "BA_REQ" ] ]
   }, {
     "code" : "USES",
     "forwardLabel" : "사용",
@@ -627,6 +644,9 @@
       "key" : "link:GOAL_REQ:out",
       "label" : "현업 요구사항"
     }, {
+      "key" : "link:GOAL_IT:out",
+      "label" : "IT 요건"
+    }, {
       "key" : "count:attachments",
       "label" : "첨부"
     }, {
@@ -716,6 +736,69 @@
     }, {
       "key" : "link:REQ_ITEM:out",
       "label" : "반영 항목"
+    }, {
+      "key" : "link:IT_BA:in",
+      "label" : "관련 IT 요건"
+    }, {
+      "key" : "count:attachments",
+      "label" : "첨부"
+    }, {
+      "key" : "count:comments",
+      "label" : "댓글"
+    }, {
+      "key" : "count:impact",
+      "label" : "영향"
+    } ]
+  }, {
+    "type" : "IT_REQ",
+    "statuses" : true,
+    "fields" : [ {
+      "key" : "category",
+      "label" : "분류",
+      "type" : "SELECT",
+      "bizId" : null
+    }, {
+      "key" : "content",
+      "label" : "내용",
+      "type" : "RICH_TEXT",
+      "bizId" : null
+    } ],
+    "columns" : [ {
+      "key" : "rowNum",
+      "label" : "#"
+    }, {
+      "key" : "code",
+      "label" : "요건ID"
+    }, {
+      "key" : "name",
+      "label" : "요건명"
+    }, {
+      "key" : "biz",
+      "label" : "업무"
+    }, {
+      "key" : "system",
+      "label" : "현행 시스템"
+    }, {
+      "key" : "owner",
+      "label" : "담당자"
+    }, {
+      "key" : "status",
+      "label" : "상태"
+    }, {
+      "key" : "fields.category",
+      "label" : "분류"
+    }, {
+      "key" : "fields.content",
+      "label" : "내용"
+    }, {
+      "key" : "link:REQ_ITEM:out",
+      "label" : "반영 항목"
+    }, {
+      "key" : "link:GOAL_IT:in",
+      "label" : "원장 목표"
+    }, {
+      "key" : "link:IT_BA:out",
+      "label" : "관련 BA 요구사항"
     }, {
       "key" : "count:attachments",
       "label" : "첨부"

@@ -41,7 +41,7 @@ class TraceMatrixExportApiTest extends ExportFixture {
     void theFileIsNamedForTheProjectAndTheKstDateAndHoldsTheRowsSent() {
         clock.set(Instant.parse("2026-11-23T15:30:00Z"));
         Map<String, Object> body = Map.of(
-                "rows", List.of(Map.of("biz", biz, "ba", ba)),
+                "rows", List.of(Map.of("biz", biz, "req", ba)),
                 "gaps", Map.of("BA_WITHOUT_DELIVERABLE", List.of(ba)),
                 "filter", Map.of("origin", "신규"));
 
