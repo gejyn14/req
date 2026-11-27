@@ -82,14 +82,11 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail, 
             case REMOVED -> " 삭제";
             case ATTRS -> " 바뀜";
         };
-        String what = (mine.parentId() == null ? "" : mine.code() + " ") + (down ? x.type().reverseLabel() : x.type().forwardLabel()) + did;
+        String what = mine.rootCode() + " " + (mine.parentId() == null ? "" : mine.code() + " ") + (down ? x.type().reverseLabel() : x.type().forwardLabel()) + did;
         Summary said = Summary.of(new Summary.Line("link:" + x.type() + ":" + mine.id() + ":" + other.id(), what, null, other.code(), null));
-        Map<String, Object> detail = mine.parentId() == null ? Map.of(LINK, true) : Map.of(LINK, true, "childId", mine.id());
-        return List.of(change(mine.root(), detail, said));
+        Map<String, Object> detail = mine.parentId() == null ? Map.of() : Map.of("childId", mine.id());
+        return List.of(new Ask(NoteKind.LINKED, mine.root(), new Audience.Linked(mine.root()), detail, said));
     }
-
-    /** The detail key of a note a link made: one event's link notes to one person are folded into one (NotifyReactor). */
-    static final String LINK = "link";
 
     private static Ask change(long itemId, Map<String, Object> detail, Summary summary) {
         return new Ask(NoteKind.CHANGE, itemId, new Audience.Linked(itemId), detail, summary);

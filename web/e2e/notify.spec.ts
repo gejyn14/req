@@ -96,13 +96,14 @@ test("a 신규 table's rename waits under dev1's 영향확인 대기, grouped by
   const t = Date.now()
   const code = `TNN${t}`
   const table = await create(ba1, 'TABLE', { code, name: `알림 테이블 ${t}`, origin: 'NEW' })
+  await readAll(dev1)
   for (const n of [1, 2]) {
     const program = await create(ba1, 'PROGRAM', { code: `PNN${t}${n}`, name: `알림 프로그램 ${t} ${n}`, owner: 'dev1' })
     await ba1.post('/api/links', { type: 'USES', fromId: program, toId: table, attrs: { crud: 'R' } })
   }
-  // each link is a 내용 변경 note to its 프로그램's 담당, written once the bell's lane runs: read them too
-  await expect.poll(async () => ((await dev1.get(`/api/projects/${projectId}/notifications`)) as { items: { item: { code: string }; changes: string | null }[] })
-    .items.filter((x) => x.item.code.startsWith(`PNN${t}`) && x.changes === `사용 추가: ${code}`).length).toBe(2)
+  // the two links are one 연결 note to the 프로그램s' 담당, from the one who linked, written once the bell's lane runs: read it too
+  await expect.poll(async () => ((await dev1.get(`/api/projects/${projectId}/notifications`)) as { items: { kind: string; changes: string | null }[] })
+    .items.filter((x) => x.kind === 'LINKED' && x.changes === `PNN${t}1 사용 추가: ${code}, PNN${t}2 사용 추가: ${code}`).length).toBe(1)
   await readAll(dev1)
   const d = await signedIn(browser, 'dev1')
   await expect(bell(d)).toHaveAccessibleName('알림')

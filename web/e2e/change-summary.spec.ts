@@ -41,6 +41,8 @@ test.beforeAll(async () => {
   tableId = await created('TABLE', { code: tableCode, name: `주문 ${t}`, origin: 'NEW' })
   for (let c = 0; c < 3; c++) await created('TABLE_COLUMN', { code: `C${c}`, name: `컬럼 ${c}`, 'fields.data_type': 'VARCHAR2' }, tableId)
   programId = await created('PROGRAM', { code: programCode, name: programName, owner: 'dev1' })
+  // dev1's 연결 note from ba1 starts here: earlier specs' links to dev1's items are read
+  await (await apiAs('dev1')).post(`/api/projects/${projectId}/notifications/read-all`)
   await ba1.post('/api/links', { type: 'USES', fromId: programId, toId: tableId, attrs: { crud: 'R' } })
   const ba = await created('BA_REQ', { name: `주문 조회 요구사항 ${t}`, 'fields.content': '주문을 조회한다' })
   baReq = { id: ba, code: ((await ba1.get(`/api/items/${ba}`)) as { code: string }).code }
@@ -67,7 +69,7 @@ test('a BA changes a 컬럼\'s 길이 and links a requirement to the 테이블; 
   const panel = d.getByRole('dialog', { name: '알림' })
   // the 영향확인 note says what the 컬럼 change did; the 프로그램's own note, from beforeAll's link, says what the link did
   await expect(panel.getByRole('listitem').filter({ hasText: '영향확인' }).filter({ hasText: said }).first()).toBeVisible()
-  await expect(panel.getByRole('listitem').filter({ hasText: programCode }).filter({ hasText: `사용 추가: ${tableCode}` })).toHaveCount(1)
+  await expect(panel.getByRole('listitem').filter({ hasText: `${programCode} 사용 추가: ${tableCode}` })).toHaveCount(1)
   await d.screenshot({ path: shot('d1-bell-1440.png') })
   await d.keyboard.press('Escape')
 
@@ -150,8 +152,8 @@ test('같은 내용 모두 확인 clears dev1\'s 영향확인 of one change at o
   const dev1 = await apiAs('dev1')
   type Note = { kind: string; item: { code: string } | null; changes: string | null }
   const note = async () => ((await dev1.get(`/api/projects/${projectId}/notifications`)) as { items: Note[] }).items.find((x) => x.item?.code === `TL${t}`)
-  await expect.poll(async () => (await note())?.changes ?? null, { timeout: 10_000 }).toBe(`관련 요구사항 추가: ${baReq.code}`)
-  expect((await note())!.kind).toBe('CHANGE')
+  await expect.poll(async () => (await note())?.changes ?? null, { timeout: 10_000 }).toContain(`TL${t} 관련 요구사항 추가: ${baReq.code}`)
+  expect((await note())!.kind).toBe('LINKED')
   expect(await flags(owned)).toBe(0)
   await d.context().close()
 })

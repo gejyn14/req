@@ -1,7 +1,5 @@
 package req.inbox;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -99,10 +97,12 @@ class NotifyReactor implements LaneHandler {
             };
             for (long user : users) {
                 Note n = new Note(user, x.projectId(), a.kind(), a.itemId(), x.cause().actorId(), 1, x.cause().at(), a.detail(), a.summary());
-                best.merge(List.of(x.projectId(), x.cause(), user, a.itemId(), a.kind().inThread()), n, NotifyReactor::stronger);
+                // a link's note and the item's own change are two families too: an edit made with a link hides neither
+                Object family = a.kind() == NoteKind.LINKED ? NoteKind.LINKED : a.kind().inThread();
+                best.merge(List.of(x.projectId(), x.cause(), user, a.itemId(), family), n, NotifyReactor::stronger);
             }
         }
-        inbox.write(foldLinks(best.values(), ends));
+        inbox.write(List.copyOf(best.values()));
     }
 
     /** The ends of the pass's links, for {@link Ask#linked}. */
@@ -117,42 +117,6 @@ class NotifyReactor implements LaneHandler {
             }
         }
         return ids;
-    }
-
-    /**
-     * One event's link notes to one person, on several items, as one note on the first: a 200-cell paste of links is one
-     * note, not 200. Its lines name each item ("PGM-00759 사용 추가: TBL-00140"), and its detail how many items.
-     */
-    private static List<Note> foldLinks(Collection<Note> notes, Map<Long, Recipients.End> ends) {
-        Map<List<Object>, List<Note>> byPerson = new LinkedHashMap<>();
-        List<Note> out = new ArrayList<>();
-        for (Note n : notes) {
-            if (n.kind() == NoteKind.CHANGE && Boolean.TRUE.equals(n.detail().get(Ask.LINK))) {
-                byPerson.computeIfAbsent(List.of(n.projectId(), n.userId(), n.actorId(), n.at()), k -> new ArrayList<>()).add(n);
-            } else {
-                out.add(n);
-            }
-        }
-        Map<Long, String> codes = new HashMap<>();
-        for (Recipients.End e : ends.values()) codes.put(e.root(), e.rootCode());
-        for (List<Note> group : byPerson.values()) {
-            if (group.size() == 1) {
-                out.add(group.getFirst());
-                continue;
-            }
-            Summary said = null;
-            for (Note n : group) said = Summary.join(said, named(n.summary(), codes.get(n.itemId())));
-            Note first = group.getFirst();
-            out.add(new Note(first.userId(), first.projectId(), NoteKind.CHANGE, first.itemId(), first.actorId(), 1, first.at(),
-                    Map.of(Ask.LINK, true, "items", group.size()), said));
-        }
-        return out;
-    }
-
-    /** The lines, each naming the item first. */
-    private static Summary named(Summary s, String code) {
-        if (s == null || code == null) return s;
-        return new Summary(s.lines().stream().map(l -> new Summary.Line(l.key(), code + " " + l.what(), l.from(), l.to(), l.blocks())).toList(), s.more());
     }
 
     private static Pending joinDetail(Pending a, Pending b) {

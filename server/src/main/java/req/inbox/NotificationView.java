@@ -8,7 +8,7 @@ import req.mention.MentionIndex;
 
 /**
  * One bell entry as the client draws it. The server writes the sentence, so the client keeps no text per kind.
- * {@code opens}: "item", "history" (CHANGE: its 변경 이력), "comments" (MENTION, REPLY, COMMENT), "document" (a TEXT_MENTION in the item's co-edited document, or a
+ * {@code opens}: "item", "history" (CHANGE, LINKED: its 변경 이력), "comments" (MENTION, REPLY, COMMENT), "document" (a TEXT_MENTION in the item's co-edited document, or a
  * MENTION or REPLY in a thread on its text: its 문서 tab), "recheck" (IMPACT: the bell's 영향확인 대기 list) or
  * "my-items" (an ASSIGNED note that counts several items: the home's 내 담당 항목). {@code thread}: the thread of a
  * MENTION or REPLY, else null. {@code changes}: what a CHANGE or IMPACT note's change did ("C0 길이: 없음 → 20 외 2건"), the
@@ -24,7 +24,9 @@ public record NotificationView(long id, NoteKind kind, ItemLabel item, String su
     static NotificationView of(InboxRepository.Row r) {
         String changes = r.summary() == null || r.summary().none() ? null : r.summary().text();
         Map<String, Object> d = changes == null ? r.detail() : without(r.detail(), "childCode");
-        return new NotificationView(r.id(), r.kind(), r.item(), summary(r.kind(), r.actorName(), r.item().code(), r.count(), d), r.count(),
+        // a LINKED row counts its notes; its sentence counts the links its lines name
+        int told = r.kind() == NoteKind.LINKED && changes != null ? r.summary().lines().size() + r.summary().more() : r.count();
+        return new NotificationView(r.id(), r.kind(), r.item(), summary(r.kind(), r.actorName(), r.item().code(), told, d), r.count(),
                 r.at(), r.read(), inDocument(r.kind(), r.detail()) ? "document" : r.kind().opens(r.count()).wire,
                 r.detail().get("threadId") instanceof Number n ? n.longValue() : null, changes);
     }
@@ -69,6 +71,7 @@ public record NotificationView(long id, NoteKind kind, ItemLabel item, String su
                     : !(d.get("childCode") instanceof String child) ? actor + "님이 " + code + " 내용을 바꿨습니다" + times
                     : count > 1 ? actor + "님이 " + code + " 내용을 바꿨습니다 (" + count + "건, 마지막 " + child + ")"
                     : actor + "님이 " + code + " · " + child + " 내용을 바꿨습니다";
+            case LINKED -> count > 1 ? actor + "님이 연결 " + count + "건을 바꿨습니다" : actor + "님이 " + code + " 연결을 바꿨습니다";
         };
     }
 

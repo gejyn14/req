@@ -112,9 +112,9 @@ class ChangeSummaryTest extends IntegrationTest {
         drain();
 
         assertThat(flags()).isEqualTo(flags);
-        JsonNode note = unread(dev, "CHANGE");
+        JsonNode note = unread(dev, "LINKED");
         assertThat(note.path("item").path("id").asLong()).isEqualTo(program);
-        assertThat(note.path("changes").asString()).isEqualTo("사용 추가: " + code(other));
+        assertThat(note.path("changes").asString()).isEqualTo(code(program) + " 사용 추가: " + code(other));
     }
 
     /**
@@ -130,7 +130,7 @@ class ChangeSummaryTest extends IntegrationTest {
         links.add(ba, LinkType.REQ_ITEM, it, program, Map.of());
         drain();
         assertThat(flags()).isEqualTo(flags);
-        assertThat(unread(dev, "CHANGE").path("changes").asString()).isEqualTo("관련 요구사항 추가: " + code(it));
+        assertThat(unread(dev, "LINKED").path("changes").asString()).isEqualTo(code(program) + " 관련 요구사항 추가: " + code(it));
 
         edit(ba, new FieldEdit(it, "name", "조회 응답 1초 이내"));
         drain();
@@ -153,6 +153,42 @@ class ChangeSummaryTest extends IntegrationTest {
         assertThat(unreadCount(dev)).isZero();
     }
 
+    /**
+     * D1 concern 1: links made one at a time, as a setup by hand or through the API makes them, to items one person owns
+     * are one unread note per person who linked, not one per item; it names each link with its item.
+     */
+    @Test
+    void linksMadeOneAtATimeAreOneUnreadNotePerPersonWhoLinked() {
+        long second = create(admin, new NewItem(ItemType.PROGRAM, null, null, Map.of("name", "주문 취소", "biz", biz, "owner", dev.id())));
+        long req = create(ba, new NewItem(ItemType.BA_REQ, null, null, Map.of("name", "주문 한도", "biz", biz)));
+        long other = create(admin, new NewItem(ItemType.TABLE, null, null, Map.of("name", "고객", "biz", biz, "origin", "NEW")));
+        drain();
+        readAll(dev);
+        links.add(ba, LinkType.REQ_ITEM, req, program, Map.of());
+        drain();
+        links.add(ba, LinkType.REQ_ITEM, req, second, Map.of());
+        drain();
+        links.add(ba, LinkType.USES, program, other, Map.of());
+        drain();
+
+        List<JsonNode> notes = unreadOf(dev);
+        assertThat(notes).as("one per person who linked, not one per item").hasSize(1);
+        String name = jdbc.sql("select display_name from app_user where id = ?").param(ba.id()).query(String.class).single();
+        assertThat(notes.getFirst().path("kind").asString()).isEqualTo("LINKED");
+        assertThat(notes.getFirst().path("summary").asString()).isEqualTo(name + "님이 연결 3건을 바꿨습니다");
+        assertThat(notes.getFirst().path("changes").asString()).isEqualTo(code(program) + " 관련 요구사항 추가: " + code(req) + ", "
+                + code(second) + " 관련 요구사항 추가: " + code(req) + ", " + code(program) + " 사용 추가: " + code(other));
+
+        links.add(admin, LinkType.USES, second, other, Map.of());
+        drain();
+        assertThat(unreadOf(dev)).as("another person's links are their own note").hasSize(2);
+        readAll(dev);
+        links.add(ba, LinkType.USES, second, create(admin, new NewItem(ItemType.TABLE, null, null, Map.of("name", "상품", "biz", biz, "origin", "NEW"))), Map.of());
+        drain();
+        assertThat(unread(dev, "LINKED").path("summary").asString()).as("read, the next link starts a new note")
+                .isEqualTo(name + "님이 " + code(second) + " 연결을 바꿨습니다");
+    }
+
     /** Finding 1: one batch of links to items one person owns is one note to them, naming each item. */
     @Test
     void oneBatchOfLinksIsOneNoteToEachPerson() {
@@ -164,9 +200,9 @@ class ChangeSummaryTest extends IntegrationTest {
         links.addTargets(ba, LinkType.REQ_ITEM, req, List.of(program, second, third));
         drain();
 
-        JsonNode note = unread(dev, "CHANGE");
+        JsonNode note = unread(dev, "LINKED");
         String name = jdbc.sql("select display_name from app_user where id = ?").param(ba.id()).query(String.class).single();
-        assertThat(note.path("summary").asString()).isEqualTo(name + "님이 " + code(program) + " 외 2개 항목을 바꿨습니다");
+        assertThat(note.path("summary").asString()).isEqualTo(name + "님이 연결 3건을 바꿨습니다");
         assertThat(note.path("changes").asString()).isEqualTo(code(program) + " 관련 요구사항 추가: " + code(req) + ", " + code(second)
                 + " 관련 요구사항 추가: " + code(req) + ", " + code(third) + " 관련 요구사항 추가: " + code(req));
     }

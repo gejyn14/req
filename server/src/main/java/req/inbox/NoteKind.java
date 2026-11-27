@@ -19,7 +19,12 @@ public enum NoteKind {
     ASSIGNED(Repeat.ADD_COUNT, Per.ACTOR, Opens.ITEM, Opens.MY_ITEMS),
     IMPACT(Repeat.REPLACE_COUNT, Opens.RECHECK),
     STATUS(Repeat.ADD_COUNT, Opens.ITEM),
-    CHANGE(Repeat.ADD_COUNT, Opens.HISTORY);
+    CHANGE(Repeat.ADD_COUNT, Opens.HISTORY),
+    /**
+     * A link added, removed or changed on an item the user is told of ({@link Ask#linked}): one unread row per person who
+     * linked, its lines naming each item, so a link setup made one link at a time is one note per person, not one per item.
+     */
+    LINKED(Repeat.ADD_COUNT, Per.ACTOR, Opens.HISTORY, Opens.HISTORY);
 
     /**
      * NEW_ROW: every note is its own row. ADD_COUNT: one unread row counts the repeats. REPLACE_COUNT: one unread row
