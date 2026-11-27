@@ -58,6 +58,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class ImportService {
 
     static final int MAX_ROWS = 50_000;
+    /** How far down the header is looked for when no saved mapping fits. */
+    static final int HEADER_SEARCH = 5;
     private static final int MAX_NAME = 100;
     private static final Set<String> DEFAULT_KEYS = Set.of("biz", "system", "origin");
     private static final String SEPARATOR = "\t";
@@ -135,14 +137,17 @@ public class ImportService {
                     break;
                 }
             }
-            // A list exported under conditions has them on row 1 and its header on row 2 (XlsxExporter).
-            for (int row = 1; suggested == null && !sheets.isEmpty() && row <= 2; row++) suggested = byLabels(u, projectId, type, header(s, sheets, 0, row), row);
+            if (suggested == null && !sheets.isEmpty()) suggested = byLabels(u, projectId, type, sheets.getFirst().sample());
         }
         return new ImportUpload(s.id(), fileName, sheets, suggested, suggestedName);
     }
 
-    /** Header cells to columns whose label (as the list and the export name them) reads the same; null when none does. */
-    private ImportRequest byLabels(UserPrincipal u, long projectId, ItemType type, List<String> header, int headerRow) {
+    /**
+     * Header cells to columns whose label (as the list and the export name them) reads the same, from the row of the
+     * first {@value #HEADER_SEARCH} that matches the most (a title above the header is common), the data from the row
+     * after it; null when none matches.
+     */
+    private ImportRequest byLabels(UserPrincipal u, long projectId, ItemType type, List<List<String>> sample) {
         ResolvedTemplate t = templates.resolve(projectId, type, items.defaultBiz(u, projectId));
         Map<String, String> targets = new LinkedHashMap<>(); // header key -> target
         ExportColumns.available(type, t.fields(), !t.statuses().isEmpty()).forEach((key, col) -> {
@@ -151,15 +156,24 @@ public class ImportService {
                     "status").contains(target) || (target.equals("biz") && type.kind() != ItemType.Kind.CHILD);
             if (importable) targets.putIfAbsent(CellText.headerKey(col.label()), target);
         });
-        List<ColumnMap> mapping = new ArrayList<>();
-        Set<String> used = new java.util.HashSet<>();
-        for (int c = 0; c < header.size(); c++) {
-            String target = targets.get(CellText.headerKey(header.get(c)));
-            if (target != null && used.add(target)) mapping.add(new ColumnMap(c, target));
+        List<ColumnMap> best = List.of();
+        int headerRow = 0;
+        for (int at = 1; at <= Math.min(HEADER_SEARCH, sample.size()); at++) {
+            List<String> header = sample.get(at - 1);
+            List<ColumnMap> mapping = new ArrayList<>();
+            Set<String> used = new java.util.HashSet<>();
+            for (int c = 0; c < header.size(); c++) {
+                String target = targets.get(CellText.headerKey(header.get(c)));
+                if (target != null && used.add(target)) mapping.add(new ColumnMap(c, target));
+            }
+            if (mapping.size() > best.size()) {
+                best = mapping;
+                headerRow = at;
+            }
         }
-        if (mapping.isEmpty()) return null;
-        boolean code = used.contains("code");
-        return new ImportRequest(0, headerRow, headerRow + 1, type, mapping, code, true, Map.of(), null, null);
+        if (best.isEmpty()) return null;
+        boolean code = best.stream().anyMatch(m -> m.target().equals("code"));
+        return new ImportRequest(0, headerRow, headerRow + 1, type, best, code, true, Map.of(), null, null);
     }
 
     // ---- presets, preview, commit
@@ -194,15 +208,31 @@ public class ImportService {
             ImportPlanner first = planner(u, s, r);
             SheetReader.Rows rows = read(s, r, first);
             Plan draft = first.plan(rows);
-            if (nothingToWrite(draft)) return result(draft, draft.rows(), null);
-            return tx.execute(status -> {
+            ImportResult res = nothingToWrite(draft) ? result(draft, draft.rows(), null) : tx.execute(status -> {
                 Plan plan = planner(u, s, r).plan(rows);
                 if (nothingToWrite(plan)) return result(plan, plan.rows(), null);
                 BatchResult done = items.applyImport(u, s.projectId(), plan.batch());
                 repo.recordBatch(done.batchId(), s.projectId(), u.id(), clock.instant());
                 return result(plan, merge(plan, done), done.batchId());
             });
+            return res.errors().isEmpty() ? res : new ImportResult(res.summary(), res.batchId(), res.errors(), errorFile(u, s, r, rows, res.errors()));
         });
+    }
+
+    /** The rows left out as a workbook of their own, kept as the user's upload until it goes unused (오류 행만 엑셀로 받기). */
+    private UUID errorFile(UserPrincipal u, Stored s, ImportRequest r, SheetReader.Rows rows, List<ImportPreview.Row> errors) {
+        var out = new java.io.ByteArrayOutputStream();
+        try {
+            ImportErrors.write(out, s.file(), r, rows, errors);
+            return sessions.put(u, s.projectId(), ImportErrors.fileName(s.fileName()), new java.io.ByteArrayInputStream(out.toByteArray())).id();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The user's own upload as it was stored: the error rows' workbook a commit left. */
+    public Stored file(UserPrincipal u, UUID id) {
+        return sessions.get(u, id);
     }
 
     private static boolean nothingToWrite(Plan plan) {
@@ -211,7 +241,7 @@ public class ImportService {
 
     private static ImportResult result(Plan plan, List<ImportPreview.Row> rows, UUID batchId) {
         List<ImportPreview.Row> errors = rows.stream().filter(x -> x.action().equals(ImportPlanner.ERROR)).toList();
-        return new ImportResult(ImportPlanner.summary(rows, plan.notListed()), batchId, errors);
+        return new ImportResult(ImportPlanner.summary(rows, plan.notListed()), batchId, errors, null);
     }
 
     /**

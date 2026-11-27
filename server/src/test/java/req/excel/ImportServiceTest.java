@@ -391,8 +391,8 @@ class ImportServiceTest extends ImportFixture {
 
         UUID io = upload(admin, ItemType.SCREEN, xlsx(row("화면ID", "화면명"), row("P", "부모")));
         imports.commit(admin, io, req(ItemType.SCREEN, CODE_NAME));
-        UUID children = upload(admin, ItemType.SCREEN_IO, xlsx(row("화면ID", "항목ID", "길이"), row("P", "LEN", new Formula("6*2", 12))));
-        imports.commit(admin, children, req(ItemType.SCREEN_IO, map(0, "parent"), map(1, "code"), map(2, "fields.length")));
+        UUID children = upload(admin, ItemType.SCREEN_IO, xlsx(row("화면ID", "항목ID", "길이", "항목명"), row("P", "LEN", new Formula("6*2", 12), "길이")));
+        imports.commit(admin, children, req(ItemType.SCREEN_IO, map(0, "parent"), map(1, "code"), map(2, "fields.length"), map(3, "name")));
         ItemDto child = items.list(project, ItemType.SCREEN_IO, byCode(ItemType.SCREEN, "P").id()).get(0);
         assertThat(new BigDecimal(child.fields().get("length").toString())).isEqualByComparingTo("12");
     }
@@ -519,10 +519,10 @@ class ImportServiceTest extends ImportFixture {
 
     @Test
     void aCommittedUploadIsGone() throws Exception {
-        UUID up = upload(admin, ItemType.SCREEN, xlsx(row("화면ID"), row("ONCE")));
-        imports.commit(admin, up, req(ItemType.SCREEN, map(0, "code")));
+        UUID up = upload(admin, ItemType.SCREEN, xlsx(row("화면ID", "화면명"), row("ONCE", "한 번")));
+        imports.commit(admin, up, req(ItemType.SCREEN, CODE_NAME));
         assertThat(Files.exists(TempStorage.dir().resolve("imports").resolve(up + ".xlsx"))).isFalse();
-        assertThatThrownBy(() -> imports.commit(admin, up, req(ItemType.SCREEN, map(0, "code"))))
+        assertThatThrownBy(() -> imports.commit(admin, up, req(ItemType.SCREEN, CODE_NAME)))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.status()).isEqualTo(HttpStatus.NOT_FOUND));
         assertThat(list(ItemType.SCREEN)).hasSize(1);
     }

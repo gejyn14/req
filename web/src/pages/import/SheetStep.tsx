@@ -31,7 +31,10 @@ export function SheetStep({ sheets, request: r, onChange, onBack, onNext }: Prop
         <label className="field">
           <span>머리글 행</span>
           <input className="inp" type="number" min={0} value={r.headerRow}
-            onChange={(e) => onChange({ ...r, headerRow: toInt(e.target.value, 0) })} />
+            onChange={(e) => {
+              const headerRow = toInt(e.target.value, 0)
+              onChange({ ...r, headerRow, dataStartRow: headerRow + 1 }) // F38: the data starts below the header unless set apart
+            }} />
         </label>
         <label className="field">
           <span>데이터 시작 행</span>

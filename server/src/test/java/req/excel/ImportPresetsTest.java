@@ -174,7 +174,7 @@ class ImportPresetsTest extends ImportFixture {
 
     @Test
     void wingsScreenInfoThatAddsMissingScreensCountsEveryRow() {
-        // with 목록에 없는 코드는 새로 추가 every row could be one: none is read past
+        // with 목록에 없는 코드는 새로 추가 every row could be one: none is read past; 화면설명 names no screen, so a new one is an error (F38)
         create(ItemType.SCREEN, Map.of("code", "AC0110", "name", "전표입력"));
         UUID up = upload(admin, ItemType.SCREEN, xlsx(info(Map.of(8, "화면\nID")), info(Map.of(8, "AC0110", 12, "설명")),
                 info(Map.of(8, "NEW0001", 12, "새 화면"))));
@@ -183,8 +183,9 @@ class ImportPresetsTest extends ImportFixture {
                 preset.matchOnCode(), true, preset.defaults(), preset.skipIfContains(), preset.preset());
         ImportPreview p = imports.preview(admin, up, r);
         assertThat(p.notListed()).isZero();
-        assertThat(actions(p)).containsExactly("ERROR", "UPDATE", "CREATE");
+        assertThat(actions(p)).containsExactly("ERROR", "UPDATE", "ERROR");
         assertThat(p.rows().get(0).errors()).extracting(ImportPreview.Error::code).containsExactly("INVALID_CODE");
+        assertThat(p.rows().get(2).errors()).extracting(ImportPreview.Error::code).containsExactly(ImportPlanner.NAME_REQUIRED);
     }
 
     /** One sheet row from column index to value. */

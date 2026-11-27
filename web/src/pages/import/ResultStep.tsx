@@ -1,12 +1,18 @@
 import { Link } from 'react-router'
+import { platform } from '../../platform'
 import type { ImportResult, PreviewRow } from './api'
 import { ACTION_LABELS } from './model'
 
 const num = (n: number) => n.toLocaleString('ko-KR')
 
+/** As the server names it (ImportErrors.fileName): the upload's name with 오류 행. */
+const errorsName = (uploaded: string) => `${uploaded.replace(/\.xlsx$/i, '') || '가져오기'} 오류 행.xlsx`
+
 /** 반영: what was written, the rows left out with why, and the way back to the list. */
-export function ResultStep({ result, typeCode, typeLabel, labels, place, onAgain }: {
+export function ResultStep({ result, fileName, typeCode, typeLabel, labels, place, onAgain }: {
   result: ImportResult
+  /** The uploaded file's name, which the rows left out are named after. */
+  fileName: string
   typeCode: string
   typeLabel: string
   labels: ReadonlyMap<string, string>
@@ -40,6 +46,11 @@ export function ResultStep({ result, typeCode, typeLabel, labels, place, onAgain
       )}
       {result.errors.length > 200 && <p className="meta">처음 200행만 보입니다.</p>}
       <div className="iactions">
+        {result.errorFile && (
+          <button type="button" className="btn" onClick={() => platform.download(`/api/imports/${result.errorFile}/file`, errorsName(fileName))}>
+            오류 행만 엑셀로 받기
+          </button>
+        )}
         <button type="button" className="btn" onClick={onAgain}>다른 파일 가져오기</button>
         <Link className="btn primary" to={`/lists/${typeCode}`}>{typeLabel} 목록으로</Link>
       </div>

@@ -55,6 +55,7 @@ final class ImportPlanner {
     static final String UPDATE = "UPDATE";
     static final String SKIP = "SKIP";
     static final String ERROR = "ERROR";
+    static final String NAME_REQUIRED = "NAME_REQUIRED";
     static final String PARENT = "parent";
     static final String NOT_LISTED = "목록에 없는 항목";
     static final String UNCHANGED = "변경 없음";
@@ -316,6 +317,7 @@ final class ImportPlanner {
         }
         if (parent == null && defaults.system() != null) values.putIfAbsent("system", defaults.system());
         if (defaults.origin() != null) values.putIfAbsent("origin", defaults.origin());
+        if (!(values.get("name") instanceof String n) || n.isBlank()) errors.add(error("name", NAME_REQUIRED, "이름이 비어 있습니다. 새 행에는 이름이 있어야 합니다."));
         if (!errors.isEmpty()) return error(p, g, row, code, errors);
         if (!ctx.canCreate(biz)) {
             errors.add(error(null, "FORBIDDEN", biz == null ? "담당 업무가 없어 추가할 수 없습니다." : "이 업무에 추가할 권한이 없습니다."));

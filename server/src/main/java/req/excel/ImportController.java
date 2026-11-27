@@ -2,7 +2,11 @@ package req.excel;
 
 import java.util.List;
 import java.util.UUID;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -10,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import req.attachment.ContentDisposition;
 import req.auth.UserPrincipal;
 import req.meta.ItemType;
 
@@ -51,6 +56,17 @@ public class ImportController {
     @PostMapping("/api/imports/{id}/commit")
     ImportResult commit(UserPrincipal u, @PathVariable UUID id, @RequestBody ImportRequest r) {
         return imports.commit(u, id, r);
+    }
+
+    /** The user's own upload back as a download: the rows a commit left out ({@code errorFile}). */
+    @GetMapping("/api/imports/{id}/file")
+    ResponseEntity<Resource> file(UserPrincipal u, @PathVariable UUID id) {
+        ImportSession.Stored s = imports.file(u, id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.header(s.fileName(), false))
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(new FileSystemResource(s.file()));
     }
 
     /** 이 매핑 저장: by name, for the request's type, with this upload's header row. */

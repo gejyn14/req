@@ -75,6 +75,8 @@ export interface ImportResult {
   summary: Summary
   batchId: string | null
   errors: PreviewRow[]
+  /** The rows left out as a workbook with why (GET /api/imports/{id}/file); null without any. */
+  errorFile: string | null
 }
 
 export interface SavedMapping {

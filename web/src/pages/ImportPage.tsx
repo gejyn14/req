@@ -200,7 +200,8 @@ export function ImportPage() {
           onBack={() => setStep('mapping')} onCommit={() => void doCommit()} />
       )}
       {step === 'result' && result && (
-        <ResultStep result={result} typeCode={typeMeta.code} typeLabel={typeMeta.label} labels={labels} place={place} onAgain={again} />
+        <ResultStep result={result} fileName={upload?.fileName ?? ''} typeCode={typeMeta.code} typeLabel={typeMeta.label} labels={labels}
+          place={place} onAgain={again} />
       )}
     </section>
   )
