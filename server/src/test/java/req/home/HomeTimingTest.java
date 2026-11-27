@@ -17,6 +17,7 @@ import req.auth.Role;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
 import req.inbox.TodoService;
+import req.meta.ItemType;
 import req.project.ProjectService;
 import req.support.IntegrationTest;
 import req.support.ProjectSeed;
@@ -115,6 +116,125 @@ class HomeTimingTest extends IntegrationTest {
             jdbc.sql("delete from comment_thread where project_id = ?").param(p).update();
             seed.delete();
         }
+    }
+
+    /**
+     * The 현업 with the most 요구사항 in the world: 300 of the seed's 현업 요구사항 written by them, 30 작성중, 30 제출, 180
+     * 분석중 (analysed by five BAs), 30 반영완료 and 30 반려 with a reason; each with its status rows and 20 edits of its
+     * name, refined by one or two BA 요구사항 at every BA status. GET /home, p95 under 300 ms over 20 reads.
+     */
+    @Test
+    void theHomeOfTheBusinessUserWithTheMostRequirementsReadsInUnder300ms() {
+        UserPrincipal admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
+        long p = projects.createProject("HB" + UUID.randomUUID().toString().substring(0, 6), "현업 홈 시간", null);
+        ProjectSeed seed = new ProjectSeed(jdbc, jsonMapper, projects, templates, admin, p);
+        List<String> out = new ArrayList<>();
+        String login = uniqueLogin();
+        List<String> bas = new ArrayList<>();
+        try {
+            seed.seed();
+            createUser(login, Role.BUSINESS);
+            long biz = jdbc.sql("select id from app_user where login = ?").param(login).query(Long.class).single();
+            projects.assignBiz(biz, Set.copyOf(jdbc.sql("select id from biz where project_id = ?").param(p).query(Long.class).list()));
+            directory.invalidate(biz);
+            List<Long> analysts = new ArrayList<>();
+            for (int k = 0; k < 5; k++) {
+                bas.add(uniqueLogin());
+                createUser(bas.getLast(), Role.BA);
+                analysts.add(jdbc.sql("select id from app_user where login = ?").param(bas.getLast()).query(Long.class).single());
+            }
+            List<Long> reqs = seed.ids(ItemType.BIZ_REQ).subList(0, BUSINESS_REQS);
+            List<Long> baReqs = seed.ids(ItemType.BA_REQ);
+            written(p, biz, analysts, reqs, baReqs);
+            for (String t : List.of("item", "item_history", "link", "comment_thread", "comment")) jdbc.sql("vacuum (analyze) " + t).update();
+
+            TestSession s = anon();
+            assertThat(s.post("/api/auth/login", Map.of("login", login, "password", PW)).status()).isEqualTo(200);
+            JsonNode first = null;
+            for (int i = 0; i < 3; i++) first = s.get("/api/projects/" + p + "/home").json();
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            first.path("sections").forEach(x -> counts.put(x.path("key").asString(), x.path("count").asInt()));
+            assertThat(counts).containsEntry("MY_REQS", BUSINESS_REQS);
+
+            long[] ms = new long[RUNS];
+            int bytes = 0;
+            for (int i = 0; i < RUNS; i++) {
+                long start = System.nanoTime();
+                TestResponse r = s.get("/api/projects/" + p + "/home");
+                ms[i] = (System.nanoTime() - start) / 1_000_000;
+                assertThat(r.status()).isEqualTo(200);
+                bytes = r.body().length;
+            }
+            Arrays.sort(ms);
+            long p95 = ms[(int) Math.ceil(RUNS * 0.95) - 1];
+            out.add("HOME_TIMING 현업 GET /home p50=%d ms p95=%d ms max=%d ms bytes=%d sections=%s".formatted(ms[RUNS / 2], p95, ms[RUNS - 1], bytes,
+                    counts));
+            assertThat(p95).as("ms for GET /home of a 현업 with 300 요구사항").isLessThan(300);
+        } finally {
+            out.forEach(System.out::println);
+            jdbc.sql("delete from comment where project_id = ?").param(p).update();
+            jdbc.sql("delete from comment_thread where project_id = ?").param(p).update();
+            seed.delete();
+        }
+    }
+
+    private static final int BUSINESS_REQS = 300;
+
+    /**
+     * The 현업's 요구사항 by their place k: k % 10 is 0 작성중, 1 제출, 2 to 7 분석중, 8 반영완료, 9 반려. Each past 작성중 was
+     * submitted by them; each past 제출 was analysed by one of the BAs, a 반려 rejected by them with a reason. The seed refines
+     * each by one BA 요구사항 and the first 50 by two; 50 to 99 get a second here. The BA 요구사항 of a 반영완료 one are
+     * 확인완료; the others' go round the four BA statuses.
+     */
+    private void written(long p, long biz, List<Long> analysts, List<Long> reqs, List<Long> baReqs) {
+        Long[] ids = reqs.toArray(Long[]::new);
+        jdbc.sql("""
+                update item i set created_by = ?, status = case t.k % 10 when 0 then '작성중' when 1 then '제출' when 8 then '반영완료'
+                  when 9 then '반려' else '분석중' end
+                from unnest(?::bigint[]) with ordinality t(id, k) where i.id = t.id""").param(biz).param(ids).update();
+        jdbc.sql("""
+                insert into link (project_id, link_type, from_id, to_id, created_by)
+                select ?, 'REFINES', t.id, (?::bigint[])[t.k], ? from unnest(?::bigint[]) with ordinality t(id, k) where t.k between 51 and 100""")
+                .param(p).param(baReqs.subList(900, 1000).toArray(Long[]::new)).param(biz).param(ids).update();
+        jdbc.sql("""
+                update item a set status = case when b.status = '반영완료' then '확인완료'
+                  else (array['작성중', '확인요청', '확인완료', '보완요청'])[1 + abs(hashtext(a.id::text)) % 4] end
+                from link l join item b on b.id = l.from_id where l.link_type = 'REFINES' and l.to_id = a.id and b.id = any(?)""")
+                .param(ids).update();
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value, cause)
+                select t.id, gen_random_uuid(), ?, now() - make_interval(days => 10, mins => t.k::int * 10 + g), 'UPDATE', 'name',
+                  to_jsonb('이름 ' || g), to_jsonb('이름 ' || g + 1), null
+                from unnest(?::bigint[]) with ordinality t(id, k) cross join generate_series(1, 20) g""").param(biz).param(ids).update();
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value, cause)
+                select t.id, gen_random_uuid(), ?, now() - make_interval(days => 5, mins => t.k::int), 'UPDATE', 'status', '"작성중"', '"제출"', 'SUBMIT'
+                from unnest(?::bigint[]) with ordinality t(id, k) where t.k % 10 <> 0""").param(biz).param(ids).update();
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value, cause)
+                select t.id, gen_random_uuid(), (?::bigint[])[1 + t.k % 5], now() - make_interval(days => 4, mins => t.k::int), 'UPDATE', 'status',
+                  '"제출"', '"분석중"', 'START_ANALYSIS'
+                from unnest(?::bigint[]) with ordinality t(id, k) where t.k % 10 not in (0, 1, 9)""")
+                .param(analysts.toArray(Long[]::new)).param(ids).update();
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value, cause)
+                select t.id, gen_random_uuid(), (?::bigint[])[1 + t.k % 5], now() - make_interval(days => 3, mins => t.k::int), 'UPDATE', 'status',
+                  '"제출"', '"반려"', 'REJECT'
+                from unnest(?::bigint[]) with ordinality t(id, k) where t.k % 10 = 9""").param(analysts.toArray(Long[]::new)).param(ids).update();
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value, cause)
+                select t.id, gen_random_uuid(), ?, now() - make_interval(days => 1, mins => t.k::int), 'UPDATE', 'status', '"분석중"', '"반영완료"',
+                  'AUTO:ROLLUP'
+                from unnest(?::bigint[]) with ordinality t(id, k) where t.k % 10 = 8""").param(biz).param(ids).update();
+        jdbc.sql("""
+                insert into comment_thread (project_id, item_id, created_by, created_at)
+                select ?, t.id, (?::bigint[])[1 + t.k % 5], now() - make_interval(days => 3, mins => t.k::int)
+                from unnest(?::bigint[]) with ordinality t(id, k) where t.k % 10 = 9""")
+                .param(p).param(analysts.toArray(Long[]::new)).param(ids).update();
+        jdbc.sql("""
+                insert into comment (thread_id, author_id, body, created_at)
+                select t.id, t.created_by, '반려: 근거 자료가 없습니다. 화면 번호를 적어 다시 제출해 주세요.', t.created_at from comment_thread t
+                where t.project_id = ?""").param(p).update();
     }
 
     /** 2,000 top-level 산출물 spread over the 업무, taken from the seed's owners. */
