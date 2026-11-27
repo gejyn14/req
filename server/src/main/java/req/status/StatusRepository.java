@@ -193,6 +193,21 @@ class StatusRepository {
                 .param(projectId).param(day).param(baselineId).param(utc(at)).param(numbers).update();
     }
 
+    /** A record: when it read its numbers, and the numbers as kept (StatusNumbers JSON). */
+    record Kept(Instant takenAt, String numbers) {}
+
+    /** The project's night's record of the day. */
+    Optional<Kept> night(long projectId, LocalDate day) {
+        return jdbc.sql("select taken_at, numbers::text from status_record where project_id = ? and day = ? and baseline_id is null")
+                .param(projectId).param(day).query((rs, n) -> new Kept(instant(rs, "taken_at"), rs.getString(2))).optional();
+    }
+
+    /** The record a 기준선 took. */
+    Optional<Kept> ofBaseline(long baselineId) {
+        return jdbc.sql("select taken_at, numbers::text from status_record where baseline_id = ?")
+                .param(baselineId).query((rs, n) -> new Kept(instant(rs, "taken_at"), rs.getString(2))).optional();
+    }
+
     /** The day of the project's first night's record; none before the first. */
     Optional<LocalDate> recordedSince(long projectId) {
         return jdbc.sql("select day from status_record where project_id = ? and baseline_id is null order by day limit 1").param(projectId)

@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
@@ -28,6 +29,8 @@ import req.matrix.TraceMatrixService;
 import req.matrix.TraceMatrixView;
 import req.meta.ItemType;
 import req.analysis.AnalysisService;
+import req.baseline.BaselineService;
+import req.baseline.BaselineView;
 import req.project.BizView;
 import req.project.ProjectService;
 import req.project.SystemView;
@@ -40,11 +43,13 @@ import req.status.StatusView.GapIds;
 import req.status.StatusView.NotApplicableCount;
 import req.status.StatusView.Place;
 import req.status.StatusView.ReviewCount;
+import req.status.StatusView.Then;
 import req.status.StatusView.Week;
 import req.status.WeeklyReport.Change;
 import req.status.WeeklyReport.KindCount;
 import req.status.WeeklyReport.Unrecorded;
 import req.status.WeeklyReport.Waits;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The 현황 and the 주간 보고, read from req's own data: live requirements by status, the 요구사항추적표's gap lists
@@ -94,17 +99,26 @@ public class StatusService {
     private final ProjectService projects;
     private final TemplateService templates;
     private final AnalysisService analysis;
+    private final BaselineService baselines;
+    private final JsonMapper json;
     private final Clock clock;
     private final SharedReads<Long, GapFacts> gapReads = new SharedReads<>();
 
     StatusService(StatusRepository repo, TraceMatrixService matrices, ProjectService projects, TemplateService templates, AnalysisService analysis,
-            Clock clock) {
+            BaselineService baselines, JsonMapper json, Clock clock) {
         this.repo = repo;
         this.matrices = matrices;
         this.projects = projects;
         this.templates = templates;
         this.analysis = analysis;
+        this.baselines = baselines;
+        this.json = json;
         this.clock = clock;
+    }
+
+    /** The 비교 기준 a request names, as of today in Seoul; null for none, 400 for one that cannot be. */
+    public ComparePoint comparePoint(String compare) {
+        return ComparePoint.parse(compare, LocalDate.ofInstant(clock.instant(), SeoulWeek.SEOUL));
     }
 
     /** The scope a request names, each 업무 and 현행 시스템 of the project; 400 otherwise, 404 for no such project. */
@@ -120,7 +134,13 @@ public class StatusService {
     }
 
     public StatusView status(long projectId, Scope scope, int weeks) {
+        return status(projectId, scope, weeks, null);
+    }
+
+    /** {@code point}: the record to set beside now; null for none. 404 for a 기준선 of another project. */
+    public StatusView status(long projectId, Scope scope, int weeks, ComparePoint point) {
         if (weeks < 1 || weeks > MAX_WEEKS) throw invalid("기간은 1주에서 " + MAX_WEEKS + "주까지입니다.");
+        Then then = point == null ? null : then(projectId, scope, point);
         Instant at = clock.instant();
         // The trend's history read goes beside the gap lists' build, most of the time: one after the other, they took the
         // 현황 to 558 ms at p95 in R1's launch day (docs/perf/phase4.md, 리허설).
@@ -132,9 +152,46 @@ public class StatusService {
         n.notApplicable().forEach(c -> counted.add(c.bizId()));
         n.documents().forEach(d -> counted.add(d.bizId()));
         n.reviews().forEach(r -> counted.add(r.bizId()));
+        if (then != null && then.numbers() != null) {
+            then.numbers().statuses().forEach(s -> counted.add(s.bizId()));
+            then.numbers().documents().forEach(d -> counted.add(d.bizId()));
+        }
         return new StatusView(at, places(projectId, scope, counted), n.statuses(), n.gaps(), n.notApplicable(), n.documents(), n.reviews(),
                 GAP_LABELS, GAP_RULES,
-                templates.requiredRules(projectId), joined(trend), repo.recordedSince(projectId).orElse(null));
+                templates.requiredRules(projectId), joined(trend), repo.recordedSince(projectId).orElse(null), then);
+    }
+
+    /**
+     * What the record of the point kept of the scope's 업무. The record counts per 업무 only, so a 현행 시스템 chosen leaves
+     * nothing to set beside now; so does a point with no record.
+     */
+    private Then then(long projectId, Scope scope, ComparePoint point) {
+        String label;
+        LocalDate day;
+        Long baselineId = null;
+        List<Long> biz = null;
+        Optional<StatusRepository.Kept> kept;
+        switch (point) {
+            case ComparePoint.Day d -> {
+                label = d.lastWeek() ? "지난주" : d.day().toString();
+                day = d.day();
+                kept = repo.night(projectId, d.day());
+            }
+            case ComparePoint.Baseline b -> {
+                BaselineView view = baselines.find(projectId, b.id());
+                label = view.name();
+                day = LocalDate.ofInstant(view.createdAt(), SeoulWeek.SEOUL);
+                baselineId = view.id();
+                kept = repo.ofBaseline(view.id());
+            }
+        }
+        Instant takenAt = kept.map(StatusRepository.Kept::takenAt).orElse(null);
+        if (kept.isEmpty()) {
+            return new Then(label, day, baselineId, null, biz, null, baselineId == null ? "그날의 기록이 없습니다." : "이 기준선에는 현황 기록이 없습니다.");
+        }
+        if (scope.systemId() != null) return new Then(label, day, baselineId, takenAt, biz, null, "기록은 업무별로만 남아 현행 시스템을 고르면 비교할 수 없습니다.");
+        StatusNumbers numbers = json.readValue(kept.get().numbers(), StatusNumbers.class).within(scope.bizIds());
+        return new Then(label, day, baselineId, takenAt, biz, numbers, null);
     }
 
     /**

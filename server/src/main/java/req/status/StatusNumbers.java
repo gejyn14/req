@@ -1,6 +1,9 @@
 package req.status;
 
 import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import req.status.StatusView.DocCount;
 import req.status.StatusView.GapCount;
 import req.status.StatusView.NotApplicableCount;
@@ -14,4 +17,18 @@ import req.status.StatusView.StatusCount;
  * from these, never kept apart.
  */
 public record StatusNumbers(List<StatusCount> statuses, List<GapCount> gaps, List<NotApplicableCount> notApplicable, List<DocCount> documents,
-        List<ReviewCount> reviews) {}
+        List<ReviewCount> reviews) {
+
+    /** Only these 업무's numbers (empty: every 업무's); a list the record never kept stays null. */
+    public StatusNumbers within(Set<Long> bizIds) {
+        if (bizIds.isEmpty()) return this;
+        return new StatusNumbers(only(statuses, StatusCount::bizId, bizIds), only(gaps, GapCount::bizId, bizIds),
+                only(notApplicable, NotApplicableCount::bizId, bizIds), only(documents, DocCount::bizId, bizIds), only(reviews, ReviewCount::bizId, bizIds));
+    }
+
+    private static <T> List<T> only(List<T> counts, Function<T, Long> biz, Set<Long> bizIds) {
+        if (counts == null) return null;
+        Predicate<T> in = c -> biz.apply(c) != null && bizIds.contains(biz.apply(c));
+        return counts.stream().filter(in).toList();
+    }
+}

@@ -20,11 +20,14 @@ class StatusController {
         this.status = status;
     }
 
-    /** {@code biz} may repeat; none is every 업무. {@code weeks}: how far back the trend goes. */
+    /**
+     * {@code biz} may repeat; none is every 업무. {@code weeks}: how far back the trend goes. {@code compare}: the record
+     * to set beside now ({@link ComparePoint}).
+     */
     @GetMapping("/api/projects/{p}/status")
     StatusView status(@PathVariable long p, @RequestParam(required = false) List<Long> biz, @RequestParam(required = false) Long system,
-            @RequestParam(defaultValue = "8") int weeks) {
-        return status.status(p, status.scope(p, biz, system), weeks);
+            @RequestParam(defaultValue = "8") int weeks, @RequestParam(required = false) String compare) {
+        return status.status(p, status.scope(p, biz, system), weeks, status.comparePoint(compare));
     }
 
     @GetMapping("/api/projects/{p}/status/gaps/{gap}")

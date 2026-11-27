@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import org.dhatim.fastexcel.Workbook;
 import org.dhatim.fastexcel.Worksheet;
@@ -27,12 +28,14 @@ import req.project.BizView;
 import req.project.ProjectService;
 import req.project.SystemView;
 import req.status.SeoulWeek;
+import req.status.StatusNumbers;
 import req.status.StatusRules;
 import req.status.StatusService;
 import req.status.StatusService.Scope;
 import req.status.StatusView;
 import req.status.StatusView.DocCount;
 import req.status.StatusView.Place;
+import req.status.StatusView.Then;
 import req.template.TemplateService.BizFields;
 import req.template.TemplateService.RequiredRule;
 
@@ -40,6 +43,8 @@ import req.template.TemplateService.RequiredRule;
  * The 현황 as one xlsx, one sheet per table: 현업 요구사항, BA 요구사항, 문서화, 누락 점검 and 주별 추이. Every count is a number
  * cell and every rate a number formatted as a percent, so the sheets add up and chart as they are; the first row says what
  * was counted and when, and under each table is how it counts. The 주간 보고's 요약 writes the same tables ({@link #tables}).
+ * Set beside a 비교 기준, every number of every table but the trend becomes three: 지금, the point's own, and 증감; where
+ * the point kept no record of a row, its cell says 기록 없음, never 0.
  */
 @Service
 public class StatusExporter {
@@ -48,6 +53,7 @@ public class StatusExporter {
     private static final DateTimeFormatter AT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(SeoulWeek.SEOUL);
     private static final int TREND_WEEKS = 8;
     private static final String HEAD_FILL = "EEF2F6";
+    static final String NO_RECORD = "기록 없음";
 
     /** What a request resolves to before any byte is written. */
     record Plan(String fileName, String title, StatusView view) {}
@@ -55,18 +61,32 @@ public class StatusExporter {
     /** A column group under one label (a 산출물 type, a 누락 점검 list); null label: a table of one header row. */
     record Group(String label, List<String> columns) {}
 
-    /** One row: an 업무, 합계 or a week. A value is an Integer count, a Double rate, or null for none. */
+    /**
+     * One row: an 업무, 합계 or a week. A value is an Integer count, a Double rate, a {@link Delta}, {@link #NO_RECORD}, or
+     * null for none.
+     */
     record Line(String name, List<Object> values, boolean total) {}
 
-    /** One table as the workbook writes it. */
-    record Table(String name, String first, List<Group> groups, List<Line> lines, List<String> notes) {
+    /** 증감: now less then, of a count (Integer) or a rate (Double), written with its sign. */
+    record Delta(Number value) {}
+
+    /** One table as the workbook writes it; {@code compared}: the point's label when each column is 지금, it and 증감. */
+    record Table(String name, String first, List<Group> groups, List<Line> lines, List<String> notes, String compared) {
+
+        int span() {
+            return compared == null ? 1 : 3;
+        }
 
         int width() {
-            return 1 + groups.stream().mapToInt(g -> g.columns().size()).sum();
+            return 1 + span() * groups.stream().mapToInt(g -> g.columns().size()).sum();
         }
 
         boolean twoRows() {
             return groups.stream().anyMatch(g -> g.label() != null);
+        }
+
+        int headerRows() {
+            return (twoRows() ? 2 : 1) + (compared == null ? 0 : 1);
         }
     }
 
@@ -80,13 +100,15 @@ public class StatusExporter {
         this.exports = exports;
     }
 
-    /** Reads the 현황; throws the 400/404 a stream could no longer report. */
-    Plan plan(long projectId, List<Long> bizIds, Long systemId) {
+    /** Reads the 현황 and the record it is set beside; throws the 400/404 a stream could no longer report. */
+    Plan plan(long projectId, List<Long> bizIds, Long systemId, String compare) {
         String project = exports.projectName(projectId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "프로젝트를 찾을 수 없습니다."));
         Scope scope = status.scope(projectId, bizIds, systemId);
-        StatusView view = status.status(projectId, scope, TREND_WEEKS);
+        StatusView view = status.status(projectId, scope, TREND_WEEKS, status.comparePoint(compare));
         String title = "현황 · " + conditions(projectId, scope) + " · " + AT.format(view.at()) + " 기준";
+        Then then = view.then();
+        if (then != null) title += " · 비교 기준 " + then.label() + (then.takenAt() == null ? "" : " (" + then.day() + " 기록)");
         String day = LocalDate.ofInstant(view.at(), SeoulWeek.SEOUL).format(DateTimeFormatter.BASIC_ISO_DATE);
         return new Plan(XlsxExporter.fileSafe(project) + "_현황_" + day + ".xlsx", title, view);
     }
@@ -112,7 +134,7 @@ public class StatusExporter {
                 ws.style(0, 0).bold().set();
                 write(ws, 1, t);
                 widths(ws, t.width());
-                ws.freezePane(1, t.twoRows() ? 3 : 2);
+                ws.freezePane(1, 1 + t.headerRows());
                 ws.finish();
             }
             wb.finish();
@@ -132,40 +154,63 @@ public class StatusExporter {
         for (int c = 1; c < columns; c++) ws.width(c, 11);
     }
 
-    /** One table from {@code row}: its header, its lines and its notes; returns the first row after it. */
+    /**
+     * One table from {@code row}: its header (the groups' labels, the columns, then 지금, the point and 증감 under each
+     * when compared), its lines and its notes; returns the first row after it.
+     */
     static int write(Worksheet ws, int row, Table t) {
         int width = t.width();
+        int span = t.span();
+        int head = t.headerRows();
         ws.inlineString(row, 0, t.first());
+        int r = row;
         if (t.twoRows()) {
             int c = 1;
             for (Group g : t.groups()) {
-                if (g.label() != null) ws.inlineString(row, c, XlsxExporter.clean(g.label()));
-                if (g.columns().size() > 1) ws.range(row, c, row, c + g.columns().size() - 1).merge();
-                for (int i = 0; i < g.columns().size(); i++) ws.inlineString(row + 1, c + i, g.columns().get(i));
-                c += g.columns().size();
+                int w = g.columns().size() * span;
+                if (g.label() != null) ws.inlineString(r, c, XlsxExporter.clean(g.label()));
+                if (w > 1) ws.range(r, c, r, c + w - 1).merge();
+                c += w;
             }
-            ws.range(row, 0, row + 1, 0).merge();
-            ws.range(row, 0, row + 1, width - 1).style().bold().horizontalAlignment("center").fillColor(HEAD_FILL).set();
-            row += 2;
-        } else {
-            int c = 1;
-            for (Group g : t.groups()) for (String col : g.columns()) ws.inlineString(row, c++, col);
-            ws.range(row, 0, row, width - 1).style().bold().fillColor(HEAD_FILL).set();
-            row++;
+            r++;
         }
+        int c = 1;
+        for (Group g : t.groups()) {
+            for (String col : g.columns()) {
+                ws.inlineString(r, c, col);
+                if (span > 1) {
+                    ws.range(r, c, r, c + span - 1).merge();
+                    ws.inlineString(r + 1, c, "지금");
+                    ws.inlineString(r + 1, c + 1, XlsxExporter.clean(t.compared()));
+                    ws.inlineString(r + 1, c + 2, "증감");
+                }
+                c += span;
+            }
+        }
+        if (head > 1) ws.range(row, 0, row + head - 1, 0).merge();
+        var style = ws.range(row, 0, row + head - 1, width - 1).style().bold().fillColor(HEAD_FILL);
+        (head > 1 ? style.horizontalAlignment("center") : style).set();
+        row += head;
         for (Line l : t.lines()) {
             ws.inlineString(row, 0, XlsxExporter.clean(l.name()));
             if (l.total()) ws.style(row, 0).bold().set();
             for (int i = 0; i < l.values().size(); i++) {
                 Object v = l.values().get(i);
-                if (v instanceof Double d) {
-                    ws.value(row, i + 1, d);
-                    var s = ws.style(row, i + 1).format("0%");
-                    (l.total() ? s.bold() : s).set();
-                } else if (v instanceof Number n) {
-                    ws.value(row, i + 1, n);
-                    if (l.total()) ws.style(row, i + 1).bold().set();
+                String format = null;
+                if (v instanceof Delta d) {
+                    v = d.value();
+                    format = v instanceof Double ? "+0%;-0%;0%" : "+0;-0;0";
+                } else if (v instanceof Double) {
+                    format = "0%";
                 }
+                if (v instanceof Number n) ws.value(row, i + 1, n);
+                else if (v instanceof String s) ws.inlineString(row, i + 1, s);
+                else continue;
+                if (format == null && !l.total()) continue;
+                var s = ws.style(row, i + 1);
+                if (format != null) s = s.format(format);
+                if (l.total()) s = s.bold();
+                s.set();
             }
             row++;
         }
@@ -173,16 +218,66 @@ public class StatusExporter {
         return row;
     }
 
-    /** The 현황's tables in the page's order. */
+    /** The 현황's tables in the page's order, each set beside the view's 비교 기준 when it has one. */
     static List<Table> tables(StatusView v) {
+        StatusNumbers now = new StatusNumbers(v.statuses(), v.gaps(), v.notApplicable(), v.documents(), v.reviews());
         List<Table> out = new ArrayList<>();
-        out.add(requirements(v, ItemType.BIZ_REQ, false));
-        out.add(requirements(v, ItemType.BA_REQ, true));
-        out.add(requirements(v, ItemType.IT_REQ, false));
-        out.add(documents(v));
-        out.add(gaps(v));
+        out.add(requirements(v, now, ItemType.BIZ_REQ, false));
+        out.add(requirements(v, now, ItemType.BA_REQ, true));
+        out.add(requirements(v, now, ItemType.IT_REQ, false));
+        out.add(documents(v, now));
+        out.add(gaps(v, now));
         out.add(trend(v));
         return out;
+    }
+
+    /**
+     * The table of each row's {@code values}: as they are now, or, set beside a point, each one now, then and 증감. A row
+     * the point's record does not hold is 기록 없음 then; so is 합계 when one of its rows is.
+     */
+    private static Table table(StatusView v, StatusNumbers now, String name, List<Group> groups, BiFunction<Place, StatusNumbers, List<Object>> values,
+            List<String> notes) {
+        Then then = v.then();
+        List<Line> lines = new ArrayList<>();
+        for (Place row : rows(v)) {
+            List<Object> current = values.apply(row, now);
+            if (then == null) {
+                lines.add(new Line(name(row), current, row == null));
+                continue;
+            }
+            List<Object> past = holds(v, then, row) ? values.apply(row, then.numbers()) : null;
+            List<Object> three = new ArrayList<>();
+            for (int i = 0; i < current.size(); i++) {
+                Object a = current.get(i);
+                Object b = past == null ? NO_RECORD : past.get(i);
+                three.add(a);
+                three.add(b);
+                three.add(delta(a, b));
+            }
+            lines.add(new Line(name(row), three, row == null));
+        }
+        List<String> all = new ArrayList<>(notes);
+        if (then != null && then.missing() != null) all.add("비교 기준: " + then.missing());
+        return new Table(name, "업무", groups, lines, all, then == null ? null : then.label());
+    }
+
+    /** Whether the point's record holds the row: an 업무 it kept, or 합계 of rows it all kept. */
+    private static boolean holds(StatusView v, Then then, Place row) {
+        if (then.numbers() == null) return false;
+        if (then.biz() == null) return true;
+        if (row != null) return row.id() != null && then.biz().contains(row.id());
+        return v.biz().stream().allMatch(b -> b.id() != null && then.biz().contains(b.id()));
+    }
+
+    private static Delta delta(Object now, Object then) {
+        if (now instanceof Integer a && then instanceof Integer b) return new Delta(a - b);
+        if (now instanceof Double a && then instanceof Double b) return new Delta(a - b);
+        return null;
+    }
+
+    /** Now, and the point's numbers when it kept any: what decides a table's columns. */
+    private static List<StatusNumbers> points(StatusView v, StatusNumbers now) {
+        return v.then() == null || v.then().numbers() == null ? List.of(now) : List.of(now, v.then().numbers());
     }
 
     private static List<Place> rows(StatusView v) {
@@ -199,38 +294,38 @@ public class StatusExporter {
         return row == null ? "합계" : row.name();
     }
 
-    private static Table requirements(StatusView v, ItemType type, boolean rate) {
+    private static Table requirements(StatusView v, StatusNumbers now, ItemType type, boolean rate) {
         Set<String> statuses = new LinkedHashSet<>(type.defaultStatuses());
         Set<String> extra = new TreeSet<>();
-        v.statuses().stream().filter(s -> s.type() == type && !statuses.contains(s.status())).forEach(s -> extra.add(s.status()));
+        for (StatusNumbers n : points(v, now)) {
+            n.statuses().stream().filter(s -> s.type() == type && !statuses.contains(s.status())).forEach(s -> extra.add(s.status()));
+        }
         statuses.addAll(extra);
         List<String> cols = new ArrayList<>(statuses);
         cols.add("합계");
         if (rate) cols.add("확인율");
-        List<Line> lines = new ArrayList<>();
-        for (Place row : rows(v)) {
+        List<String> notes = new ArrayList<>();
+        notes.add("상태마다 지금 그 상태인 " + type.label() + " 수입니다.");
+        if (rate) notes.add(StatusRules.CONFIRM);
+        return table(v, now, type.label(), List.of(new Group(null, cols)), (row, n) -> {
             Predicate<Long> here = in(row);
             List<Object> values = new ArrayList<>();
             int total = 0;
             for (String s : statuses) {
-                int n = v.statuses().stream().filter(c -> c.type() == type && c.status().equals(s) && here.test(c.bizId())).mapToInt(c -> c.count()).sum();
-                values.add(n);
-                total += n;
+                int c = n.statuses().stream().filter(x -> x.type() == type && x.status().equals(s) && here.test(x.bizId())).mapToInt(x -> x.count()).sum();
+                values.add(c);
+                total += c;
             }
             values.add(total);
-            if (rate) values.add(confirmRate(v, type, here));
-            lines.add(new Line(name(row), values, row == null));
-        }
-        List<String> notes = new ArrayList<>();
-        notes.add("상태마다 지금 그 상태인 " + type.label() + " 수입니다.");
-        if (rate) notes.add(StatusRules.CONFIRM);
-        return new Table(type.label(), "업무", List.of(new Group(null, cols)), lines, notes);
+            if (rate) values.add(confirmRate(n, type, here));
+            return values;
+        }, notes);
     }
 
-    private static Double confirmRate(StatusView v, ItemType type, Predicate<Long> here) {
+    private static Double confirmRate(StatusNumbers n, ItemType type, Predicate<Long> here) {
         int done = 0;
         int past = 0;
-        for (var c : v.statuses()) {
+        for (var c : n.statuses()) {
             if (c.type() != type || !here.test(c.bizId())) continue;
             switch (c.status()) {
                 case "확인완료" -> {
@@ -246,17 +341,18 @@ public class StatusExporter {
 
     private static final List<String> DOC_COLUMNS = List.of("전체", "미완료", "완료율", "신규", "변경", "현행");
 
-    private static Table documents(StatusView v) {
+    private static Table documents(StatusView v, StatusNumbers now) {
         List<ItemType> types = new ArrayList<>();
-        for (ItemType t : ItemType.values()) if (v.documents().stream().anyMatch(d -> d.type() == t && d.items() > 0)) types.add(t);
+        for (ItemType t : ItemType.values()) {
+            if (points(v, now).stream().anyMatch(n -> n.documents().stream().anyMatch(d -> d.type() == t && d.items() > 0))) types.add(t);
+        }
         List<Group> groups = types.stream().map(t -> new Group(t.label(), DOC_COLUMNS)).toList();
-        List<Line> lines = new ArrayList<>();
-        for (Place row : rows(v)) {
+        BiFunction<Place, StatusNumbers, List<Object>> values = (row, n) -> {
             Predicate<Long> here = in(row);
-            List<Object> values = new ArrayList<>();
+            List<Object> out = new ArrayList<>();
             for (ItemType t : types) {
                 int items = 0, undocumented = 0, added = 0, changed = 0, kept = 0;
-                for (DocCount d : v.documents()) {
+                for (DocCount d : n.documents()) {
                     if (d.type() != t || !here.test(d.bizId())) continue;
                     items += d.items();
                     undocumented += d.undocumented();
@@ -264,12 +360,12 @@ public class StatusExporter {
                     changed += d.changed();
                     kept += d.kept();
                 }
-                values.addAll(List.of(items, undocumented));
-                values.add(items == 0 ? null : (double) (items - undocumented) / items);
-                values.addAll(List.of(added, changed, kept));
+                out.addAll(List.of(items, undocumented));
+                out.add(items == 0 ? null : (double) (items - undocumented) / items);
+                out.addAll(List.of(added, changed, kept));
             }
-            lines.add(new Line(name(row), values, row == null));
-        }
+            return out;
+        };
         List<String> notes = new ArrayList<>();
         notes.add(StatusRules.DONE);
         Map<Long, String> names = new HashMap<>();
@@ -283,15 +379,17 @@ public class StatusExporter {
             }
         }
         notes.add(StatusRules.ORIGIN);
-        return new Table("문서화", "업무", groups, lines, notes);
+        return table(v, now, "문서화", groups, values, notes);
     }
 
-    private static Table gaps(StatusView v) {
+    private static Table gaps(StatusView v, StatusNumbers now) {
         record Cols(Gap gap, List<ItemType> types) {}
         List<Cols> per = new ArrayList<>();
         for (Gap g : v.gapLabels().keySet()) {
             List<ItemType> types = new ArrayList<>();
-            for (ItemType t : ItemType.values()) if (v.gaps().stream().anyMatch(c -> c.gap() == g && c.type() == t && c.count() > 0)) types.add(t);
+            for (ItemType t : ItemType.values()) {
+                if (points(v, now).stream().anyMatch(n -> n.gaps().stream().anyMatch(c -> c.gap() == g && c.type() == t && c.count() > 0))) types.add(t);
+            }
             per.add(new Cols(g, types));
         }
         List<Group> groups = per.stream().map(c -> {
@@ -300,35 +398,35 @@ public class StatusExporter {
             if (c.gap().setsAside()) cols.add("해당 없음");
             return new Group(v.gapLabels().get(c.gap()), cols);
         }).toList();
-        List<Line> lines = new ArrayList<>();
-        for (Place row : rows(v)) {
+        BiFunction<Place, StatusNumbers, List<Object>> values = (row, n) -> {
             Predicate<Long> here = in(row);
-            List<Object> values = new ArrayList<>();
+            List<Object> out = new ArrayList<>();
             for (Cols c : per) {
                 int total = 0;
                 for (ItemType t : c.types()) {
-                    int n = v.gaps().stream().filter(x -> x.gap() == c.gap() && x.type() == t && here.test(x.bizId())).mapToInt(x -> x.count()).sum();
-                    values.add(n);
-                    total += n;
+                    int k = n.gaps().stream().filter(x -> x.gap() == c.gap() && x.type() == t && here.test(x.bizId())).mapToInt(x -> x.count()).sum();
+                    out.add(k);
+                    total += k;
                 }
-                values.add(total);
+                out.add(total);
                 if (c.gap().setsAside()) {
-                    values.add(v.notApplicable().stream().filter(x -> x.gap() == c.gap() && here.test(x.bizId())).mapToInt(x -> x.count()).sum());
+                    out.add(n.notApplicable() == null ? NO_RECORD
+                            : n.notApplicable().stream().filter(x -> x.gap() == c.gap() && here.test(x.bizId())).mapToInt(x -> x.count()).sum());
                 }
             }
-            lines.add(new Line(name(row), values, row == null));
-        }
+            return out;
+        };
         List<String> notes = new ArrayList<>();
         for (Gap g : v.gapLabels().keySet()) notes.add(v.gapLabels().get(g) + ": " + v.gapRules().get(g));
         notes.add(StatusRules.NOT_APPLICABLE);
         notes.add("요구사항추적표의 누락 점검과 같은 기준입니다.");
-        return new Table("누락 점검", "업무", groups, lines, notes);
+        return table(v, now, "누락 점검", groups, values, notes);
     }
 
     private static Table trend(StatusView v) {
         List<Line> lines = v.trend().stream()
                 .map(w -> new Line(w.monday().toString(), List.<Object>of(w.created(), w.submitted(), w.confirmed()), false)).toList();
         return new Table("주별 추이", "주 (월요일)", List.of(new Group(null, List.of("생성", "제출", "확인완료"))), lines,
-                List.of("생성: 새로 만든 현업·BA 요구사항. 제출: 제출된 현업 요구사항. 확인완료: 확인완료된 BA 요구사항. 한 항목은 한 주에 한 번 셉니다."));
+                List.of("생성: 새로 만든 현업·BA 요구사항. 제출: 제출된 현업 요구사항. 확인완료: 확인완료된 BA 요구사항. 한 항목은 한 주에 한 번 셉니다."), null);
     }
 }

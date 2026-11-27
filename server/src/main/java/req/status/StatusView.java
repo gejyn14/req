@@ -17,11 +17,21 @@ import req.template.TemplateService.RequiredRule;
  * 해당 없음, as the 추적표 lists them. {@code documents}: the live 산출물 and their children by 업무 and type, with how many are 문서화 미완료 and
  * their 구분. {@code rules}: what 문서화 미완료 counts, per type. {@code trend}: the last weeks, this one last.
  * {@code recordedSince}: the day the nightly record of these numbers began ({@link StatusRecorder}), null before its
- * first night.
+ * first night. {@code then}: the numbers of the point asked to set beside these ({@link ComparePoint}), null when none was.
  */
 public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses, List<GapCount> gaps, List<NotApplicableCount> notApplicable,
         List<DocCount> documents, List<ReviewCount> reviews, Map<Gap, String> gapLabels, Map<Gap, String> gapRules, List<RequiredRule> rules, List<Week> trend,
-        LocalDate recordedSince) {
+        LocalDate recordedSince, Then then) {
+
+    /**
+     * The 현황 as a record kept it, to set beside now. {@code label}: the point as the page names it (지난주, the day, the
+     * 기준선's name); {@code day}: its Seoul day; {@code baselineId}: the 기준선 that took it, null for a night;
+     * {@code takenAt}: when the record read its numbers, null when none was kept. {@code biz}: the 업무 the record holds,
+     * null for every one. {@code numbers}: what it kept of the asked 업무, null when there is nothing to set beside now, and
+     * {@code missing} says why. A field a record kept before it was counted (검토율's {@code reviews}) is null: no record,
+     * never zero.
+     */
+    public record Then(String label, LocalDate day, Long baselineId, Instant takenAt, List<Long> biz, StatusNumbers numbers, String missing) {}
 
     /** One 업무; id null: the items with none. */
     public record Place(Long id, String name) {}

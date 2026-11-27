@@ -396,6 +396,132 @@ class StatusTest extends IntegrationTest {
         assertThat(jdbc.sql("select count(*) from status_record where baseline_id = ?").param(baseline).query(Long.class).single()).isZero();
     }
 
+    // ---- 비교 기준
+
+    private void fillScreen2() {
+        assertThat(items.apply(ba, p, new Batch(List.of(), List.of(new FieldEdit(ids.get("screen2"), "fields.content", "채운 화면 내용"),
+                new FieldEdit(ids.get("screen2"), "fields.screen_type", "조회")), List.of(), List.of(), List.of())).rejected()).isEmpty();
+    }
+
+    /**
+     * Nights kept on the first day, the next and the sixth: screen2 is filled after the first, so 현황 가's 화면 미완료 goes
+     * 2 → 1. A week after the first night, 지난주 is that night's record; a chosen day is its own night's, never a nearer one.
+     */
+    @Test
+    void theStatusBesideAKeptNight_lastWeekOrAChosenDay_saysEachNumberThen_andNoRecordIsNotZero() {
+        LocalDate first = LocalDate.ofInstant(clock.instant(), SEOUL);
+        recorder.recordDue();
+        fillScreen2();
+        clock.advance(Duration.ofDays(1));
+        recorder.recordDue();
+        clock.advance(Duration.ofDays(5));
+        recorder.recordDue();
+        clock.advance(Duration.ofDays(1));
+        assertThat(nights()).hasSize(3);
+
+        JsonNode lastWeek = get(admin, "/api/projects/" + p + "/status?compare=week");
+        assertThat(documents(lastWeek)).as("now").contains("SA SCREEN 3 1 0 1 2");
+        JsonNode then = lastWeek.path("then");
+        assertThat(then.path("label").asString()).isEqualTo("지난주");
+        assertThat(then.path("day").asString()).isEqualTo(first.toString());
+        assertThat(then.path("takenAt").isNull()).isFalse();
+        assertThat(then.path("biz").isNull()).as("a night keeps every 업무").isTrue();
+        assertThat(documents(then.path("numbers"))).as("the first night").contains("SA SCREEN 3 2 0 1 2");
+        assertThat(statuses(then.path("numbers"))).isEqualTo(statuses(lastWeek));
+
+        JsonNode chosen = get(admin, "/api/projects/" + p + "/status?compare=" + first.plusDays(1)).path("then");
+        assertThat(chosen.path("label").asString()).isEqualTo(first.plusDays(1).toString());
+        assertThat(documents(chosen.path("numbers"))).contains("SA SCREEN 3 1 0 1 2");
+
+        JsonNode none = get(admin, "/api/projects/" + p + "/status?compare=" + first.plusDays(2)).path("then");
+        assertThat(none.path("day").asString()).isEqualTo(first.plusDays(2).toString());
+        assertThat(none.path("takenAt").isNull()).isTrue();
+        assertThat(none.path("numbers").isNull()).as("no record that day: 기록 없음, not a record of zeros").isTrue();
+        assertThat(none.path("missing").asString()).isEqualTo("그날의 기록이 없습니다.");
+
+        JsonNode onlyB = get(admin, "/api/projects/" + p + "/status?biz=" + sb + "&compare=week").path("then").path("numbers");
+        assertThat(documents(onlyB)).containsExactly("SB PROGRAM 1 1 0 0 1");
+        assertThat(statuses(onlyB)).containsExactly("SB BIZ_REQ 제출 1");
+
+        JsonNode bySystem = get(admin, "/api/projects/" + p + "/status?system=" + system + "&compare=week").path("then");
+        assertThat(bySystem.path("numbers").isNull()).as("the record is kept per 업무, not per 현행 시스템").isTrue();
+        assertThat(bySystem.path("missing").asString()).isEqualTo("기록은 업무별로만 남아 현행 시스템을 고르면 비교할 수 없습니다.");
+
+        assertThat(get(admin, "/api/projects/" + p + "/status").path("then").isNull()).as("no compare asked").isTrue();
+        assertThat(session(admin).get("/api/projects/" + p + "/status?compare=yesterday").status()).isEqualTo(400);
+        assertThat(session(admin).get("/api/projects/" + p + "/status?compare=" + first.plusDays(30)).status()).as("a day to come").isEqualTo(400);
+    }
+
+    /** Each count and rate becomes 지금, the point's own and 증감; a point with no record says 기록 없음 there, never 0. */
+    @Test
+    void the현황WorkbookBesideAPointHas지금그때And증감ForEveryNumber() throws IOException {
+        LocalDate first = LocalDate.ofInstant(clock.instant(), SEOUL);
+        recorder.recordDue();
+        fillScreen2();
+        clock.advance(Duration.ofDays(7));
+
+        TestResponse r = session(viewer).get("/api/projects/" + p + "/status/export?compare=week");
+        assertThat(r.status()).isEqualTo(200);
+        try (ReadableWorkbook wb = new ReadableWorkbook(new ByteArrayInputStream(r.body()))) {
+            List<List<Row>> sheets = new ArrayList<>();
+            for (Sheet sheet : wb.getSheets().toList()) sheets.add(sheet.read());
+            assertThat(cells(sheets.get(0).get(0)).get(0)).contains(" 기준 · 비교 기준 지난주 (" + first + " 기록)");
+
+            List<Row> baReq = sheets.get(1);
+            assertThat(cells(baReq.get(1)).subList(0, 4)).containsExactly("업무", "작성중", "", "");
+            assertThat(cells(baReq.get(2)).subList(1, 4)).containsExactly("지금", "지난주", "증감");
+            assertThat(cells(baReq.get(3)).subList(0, 4)).containsExactly("현황 가", "1", "1", "0");
+            assertThat(rate(baReq.get(3), 16)).isCloseTo(1 / 3.0, within(1e-9));
+            assertThat(rate(baReq.get(3), 17)).isCloseTo(1 / 3.0, within(1e-9));
+            assertThat(rate(baReq.get(3), 18)).as("증감 of a rate").isCloseTo(0, within(1e-9));
+
+            List<Row> doc = sheets.get(3);
+            assertThat(cells(doc.get(1)).get(1)).isEqualTo("화면");
+            assertThat(cells(doc.get(1)).get(19)).isEqualTo("프로그램");
+            assertThat(cells(doc.get(2)).get(4)).isEqualTo("미완료");
+            assertThat(cells(doc.get(3)).subList(1, 10)).containsExactly("지금", "지난주", "증감", "지금", "지난주", "증감", "지금", "지난주", "증감");
+            List<String> inA = cells(doc.get(4));
+            assertThat(inA.subList(0, 7)).containsExactly("현황 가", "3", "3", "0", "1", "2", "-1");
+            assertThat(doc.get(4).getCell(6).getType()).as("증감 is a number").isEqualTo(CellType.NUMBER);
+            assertThat(rate(doc.get(4), 7)).isCloseTo(2 / 3.0, within(1e-9));
+            assertThat(rate(doc.get(4), 8)).isCloseTo(1 / 3.0, within(1e-9));
+            assertThat(rate(doc.get(4), 9)).isCloseTo(1 / 3.0, within(1e-9));
+
+            List<Row> trend = sheets.get(5);
+            assertThat(cells(trend.get(1))).as("the trend is history, not a record: no 비교").containsExactly("주 (월요일)", "생성", "제출", "확인완료");
+        }
+
+        TestResponse none = session(viewer).get("/api/projects/" + p + "/status/export?compare=" + first.plusDays(2));
+        try (ReadableWorkbook wb = new ReadableWorkbook(new ByteArrayInputStream(none.body()))) {
+            List<Row> doc = wb.getSheets().skip(3).findFirst().orElseThrow().read();
+            assertThat(cells(doc.get(3)).get(2)).isEqualTo(first.plusDays(2).toString());
+            List<String> inA = cells(doc.get(4));
+            assertThat(inA.subList(0, 4)).containsExactly("현황 가", "3", "기록 없음", "");
+            assertThat(doc.stream().map(row -> cells(row).get(0))).contains("비교 기준: 그날의 기록이 없습니다.");
+        }
+    }
+
+    @Test
+    void theStatusBesideA기준선IsTheRecordItTookWithIt() {
+        TestResponse r = session(admin).post("/api/projects/" + p + "/baselines", Map.of("name", "현행 확정 " + UUID.randomUUID()));
+        assertThat(r.status()).isEqualTo(200);
+        long baseline = r.json().path("id").asLong();
+        String name = r.json().path("name").asString();
+        fillScreen2();
+
+        JsonNode v = get(viewer, "/api/projects/" + p + "/status?compare=baseline-" + baseline);
+        JsonNode then = v.path("then");
+        assertThat(then.path("label").asString()).isEqualTo(name);
+        assertThat(then.path("baselineId").asLong()).isEqualTo(baseline);
+        assertThat(documents(then.path("numbers"))).contains("SA SCREEN 3 2 0 1 2");
+        assertThat(documents(v)).contains("SA SCREEN 3 1 0 1 2");
+
+        long other = projects.createProject("S" + UUID.randomUUID().toString().substring(0, 8), "다른", null);
+        TestResponse elsewhere = session(admin).post("/api/projects/" + other + "/baselines", Map.of("name", "다른 기준선"));
+        assertThat(session(admin).get("/api/projects/" + p + "/status?compare=baseline-" + elsewhere.json().path("id").asLong()).status())
+                .as("another project's 기준선").isEqualTo(404);
+    }
+
     /** "GAP 업무 count" per 해당 없음 count, sorted. */
     private List<String> notApplicable(JsonNode v) {
         List<String> out = new ArrayList<>();

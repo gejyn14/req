@@ -62,11 +62,11 @@ public class ExportController {
         return file(plan.fileName(), out -> weeklyExporter.write(out, plan));
     }
 
-    /** The 현황 under the page's 업무 and 현행 시스템, as a GET for the browser's download. */
+    /** The 현황 under the page's 업무, 현행 시스템 and 비교 기준, as a GET for the browser's download. */
     @GetMapping("/api/projects/{p}/status/export")
     ResponseEntity<StreamingResponseBody> status(@PathVariable long p, @RequestParam(required = false) List<Long> biz,
-            @RequestParam(required = false) Long system) {
-        StatusExporter.Plan plan = statusExporter.plan(p, biz, system); // every 4xx is decided here, before the stream starts
+            @RequestParam(required = false) Long system, @RequestParam(required = false) String compare) {
+        StatusExporter.Plan plan = statusExporter.plan(p, biz, system, compare); // every 4xx is decided here, before the stream starts
         return file(plan.fileName(), out -> statusExporter.write(out, plan));
     }
 
