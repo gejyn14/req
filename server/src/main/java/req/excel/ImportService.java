@@ -31,6 +31,7 @@ import req.item.Rejection;
 import req.link.LinkCells;
 import req.link.LinkColumn;
 import req.meta.ItemType;
+import req.meta.LinkType;
 import req.project.Permissions;
 import req.project.ProjectService;
 import req.template.CoreContext;
@@ -151,6 +152,10 @@ public class ImportService {
      * first {@value #HEADER_SEARCH} that matches the most (a title above the header is common), the data from the row
      * after it; null when none matches.
      */
+    private static final String REQ_ITEM_OUT = LinkColumn.PREFIX + LinkType.REQ_ITEM.name() + ":out";
+    /** The 산출물 column's header in workbooks exported before it was renamed (F49), so they still map. */
+    private static final String FORMER_REQ_ITEM_LABEL = "반영 항목";
+
     private ImportRequest byLabels(UserPrincipal u, long projectId, ItemType type, List<List<String>> sample) {
         ResolvedTemplate t = templates.resolve(projectId, type, items.defaultBiz(u, projectId));
         Map<String, String> targets = new LinkedHashMap<>(); // header key -> target
@@ -161,6 +166,7 @@ public class ImportService {
                     || (target.equals("biz") && type.kind() != ItemType.Kind.CHILD);
             if (importable) targets.putIfAbsent(CellText.headerKey(col.label()), target);
         });
+        if (targets.containsValue(REQ_ITEM_OUT)) targets.putIfAbsent(CellText.headerKey(FORMER_REQ_ITEM_LABEL), REQ_ITEM_OUT);
         List<ColumnMap> best = List.of();
         int headerRow = 0;
         for (int at = 1; at <= Math.min(HEADER_SEARCH, sample.size()); at++) {

@@ -53,6 +53,14 @@ class ImportLinksTest extends ImportFixture {
     }
 
     @Test
+    void a산출물ColumnMapsByItsHeaderAndByTheHeaderItHadBefore() {
+        for (String header : List.of("산출물", "반영 항목")) {
+            ImportUpload up = imports.upload(admin, project, ItemType.BA_REQ, file(xlsx(row("요구사항명", header), row("한도 조회", "KL0110"))));
+            assertThat(up.suggested().mapping()).as(header).contains(map(1, "link:REQ_ITEM:out"));
+        }
+    }
+
+    @Test
     void thePreviewCountsAddsAndRemovesByRowAndTheCommitMakesThem() {
         UUID id = upload(admin, ItemType.SCREEN, xlsx(row("화면ID", "화면명", "관련 요구사항"),
                 row("KL0110", "한도 화면", code(b2) + "\n" + code(b3)),
