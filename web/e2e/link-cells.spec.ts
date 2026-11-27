@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { apiAs, loginAs, type ApiClient } from './support'
 import { withCells } from './xlsx'
@@ -35,6 +35,11 @@ async function batch(creates: { type: string; values: Record<string, unknown> }[
   expect(r.rejected).toEqual([])
   return r.createdIds
 }
+
+/** The codes a link cell lets a person read: its chips, and those "외 N건" names on hover. */
+const codesIn = (cell: Locator) => cell.evaluate((el) => [...el.querySelectorAll('.chip')]
+  .flatMap((c) => (c.classList.contains('chipmore') ? (c.getAttribute('title') ?? '').split(', ') : [c.textContent ?? '']))
+  .sort())
 
 /** The codes of the BA 요구사항 linked to the 화면. */
 async function linked(screen: number): Promise<string[]> {
@@ -89,14 +94,17 @@ test("a BA's day: paste 200 code lists, undo the removal, refuse a typo; export,
   await expect(toast).toHaveText(`연결 추가 400 · 연결 삭제 1: ${ba[5]}되돌리기`)
   expect(requests).toHaveLength(1)
   await grid.evaluate((el) => { el.scrollTop = 0 }) // the paste leaves its last row in view
-  await expect(cell(0)).toHaveText(`${ba[0]}${ba[1]}`)
-  await expect(cell(1)).toHaveText(`${ba[2]}${ba[3]}`)
+  // two codes don't fit in 160 px: the first shows, the second is "외 1건" and named on hover
+  await expect(cell(0)).toContainText('외 1건')
+  expect(await codesIn(cell(0))).toEqual([ba[0], ba[1]].sort())
+  expect(await codesIn(cell(1))).toEqual([ba[2], ba[3]].sort())
   await shot(page, 'k2-pasted-column')
 
   // 2. the removal undone from the toast
   await toast.getByRole('button', { name: '되돌리기' }).click()
   await expect(page.getByRole('status').filter({ hasText: '연결 1건을 다시 걸었습니다' })).toBeVisible()
-  await expect(cell(0)).toContainText(ba[5])
+  await expect(cell(0)).toContainText('외 2건')
+  expect(await codesIn(cell(0))).toEqual([ba[0], ba[1], ba[5]].sort())
   expect(await linked(screens[0])).toEqual([ba[0], ba[1], ba[5]].sort())
   expect(await linked(screens[199])).toEqual([ba[2], ba[3]].sort())
 
