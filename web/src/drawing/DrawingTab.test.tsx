@@ -292,7 +292,7 @@ describe('DrawingTab', () => {
     expect(stored().elements()).toMatchObject([{ item: 11 }, { kind: 'input', item: 31, x: 40, y: 80 }])
     await waitFor(() => expect(widget('입력칸 1')).not.toBeNull())
     expect(palette().queryByRole('button', { name: /SIO-31/ }), 'not left under 그림에 없는 IO 항목').toBeNull()
-    expect(stored().undo.undoStack, 'no one\'s undo takes the cleanup back').toHaveLength(0)
+    expect(screen.getByRole('button', { name: '되돌리기' }), 'no one\'s undo takes the cleanup back').toHaveProperty('disabled', true)
   })
 
   it('a writer who opens the drawing removes a second widget of one row in one change, keeping the lowest', async () => {
