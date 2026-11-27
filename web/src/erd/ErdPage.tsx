@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api } from '../api/http'
 import type { ResolvedLink } from '../api/links'
-import type { ItemDto, ListPayload } from '../api/types'
+import type { ItemDto, LinkSet, ListPayload } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { Canvas, type CanvasBox, type CanvasHandle, type CanvasLine } from '../canvas/Canvas'
@@ -14,13 +14,13 @@ import { useNotify, useSync } from '../sync/SyncContext'
 import { searchProject } from '../search/api'
 import { diagramApi, ERD, type Cardinality, type Diagram, type ErdKind } from './api'
 import { DiagramStore, type DiagramSnapshot, type DiagramSocket } from './DiagramStore'
-import { AddBoxDialog, ConfirmDialog, ConnectDialog, NameDialog, PickItemsDialog, reason, RelationDialog, type Pair } from './dialogs'
+import { AddBoxDialog, ConfirmDialog, ConnectDialog, NameDialog, PickItemsDialog, reason, RelationDialog, type Pair, type ProgramPick } from './dialogs'
 import { BOX_WIDTH, EntityBox, estimateHeight, RelationLine, relationName, type BoxData, type MapEnd, type RelData } from './parts'
 import './erd.css'
 
 const EMPTY: DiagramSnapshot = {
   diagram: null, items: [], byId: new Map(), children: new Map(), links: [], board: { nodes: new Map(), remote: new Map() },
-  loaded: false, live: false, error: null, deleted: false,
+  loaded: false, live: false, error: null, deleted: false, reads: 0,
 }
 const noSubscribe = () => () => {}
 const emptySnapshot = () => EMPTY
@@ -394,11 +394,37 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
     const s = store.getSnapshot()
     return p.items.filter((i) => !s.byId.has(i.id) && (s.diagram?.name !== null || i.bizId === s.diagram.bizId))
   }, [store, projectId, spec.type])
+  /** Where boxes go: laid out among themselves at their size, right of the other boxes. */
+  const placeFor = useCallback((ids: readonly number[], s: DiagramSnapshot) => {
+    const fresh = new Set(ids)
+    const drawn = handle.current?.sizes()
+    const height = (id: number) => estimateHeight(s.children.get(id)?.length ?? 0, mapsOf.get(id)?.length ?? 0)
+    const placed = boxes.filter((b) => !fresh.has(b.id))
+      .map((b) => ({ x: b.x, y: b.y, width: BOX_WIDTH, height: Math.max(height(b.id), drawn?.get(b.id)?.height ?? 0) }))
+    const pairs = s.links.filter((l) => l.type === 'ERD_REL').map((l) => ({ from: l.from.id, to: l.to.id }))
+    return placeNew(placed, ids.map((id) => ({ id, width: BOX_WIDTH, height: height(id) })), pairs)
+  }, [boxes, mapsOf])
+  /** Boxes just put in, waiting for the read that brings their rows: then placed again for their size. */
+  const settling = useRef<{ ids: number[]; after: number } | null>(null)
+  useEffect(() => {
+    const s = settling.current
+    if (!s || !store || snap.reads <= s.after) return
+    settling.current = null
+    const ids = s.ids.filter((id) => snap.byId.has(id) && snap.board.nodes.has(id))
+    if (ids.length === 0 || !canArrange || store.board.id === null) return
+    const at = placeFor(ids, snap)
+    store.board.place(ids.flatMap((id) => {
+      const n = snap.board.nodes.get(id)!
+      const p = at.get(id)
+      return p && (p.x !== n.x || p.y !== n.y) ? [{ itemId: id, x: p.x, y: p.y, hidden: false }] : []
+    }))
+    requestAnimationFrame(() => handle.current?.fit())
+  }, [snap, store, canArrange, placeFor])
   const pick = async (items: ItemDto[]) => {
     if (!store) return null
-    const c = handle.current?.center() ?? { x: 0, y: 0 }
     items.forEach((i) => tried.current.add(i.id))
-    const placed = items.map((i, k) => ({ itemId: i.id, x: Math.round(c.x + (k % 4) * (BOX_WIDTH + 40)), y: Math.round(c.y + Math.floor(k / 4) * 220), hidden: false }))
+    const at = placeFor(items.map((i) => i.id), store.getSnapshot())
+    const placed = items.map((i) => ({ itemId: i.id, ...(at.get(i.id) ?? { x: 0, y: 0 }), hidden: false }))
     if (store.board.id === null) {
       try {
         await api.put(`/api/diagrams/${await storeView()}/nodes`, { nodes: placed })
@@ -407,10 +433,23 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
         return reason(e, '항목을 넣지 못했습니다.')
       }
     }
+    settling.current = { ids: items.map((i) => i.id), after: store.getSnapshot().reads }
     store.board.place(placed)
-    items.forEach((i) => store.addLocal(i))
+    store.include(items)
     return null
   }
+  /** The 테이블 a 프로그램 uses, by its code (USES links from it). */
+  const programTables = useCallback(async (code: string): Promise<ProgramPick | string> => {
+    if (projectId === undefined) return '프로젝트를 아직 불러오는 중입니다.'
+    const r = await searchProject(projectId, code, { types: ['PROGRAM'], limit: 5, comments: false })
+    const hit = r.items.find((h) => h.item.code.toLowerCase() === code.toLowerCase())
+    if (!hit) return `프로그램에 없는 코드입니다: ${code}`
+    const set = await api.get<LinkSet>(`/api/items/${hit.item.id}/links`)
+    const tables = new Set(set.ends.filter((e) => e.type === spec.type).map((e) => e.id))
+    const ids = [...new Set(set.links.filter((l) => l.type === 'USES' && l.fromId === hit.item.id && tables.has(l.toId)).map((l) => l.toId))]
+    const on = store?.getSnapshot().byId
+    return { code: hit.item.code, ids, on: ids.filter((id) => on?.has(id)).length }
+  }, [projectId, spec.type, store])
 
   const goTo = (next: Record<string, string>) => setParams(new URLSearchParams(next))
   const createNamed = async (name: string) => {
@@ -451,6 +490,13 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
   // Boxes move only once the view is stored; a writer's first opening stores it before anything is shown.
   const placeable = canArrange && store?.board.id != null
   const namedHere = named !== null && diagram?.name
+  const [drawnView, setDrawnView] = useState<string | null>(null)
+  const onDrawn = useCallback(() => {
+    markDrawn()
+    setDrawnView(view)
+  }, [view])
+  const noBiz = !openError && biz === null && named === null && bizList.length === 0 && !!project
+  const loading = drawnView !== view && !noBiz && !openError && !snap.error && !snap.deleted && !(snap.loaded && snap.items.length === 0)
 
   return (
     <section className="page erdpage">
@@ -492,7 +538,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       </header>
       {(openError || snap.error) && <p className="error" role="alert">{openError ?? snap.error}</p>}
       {snap.deleted && named !== null && <p className="meta">이 다이어그램은 삭제되었습니다. 위쪽에서 다른 보기를 고르세요.</p>}
-      {!openError && biz === null && named === null && bizList.length === 0 && <p className="meta">업무가 없습니다.</p>}
+      {noBiz && <p className="meta">업무가 없습니다.</p>}
       <div className="erdbody">
         {opened && (
           <Canvas<BoxData, RelData>
@@ -514,11 +560,11 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
             onSelect={setSelected}
             onOpen={onOpen}
             onHistory={setHistory}
-            onDrawn={markDrawn}
+            onDrawn={onDrawn}
             handleRef={handle}
           />
         )}
-        {store && !snap.loaded && <p className="meta erd-loading">불러오는 중…</p>}
+        {loading && <p className="meta erd-loading">불러오는 중…</p>}
         {snap.loaded && snap.items.length === 0 && !snap.error && (
           <p className="meta erd-empty">{canArrange ? `${spec.noun} 추가를 누르거나 ${spec.noun} 목록에 행을 추가하면 여기에 나옵니다.` : `${spec.noun}이 없습니다.`}</p>
         )}
@@ -535,7 +581,10 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
           onClose={() => setDialog(null)} />
       )}
       {dialog?.t === 'add' && <AddBoxDialog physical={kind === 'physical'} noun={spec.noun} onAdd={addBox} onClose={() => setDialog(null)} />}
-      {dialog?.t === 'pick' && <PickItemsDialog noun={spec.noun} load={loadPick} onPick={pick} onClose={() => setDialog(null)} />}
+      {dialog?.t === 'pick' && (
+        <PickItemsDialog noun={spec.noun} load={loadPick} onPick={pick} program={kind === 'physical' ? programTables : undefined}
+          onClose={() => setDialog(null)} />
+      )}
       {dialog?.t === 'new' && <NameDialog title="새 다이어그램" initial="" submitLabel="만들기" onSave={createNamed} onClose={() => setDialog(null)} />}
       {dialog?.t === 'rename' && <NameDialog title="이름 바꾸기" initial={diagram?.name ?? ''} submitLabel="바꾸기" onSave={renameNamed} onClose={() => setDialog(null)} />}
       {dialog?.t === 'delete' && (

@@ -73,6 +73,7 @@ export class Board {
   private pending = new Map<number, Placement>()
   private queued = new Map<number, Placement>()
   private sending = false
+  private idle: (() => void)[] = []
   private remote = new Map<number, RemoteDrag>()
   private snap: BoardSnapshot | null = null
   private readonly listeners = new Set<() => void>()
@@ -129,6 +130,12 @@ export class Board {
     void this.flush()
   }
 
+  /** Resolves once this client's writes so far are answered (or the board is closed). */
+  settled(): Promise<void> {
+    if (this.disposed || (!this.sending && this.queued.size === 0)) return Promise.resolve()
+    return new Promise((done) => this.idle.push(done))
+  }
+
   /** Tells the others where the boxes being dragged are; `end` when the drag ends there. */
   drag(nodes: readonly { itemId: number; x: number; y: number }[], end: boolean): void {
     if (this.disposed || nodes.length === 0) return
@@ -142,6 +149,7 @@ export class Board {
     if (this.sweeper) clearInterval(this.sweeper)
     if (this.id !== null) this.socket.send({ t: 'dunsub', diagram: this.id })
     this.listeners.clear()
+    this.wake()
   }
 
   private async flush(): Promise<void> {
@@ -161,7 +169,14 @@ export class Board {
         this.changed()
         void this.flush()
       }
+      if (!this.sending) this.wake()
     }
+  }
+
+  private wake(): void {
+    const waiting = this.idle
+    this.idle = []
+    waiting.forEach((done) => done())
   }
 
   private onStored(m: MsgOf<'diagram'>): void {

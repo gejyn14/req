@@ -200,16 +200,45 @@ export function ConfirmDialog({ title, note, submitLabel, onConfirm, onClose }: 
 }
 
 /** Puts items of the list on the diagram: those of its 업무 taken off it, or for a named diagram any of the list. */
-export function PickItemsDialog({ noun, load, onPick, onClose }: {
+/** A 프로그램's 테이블: `on` of them are on the diagram already. */
+export interface ProgramPick {
+  code: string
+  ids: number[]
+  on: number
+}
+
+export function PickItemsDialog({ noun, load, onPick, program, onClose }: {
   noun: string
   load: () => Promise<ItemDto[]>
   onPick: (items: ItemDto[]) => Promise<string | null>
+  /** 물리 ERD: a 프로그램 code chooses every 테이블 it uses; why not, when it cannot. */
+  program?: (code: string) => Promise<ProgramPick | string>
   onClose: () => void
 }) {
   const [items, setItems] = useState<ItemDto[] | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const [q, setQ] = useState('')
   const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set())
+  const [code, setCode] = useState('')
+  const [said, setSaid] = useState('')
+  const byProgram = async () => {
+    const c = code.trim()
+    if (!c || !program || !items) return
+    let r: ProgramPick | string
+    try {
+      r = await program(c)
+    } catch (e) {
+      r = reason(e, '프로그램을 찾지 못했습니다.')
+    }
+    if (typeof r === 'string') return setSaid(r)
+    const pickable = new Set(items.map((i) => i.id))
+    const here = r.ids.filter((id) => pickable.has(id))
+    const other = r.ids.length - here.length - r.on
+    setChosen((s) => new Set([...s, ...here]))
+    setSaid(r.ids.length === 0 ? `${r.code}의 ${noun}이 없습니다.`
+      : `${r.code}의 ${noun} ${r.ids.length}개 중 ${here.length}개를 골랐습니다.`
+        + (r.on ? ` ${r.on}개는 이미 다이어그램에 있습니다.` : '') + (other > 0 ? ` ${other}개는 다른 업무의 ${noun}입니다.` : ''))
+  }
   useEffect(() => {
     let live = true
     load().then((r) => live && setItems(r), (e: unknown) => live && setFailed(reason(e, '목록을 불러오지 못했습니다.')))
@@ -229,6 +258,19 @@ export function PickItemsDialog({ noun, load, onPick, onClose }: {
   return (
     <Dialog title="항목 넣기" submitLabel="넣기" onClose={onClose}
       onSubmit={() => (chosen.size === 0 ? Promise.resolve(`넣을 ${noun}을 고르세요.`) : onPick((items ?? []).filter((i) => chosen.has(i.id))))}>
+      {program && (
+        <div className="erd-pickprog">
+          <input className="inp" aria-label="프로그램 코드" placeholder="프로그램 코드: 그 프로그램의 테이블을 모두 고릅니다" value={code}
+            onChange={(e) => setCode(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+              e.preventDefault()
+              void byProgram()
+            }} />
+          <button type="button" className="btn sm" disabled={!items} onClick={() => void byProgram()}>고르기</button>
+        </div>
+      )}
+      {program && <p className="meta" role="status">{said}</p>}
       <input className="inp" aria-label="찾기" placeholder="코드나 이름" autoFocus value={q} onChange={(e) => setQ(e.target.value)} />
       {failed && <p className="error">{failed}</p>}
       {!items && !failed && <p className="meta">불러오는 중…</p>}

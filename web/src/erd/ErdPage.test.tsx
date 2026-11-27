@@ -456,6 +456,97 @@ describe('ErdPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('says 불러오는 중 from the first moment until the first boxes are drawn, not an empty canvas', async () => {
+    me = { ...user, role: 'VIEWER', roleLabel: '조회', bizIds: [] }
+    views.ENTITY = { ...logical, id: null, version: 0 }
+    open()
+    expect(screen.getByText('불러오는 중…'), 'before the view is found').toBeTruthy()
+    await screen.findByText('엔터티 3개')
+    expect(screen.getByText('불러오는 중…'), 'read, its boxes not laid out yet').toBeTruthy()
+    await waitFor(() => expect(box('고객')).toBeTruthy())
+    await waitFor(() => expect(screen.queryByText('불러오는 중…')).toBeNull())
+  })
+
+  /** A 주제 다이어그램 of TB_CUST, and five 테이블 of 12 컬럼 that PGM-1 uses besides TB_CUST. */
+  function topic() {
+    const diagram: Diagram = { id: 70, projectId: P, type: 'TABLE', bizId: SI, name: '주문 주제', version: 1 }
+    const tables = [1, 2, 3, 4, 5].map((k) => item(310 + k, 'TABLE', `TB_ORD${k}`, `주문${k}`))
+    const columns = tables.flatMap((t) => Array.from({ length: 12 }, (_, c) =>
+      item(t.id * 100 + c, 'TABLE_COLUMN', `${t.code}_C${c}`, `컬럼${c}`, { parentId: t.id, sortKey: String(c).padStart(4, '0') })))
+    const other = item(330, 'TABLE', 'TB_ETC', '기타')
+    const program = item(501, 'PROGRAM', 'PGM-1', '주문 등록')
+    const uses = [...tables, custTable].map((t, k): LinkView => ({ id: 950 + k, type: 'USES', fromId: 501, toId: t.id, attrs: {} }))
+    type At = { itemId: number; x: number; y: number }
+    const placedOn = () => new Map<number, At>(put.mock.calls.filter((c: unknown[]) => c[0] === '/api/diagrams/70/nodes')
+      .flatMap((c: unknown[]) => (c[1] as { nodes: At[] }).nodes).map((n: At) => [n.itemId, n]))
+    const before = (api.get as unknown as { getMockImplementation: () => (path: string) => Promise<unknown> }).getMockImplementation()
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === `/api/projects/${P}/diagrams?type=TABLE`) return [diagram]
+      if (path === '/api/diagrams/70') {
+        const on = placedOn()
+        const added = tables.filter((t) => on.has(t.id))
+        return {
+          diagram, nodes: [node(301, 0, 0), ...added.map((t) => node(t.id, on.get(t.id)!.x, on.get(t.id)!.y, 30))],
+          items: [custTable, ...added], children: [custTableId, custTableName, ...columns.filter((c) => on.has(c.parentId!))],
+          links: [], ends: [],
+        } satisfies DiagramPayload
+      }
+      if (path === `/api/projects/${P}/items?type=TABLE`) {
+        return { templateVersion: 1, items: [custTable, ...tables, other], links: [], ends: [], commentCounts: {}, attachmentCounts: {}, impactCounts: {} }
+      }
+      if (path === '/api/items/501/links') return { links: uses, ends: [label(program), ...tables.map(label), label(custTable)] }
+      return before(path)
+    })
+    vi.spyOn(searchApi, 'searchProject').mockImplementation(async (_p, q) => ({
+      items: q.toUpperCase() === 'PGM-1' ? [{ item: { id: 501, type: 'PROGRAM', code: 'PGM-1', name: '주문 등록', origin: 'NEW', status: null, bizId: SI }, parentCode: null, snippet: '' }] : [],
+      comments: [],
+    }))
+    return { tables, placedOn }
+  }
+
+  async function pickDialog() {
+    open('/erd/physical?d=70')
+    await canvas()
+    await waitFor(() => expect(box('TB_CUST')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: '항목 넣기' }))
+    const dialog = await screen.findByRole('dialog', { name: '항목 넣기' })
+    await within(dialog).findByText('TB_ETC')
+    return dialog
+  }
+
+  it('테이블 put in a 주제 다이어그램 come with their 컬럼, and their boxes are placed again for their size', async () => {
+    const { tables, placedOn } = topic()
+    const dialog = await pickDialog()
+    for (const t of tables) fireEvent.click(within(dialog).getByRole('checkbox', { name: `${t.code} ${t.name}` }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '넣기' }))
+
+    await waitFor(() => expect(within(box('TB_ORD5')).getByText('TB_ORD5_C11')).toBeTruthy(), { timeout: 3000 })
+    const tall = 12 * 21 + 34 + 8
+    await waitFor(() => {
+      const at = [...placedOn().values()].filter((n) => n.itemId !== 301)
+      expect(at).toHaveLength(5)
+      const rect = (n: { x: number; y: number }, h: number) => ({ x: n.x, y: n.y, w: 240, h })
+      const all = [rect({ x: 0, y: 0 }, 2 * 21 + 34 + 8), ...at.map((n) => rect(n, tall))]
+      const overlap = (a: typeof all[0], b: typeof all[0]) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+      expect(all.flatMap((a, i) => all.slice(i + 1).filter((b) => overlap(a, b))), 'no box on another, at their size').toEqual([])
+    })
+  })
+
+  it('항목 넣기 takes a 프로그램 code and chooses every 테이블 it uses', async () => {
+    const { tables } = topic()
+    const dialog = await pickDialog()
+    const code = within(dialog).getByRole('textbox', { name: '프로그램 코드' })
+    fireEvent.change(code, { target: { value: 'pgm-1' } })
+    fireEvent.keyDown(code, { key: 'Enter' })
+    expect((await within(dialog).findByRole('status')).textContent).toBe('PGM-1의 테이블 6개 중 5개를 골랐습니다. 1개는 이미 다이어그램에 있습니다.')
+    expect(tables.every((t) => (within(dialog).getByRole('checkbox', { name: `${t.code} ${t.name}` }) as HTMLInputElement).checked)).toBe(true)
+    expect((within(dialog).getByRole('checkbox', { name: 'TB_ETC 기타' }) as HTMLInputElement).checked).toBe(false)
+
+    fireEvent.change(code, { target: { value: 'PGM-9' } })
+    fireEvent.keyDown(code, { key: 'Enter' })
+    await waitFor(() => expect(within(dialog).getByRole('status').textContent).toBe('프로그램에 없는 코드입니다: PGM-9'))
+  })
+
   it('the 물리 테이블 a 엔터티 maps to opens in 물리 ERD, chosen', async () => {
     open()
     await canvas()

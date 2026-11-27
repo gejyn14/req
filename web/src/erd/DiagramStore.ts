@@ -50,6 +50,8 @@ export interface DiagramSnapshot {
   error: string | null
   /** Someone deleted this (named) diagram. */
   deleted: boolean
+  /** How many times the whole diagram has been read: what a later read brings shows in a higher count. */
+  reads: number
 }
 
 const LINK_TYPES = new Set(['ERD_REL', 'MAPS'])
@@ -84,6 +86,7 @@ export class DiagramStore {
   private live = false
   private error: string | null = null
   private deleted = false
+  private reads = 0
   private buffering = false
   private buffer: ServerMsg[] = []
   /**
@@ -143,7 +146,7 @@ export class DiagramStore {
     }
     this.snap = {
       diagram: this.diagram, items, byId, children, links: [...this.links.values()].sort((a, b) => a.id - b.id), board: this.boardSnap,
-      loaded: this.loaded, live: this.live, error: this.error, deleted: this.deleted,
+      loaded: this.loaded, live: this.live, error: this.error, deleted: this.deleted, reads: this.reads,
     }
     return this.snap
   }
@@ -159,6 +162,15 @@ export class DiagramStore {
     if (this.disposed || (cur && cur.version >= item.version)) return
     this.items.set(item.id, item)
     this.changed()
+  }
+
+  /**
+   * Items this client put on the diagram, shown now; their 속성 or 컬럼 and 관계 are read with the diagram once their
+   * places are stored, as no list message brings rows nobody changed.
+   */
+  include(items: readonly ItemDto[]): void {
+    items.forEach((i) => this.addLocal(i))
+    void this.board.settled().then(() => this.refetch())
   }
 
   /** Reads the whole diagram again (a 업무 change brought in an item whose rows this store has not seen). */
@@ -256,6 +268,7 @@ export class DiagramStore {
     this.links = new Map(resolveLinks(p.links, p.ends).map((l) => [l.id, l]))
     this.board.load(p.nodes)
     this.loaded = true
+    this.reads++
     this.error = null
     this.changed()
     return true
