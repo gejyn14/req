@@ -5,6 +5,7 @@ import { useAuth } from '../../auth/AuthContext'
 import { useBiz } from '../../biz/BizContext'
 import { loadMeta, type Meta } from '../../meta'
 import { can } from '../../permissions'
+import { CopyFromBiz } from './TemplateCopy'
 import { FIELD_TYPE_LABELS, moveItem, parseChoices } from './templateEdit'
 
 interface FieldDef {
@@ -30,7 +31,10 @@ interface Overrides {
 
 const EMPTY_NEW = { label: '', type: 'TEXT', required: false, choices: '', refType: '' }
 
-/** The fields, statuses and per-업무 overrides of each item type's template: the 업무 parts by REGISTER_TEAM, the rest by PROJECT_SETTINGS. */
+/**
+ * The fields, statuses and per-업무 overrides of each item type's template: the 업무 parts (and a copy from another 업무) by
+ * REGISTER_TEAM, the rest by PROJECT_SETTINGS. Fields go by their names; the internal key shows on hover to an admin only.
+ */
 export function TemplatesPage() {
   const { user } = useAuth()
   const { project, bizList } = useBiz()
@@ -179,9 +183,8 @@ export function TemplatesPage() {
                   <button className="btn sm" type="button" aria-label={`${f.label} 아래로`} disabled={i === fields.length - 1} onClick={() => move(i, 1)}>↓</button>
                 </td>
                 <td>
-                  <input className="inp" aria-label={`${f.key} 이름`} defaultValue={f.label}
+                  <input className="inp" aria-label={`${f.label} 이름`} title={f.key} defaultValue={f.label}
                     onBlur={(e) => { if (e.target.value.trim() && e.target.value !== f.label) void patch(f, { label: e.target.value }) }} />
-                  <span className="meta mono"> {f.key}</span>
                 </td>
                 <td>{FIELD_TYPE_LABELS[f.type] ?? f.type}</td>
                 <td>
@@ -232,6 +235,12 @@ export function TemplatesPage() {
           {bizList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
       </label>
+      {bizId !== '' && (
+        <>
+          <h4>다른 업무에서 복사</h4>
+          <CopyFromBiz projectId={project.id} target={bizId} bizList={bizList} onCopied={() => void load()} />
+        </>
+      )}
       {bizId !== '' && over && (
         <>
           <h4>숨길 공통 필드</h4>

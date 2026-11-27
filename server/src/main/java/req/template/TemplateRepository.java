@@ -1,9 +1,14 @@
 package req.template;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import req.meta.FieldType;
@@ -11,7 +16,7 @@ import req.meta.ItemType;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
-/** SQL for template, template_field and template_hidden. */
+/** SQL for template, template_field, template_hidden and template_copy. */
 @Repository
 public class TemplateRepository {
 
@@ -73,6 +78,15 @@ public class TemplateRepository {
 
     public void setKey(long fieldId, String key) {
         jdbc.sql("update template_field set key = ? where id = ?").param(key).param(fieldId).update();
+    }
+
+    /** A field added after the project's seeding: its key is f and its id. */
+    public String insertNewField(long templateId, Long bizId, String label, FieldType type, Map<String, Object> options,
+            boolean required, String sortKey) {
+        long id = insertField(templateId, bizId, UUID.randomUUID().toString(), label, type, options, required, sortKey);
+        String key = "f" + id;
+        setKey(id, key);
+        return key;
     }
 
     public List<FieldRow> liveFields(long templateId) {
@@ -169,5 +183,48 @@ public class TemplateRepository {
     public List<Long> projectsWithoutAllTemplates() {
         return jdbc.sql("select p.id from project p where (select count(*) from template t where t.project_id = p.id) < ?")
                 .param(ItemType.values().length).query(Long.class).list();
+    }
+
+    // ---- template_copy (TemplateCopies)
+
+    /** {@code changes}: the JSON of what the copy changed. Names are as they are now. */
+    public record CopyRow(long id, long fromBiz, String fromName, long toBiz, String toName, long by, String byName, Instant at,
+            Long undoneBy, String undoneByName, Instant undoneAt, String changes) {}
+
+    private static final String COPY_SELECT = """
+            select c.id, c.from_biz, fb.name, c.to_biz, tb.name, c.copied_by, cu.display_name, c.copied_at,
+              c.undone_by, uu.display_name, c.undone_at, c.changes::text
+            from template_copy c join biz fb on fb.id = c.from_biz join biz tb on tb.id = c.to_biz
+              join app_user cu on cu.id = c.copied_by left join app_user uu on uu.id = c.undone_by
+            """;
+
+    private static CopyRow copyRow(ResultSet rs, int n) throws SQLException {
+        Timestamp undone = rs.getTimestamp(11);
+        return new CopyRow(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getLong(4), rs.getString(5), rs.getLong(6), rs.getString(7),
+                rs.getTimestamp(8).toInstant(), rs.getObject(9, Long.class), rs.getString(10), undone == null ? null : undone.toInstant(),
+                rs.getString(12));
+    }
+
+    public long insertCopy(long projectId, long fromBiz, long toBiz, Object changes, long by, Instant at) {
+        return jdbc.sql("""
+                insert into template_copy (project_id, from_biz, to_biz, changes, copied_by, copied_at)
+                values (?, ?, ?, ?::jsonb, ?, ?) returning id""")
+                .param(projectId).param(fromBiz).param(toBiz).param(toJson(changes)).param(by).param(Timestamp.from(at))
+                .query(Long.class).single();
+    }
+
+    /** The copies into the 업무, newest first. */
+    public List<CopyRow> copies(long projectId, long toBiz, int limit) {
+        return jdbc.sql(COPY_SELECT + "where c.project_id = ? and c.to_biz = ? order by c.id desc limit ?")
+                .param(projectId).param(toBiz).param(limit).query(TemplateRepository::copyRow).list();
+    }
+
+    public Optional<CopyRow> copy(long projectId, long id, boolean lock) {
+        return jdbc.sql(COPY_SELECT + "where c.project_id = ? and c.id = ?" + (lock ? " for update of c" : ""))
+                .param(projectId).param(id).query(TemplateRepository::copyRow).optional();
+    }
+
+    public void markUndone(long id, long by, Instant at) {
+        jdbc.sql("update template_copy set undone_by = ?, undone_at = ? where id = ?").param(by).param(Timestamp.from(at)).param(id).update();
     }
 }

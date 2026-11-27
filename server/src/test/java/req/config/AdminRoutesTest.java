@@ -40,6 +40,8 @@ class AdminRoutesTest extends IntegrationTest {
     private List<Probe> probes() {
         String t = "/api/admin/projects/" + p + "/templates/SCREEN";
         String tp = "/api/admin/projects/{p}/templates/{type}";
+        String c = "/api/admin/projects/" + p + "/template-copies";
+        String cp = "/api/admin/projects/{p}/template-copies";
         return List.of(
                 new Probe("GET", "/api/admin/users", "/api/admin/users", null, true),
                 new Probe("POST", "/api/admin/users", "/api/admin/users", Map.of("login", " ", "role", "BA"), true),
@@ -66,7 +68,11 @@ class AdminRoutesTest extends IntegrationTest {
                 new Probe("POST", tp + "/fields/{key}/type", t + "/fields/screen_type/type", Map.of("fieldType", "SELECT"), false),
                 new Probe("DELETE", tp + "/fields/{key}", t + "/fields/menu_path", Map.of(), false),
                 new Probe("PUT", tp + "/statuses", t + "/statuses", Map.of("statuses", List.of("작성", "완료")), false),
-                new Probe("PUT", tp + "/order", t + "/order", Map.of("keys", List.of()), false));
+                new Probe("PUT", tp + "/order", t + "/order", Map.of("keys", List.of()), false),
+                new Probe("GET", cp + "/preview", c + "/preview?from=0&to=1", null, true),
+                new Probe("POST", cp, c, Map.of("from", 0, "to", 1), true),
+                new Probe("GET", cp, c + "?biz=0", null, true),
+                new Probe("POST", cp + "/{id}/undo", c + "/0/undo", Map.of(), true));
     }
 
     @Test

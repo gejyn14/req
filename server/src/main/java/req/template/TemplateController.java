@@ -1,5 +1,6 @@
 package req.template;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -34,14 +35,19 @@ public class TemplateController {
     public record Hidden(long bizId, Set<String> keys) {}
     public record Statuses(List<String> statuses) {}
     public record Order(List<String> keys) {}
+    /** {@code types} absent: every type. */
+    public record CopyFrom(long from, long to, Set<ItemType> types) {}
 
     private static final String ADMIN = "/api/admin/projects/{p}/templates/{type}";
     private static final String BIZ = "/api/projects/{p}/templates/{type}/biz-fields";
+    private static final String COPIES = "/api/admin/projects/{p}/template-copies";
 
     private final TemplateService service;
+    private final TemplateCopies copies;
 
-    public TemplateController(TemplateService service) {
+    public TemplateController(TemplateService service, TemplateCopies copies) {
         this.service = service;
+        this.copies = copies;
     }
 
     /** {@code biz} empty or absent means 전체: project-wide fields only. */
@@ -112,5 +118,26 @@ public class TemplateController {
     Map<String, Object> order(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @RequestBody Order b) {
         service.reorder(u, p, type, b.keys() == null ? List.of() : b.keys());
         return Map.of("ok", true);
+    }
+
+    @GetMapping(COPIES + "/preview")
+    List<TemplateCopies.TypeChange> copyPreview(UserPrincipal u, @PathVariable long p, @RequestParam long from, @RequestParam long to) {
+        return copies.preview(u, p, from, to);
+    }
+
+    @PostMapping(COPIES)
+    TemplateCopies.Copy copy(UserPrincipal u, @PathVariable long p, @RequestBody CopyFrom b) {
+        return copies.copy(u, p, b.from(), b.to(), b.types() == null ? EnumSet.allOf(ItemType.class) : b.types());
+    }
+
+    /** The copies into {@code biz}, newest first. */
+    @GetMapping(COPIES)
+    List<TemplateCopies.Copy> copyHistory(UserPrincipal u, @PathVariable long p, @RequestParam long biz) {
+        return copies.list(u, p, biz);
+    }
+
+    @PostMapping(COPIES + "/{id}/undo")
+    TemplateCopies.Copy undoCopy(UserPrincipal u, @PathVariable long p, @PathVariable long id) {
+        return copies.undo(u, p, id);
     }
 }

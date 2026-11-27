@@ -7,7 +7,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
@@ -32,7 +31,7 @@ import req.template.TemplateRepository.TemplateRow;
 @Service
 public class TemplateService {
 
-    private static final int STEP = 1000;
+    static final int STEP = 1000;
 
     /** What one 업무 adds to and hides from the project-wide fields of an item type. */
     public record Overrides(List<FieldDef> added, Set<String> hidden) {}
@@ -204,10 +203,7 @@ public class TemplateService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_BIZ", "알 수 없는 업무입니다.");
         }
         TemplateRow t = require(projectId, type, true);
-        long id = repo.insertField(t.id(), bizId, UUID.randomUUID().toString(), l, ft, opts, required,
-                sortKey(repo.maxSortNumber(t.id()) + STEP));
-        String key = "f" + id;
-        repo.setKey(id, key);
+        String key = repo.insertNewField(t.id(), bizId, l, ft, opts, required, sortKey(repo.maxSortNumber(t.id()) + STEP));
         changed(projectId, type, t);
         return new FieldDef(key, l, ft, opts, required, bizId);
     }
@@ -357,7 +353,7 @@ public class TemplateService {
         permissions.requireBizManager(u, f.bizId());
     }
 
-    private void changed(long projectId, ItemType type, TemplateRow t) {
+    void changed(long projectId, ItemType type, TemplateRow t) {
         events.publishEvent(new TemplateChangedEvent(projectId, type, repo.bumpVersion(t.id())));
     }
 
@@ -370,7 +366,7 @@ public class TemplateService {
         return repo.liveField(t.id(), key).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "필드를 찾을 수 없습니다."));
     }
 
-    private static String sortKey(int n) {
+    static String sortKey(int n) {
         return "%08d".formatted(n);
     }
 

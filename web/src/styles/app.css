@@ -382,6 +382,30 @@ main > .meta {
   margin-top: 12px;
 }
 
+.copybiz caption {
+  caption-side: top;
+  text-align: left;
+  font-weight: 600;
+  padding: 0 0 6px;
+}
+.copybiz th[scope='row'] {
+  text-align: left;
+  font-weight: normal;
+  vertical-align: top;
+}
+.copybiz .changes {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+}
+.copybiz .changes dt {
+  color: var(--muted);
+}
+.copybiz .changes dd {
+  margin: 0;
+}
+
 .sr {
   position: absolute;
   width: 1px;
