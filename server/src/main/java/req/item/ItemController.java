@@ -80,11 +80,12 @@ public class ItemController {
 
     /**
      * {@code ids=1,2,3}: code, name and status of those live items of the project, for ITEM_REF cells, link targets and a
-     * body's chips (one call for every chip of a page).
+     * body's chips (one call for every chip of a page). With {@code at} (an ISO-8601 instant), as they stood then: the
+     * chips of an old version of a document.
      */
     @GetMapping("/api/projects/{p}/items/refs")
-    List<ItemRef> refs(@PathVariable long p, @RequestParam(defaultValue = "") List<Long> ids) {
-        return items.labels(p, ids);
+    List<ItemRef> refs(@PathVariable long p, @RequestParam(defaultValue = "") List<Long> ids, @RequestParam(required = false) Instant at) {
+        return items.labels(p, ids, at);
     }
 
     @GetMapping("/api/items/{id}")

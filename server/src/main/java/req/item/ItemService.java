@@ -253,10 +253,16 @@ public class ItemService {
      * chips); unknown, deleted and foreign ids are left out.
      */
     public List<ItemRef> labels(long projectId, List<Long> ids) {
+        return labels(projectId, ids, null);
+    }
+
+    /** {@code at} not null: as the items stood then (an old version of a document names them so). */
+    public List<ItemRef> labels(long projectId, List<Long> ids, java.time.Instant at) {
         if (ids.size() > MAX_LABELS) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "한 번에 " + MAX_LABELS + "개까지 조회할 수 있습니다.");
         }
-        return repo.labels(projectId, new java.util.LinkedHashSet<>(ids));
+        var unique = new java.util.LinkedHashSet<>(ids);
+        return at == null ? repo.labels(projectId, unique) : repo.labelsAt(projectId, unique, at);
     }
 
     /**

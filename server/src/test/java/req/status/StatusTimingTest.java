@@ -83,6 +83,13 @@ class StatusTimingTest extends IntegrationTest {
             out.add(time(s, "GET /status?weeks=26", base + "?weeks=26", 500));
             out.add(time(s, "GET /status/weekly (last week, every 업무)", base + "/weekly?week=" + lastWeek, 1000));
             out.add(time(s, "GET /status/gaps/UNDOCUMENTED?type=SCREEN", base + "/gaps/UNDOCUMENTED?type=SCREEN", 500));
+            // F1: the chips of an old version, as the items stood a week ago: the 500 items with the most history.
+            String chips = jdbc.sql("""
+                    select string_agg(id::text, ',') from (select h.item_id as id from item_history h join item i on i.id = h.item_id
+                    where i.project_id = ? group by h.item_id order by count(*) desc limit 500) t""").param(p).query(String.class).single();
+            out.add(time(s, "GET 500 chips' labels as of a week ago", "/api/projects/" + p + "/items/refs?ids=" + chips + "&at="
+                    + now.minus(java.time.Duration.ofDays(7)), 500));
+            out.add(time(s, "GET people's names as of a week ago", "/api/users/names?at=" + now.minus(java.time.Duration.ofDays(7)), 500));
             JsonNode week = s.get(base + "/weekly?week=" + lastWeek).json();
             out.add("STATUS_TIMING   last week's totals: " + week.path("totals"));
             out.add("STATUS_TIMING   waiting: 확인요청 %d of %d shown, 영향확인 %d of %d".formatted(week.path("confirmWaiting").size(),

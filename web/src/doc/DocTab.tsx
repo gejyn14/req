@@ -435,23 +435,24 @@ function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; 
   }, [itemId])
   useEffect(() => () => shown?.doc.destroy(), [shown])
 
-  const show = async (key: string, label: string, load: () => Promise<Blob>, onRestored: () => void) => {
+  const show = async (key: string, label: string, at: string, load: () => Promise<Blob>, onRestored: () => void) => {
     setError(null)
     setRestored(false)
     try {
       const blob = await load()
       const doc = new Y.Doc()
       Y.applyUpdate(doc, new Uint8Array(await blob.arrayBuffer()))
-      setShown({ key, label, doc, onRestored })
+      setShown({ key, label, at, doc, onRestored })
     } catch (e) {
       setError(errorText(e))
     }
   }
   const when = (v: DocVersion) => seoulText(v.lastAt ?? v.madeAt)
-  const showVersion = (v: DocVersion) => void show(`v${v.id}`, `${when(v)} 버전`, () => api.get<Blob>(`/api/items/${itemId}/document/versions/${v.id}`),
+  const showVersion = (v: DocVersion) => void show(`v${v.id}`, `${when(v)} 버전`, v.lastAt ?? v.madeAt,
+    () => api.get<Blob>(`/api/items/${itemId}/document/versions/${v.id}`),
     // the mark keeps this version through the next week's thinning (req.doc.DocThinner); a failed one changes nothing shown
     () => void api.post(`/api/items/${itemId}/document/versions/${v.id}/restored`).catch(() => {}))
-  const showNamed = (n: NamedVersion) => void show(`n${n.id}`, n.name, () => analysisApi.namedData(itemId, n.id),
+  const showNamed = (n: NamedVersion) => void show(`n${n.id}`, n.name, n.madeAt, () => analysisApi.namedData(itemId, n.id),
     // restoring it applies the 현행 분석's proposal, so its mark goes (for a BA of the 업무; for others it stays)
     () => void analysisApi.apply(itemId, 'document').catch(() => {}))
   return (
@@ -491,8 +492,8 @@ function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; 
         )}
       {shown && (
         <div className="docvview">
-          <p className="meta">{shown.label}입니다. 읽기만 할 수 있습니다.</p>
-          <DocEditor key={shown.key} doc={shown.doc} editable={false} label={shown.label} onEditor={(e) => {
+          <p className="meta">{shown.label}입니다. 읽기만 할 수 있습니다. 항목과 사람은 그때 이름으로 보이고, 올리면 지금 이름이 보입니다.</p>
+          <DocEditor key={shown.key} doc={shown.doc} editable={false} label={shown.label} asOf={shown.at} onEditor={(e) => {
             viewer.current = e
           }} />
           {canRestore && (
@@ -514,6 +515,8 @@ function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; 
 interface Shown {
   key: string
   label: string
+  /** When it was: its chips name items and people as they were then. */
+  at: string
   doc: Y.Doc
   onRestored: () => void
 }

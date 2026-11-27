@@ -3,7 +3,7 @@ import Mention, { type MentionOptions } from '@tiptap/extension-mention'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { SuggestionOptions, SuggestionProps } from '@tiptap/suggestion'
 import type { ItemLabel } from '../api/types'
-import { askLabels, knownLabel, loadUsers, onLabels, type UserRef } from '../lookups'
+import { askLabels, askLabelsThen, knownLabel, knownLabelThen, loadNamesThen, loadUsers, onLabels, type UserRef } from '../lookups'
 import type { ItemHit } from '../search/api'
 import { chipLabel, GONE_ITEM } from './value'
 
@@ -36,6 +36,11 @@ export interface MentionHooks {
   users: (query: string, signal: AbortSignal) => Promise<UserRef[]>
   /** A hit was picked: its label is known from then on. */
   picked?: (hit: ItemHit) => void
+  /**
+   * An old version's time (an ISO instant), or null: the chips name items and people as they were then, today's name
+   * on hover where it differs.
+   */
+  asOf?: () => string | null
 }
 
 type ChipAttrs = { id: number; label: string }
@@ -77,7 +82,7 @@ function chipNode(name: 'itemMention' | 'userMention', char: '#' | '@') {
     addNodeView() {
       const hooks = this.options.hooks
       if (!hooks) return null
-      return ({ node }) => (name === 'itemMention' ? itemChip(node, hooks) : userChip(node))
+      return ({ node }) => (name === 'itemMention' ? itemChip(node, hooks) : userChip(node, hooks))
     },
     addProseMirrorPlugins() {
       return this.options.hooks ? (this.parent?.() ?? []) : []
@@ -138,27 +143,42 @@ export function mentionExtensions(hooks?: MentionHooks) {
   return [ItemMention.configure({ hooks, suggestion: of('item') }), UserMention.configure({ hooks, suggestion: of('user') })]
 }
 
+/** Today's name of what a chip names, on hover, where it is not the name then. */
+function nowTitle(dom: HTMLElement, then: string, now: string | null | undefined) {
+  if (now === undefined || now === then) dom.removeAttribute('title')
+  else dom.title = now === null ? '지금은 삭제된 항목' : `지금 이름: ${now}`
+}
+
 /**
  * An item chip: the item's live code, name and status by id (never the label, which shows only until they are known),
- * `삭제된 항목` once there is no live item. A click opens the item.
+ * `삭제된 항목` once there is no live item. In an old version (hooks.asOf), the code, name and status it had then, and
+ * today's on hover. A click opens the item while it is live.
  */
 function itemChip(initial: PmNode, hooks: MentionHooks) {
   let node = initial
   const dom = document.createElement('a')
   dom.dataset.type = 'itemMention'
   let shown: ItemLabel | null | undefined | 'none' = 'none'
+  let shownNow: ItemLabel | null | undefined | 'none' = 'none'
   const draw = () => {
     const p = hooks.projectId()
-    const l = p === null ? undefined : knownLabel(p, node.attrs.id)
-    if (l === shown) return
+    const at = hooks.asOf?.() ?? null
+    const live = p === null ? undefined : knownLabel(p, node.attrs.id)
+    const l = at === null ? live : p === null ? undefined : knownLabelThen(p, at, node.attrs.id)
+    if (l === shown && live === shownNow) return
     shown = l
+    shownNow = live
+    if (at !== null) nowTitle(dom, l ? `${l.code} ${l.name ?? ''}`.trim() : GONE_ITEM, live === undefined || live === null ? live
+      : `${live.code} ${live.name ?? ''}`.trim())
     if (l === null) {
       dom.className = 'mchip gone'
-      dom.removeAttribute('href')
+      if (at !== null && live) dom.href = `/items/${node.attrs.id}`
+      else dom.removeAttribute('href')
       dom.textContent = GONE_ITEM
       return
     }
-    dom.href = `/items/${node.attrs.id}`
+    if (at !== null && live === null) dom.removeAttribute('href')
+    else dom.href = `/items/${node.attrs.id}`
     if (l === undefined) {
       dom.className = 'mchip wait'
       dom.textContent = `#${node.attrs.label ?? ''}`
@@ -180,7 +200,10 @@ function itemChip(initial: PmNode, hooks: MentionHooks) {
   }
   const ask = () => {
     const p = hooks.projectId()
-    if (p !== null) askLabels(p, [node.attrs.id])
+    if (p === null) return
+    askLabels(p, [node.attrs.id])
+    const at = hooks.asOf?.() ?? null
+    if (at !== null) askLabelsThen(p, at, [node.attrs.id])
   }
   dom.addEventListener('click', (e) => {
     if (!dom.hasAttribute('href') || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
@@ -203,19 +226,33 @@ function itemChip(initial: PmNode, hooks: MentionHooks) {
   }
 }
 
-/** A person's chip: `@` and their current name (what the writer saw until the users are known, or if none has the id). */
-function userChip(initial: PmNode) {
+/**
+ * A person's chip: `@` and their current name (what the writer saw until the users are known, or if none has the id). In
+ * an old version (hooks.asOf), the name then where it is on record, else what the writer saw; today's on hover.
+ */
+function userChip(initial: PmNode, hooks: MentionHooks) {
   let node = initial
   let alive = true
   const dom = document.createElement('span')
   dom.className = 'mchip user'
   dom.dataset.type = 'userMention'
-  const draw = (users?: readonly UserRef[]) => {
-    const name = users?.find((u) => u.id === node.attrs.id)?.displayName ?? node.attrs.label ?? String(node.attrs.id)
+  const draw = (users?: readonly UserRef[], then?: ReadonlyMap<number, string>) => {
+    const now = users?.find((u) => u.id === node.attrs.id)?.displayName
+    if (then === undefined) {
+      dom.textContent = `@${now ?? node.attrs.label ?? String(node.attrs.id)}`
+      return
+    }
+    const name = then.get(node.attrs.id) ?? node.attrs.label ?? now ?? String(node.attrs.id)
     dom.textContent = `@${name}`
+    nowTitle(dom, name, now)
   }
   const load = () => {
-    loadUsers().then((list) => alive && draw(list), () => {})
+    const at = hooks.asOf?.() ?? null
+    if (at === null) {
+      loadUsers().then((list) => alive && draw(list), () => {})
+      return
+    }
+    Promise.all([loadUsers(), loadNamesThen(at)]).then(([list, then]) => alive && draw(list, then), () => {})
   }
   draw()
   load()

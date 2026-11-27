@@ -55,6 +55,22 @@ public class UserRepository {
     /** What every signed-in user may see of an account: enough to show and pick a name. */
     public record UserRef(long id, String login, String displayName, String department, boolean active) {}
 
+    public record NameThen(long id, String name) {}
+
+    /** UserLookupController.names: from the USER_UPDATE rows of audit_log that set a display name (UserService.update). */
+    public List<NameThen> namesAt(java.time.Instant at) {
+        return jdbc.sql("""
+                select u.id, coalesce(
+                  (select a.detail ->> 'displayName' from audit_log a where a.action = 'USER_UPDATE' and a.detail ->> 'target' = u.login
+                     and a.detail -> 'displayName' is not null and a.at <= ? order by a.at desc, a.id desc limit 1),
+                  case when not exists (select 1 from audit_log a where a.action = 'USER_UPDATE' and a.detail ->> 'target' = u.login
+                     and a.detail -> 'displayName' is not null) then u.display_name end) as name
+                from app_user u""")
+                .param(java.sql.Timestamp.from(at))
+                .query((rs, n) -> new NameThen(rs.getLong("id"), rs.getString("name"))).list().stream()
+                .filter(r -> r.name() != null).toList();
+    }
+
     private static UserRef ref(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
         return new UserRef(rs.getLong("id"), rs.getString("login"), rs.getString("display_name"),
                 rs.getString("department"), rs.getBoolean("active"));

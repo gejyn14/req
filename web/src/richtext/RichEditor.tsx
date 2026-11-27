@@ -54,6 +54,8 @@ export interface RichEditorProps {
   projectId?: number | null
   /** The readable copy of a co-edited document (개발 명세): it may hold the IO view. */
   document?: boolean
+  /** A value as it was at this ISO instant (이 시점 보기): its chips name items and people as they were then. */
+  asOf?: string
 }
 
 /** What an empty body that can be written in says. */
@@ -81,10 +83,12 @@ export interface Mentions {
  * The `#` item and `@` person pickers of one editor over `projectId` (null: the app's current project), and its chips'
  * clicks: in a body being written (`editable`) the item opens in another window, so what is written stays as it is.
  */
-export function useMentions(projectId: number | null | undefined, editable: boolean): Mentions {
+export function useMentions(projectId: number | null | undefined, editable: boolean, asOf?: string): Mentions {
   const appProject = useProjectId()
   const project = useRef<number | null>(null)
   project.current = projectId ?? appProject
+  const then = useRef<string | null>(null)
+  then.current = asOf ?? null
   const writing = useRef(editable)
   writing.current = editable
   const navigate = useRef<((path: string) => void) | null>(null)
@@ -134,6 +138,7 @@ export function useMentions(projectId: number | null | undefined, editable: bool
     picked: (hit) => {
       if (project.current !== null) noteLabel(project.current, hit.item)
     },
+    asOf: () => then.current,
   }))
 
   const overlay = (
@@ -167,7 +172,7 @@ export function RichEditor(p: RichEditorProps) {
   const [uploading, setUploading] = useState(0)
   const appProject = useProjectId()
   const projectId = p.projectId ?? appProject
-  const mentions = useMentions(projectId, p.editable)
+  const mentions = useMentions(projectId, p.editable, p.asOf)
 
   const commit = () => {
     const ed = editorRef.current

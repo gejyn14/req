@@ -2,6 +2,7 @@ package req.item;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Duration;
 import java.time.Instant;
@@ -525,6 +526,34 @@ public class ItemRepository {
                         + "left join item p on p.id = i.parent_id "
                         + "where i.project_id = ? and i.id = any(?) and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)")
                 .param(projectId).param(longs(ids))
+                .query((rs, n) -> new ItemRef(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"),
+                        rs.getString("name"), rs.getString("origin"), rs.getString("status"), rs.getObject("biz_id", Long.class)))
+                .list();
+    }
+
+    /**
+     * {@link #labels} as the items stood at {@code at}: those made by then and not deleted then (a child by itself only),
+     * each code, name and status the old value of its first change after it, else today's.
+     */
+    List<ItemRef> labelsAt(long projectId, Collection<Long> ids, Instant at) {
+        if (ids.isEmpty()) return List.of();
+        Timestamp t = Timestamp.from(at);
+        return jdbc.sql("""
+                select i.id, i.item_type, i.origin, coalesce(i.biz_id, p.biz_id) as biz_id,
+                  case when c.found then c.v else i.code end as code, case when n.found then n.v else i.name end as name,
+                  case when s.found then s.v else i.status end as status
+                from item i left join item p on p.id = i.parent_id
+                left join lateral (select h.old_value #>> '{}' as v, true as found from item_history h
+                  where h.item_id = i.id and h.op = 'UPDATE' and h.field = 'code' and h.changed_at > ? order by h.id limit 1) c on true
+                left join lateral (select h.old_value #>> '{}' as v, true as found from item_history h
+                  where h.item_id = i.id and h.op = 'UPDATE' and h.field = 'name' and h.changed_at > ? order by h.id limit 1) n on true
+                left join lateral (select h.old_value #>> '{}' as v, true as found from item_history h
+                  where h.item_id = i.id and h.op = 'UPDATE' and h.field = 'status' and h.changed_at > ? order by h.id limit 1) s on true
+                where i.project_id = ? and i.id = any(?)
+                  and not exists (select 1 from item_history h where h.item_id = i.id and h.op = 'CREATE' and h.changed_at > ?)
+                  and coalesce((select h.op from item_history h where h.item_id = i.id and h.op in ('DELETE', 'RESTORE') and h.changed_at <= ?
+                    order by h.id desc limit 1), 'RESTORE') <> 'DELETE'""")
+                .param(t).param(t).param(t).param(projectId).param(longs(ids)).param(t).param(t)
                 .query((rs, n) -> new ItemRef(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"),
                         rs.getString("name"), rs.getString("origin"), rs.getString("status"), rs.getObject("biz_id", Long.class)))
                 .list();

@@ -1,5 +1,6 @@
 package req.auth;
 
+import java.time.Instant;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -27,5 +28,14 @@ public class UserLookupController {
             @RequestParam(defaultValue = "false") boolean ask) {
         if (q == null || q.isBlank()) return users.refs();
         return users.searchActive(q.trim(), item, ask, SEARCH_LIMIT);
+    }
+
+    /**
+     * Each person's name at {@code at} where it is on record: the last rename by then, or today's name for one never
+     * renamed. One renamed only since is left out: the name then is not kept, so a chip shows its own label.
+     */
+    @GetMapping("/api/users/names")
+    List<UserRepository.NameThen> names(@RequestParam Instant at) {
+        return users.namesAt(at);
     }
 }

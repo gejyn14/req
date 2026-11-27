@@ -4,10 +4,11 @@ import type { BatchResult, HistoryEntry, ItemDto, SessionUser } from '../api/typ
 import { cellText, type CellContext } from '../grid/cells'
 import { ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { Meta } from '../meta'
-import { isRichValue } from '../richtext/value'
+import { RichBody } from '../richtext/RichBody'
+import { docOf, isRichValue } from '../richtext/value'
 import { canEditCell } from '../permissions'
 import { causeLabel, eventNote } from '../flow/notes'
-import { withField } from '../sync/ListStore'
+import { fieldValue, withField } from '../sync/ListStore'
 import { fromSeoulLocal, seoulText, toSeoulLocal } from '../time'
 
 const OPS: Record<HistoryEntry['op'], string> = { CREATE: '생성', UPDATE: '수정', DELETE: '삭제', RESTORE: '복원', MOVE: '이동', EVENT: '진행' }
@@ -184,7 +185,7 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
 /** 이 시점 보기: the item's values at a Seoul time, read-only (GET /as-of). */
 function AsOf({ item, columns, ctx }: { item: ItemDto; columns: ColumnDef[]; ctx: CellContext }) {
   const [at, setAt] = useState(() => toSeoulLocal(new Date()))
-  const [shown, setShown] = useState<{ at: string; item: ItemDto } | null>(null)
+  const [shown, setShown] = useState<{ at: string; iso: string; item: ItemDto } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const show = async () => {
     const iso = fromSeoulLocal(at)
@@ -194,7 +195,7 @@ function AsOf({ item, columns, ctx }: { item: ItemDto; columns: ColumnDef[]; ctx
     }
     setError(null)
     try {
-      setShown({ at, item: await api.get<ItemDto>(`/api/items/${item.id}/as-of?at=${encodeURIComponent(iso)}`) })
+      setShown({ at, iso, item: await api.get<ItemDto>(`/api/items/${item.id}/as-of?at=${encodeURIComponent(iso)}`) })
     } catch (e) {
       setShown(null)
       setError(errorText(e))
@@ -219,7 +220,11 @@ function AsOf({ item, columns, ctx }: { item: ItemDto; columns: ColumnDef[]; ctx
             {cols.map((c) => (
               <div key={c.key}>
                 <dt>{c.label}</dt>
-                <dd>{cellText(c, shown.item, ctx) || '—'}</dd>
+                <dd>{c.fieldType === 'RICH_TEXT' && docOf(fieldValue(shown.item, c.key))
+                  // its chips name items and people as they were then
+                  ? <RichBody doc={docOf(fieldValue(shown.item, c.key))} text={cellText(c, shown.item, ctx)} label={c.label} editable={false}
+                    asOf={shown.iso} />
+                  : cellText(c, shown.item, ctx) || '—'}</dd>
               </div>
             ))}
           </dl>

@@ -199,6 +199,61 @@ export function noteItems(projectId: number, byId: ReadonlyMap<number, ItemDto>)
   if (changed) labelsChanged()
 }
 
+/** By `${projectId}@${at}`, then id: labels as the items stood at an old version's time; null, not there then. They never change. */
+const labelsThen = new Map<string, Map<number, ItemLabel | null>>()
+const askedThen = new Map<string, Set<number>>()
+
+/** What is known of an item's label at `at` (an ISO instant): undefined, not asked yet; null, not there then. */
+export function knownLabelThen(projectId: number, at: string, id: number): ItemLabel | null | undefined {
+  return labelsThen.get(`${projectId}@${at}`)?.get(id)
+}
+
+/**
+ * GET /api/projects/{p}/items/refs?at=: the chips of an old version, as the items stood then, every id asked before the
+ * next microtask in one request per 500. Each id is asked once per time; {@link onLabels} tells when they are known.
+ */
+export function askLabelsThen(projectId: number, at: string, ids: Iterable<number>): void {
+  const key = `${projectId}@${at}`
+  const known = labelsThen.get(key)
+  let set = askedThen.get(key)
+  if (!set) {
+    const mine = new Set<number>()
+    askedThen.set(key, (set = mine))
+    queueMicrotask(() => {
+      askedThen.delete(key)
+      const cache = labelsThen.get(key) ?? new Map<number, ItemLabel | null>()
+      labelsThen.set(key, cache)
+      const want = [...mine].filter((id) => !cache.has(id))
+      for (let i = 0; i < want.length; i += MAX_LABELS) {
+        const chunk = want.slice(i, i + MAX_LABELS)
+        api.get<ItemLabel[]>(`/api/projects/${projectId}/items/refs?ids=${chunk.join(',')}&at=${encodeURIComponent(at)}`).then((found) => {
+          const byId = new Map(found.map((l) => [l.id, l]))
+          for (const id of chunk) cache.set(id, byId.get(id) ?? null)
+          labelsChanged()
+        }, () => {})
+      }
+    })
+  }
+  for (const id of ids) if (!known?.has(id)) set.add(id)
+}
+
+const namesThen = new Map<string, Promise<Map<number, string>>>()
+
+/**
+ * GET /api/users/names?at=: each person's name at `at` where it is on record (one renamed only since is missing: the
+ * chip's own label is the name then). Once per time; a failed fetch is not kept.
+ */
+export function loadNamesThen(at: string): Promise<Map<number, string>> {
+  let p = namesThen.get(at)
+  if (!p) {
+    p = api.get<{ id: number; name: string }[]>(`/api/users/names?at=${encodeURIComponent(at)}`)
+      .then((list) => new Map(list.map((n) => [n.id, n.name])))
+    p.catch(() => namesThen.delete(at))
+    namesThen.set(at, p)
+  }
+  return p
+}
+
 /** Forgets what was loaded, so the next call fetches again. */
 export function resetLookups(): void {
   users = null
@@ -206,4 +261,7 @@ export function resetLookups(): void {
   labels.clear()
   labelLoads.clear()
   asked.clear()
+  labelsThen.clear()
+  askedThen.clear()
+  namesThen.clear()
 }

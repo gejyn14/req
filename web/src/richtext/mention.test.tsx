@@ -71,6 +71,7 @@ function open(props: Partial<Parameters<typeof RichEditor>[0]> = {}) {
   return { box, editor: editorOf(box) }
 }
 
+const GONE_ITEM_TEXT = '삭제된 항목'
 const chipsOf = (doc: RichNode): RichNode[] => [doc, ...(doc.content ?? []).flatMap(chipsOf)].filter((n) => n.type.endsWith('Mention'))
 
 describe('# and @ in a body', () => {
@@ -202,6 +203,41 @@ describe('chips', () => {
     expect(await within(box).findByText('삭제된 항목')).toBeTruthy()
     expect(await within(box).findByText('@박개발')).toBeTruthy()
     expect(refCalls).toEqual(['21,99'])
+  })
+
+  it('in an old version, each chip names the item and person as they were then, today\'s name on hover where it differs', async () => {
+    const AT = '2026-11-20T01:00:00.000Z'
+    const base = vi.mocked(api.get).getMockImplementation()!
+    vi.mocked(api.get).mockImplementation(async (path: string) => {
+      const url = new URL(path, 'http://x')
+      if (url.pathname === '/api/projects/1/items/refs' && url.searchParams.get('at') === AT) {
+        // 21 had its old name then, 99 (deleted since) was there, 22 was made since
+        return [{ ...SCREENS[0], name: '옛 로그인 화면', status: '작성중' }, { id: 99, type: 'SCREEN', code: 'SCR-0099', name: '지운 화면', status: '작성중' }]
+      }
+      if (url.pathname === '/api/users/names' && url.searchParams.get('at') === AT) return [{ id: 7, name: '박개발 (전)' }]
+      return base(path)
+    })
+    const body: RichNode = { type: 'doc', content: [{ type: 'paragraph', content: [...BODY.content![0].content!,
+      { type: 'text', text: ' ' }, { type: 'itemMention', attrs: { id: 22, label: 'SCR-0022 로그인 이력 조회' } },
+      { type: 'text', text: ' ' }, { type: 'userMention', attrs: { id: 8, label: '박설계' } }] }] }
+    render(
+      <MemoryRouter>
+        <RichEditor doc={body} label="그때 본문" editable={false} projectId={1} asOf={AT} />
+      </MemoryRouter>,
+    )
+    const box = screen.getByRole('textbox', { name: '그때 본문' })
+    const renamed = await within(box).findByRole('link', { name: /옛 로그인 화면/ })
+    expect(renamed.title).toBe('지금 이름: SCR-0021 로그인 화면')
+    expect(renamed.getAttribute('href')).toBe('/items/21')
+    const gone = await within(box).findByText(/지운 화면/)
+    expect(gone.title, 'there then, deleted since').toBe('지금은 삭제된 항목')
+    expect(gone.hasAttribute('href')).toBe(false)
+    const made = await within(box).findByText(GONE_ITEM_TEXT)
+    expect(made.title, 'not there then').toBe('지금 이름: SCR-0022 로그인 이력 조회')
+    const person = await within(box).findByText('@박개발 (전)')
+    expect(person.title).toBe('지금 이름: 박개발')
+    const kept = await within(box).findByText('@박설계')
+    expect(kept.hasAttribute('title'), 'the same name now').toBe(false)
   })
 
   it('a chip shows the new name once the item is renamed', async () => {

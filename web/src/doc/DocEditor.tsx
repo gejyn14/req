@@ -29,6 +29,8 @@ export interface DocEditorProps {
   onEditor?: (editor: Editor | null) => void
   /** The project whose items `#` finds and the chips name; without it, the app's current project. */
   projectId?: number | null
+  /** An old version's time (an ISO instant): its chips name items and people as they were then. */
+  asOf?: string
   /** More of the page's own (the highlights of comments on the text); the same array for the editor's life. */
   extensions?: AnyExtension[]
 }
@@ -40,7 +42,7 @@ export interface DocEditorProps {
  * the server credits its mention to them); IO 항목 넣기 puts the live view of the 화면's IO 항목, which the page around the
  * editor draws (screenIo.tsx). Pasted markdown goes in converted.
  */
-export function DocEditor({ doc, provider, editable, label, user, upload, onError, onEditor, projectId, extensions = NONE }: DocEditorProps) {
+export function DocEditor({ doc, provider, editable, label, user, upload, onError, onEditor, projectId, asOf, extensions = NONE }: DocEditorProps) {
   const editorRef = useRef<Editor | null>(null)
   const latest = useRef({ upload, onError })
   latest.current = { upload, onError }
@@ -50,7 +52,7 @@ export function DocEditor({ doc, provider, editable, label, user, upload, onErro
     count.current += d
     setUploading(count.current)
   }
-  const mentions = useMentions(projectId, editable)
+  const mentions = useMentions(projectId, editable, asOf)
 
   const add = (files: File[], at: number | null, pasted: boolean) => {
     const up = latest.current.upload
