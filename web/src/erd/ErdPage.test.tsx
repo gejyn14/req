@@ -532,6 +532,37 @@ describe('ErdPage', () => {
     })
   })
 
+  it('boxes put in are laid out again at the size they are drawn, taller than their 컬럼 count says (W1 개발자 v2 finding 8)', async () => {
+    const { tables, placedOn } = topic()
+    const drawnTall = 600
+    const fresh = new Set(tables.map((t) => String(t.id)))
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        // 컬럼 whose 데이터 타입 wraps: each box is drawn taller than its 12 rows
+        return this.classList.contains('react-flow__node') && fresh.has(this.dataset.id ?? '')
+          ? drawnTall : height.get!.call(this)
+      },
+    })
+    try {
+      const dialog = await pickDialog()
+      for (const t of tables) fireEvent.click(within(dialog).getByRole('checkbox', { name: `${t.code} ${t.name}` }))
+      fireEvent.click(within(dialog).getByRole('button', { name: '넣기' }))
+      await waitFor(() => expect(within(box('TB_ORD5')).getByText('TB_ORD5_C11')).toBeTruthy(), { timeout: 3000 })
+      await waitFor(() => {
+        const at = [...placedOn().values()].filter((n) => n.itemId !== 301)
+        expect(at).toHaveLength(5)
+        const rect = (n: { x: number; y: number }, h: number) => ({ x: n.x, y: n.y, w: 240, h })
+        const all = [rect({ x: 0, y: 0 }, 2 * 21 + 34 + 8), ...at.map((n) => rect(n, drawnTall))]
+        const overlap = (a: typeof all[0], b: typeof all[0]) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+        expect(all.flatMap((a, i) => all.slice(i + 1).filter((b) => overlap(a, b))), 'no box on another, as drawn').toEqual([])
+      }, { timeout: 3000 })
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height)
+    }
+  })
+
   it('항목 넣기 takes a 프로그램 code and chooses every 테이블 it uses', async () => {
     const { tables } = topic()
     const dialog = await pickDialog()

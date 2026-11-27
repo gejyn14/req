@@ -394,32 +394,41 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
     const s = store.getSnapshot()
     return p.items.filter((i) => !s.byId.has(i.id) && (s.diagram?.name !== null || i.bizId === s.diagram.bizId))
   }, [store, projectId, spec.type])
-  /** Where boxes go: laid out among themselves at their size, right of the other boxes. */
+  /**
+   * Where boxes go: laid out among themselves as 자동 정렬 lays them out, right of the other boxes, each at the larger of
+   * the size its rows make and the size it is drawn at (a 데이터 타입 that wraps makes a box taller).
+   */
   const placeFor = useCallback((ids: readonly number[], s: DiagramSnapshot) => {
     const fresh = new Set(ids)
     const drawn = handle.current?.sizes()
-    const height = (id: number) => estimateHeight(s.children.get(id)?.length ?? 0, mapsOf.get(id)?.length ?? 0)
-    const placed = boxes.filter((b) => !fresh.has(b.id))
-      .map((b) => ({ x: b.x, y: b.y, width: BOX_WIDTH, height: Math.max(height(b.id), drawn?.get(b.id)?.height ?? 0) }))
+    const height = (id: number) => Math.max(estimateHeight(s.children.get(id)?.length ?? 0, mapsOf.get(id)?.length ?? 0), drawn?.get(id)?.height ?? 0)
+    const placed = boxes.filter((b) => !fresh.has(b.id)).map((b) => ({ x: b.x, y: b.y, width: BOX_WIDTH, height: height(b.id) }))
     const pairs = s.links.filter((l) => l.type === 'ERD_REL').map((l) => ({ from: l.from.id, to: l.to.id }))
     return placeNew(placed, ids.map((id) => ({ id, width: BOX_WIDTH, height: height(id) })), pairs)
   }, [boxes, mapsOf])
-  /** Boxes just put in, waiting for the read that brings their rows: then placed again for their size. */
+  const placeNow = useRef(placeFor)
+  placeNow.current = placeFor
+  /** Boxes just put in, waiting for the read that brings their rows: then placed again once drawn and measured. */
   const settling = useRef<{ ids: number[]; after: number } | null>(null)
   useEffect(() => {
     const s = settling.current
     if (!s || !store || snap.reads <= s.after) return
     settling.current = null
-    const ids = s.ids.filter((id) => snap.byId.has(id) && snap.board.nodes.has(id))
-    if (ids.length === 0 || !canArrange || store.board.id === null) return
-    const at = placeFor(ids, snap)
-    store.board.place(ids.flatMap((id) => {
-      const n = snap.board.nodes.get(id)!
-      const p = at.get(id)
-      return p && (p.x !== n.x || p.y !== n.y) ? [{ itemId: id, x: p.x, y: p.y, hidden: false }] : []
+    if (!canArrange) return
+    // the rows draw on this read; the canvas measures them in the frame after
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const now = store.getSnapshot()
+      const ids = s.ids.filter((id) => now.byId.has(id) && now.board.nodes.has(id))
+      if (ids.length === 0 || store.board.id === null) return
+      const at = placeNow.current(ids, now)
+      store.board.place(ids.flatMap((id) => {
+        const n = now.board.nodes.get(id)!
+        const p = at.get(id)
+        return p && (p.x !== n.x || p.y !== n.y) ? [{ itemId: id, x: p.x, y: p.y, hidden: false }] : []
+      }))
+      requestAnimationFrame(() => handle.current?.fit())
     }))
-    requestAnimationFrame(() => handle.current?.fit())
-  }, [snap, store, canArrange, placeFor])
+  }, [snap, store, canArrange])
   const pick = async (items: ItemDto[]) => {
     if (!store) return null
     items.forEach((i) => tried.current.add(i.id))
