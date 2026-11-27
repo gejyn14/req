@@ -72,6 +72,7 @@ class AdminRoutesTest extends IntegrationTest {
                 new Probe("GET", cp + "/preview", c + "/preview?from=0&to=1", null, true),
                 new Probe("POST", cp, c, Map.of("from", 0, "to", 1), true),
                 new Probe("GET", cp, c + "?biz=0", null, true),
+                new Probe("GET", cp + "/{id}/undo", c + "/0/undo", null, true),
                 new Probe("POST", cp + "/{id}/undo", c + "/0/undo", Map.of(), true));
     }
 
