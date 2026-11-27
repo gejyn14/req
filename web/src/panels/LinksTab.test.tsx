@@ -40,6 +40,34 @@ describe('LinksTab', () => {
     expect(within(edit).getByRole('checkbox', { name: 'TBL-2 C' })).toBeTruthy()
   })
 
+  it('a 현업 sees 삭제 only on the links they made; until that is known, on none', async () => {
+    const req: ItemDto = gridItem(5, { type: 'BIZ_REQ', code: 'REQ-H-5', bizId: 3, createdBy: 8 })
+    const links = [
+      link(11, 'REFINES', ref(5, 'BIZ_REQ', 'REQ-H-5'), ref(6, 'BA_REQ', 'REQ-B-6')),
+      link(12, 'GOAL_REQ', ref(4, 'GOAL', 'GOAL-4'), ref(5, 'BIZ_REQ', 'REQ-H-5')),
+    ]
+    let answer: (v: unknown) => void = () => {}
+    const get = vi.spyOn(api, 'get').mockImplementation(((path: string) =>
+      path === '/api/items/5/links/mine' ? new Promise<unknown>((r) => (answer = r)) : new Promise(() => {})) as typeof api.get)
+    render(
+      <MemoryRouter>
+        <LinksTab item={req} links={links} meta={TEST_META} projectId={1} me={testUser(8, 'BUSINESS')} onOpen={() => {}} />
+      </MemoryRouter>,
+    )
+    expect(screen.queryAllByRole('button', { name: /연결 삭제$/ })).toEqual([])
+    await act(async () => answer({ ids: [12] }))
+    expect(screen.getAllByRole('button', { name: /연결 삭제$/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['GOAL-4 연결 삭제'])
+    expect(screen.getByRole('button', { name: '연결 추가' })).toBeTruthy()
+    expect(get).toHaveBeenCalledWith('/api/items/5/links/mine')
+  })
+
+  it('a BA is not asked which links they made', () => {
+    const get = vi.spyOn(api, 'get').mockReturnValue(new Promise(() => {}))
+    setup(testUser(7, 'BA', [3]))
+    expect(get).not.toHaveBeenCalledWith('/api/items/1/links/mine')
+    expect(screen.getByRole('button', { name: 'TBL-2 연결 삭제' })).toBeTruthy()
+  })
+
   it.each([
     ['a VIEWER', testUser(7, 'VIEWER')],
     ['a DEV outside the item\'s 업무', testUser(7, 'DEV', [9])],

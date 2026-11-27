@@ -1,5 +1,6 @@
 package req.link;
 
+import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -45,6 +46,11 @@ public class LinkController {
     @GetMapping("/api/items/{id}/links")
     LinkSet forItem(@PathVariable long id) {
         return links.forItem(id);
+    }
+
+    @GetMapping("/api/items/{id}/links/mine")
+    Map<String, List<Long>> mine(UserPrincipal u, @PathVariable long id) {
+        return Map.of("ids", links.madeBy(u, id));
     }
 
     /** {@code depth} 0 (the default) walks all the way. */

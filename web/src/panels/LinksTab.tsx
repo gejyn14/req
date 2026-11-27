@@ -123,6 +123,7 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
     }
   }
   const taken = option ? takenBy(meta, mine, option) : new Set<number>()
+  const removable = useRemovable(item.id, me, editable, mine.map((l) => l.link.id).join(','))
 
   const run = async (f: () => Promise<unknown>) => {
     setError(null)
@@ -178,8 +179,10 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
                 <>
                   <AttrEditor l={l} onSave={(attrs) => void run(() => api.patch(`/api/links/${l.link.id}`, { attrs }))} />
                   <div className="grow" />
-                  <button type="button" className="btn ghost sm" aria-label={`${l.other.code} 연결 삭제`}
-                    onClick={() => void run(() => api.del(`/api/links/${l.link.id}`))}>삭제</button>
+                  {removable(l.link.id) && (
+                    <button type="button" className="btn ghost sm" aria-label={`${l.other.code} 연결 삭제`}
+                      onClick={() => void run(() => api.del(`/api/links/${l.link.id}`))}>삭제</button>
+                  )}
                 </>
               )}
             </li>
@@ -188,6 +191,25 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
       )}
     </section>
   )
+}
+
+/**
+ * Whether the user may remove a link of the item. A 현업 removes only the links they made (the server holds the same
+ * rule), so theirs are asked for again whenever the item's links change; until they come, none. Others: every link.
+ */
+function useRemovable(itemId: number, me: SessionUser | null, editable: boolean, linkIds: string): (linkId: number) => boolean {
+  const asks = editable && me?.role === 'BUSINESS'
+  const [made, setMade] = useState<ReadonlySet<number>>(new Set())
+  useEffect(() => {
+    if (!asks) return
+    let live = true
+    api.get<{ ids: number[] }>(`/api/items/${itemId}/links/mine`).then((r) => live && setMade(new Set(r.ids)), () => {})
+    return () => {
+      live = false
+    }
+  }, [asks, itemId, linkIds])
+  if (!asks) return () => true
+  return (id) => made.has(id)
 }
 
 /** The link's attributes, where it takes any: CRUD on 프로그램 → 테이블 사용; cardinality and label on ERD 관계. */

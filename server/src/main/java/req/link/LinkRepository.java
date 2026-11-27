@@ -30,7 +30,7 @@ class LinkRepository {
     record Endpoint(long id, ItemType type, String code, long projectId, Long bizId, long createdBy, boolean deleted) {}
 
     /** One stored link without its ends' details. */
-    record LinkRow(long id, long projectId, LinkType type, long fromId, long toId) {}
+    record LinkRow(long id, long projectId, LinkType type, long fromId, long toId, long createdBy) {}
 
     /** One link met by the trace walk: {@code anchorId} is the end already in the walk, {@code other} the new one. */
     record TraceRow(long anchorId, long linkId, LinkType type, Map<String, Object> attrs, ItemRef other) {}
@@ -162,14 +162,20 @@ class LinkRepository {
     // ---- reads
 
     Optional<LinkRow> find(long id) {
-        return jdbc.sql("select id, project_id, link_type, from_id, to_id from link where id = ?").param(id)
+        return jdbc.sql("select id, project_id, link_type, from_id, to_id, created_by from link where id = ?").param(id)
                 .query((rs, n) -> new LinkRow(rs.getLong("id"), rs.getLong("project_id"), LinkType.valueOf(rs.getString("link_type")),
-                        rs.getLong("from_id"), rs.getLong("to_id")))
+                        rs.getLong("from_id"), rs.getLong("to_id"), rs.getLong("created_by")))
                 .optional();
     }
 
     Optional<LinkView> view(long id) {
         return jdbc.sql("select " + VIEW_COLS + " from link l where l.id = ?").param(id).query(this::linkView).optional();
+    }
+
+    /** The ids of the links touching the item that the user made. */
+    List<Long> madeBy(long itemId, long userId) {
+        return jdbc.sql("select l.id from link l where (l.from_id = ? or l.to_id = ?) and l.created_by = ? order by l.id")
+                .param(itemId).param(itemId).param(userId).query(Long.class).list();
     }
 
     /** Links touching the item whose other end is live; the item itself must be live. */

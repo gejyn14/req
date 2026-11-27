@@ -313,6 +313,32 @@ class LinkServiceTest extends LinkTestSupport {
     }
 
     @Test
+    void aBusinessUserRemovesOnlyTheLinksTheyMade_andIsToldWhichTheyAre() {
+        String login = uniqueLogin();
+        TestSession biz = loginFresh(login, Role.BUSINESS);
+        TestResponse made = biz.post("/api/projects/" + project + "/batch", Map.of("creates", List.of(Map.of("type", "BIZ_REQ", "values",
+                Map.of("name", "현업 요구사항", "fields.content", "내용")))));
+        assertThat(made.status()).isEqualTo(200);
+        long req = made.json().path("createdIds").get(0).asLong();
+        long ba = item(ItemType.BA_REQ), goal = item(ItemType.GOAL);
+        long theirs = raw(LinkType.REFINES, req, ba);
+        TestResponse own = biz.post("/api/links", Map.of("type", "GOAL_REQ", "fromId", goal, "toId", req));
+        assertThat(own.status()).isEqualTo(200);
+        long mine = own.json().path("id").asLong();
+
+        assertThat(biz.get("/api/items/" + req + "/links/mine").json().path("ids").toString()).isEqualTo("[" + mine + "]");
+        TestResponse refused = biz.delete("/api/links/" + theirs, null);
+        assertThat(refused.status()).isEqualTo(403);
+        assertThat(refused.json().path("message").asString()).isEqualTo("다른 사람이 만든 연결은 지울 수 없습니다.");
+        assertThat(repository.find(theirs)).isPresent();
+        assertThat(biz.delete("/api/links/" + mine, null).status()).isEqualTo(200);
+
+        TestSession analyst = user(Role.BA);
+        assertThat(analyst.get("/api/items/" + req + "/links/mine").json().path("ids").size()).isZero();
+        assertThat(admin().delete("/api/links/" + theirs, null).status()).as("BA and ADMIN keep today's rule").isEqualTo(200);
+    }
+
+    @Test
     void eventsPublishedAfterCommit() {
         long pgm = item(ItemType.PROGRAM), tbl = item(ItemType.TABLE);
         LinkView v = links.add(admin, LinkType.USES, pgm, tbl, Map.of());

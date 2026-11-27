@@ -17,6 +17,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import req.auth.Role;
 import req.auth.UserPrincipal;
 import req.change.Cause;
 import req.change.Change;
@@ -99,6 +100,10 @@ public class LinkService {
             LinkView view = repo.view(linkId).orElseThrow(LinkService::notFound); // gone meanwhile
             Endpoint from = ends.get(first.fromId()), to = ends.get(first.toId());
             requireEdit(u, from, to);
+            // A 현업 removing a BA's REFINES link would cut the trace and change who is asked to confirm, unseen.
+            if (u.role() == Role.BUSINESS && first.createdBy() != u.id()) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "다른 사람이 만든 연결은 지울 수 없습니다.");
+            }
             repo.delete(linkId);
             Instant now = clock.instant();
             repo.insertHistory(UUID.randomUUID(), u.id(), now, first.type(), from, to, false);
@@ -133,6 +138,12 @@ public class LinkService {
     public LinkSet forItem(long itemId) {
         if (repo.liveRef(itemId).isEmpty()) throw notFound();
         return repo.forItem(itemId);
+    }
+
+    /** The ids of the item's links the user made: the ones a 현업 may remove. */
+    public List<Long> madeBy(UserPrincipal u, long itemId) {
+        if (repo.liveRef(itemId).isEmpty()) throw notFound();
+        return repo.madeBy(itemId, u.id());
     }
 
     /** Links where either end is a live item of {@code type} and both ends are live. */
