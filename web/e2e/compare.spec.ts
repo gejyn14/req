@@ -73,7 +73,7 @@ test('the PM sets the 현황 beside 지난주 and reads 업무 7\'s 화면 완�
   await expect(page).toHaveURL(new RegExp(`/status\\?biz=${seven.id}$`))
   await page.getByRole('combobox', { name: '비교 기준' }).selectOption('week')
   await expect(page).toHaveURL(new RegExp(`/status\\?biz=${seven.id}&compare=week$`))
-  await expect(page.getByLabel('비교 기준 설명')).toHaveText(`비교 기준: 지난주 (${seoulDate(-7)} 기록). 숫자 아래 줄은 그때 숫자 · 증감입니다.`)
+  await expect(page.getByLabel('비교 기준 설명')).toHaveText(`비교 기준: 지난주 (${seoulDate(-7)} 기록). 숫자 아래 줄은 그때 숫자와 증감입니다. 그때와 지금이 모두 0이면 비워 둡니다.`)
   await page.getByRole('group', { name: '문서화 산출물 종류' }).getByRole('button', { name: /^화면 / }).click()
   await expect(page.getByRole('table', { name: '화면 문서화' }).getByRole('rowheader')).toHaveText([seven.name, '합계'])
   const rate = page.getByRole('table', { name: '화면 문서화' }).getByLabel(`${seven.name} 화면 완료율`)

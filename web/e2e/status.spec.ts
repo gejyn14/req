@@ -175,7 +175,7 @@ test("the PM's Monday: 업무 7's 화면 완료율, its 미완료 rows with the 
   await page.goBack()
   await expect(page.getByRole('table', { name: '화면 문서화' })).toBeVisible()
   let download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '엑셀로 내려받기' }).click()
+  await page.getByRole('button', { name: '엑셀 내보내기' }).click()
   let file = await download
   expect(file.suggestedFilename()).toMatch(/_현황_\d{8}\.xlsx$/)
   let parts = unzip(readFileSync((await file.path())!))

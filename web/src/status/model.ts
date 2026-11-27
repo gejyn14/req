@@ -245,7 +245,7 @@ export function delta(now: number | null, then: number | null, rate = false): st
 export function compareText(then: Then): string {
   if (!then.numbers) return `비교 기준: ${then.label}. ${then.missing ?? ''}`.trim()
   const point = then.label === then.day ? `${then.day} 기록` : `${then.label} (${then.day} 기록)`
-  return `비교 기준: ${point}. 숫자 아래 줄은 그때 숫자 · 증감입니다.`
+  return `비교 기준: ${point}. 숫자 아래 줄은 그때 숫자와 증감입니다. 그때와 지금이 모두 0이면 비워 둡니다.`
 }
 
 /** The yyyy-MM-dd in Seoul `days` days from now. */
@@ -267,7 +267,7 @@ export function bizRuleText(name: string, b: RequiredRule['biz'][number]): strin
   const parts: string[] = []
   if (b.hidden.length) parts.push(`${b.hidden.join(', ')} 칸을 쓰지 않아 세지 않습니다`)
   if (b.added.length) parts.push(`${b.added.join(', ')} 칸도 채워야 합니다`)
-  return parts.length ? `${name}: ${parts.join('. ')}.` : ''
+  return parts.length ? `${name}에서는 ${parts.join('. ')}.` : ''
 }
 
 export const CONFIRM_RULE = '확인율 = 확인완료 ÷ (확인요청 + 확인완료 + 보완요청). 작성중은 빼고 셉니다.'

@@ -67,7 +67,7 @@ export function StatusPage() {
         setView(v)
         setError(null)
       },
-      (e: unknown) => live && setError(e instanceof ApiError ? e.message : '현황을 불러오지 못했습니다.'),
+      (e: unknown) => live && setError(e instanceof ApiError ? e.message : '현황을 불러오지 못했습니다. 새로 고쳐 보세요.'),
     ).finally(() => live && setLoading(false))
     return () => {
       live = false
@@ -96,7 +96,7 @@ export function StatusPage() {
         <button type="button" className="btn sm" disabled={!view || !project} title="표마다 시트 하나, 숫자만 담습니다."
           onClick={() => project && view && platform.download(statusApi.statusExportUrl(project.id, filter.biz, filter.system, filter.compare),
             `${fileSafe(project.name)}_현황_${seoulDay(view.at)}.xlsx`)}>
-          엑셀로 내려받기
+          엑셀 내보내기
         </button>
         <CopyLink what="이 현황" path={() => here.pathname + here.search} />
       </header>
@@ -206,6 +206,7 @@ function Was({ old, now, then, rate }: {
   if (old === undefined) return null
   const value = old === null ? undefined : then(old)
   if (value === undefined) return <span className="sthen none">기록 없음</span>
+  if (value === 0 && now === 0) return null
   const shown = rate ? percent(value) : value === null ? '–' : number(value)
   return <span className="sthen">{shown} · {delta(now, value, rate)}</span>
 }
@@ -264,10 +265,10 @@ function ReqTable({ view, type, label, statuses, filter, rate }: {
   )
 }
 
-/** Buttons choosing what a table below them shows, each with its number; the address keeps the choice. */
+/** Buttons choosing what a table below them shows, each with its number (and its 해당 없음, kept apart); the address keeps the choice. */
 function Picker({ label, options, chosen, onPick }: {
   label: string
-  options: { key: string; name: string; value: string }[]
+  options: { key: string; name: string; value: string; aside?: number }[]
   chosen: string
   onPick: (key: string) => void
 }) {
@@ -275,7 +276,7 @@ function Picker({ label, options, chosen, onPick }: {
     <div className="spick" role="group" aria-label={label}>
       {options.map((o) => (
         <button key={o.key} type="button" className="btn sm" aria-pressed={o.key === chosen} onClick={() => onPick(o.key)}>
-          {o.name} <b>{o.value}</b>
+          {o.name} <b>{o.value}</b>{o.aside ? <span className="spna"> 해당 없음 {number(o.aside)}</span> : null}
         </button>
       ))}
     </div>
@@ -357,7 +358,7 @@ function DocSection({ view, filter, types, typeLabel, onPick }: {
       </table>
       <div className="snote">
         <p>{DONE_RULE} {requiredText(rule)} {COUNT_NOTE}</p>
-        {marked.map((m) => <p key={m}>필수 칸 다름 — {m}</p>)}
+        {marked.map((m) => <p key={m}>필수 칸 다름: {m}</p>)}
         <p>{ORIGIN_RULE}</p>
       </div>
     </>
@@ -433,7 +434,7 @@ function GapSection({ view, filter, types, typeLabel, onPick }: {
   return (
     <>
       <Picker label="누락 점검 목록" chosen={gap} onPick={onPick}
-        options={gaps.map(([g, name]) => ({ key: g, name, value: number(gapTotal(view, g)) }))} />
+        options={gaps.map(([g, name]) => ({ key: g, name, value: number(gapTotal(view, g)), aside: SETS_ASIDE.has(g) ? notApplicableCount(view, 'total', g) : 0 }))} />
       {shown.length === 0 && !(setAside && notApplicableCount(view, 'total', gap) > 0) ? <p className="meta">{label} 항목이 없습니다.</p> : (
         <table className="tbl stbl" aria-label="누락 점검">
           <caption>{label}</caption>
@@ -477,8 +478,8 @@ function GapSection({ view, filter, types, typeLabel, onPick }: {
         </table>
       )}
       <p className="snote">
-        {view.gapRules[gap]} 요구사항추적표의 누락 점검과 같은 기준입니다. {COUNT_NOTE}
-        {setAside && ` ${NOT_APPLICABLE_RULE} 해당 없음 수를 누르면 추적표에서 사유를 봅니다.`}
+        {view.gapRules[gap]} {COUNT_NOTE}
+        {setAside && ` ${NOT_APPLICABLE_RULE} 해당 없음 수를 누르면 요구사항추적표에서 사유를 봅니다.`}
       </p>
     </>
   )
