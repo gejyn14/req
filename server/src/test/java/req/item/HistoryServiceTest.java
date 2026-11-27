@@ -75,6 +75,38 @@ class HistoryServiceTest extends IntegrationTest {
         assertThat(admin().get("/api/items/" + id + "/as-of?at=yesterday").status()).isEqualTo(400);
     }
 
+    /**
+     * W2c, D1: one person's edits of a field within BatchRun.EDIT_WINDOW fold into one row, and an edit back to the old
+     * value takes the row away; the versions they made still count, so 이 시점 보기's version and the rows agree.
+     */
+    @Test
+    void asOfCountsEveryVersionAFoldedRowStandsFor() {
+        long p = newProject();
+        UserPrincipal admin = adminUser();
+        long id = createNamed(admin, p, "x");
+        clock.advance(Duration.ofSeconds(10));
+        Instant created = clock.instant();
+        for (int i = 1; i <= 20; i++) {
+            clock.advance(Duration.ofSeconds(5));
+            assertThat(rename(admin, p, id, "y" + i).rejected()).isEmpty();
+        }
+        clock.advance(BatchRun.EDIT_WINDOW.plusSeconds(1));
+        Instant renamed = clock.instant();
+        clock.advance(Duration.ofSeconds(5));
+        items.apply(admin, p, new Batch(List.of(), List.of(new FieldEdit(id, "fields.content", "잠깐")), List.of(), List.of(), List.of()));
+        clock.advance(Duration.ofSeconds(5));
+        items.apply(admin, p, new Batch(List.of(), List.of(new FieldEdit(id, "fields.content", null)), List.of(), List.of(), List.of()));
+
+        assertThat(items.get(id).version()).isEqualTo(23);
+        List<HistoryEntry> rows = history.list(id);
+        assertThat(rows).extracting(HistoryEntry::op).containsExactly("CREATE", "UPDATE");
+        assertThat(rows.stream().mapToInt(HistoryEntry::edits).sum()).as("the rows stand for every version").isEqualTo(23);
+        assertThat(history.asOf(id, created).version()).as("before the 20 folded edits").isEqualTo(1);
+        assertThat(history.asOf(id, created).name()).isEqualTo("x");
+        assertThat(history.asOf(id, renamed).version()).as("the edit and its undo, gone from the rows, count with the row before").isEqualTo(23);
+        assertThat(history.asOf(id, renamed).name()).isEqualTo("y20");
+    }
+
     @Test
     void restoreFieldAppliesOldValue() {
         long p = newProject();

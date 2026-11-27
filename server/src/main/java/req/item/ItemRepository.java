@@ -39,7 +39,7 @@ public class ItemRepository {
             + "i.parent_id, i.sort_key, i.fields::text as fields, i.version, i.created_by, i.updated_by, i.updated_at";
     private static final String ROW_COLS = DTO_COLS + ", i.project_id, i.deleted_at";
     private static final String HISTORY_COLS = "h.id, h.item_id, h.batch_id, h.changed_by, u.display_name, h.changed_at, h.op, h.field, "
-            + "h.old_value::text as old_value, h.new_value::text as new_value, h.cause";
+            + "h.old_value::text as old_value, h.new_value::text as new_value, h.cause, h.edits";
     private static final String HISTORY_FROM = " from item_history h join app_user u on u.id = h.changed_by ";
 
     private final JdbcClient jdbc;
@@ -580,18 +580,29 @@ public class ItemRepository {
     }
 
     /** The row takes a later value of the same edit, and the batch that wrote it. */
+    /** The row takes one more edit of its field: the new value, and one more version it stands for. */
     void continueHistory(long id, UUID batchId, Object newValue) {
-        jdbc.sql("update item_history set new_value = ?::jsonb, batch_id = ? where id = ?").param(toJson(newValue)).param(batchId).param(id).update();
+        jdbc.sql("update item_history set new_value = ?::jsonb, batch_id = ?, edits = edits + 1 where id = ?")
+                .param(toJson(newValue)).param(batchId).param(id).update();
     }
 
-    void deleteHistory(long id) {
-        jdbc.sql("delete from item_history where id = ?").param(id).update();
+    /**
+     * The row goes, its value back where it began; the versions it stood for, and this edit's, go to the item's row before
+     * it that stands for versions (as {@link #lastHistoryAtOrBefore} picks them), so the rows still count every version.
+     */
+    void dropHistory(long id) {
+        jdbc.sql("""
+                with d as (delete from item_history where id = ? returning item_id, edits)
+                update item_history h set edits = h.edits + d.edits + 1 from d
+                where h.id = (select max(x.id) from item_history x where x.item_id = d.item_id and x.id < ? and x.op <> 'EVENT'
+                  and (x.field is null or (x.field not like 'link.%' and x.field not in ('attachments', 'document'))))""")
+                .param(id).param(id).update();
     }
 
     private HistoryEntry entry(ResultSet rs, int n) throws SQLException {
         return new HistoryEntry(rs.getLong("id"), rs.getLong("item_id"), rs.getObject("batch_id", UUID.class), rs.getLong("changed_by"),
                 rs.getString("display_name"), instant(rs, "changed_at"), rs.getString("op"), rs.getString("field"),
-                fromJson(rs.getString("old_value")), fromJson(rs.getString("new_value")), rs.getString("cause"));
+                fromJson(rs.getString("old_value")), fromJson(rs.getString("new_value")), rs.getString("cause"), rs.getInt("edits"));
     }
 
     List<HistoryEntry> history(long itemId) {

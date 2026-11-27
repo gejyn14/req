@@ -46,7 +46,7 @@ public class HistoryService {
                 }
                 default -> { } // DELETE and RESTORE change no value
             }
-            undone++;
+            undone += h.edits();
         }
         if (undone > 0) {
             r.version -= undone;

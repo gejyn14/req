@@ -791,7 +791,7 @@ final class BatchRun {
             HistoryRow h = only.get(last.itemId());
             if (!last.op().equals("UPDATE") || last.changedBy() != actor || last.cause() != null || !h.field().equals(last.field())
                     || !last.changedAt().isAfter(since)) continue;
-            if (Objects.equals(last.oldValue(), h.newValue())) repo.deleteHistory(last.id());
+            if (Objects.equals(last.oldValue(), h.newValue())) repo.dropHistory(last.id());
             else repo.continueHistory(last.id(), batchId, h.newValue());
             continued.add(last.itemId());
         }
