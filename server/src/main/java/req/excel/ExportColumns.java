@@ -1,5 +1,6 @@
 package req.excel;
 
+import req.analysis.AnalysisService;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -88,6 +89,13 @@ final class ExportColumns {
             return open == 0 ? null : (Object) open;
         });
         add(cols, "count:impact", "영향", (c, it, n) -> String.join(", ", c.impactSources(it.id())));
+        if (AnalysisService.marks(type)) {
+            add(cols, "count:ai", "AI 검토 전", (c, it, n) -> c.unreviewed(it.id()) ? (Object) 1 : null);
+            add(cols, "count:proposals", "제안", (c, it, n) -> {
+                int k = c.proposals(it.id());
+                return k == 0 ? null : (Object) k;
+            });
+        }
         return cols;
     }
 

@@ -241,7 +241,12 @@ class AnalysisRepository {
     }
 
     /** AI 작성 · 검토 전, as {@link AnalysisRunner#unreviewed} says it. */
-    static final String UNREVIEWED = "(a.reviewed_at is null and (a.wrote <> '{}'::jsonb or a.doc_seq is not null))";
+    /** An item a 현행 분석 wrote and no one has confirmed, of the row named {@code a} ("a." or ""). */
+    static String unreviewed(String a) {
+        return "(" + a + "reviewed_at is null and (" + a + "wrote <> '{}'::jsonb or " + a + "doc_seq is not null))";
+    }
+
+    static final String UNREVIEWED = unreviewed("a.");
 
     /** The list's marks: its live items not reviewed yet ({@code unreviewed}), and those with proposals (by address). */
     record ListRow(long itemId, boolean unreviewed, Map<String, Object> proposals) {}

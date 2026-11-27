@@ -114,4 +114,9 @@ final class FrozenExportRows implements ExportRows {
     public void impactSources(Chunk out, Collection<Long> ids) {
         throw new IllegalStateException("a baseline holds no 영향확인 flags");
     }
+
+    @Override
+    public void analysis(Chunk out, Collection<Long> ids) {
+        throw new IllegalStateException("a baseline holds no 현행 분석 marks");
+    }
 }

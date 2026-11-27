@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import req.analysis.AnalysisService;
 import req.baseline.BaselineLabels.FrozenNames;
 import req.meta.ItemType;
 import req.meta.LinkType;
@@ -131,6 +132,16 @@ class ExportRepository implements ExportRows {
         jdbc.sql("select f.item_id, s.code from impact_flag f join item s on s.id = f.source_id where f.item_id = any(?) order by f.item_id, s.code")
                 .param(longs(ids)).query(rs -> {
                     out.impactSources.computeIfAbsent(rs.getLong(1), k -> new java.util.ArrayList<>()).add(rs.getString(2));
+                });
+    }
+
+    @Override
+    public void analysis(Chunk out, Collection<Long> ids) {
+        jdbc.sql("select item_id, " + AnalysisService.UNREVIEWED_SQL + ", (select count(*) from jsonb_object_keys(proposals)) "
+                + "from analysis_item where item_id = any(?)")
+                .param(longs(ids)).query(rs -> {
+                    if (rs.getBoolean(2)) out.unreviewed.add(rs.getLong(1));
+                    if (rs.getInt(3) > 0) out.proposals.put(rs.getLong(1), rs.getInt(3));
                 });
     }
 

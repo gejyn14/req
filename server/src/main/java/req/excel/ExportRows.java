@@ -22,4 +22,7 @@ interface ExportRows {
     void files(Chunk out, Collection<Long> ids);
 
     void impactSources(Chunk out, Collection<Long> ids);
+
+    /** The 현행 분석 marks: the items not reviewed yet, and each item's count of proposals. */
+    void analysis(Chunk out, Collection<Long> ids);
 }

@@ -2,12 +2,19 @@ package req.analysis;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.dhatim.fastexcel.reader.ReadableWorkbook;
+import org.dhatim.fastexcel.reader.Row;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +25,7 @@ import req.support.IntegrationTest;
 import req.support.TestResponse;
 import req.support.TestSession;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A1: a 현행 분석 file checked whole, written in the background and marked AI 작성 · 검토 전; a BA of the 업무 confirms
@@ -27,6 +35,8 @@ class AnalysisImportTest extends IntegrationTest {
 
     @Autowired DocImports docs;
     @Autowired UserDirectory directory;
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     long p;
     String biz;
@@ -197,6 +207,28 @@ class AnalysisImportTest extends IntegrationTest {
         assertThat(xlsx.body().length).isGreaterThan(100);
     }
 
+    /** docs/import/analysis-sample.json as written, in this test's 업무; its document is read in the browser (read.test.ts). */
+    @Test
+    @SuppressWarnings("unchecked")
+    void theDocumentedSampleImports() throws IOException {
+        String text = Files.readString(Path.of("../docs/import/analysis-sample.json"));
+        for (String code : List.of("SCR-MG-0001", "PGM-MG-0001", "TB_MRGN")) text = text.replace(code, k + "-" + code);
+        Map<String, Object> f = JSON.readValue(text, LinkedHashMap.class);
+        for (Map<String, Object> it : (List<Map<String, Object>>) f.get("items")) {
+            it.put("biz", biz);
+            it.remove("system");
+            it.remove("document");
+        }
+        f.put("fileName", "analysis-sample.json");
+        JsonNode run = upload(ba, f);
+        assertThat(run.get("state").asString()).as(run.toString()).isEqualTo("DONE");
+        assertThat(run.get("summary").get("created").asInt()).isEqualTo(3);
+        assertThat(run.get("summary").get("links").asInt()).isEqualTo(2);
+        long table = id("TABLE", k + "-TB_MRGN");
+        assertThat(jdbc.sql("select count(*) from item where parent_id = ? and deleted_at is null").param(table).query(Integer.class).single()).isEqualTo(2);
+        assertThat(field(id("SCREEN", k + "-SCR-MG-0001"), "functions")).isEqualTo("[\"조회\", \"출력\"]");
+    }
+
     @Test
     void wrongFormatAndDateAreProblemsOfTheFile() {
         Map<String, Object> f = file(sample("등록합니다."));
@@ -276,6 +308,13 @@ class AnalysisImportTest extends IntegrationTest {
 
         // twice is once
         assertThat(ba.post("/api/projects/" + p + "/analysis/review", Map.of("ids", List.of(s1))).json().get("reviewed").asInt()).isZero();
+
+        // 엑셀 내보내기 has the list's two columns: AI 검토 전 and 제안
+        TestResponse x = ba.post("/api/projects/" + p + "/export",
+                Map.of("type", "SCREEN", "itemIds", List.of(s1, s3), "columns", List.of("code", "count:ai", "count:proposals")));
+        assertThat(x.status()).isEqualTo(200);
+        assertThat(sheet(x.body(), 3)).containsExactly(List.of("화면ID", "AI 검토 전", "제안"), List.of(k + "-SCR-1", "", ""),
+                List.of(k + "-SCR-3", "1", ""));
 
         // 현황: 검토율 per 업무
         JsonNode status = ba.get("/api/projects/" + p + "/status").json();
@@ -399,6 +438,11 @@ class AnalysisImportTest extends IntegrationTest {
         assertThat(data.status()).isEqualTo(200);
         assertThat(data.body().length).isGreaterThan(20);
         assertThat(proposals("SCREEN", s1).get("document").get("name").asString()).isEqualTo("현행 분석 2026-12-01");
+        // restored in 버전 기록, the editor writes it as the person's edit: apply only drops the proposal
+        assertThat(user(Role.BA, other).post("/api/items/" + s1 + "/analysis/apply", Map.of("field", "document")).status()).isEqualTo(403);
+        assertThat(ba.post("/api/items/" + s1 + "/analysis/apply", Map.of("field", "document")).status()).isEqualTo(200);
+        assertThat(proposals("SCREEN", s1)).isNull();
+        assertThat(jdbc.sql("select count(*) from doc_update where item_id = ?").param(s1).query(Integer.class).single()).isEqualTo(updates);
 
         // the earlier analysis again: still someone's document, so a second named version
         upload(ba, file(sample("등록합니다.")));
@@ -432,6 +476,21 @@ class AnalysisImportTest extends IntegrationTest {
         assertThat(historyRows(s3)).isEqualTo(rows + 1);
         assertThat(jdbc.sql("select count(*) from item_history where item_id = ? and field = 'fields.content' and cause is null").param(s3)
                 .query(Integer.class).single()).isOne();
+    }
+
+    /** The first sheet's rows, each {@code width} texts (a cell not written: ""). */
+    private static List<List<String>> sheet(byte[] xlsx, int width) {
+        try (var wb = new ReadableWorkbook(new ByteArrayInputStream(xlsx))) {
+            List<List<String>> out = new ArrayList<>();
+            for (Row r : wb.getFirstSheet().read()) {
+                List<String> row = new ArrayList<>();
+                for (int i = 0; i < width; i++) row.add(i < r.getCellCount() && r.getCell(i) != null ? r.getCell(i).getText() : "");
+                out.add(row);
+            }
+            return out;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     @SuppressWarnings("unchecked")

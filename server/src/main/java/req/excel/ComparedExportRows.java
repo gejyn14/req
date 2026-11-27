@@ -81,4 +81,9 @@ final class ComparedExportRows implements ExportRows {
     public void impactSources(Chunk out, Collection<Long> ids) {
         own.impactSources(out, owned(ids));
     }
+
+    @Override
+    public void analysis(Chunk out, Collection<Long> ids) {
+        own.analysis(out, owned(ids));
+    }
 }

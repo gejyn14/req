@@ -2,8 +2,10 @@ package req.excel;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import req.meta.LinkType;
 
 /** Everything the columns need for one id chunk, loaded in a handful of queries; dropped after the chunk is written. */
@@ -20,6 +22,8 @@ final class Chunk {
     final Map<Long, Integer> openThreads = new HashMap<>();
     final Map<Long, List<String>> files = new HashMap<>();
     final Map<Long, List<String>> impactSources = new HashMap<>();
+    final Set<Long> unreviewed = new HashSet<>();
+    final Map<Long, Integer> proposals = new HashMap<>();
 
     String userName(long id) {
         return userNames.get(id);
@@ -35,6 +39,14 @@ final class Chunk {
 
     int openThreads(long itemId) {
         return openThreads.getOrDefault(itemId, 0);
+    }
+
+    boolean unreviewed(long itemId) {
+        return unreviewed.contains(itemId);
+    }
+
+    int proposals(long itemId) {
+        return proposals.getOrDefault(itemId, 0);
     }
 
     List<String> impactSources(long itemId) {

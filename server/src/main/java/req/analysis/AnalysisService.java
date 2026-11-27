@@ -51,6 +51,14 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class AnalysisService {
 
+    /** An {@code analysis_item} row not reviewed yet, for reads outside this package (the Excel export). */
+    public static final String UNREVIEWED_SQL = AnalysisRepository.unreviewed("");
+
+    /** Whether lists of the type carry 현행 분석 marks: the types it writes, and their rows. */
+    public static boolean marks(ItemType type) {
+        return AnalysisCheck.TYPES.contains(type) || type.parent() != null && AnalysisCheck.TYPES.contains(type.parent());
+    }
+
     private static final JsonMapper JSON = JsonMapper.shared();
     /** The largest upload read, gzip or not, once unpacked. */
     static final long MAX_BYTES = 512L * 1024 * 1024;
@@ -215,14 +223,22 @@ public class AnalysisService {
         return n == null ? 0 : n;
     }
 
-    /** Applies the item's proposal at {@code address} as {@code u}'s own edit, and drops it. */
+    /**
+     * Applies the item's proposal at {@code address} as {@code u}'s own edit, and drops it. The document's proposal is a
+     * named version the editor restores (버전 기록): its content arrives as the person's edit, so here it is only dropped.
+     */
     public void apply(UserPrincipal u, long itemId, String address) {
         ItemDto it = items.get(itemId);
         if (!canReview(u, it)) throw Permissions.forbidden();
         Prov p = repo.prov(itemId).orElseThrow(AnalysisService::noProposal);
-        if (!p.proposals().containsKey(address) || "document".equals(address)) throw noProposal();
-        Object value = p.proposals().get(address);
+        if (!p.proposals().containsKey(address)) throw noProposal();
         long projectId = projectOf(it);
+        if ("document".equals(address)) {
+            Mark dropped = tx.execute(s -> dropProposal(itemId, address));
+            publish(projectId, dropped == null ? List.of() : List.of(dropped));
+            return;
+        }
+        Object value = p.proposals().get(address);
         String label = repo.run(p.runId()).map(AnalysisRepository.Run::label).orElse("");
         String cause = "PROPOSAL:" + p.runId() + ":" + label;
         Mark mark = tx.execute(s -> {

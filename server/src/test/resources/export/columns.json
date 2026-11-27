@@ -207,6 +207,12 @@
     }, {
       "key" : "count:impact",
       "label" : "영향"
+    }, {
+      "key" : "count:ai",
+      "label" : "AI 검토 전"
+    }, {
+      "key" : "count:proposals",
+      "label" : "제안"
     } ]
   }, {
     "type" : "SCREEN_IO",
@@ -256,6 +262,12 @@
     }, {
       "key" : "count:impact",
       "label" : "영향"
+    }, {
+      "key" : "count:ai",
+      "label" : "AI 검토 전"
+    }, {
+      "key" : "count:proposals",
+      "label" : "제안"
     } ]
   }, {
     "type" : "TABLE_COLUMN",
@@ -305,6 +317,12 @@
     }, {
       "key" : "count:impact",
       "label" : "영향"
+    }, {
+      "key" : "count:ai",
+      "label" : "AI 검토 전"
+    }, {
+      "key" : "count:proposals",
+      "label" : "제안"
     } ]
   }, {
     "type" : "ENTITY_ATTR",
@@ -346,6 +364,12 @@
     }, {
       "key" : "count:impact",
       "label" : "영향"
+    }, {
+      "key" : "count:ai",
+      "label" : "AI 검토 전"
+    }, {
+      "key" : "count:proposals",
+      "label" : "제안"
     } ]
   }, {
     "type" : "ENTITY",
@@ -404,6 +428,12 @@
     }, {
       "key" : "count:impact",
       "label" : "영향"
+    }, {
+      "key" : "count:ai",
+      "label" : "AI 검토 전"
+    }, {
+      "key" : "count:proposals",
+      "label" : "제안"
     } ]
   }, {
     "type" : "TABLE",
@@ -457,6 +487,12 @@
     }, {
       "key" : "count:impact",
       "label" : "영향"
+    }, {
+      "key" : "count:ai",
+      "label" : "AI 검토 전"
+    }, {
+      "key" : "count:proposals",
+      "label" : "제안"
     } ]
   }, {
     "type" : "PROCESS",
@@ -509,6 +545,12 @@
     }, {
       "key" : "count:impact",
       "label" : "영향"
+    }, {
+      "key" : "count:ai",
+      "label" : "AI 검토 전"
+    }, {
+      "key" : "count:proposals",
+      "label" : "제안"
     } ]
   }, {
     "type" : "PROGRAM",
@@ -562,6 +604,12 @@
     }, {
       "key" : "count:impact",
       "label" : "영향"
+    }, {
+      "key" : "count:ai",
+      "label" : "AI 검토 전"
+    }, {
+      "key" : "count:proposals",
+      "label" : "제안"
     } ]
   }, {
     "type" : "UNIT_TEST",
