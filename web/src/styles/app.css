@@ -91,8 +91,14 @@ main {
 }
 .listhead {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 10px;
+  gap: 6px 10px;
+}
+/* Two long chips and every button do not fit one line at 1440 px: the buttons wrap, the title and count stay whole. */
+.listhead > h2,
+.listhead > .meta {
+  white-space: nowrap;
 }
 .newdoc {
   display: flex;

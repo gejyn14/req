@@ -190,17 +190,17 @@ function TypeList({ type }: { type: string }) {
   // The cells' lookups and link index; comment, attachment and 영향확인 counts join them apart (withComments, withAttachments,
   // withImpact), so a counts change neither rebuilds the index nor plans the view again (createRowsMemo, unless the view
   // sorts, filters or groups on that count), and the grid redraws only the rows whose counts changed.
-  const cells = useMemo(
+  const looked = useMemo(
     () => meta && typeMeta
       ? makeCellContext({ kind: typeMeta.kind, meta, links: snap.links, bizList, users, systems, refs, onChip })
       : null,
     [meta, typeMeta, snap.links, bizList, users, systems, refs, onChip],
   )
+  // A 문서화 미완료 list marks each row's empty required cells: on the cells every view of the list starts from.
+  const cells = useMemo(() => (looked ? withNeed(looked, needOf) : null), [looked, needOf])
   const ctx = useMemo(
-    () => (cells
-      ? withNeed(withImpact(withAttachments(withComments(cells, snap.commentCounts), snap.attachmentCounts), snap.impactCounts), needOf)
-      : null),
-    [cells, snap.commentCounts, snap.attachmentCounts, snap.impactCounts, needOf],
+    () => (cells ? withImpact(withAttachments(withComments(cells, snap.commentCounts), snap.attachmentCounts), snap.impactCounts) : null),
+    [cells, snap.commentCounts, snap.attachmentCounts, snap.impactCounts],
   )
   // Rows created here: after the active row, under the selected 업무 (a child list's rows take their parent's), and under
   // the parent the address names.
