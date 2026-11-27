@@ -182,13 +182,20 @@ function Section({ s, m }: { s: SpecSection; m: SpecModel }) {
   )
 }
 
-/** A requirement in brief: its head and its text (the first rich or long text field of its template). */
+/**
+ * A requirement in brief: its head, its required choices (an IT 요건's 분류), and its text (the first rich or long text
+ * field of its template).
+ */
 function Requirement({ si, m }: { si: SpecItem; m: SpecModel }) {
   const cols = m.columns(si.item.type, si.item.bizId).filter((c) => c.kind === 'field')
   const text = cols.find((c) => c.fieldType === 'RICH_TEXT') ?? cols.find((c) => c.fieldType === 'LONG_TEXT')
+  const picks = cols.filter((c) => c.fieldType === 'SELECT' && c.required)
   return (
     <li className="specreq">
       <Head si={si} m={m} />
+      {picks.length > 0 && (
+        <div className="specline">{picks.map((c) => <span key={c.key} className="meta">{c.label} <Value col={c} item={si.item} m={m} blank="—" /></span>)}</div>
+      )}
       {text && <div className="spectext"><Value col={text} item={si.item} m={m} blank="—" /></div>}
     </li>
   )

@@ -97,6 +97,28 @@ describe('SpecPage', () => {
     expect(root.textContent).toContain('김민준')
   })
 
+  it('lists the IT 요건 the item carries beside its BA 요구사항, above it, labelled by the IT 요건 template', async () => {
+    const it1 = item(12, 'IT_REQ', 'REQ-IT-0001', { name: '조회 응답 2초 이내', status: '확정', fields: { category: '성능', content: rich('첫 화면이 2초 안에 뜬다') } })
+    const spec = structuredClone(SPEC)
+    spec.sections.splice(1, 0, { part: 'ABOVE', type: 'IT_REQ', items: [{ item: it1, via: [{ type: 'REQ_ITEM', up: true, attrs: {}, through: null }], children: [] }] })
+    spec.templates.push({ bizId: MG, template: template('IT_REQ', [{ ...field('category', '분류', 'SELECT'), required: true }, field('content', '내용', 'RICH_TEXT')], ['작성중', '검토중', '확정']) })
+    vi.mocked(api.get).mockImplementation(async (path: string) => {
+      if (path === '/api/projects') return [{ id: 2, code: 'P', name: '프로젝트' }]
+      if (path === '/api/projects/2/biz') return [{ id: MG, code: 'MG', name: '증거금', active: true }]
+      if (path === '/api/items/7/spec') return spec
+      throw new Error(`unexpected GET ${path}`)
+    })
+    open()
+    await screen.findByRole('region', { name: 'PGM-1 한도 조회 프로그램' })
+    const order = [...document.querySelectorAll('section[aria-label]')].map((s) => s.getAttribute('aria-label'))
+    expect(order.slice(0, 3)).toEqual(['BA 요구사항', 'IT 요건', 'PGM-1 한도 조회 프로그램'])
+    const it = screen.getByRole('region', { name: 'IT 요건' })
+    expect(it.textContent).toContain('REQ-IT-0001')
+    expect(it.textContent).toContain('첫 화면이 2초 안에 뜬다')
+    expect(it.textContent).toContain('분류 성능')
+    expect(it.textContent).toContain('관련 요구사항')
+  })
+
   it('shows a used table with its columns as its own template labels them, and the state of each', async () => {
     open()
     const below = await screen.findByRole('region', { name: '테이블' })
