@@ -26,6 +26,7 @@ import req.common.ApiException;
 import req.status.Kind;
 import req.status.SeoulWeek;
 import req.status.StatusService;
+import req.status.StatusView;
 import req.status.StatusView.Place;
 import req.status.WeeklyReport;
 import req.status.WeeklyReport.Change;
@@ -33,9 +34,10 @@ import req.status.WeeklyReport.KindCount;
 import req.status.WeeklyReport.Waiting;
 
 /**
- * The 주간 보고 as one xlsx: 요약 (each 업무's counts by kind, then 합계 and what the record cannot answer), one sheet per
- * 업무 with its changes, then 확인요청 대기 and 영향확인 대기. Every change the week counted is written, not only the
- * page's first ones.
+ * The 주간 보고 as one xlsx: 요약 (each 업무's counts by kind, then 합계 and what the record cannot answer, then the 현황's
+ * tables as they are at the export), one sheet per 업무 with its changes, then 확인요청 대기 and 영향확인 대기. Every change
+ * the week counted is written, not only the page's first ones, except 연결 추가: a week of linking is thousands of rows
+ * no one reads, so 요약 counts them per 업무 instead.
  */
 @Service
 public class WeeklyExporter {
@@ -47,9 +49,10 @@ public class WeeklyExporter {
     private static final int WAITING = Integer.MAX_VALUE;
     private static final int MAX_WIDTH = 50;
     private static final int FLUSH_EVERY = 1000;
+    private static final int TREND_WEEKS = 8;
 
     /** What a request resolves to before any byte is written. */
-    record Plan(String fileName, WeeklyReport report) {}
+    record Plan(String fileName, WeeklyReport report, StatusView now) {}
 
     private record Col<T>(String label, Function<T, Object> value) {}
 
@@ -66,8 +69,10 @@ public class WeeklyExporter {
         String project = exports.projectName(projectId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "프로젝트를 찾을 수 없습니다."));
         SeoulWeek w = status.week(week);
-        WeeklyReport r = status.weekly(projectId, w, status.scope(projectId, bizIds, null), Integer.MAX_VALUE, WAITING);
-        return new Plan(XlsxExporter.fileSafe(project) + "_주간보고_" + w.monday().format(DateTimeFormatter.BASIC_ISO_DATE) + ".xlsx", r);
+        StatusService.Scope scope = status.scope(projectId, bizIds, null);
+        WeeklyReport r = status.weekly(projectId, w, scope, Integer.MAX_VALUE, WAITING);
+        StatusView now = status.status(projectId, scope, TREND_WEEKS);
+        return new Plan(XlsxExporter.fileSafe(project) + "_주간보고_" + w.monday().format(DateTimeFormatter.BASIC_ISO_DATE) + ".xlsx", r, now);
     }
 
     /** Streams the workbook; a failure after the first bytes is logged and rethrown, as in {@link XlsxExporter}. */
@@ -79,14 +84,14 @@ public class WeeklyExporter {
         Function<Long, String> bizName = id -> names.getOrDefault(id, id == null ? "업무 없음" : "");
         try {
             Workbook wb = new Workbook(out, "req", null);
-            summary(wb, week, r, bizName);
+            summary(wb, week, r, bizName, plan.now());
             Set<String> taken = new HashSet<>(List.of("요약", "확인요청 대기", "영향확인 대기"));
             List<Col<Change>> changeCols = List.of(new Col<>("구분", c -> c.kind().label()), new Col<>("코드", c -> c.item().code()),
                     new Col<>("이름", c -> c.deleted() ? c.item().name() + " (삭제됨)" : c.item().name()), new Col<>("유형", c -> c.item().type().label()),
                     new Col<>("시각", c -> AT.format(c.at())), new Col<>("누가", c -> c.by() == null ? "" : c.by().name()),
                     new Col<>("내용", c -> c.detail() == null ? "" : c.detail()));
             for (Place b : r.biz()) {
-                List<Change> mine = r.changes().stream().filter(c -> Objects.equals(c.bizId(), b.id()))
+                List<Change> mine = r.changes().stream().filter(c -> c.kind() != Kind.LINKED && Objects.equals(c.bizId(), b.id()))
                         .sorted(Comparator.comparing((Change c) -> c.kind()).thenComparing(Change::at, Comparator.reverseOrder())).toList();
                 if (mine.isEmpty()) continue;
                 sheet(wb, unique(taken, b.name()), b.name() + " · " + week, changeCols, mine);
@@ -107,7 +112,7 @@ public class WeeklyExporter {
         }
     }
 
-    private static void summary(Workbook wb, String week, WeeklyReport r, Function<Long, String> bizName) throws IOException {
+    private static void summary(Workbook wb, String week, WeeklyReport r, Function<Long, String> bizName, StatusView now) throws IOException {
         Worksheet ws = wb.newWorksheet("요약");
         Kind[] kinds = Kind.values();
         ws.inlineString(0, 0, XlsxExporter.clean(week));
@@ -133,9 +138,23 @@ public class WeeklyExporter {
         }
         notes.add("연결은 양쪽 끝의 업무에 각각 셉니다. 합계에는 한 번만 셉니다.");
         notes.add("항목은 지금 속한 업무로 셉니다.");
+        notes.add("업무 시트에는 연결 추가를 하나씩 적지 않습니다. 수는 이 표에 있습니다.");
         for (String n : notes) ws.inlineString(row++, 0, n);
+        row++;
+        ws.inlineString(row, 0, XlsxExporter.clean("현황 · " + AT.format(now.at()) + " 기준 (내려받은 시각의 숫자입니다)"));
+        ws.style(row, 0).bold().set();
+        row++;
+        int widest = kinds.length + 1;
+        for (StatusExporter.Table t : StatusExporter.tables(now)) {
+            row++;
+            ws.inlineString(row, 0, t.name());
+            ws.style(row, 0).bold().set();
+            row = StatusExporter.write(ws, row + 1, t);
+            widest = Math.max(widest, t.width());
+        }
         ws.width(0, 18);
         for (int k = 0; k < kinds.length; k++) ws.width(k + 1, Math.max(10, width(kinds[k].label()) + 2));
+        for (int c = kinds.length + 1; c < widest; c++) ws.width(c, 11);
         ws.freezePane(1, 2);
         ws.finish();
     }

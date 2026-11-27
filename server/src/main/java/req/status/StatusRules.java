@@ -1,0 +1,37 @@
+package req.status;
+
+import java.util.ArrayList;
+import java.util.List;
+import req.template.TemplateService.BizFields;
+import req.template.TemplateService.RequiredRule;
+
+/**
+ * How the 현황's numbers are counted, in the sentences printed under its tables and in its workbooks. The page says the
+ * same in web/src/status/model.ts; both are tested against these words.
+ */
+public final class StatusRules {
+
+    public static final String CONFIRM = "확인율 = 확인완료 ÷ (확인요청 + 확인완료 + 보완요청). 작성중은 빼고 셉니다.";
+    public static final String DONE = "완료율 = (전체 − 미완료) ÷ 전체.";
+    public static final String ORIGIN = "구분: 신규는 새로 만드는 것, 변경은 BA 요구사항과 이어진 현행 항목, 현행은 이어지지 않은 현행 항목입니다.";
+
+    private StatusRules() {}
+
+    /** What 문서화 미완료 counts for one type. */
+    public static String required(RequiredRule rule) {
+        List<String> fields = rule == null ? List.of() : rule.fields();
+        boolean document = rule != null && rule.document();
+        if (document && !fields.isEmpty()) return "필수 칸(" + String.join(", ", fields) + ") 중 하나가 비었거나 문서가 빈 항목이 미완료입니다.";
+        if (document) return "문서가 빈 항목이 미완료입니다.";
+        if (!fields.isEmpty()) return "필수 칸(" + String.join(", ", fields) + ") 중 하나라도 빈 항목이 미완료입니다.";
+        return "필수 칸이 없어 모두 완료로 셉니다.";
+    }
+
+    /** What one 업무's template does to the rule: the required fields it does not use, and those it adds. */
+    public static String biz(String name, BizFields b) {
+        List<String> parts = new ArrayList<>();
+        if (!b.hidden().isEmpty()) parts.add(String.join(", ", b.hidden()) + " 칸을 쓰지 않아 세지 않습니다");
+        if (!b.added().isEmpty()) parts.add(String.join(", ", b.added()) + " 칸도 채워야 합니다");
+        return name + ": " + String.join(". ", parts) + ".";
+    }
+}

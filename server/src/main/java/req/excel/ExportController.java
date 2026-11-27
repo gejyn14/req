@@ -30,11 +30,13 @@ public class ExportController {
     private final XlsxExporter exporter;
     private final TraceMatrixExporter matrixExporter;
     private final WeeklyExporter weeklyExporter;
+    private final StatusExporter statusExporter;
 
-    public ExportController(XlsxExporter exporter, TraceMatrixExporter matrixExporter, WeeklyExporter weeklyExporter) {
+    public ExportController(XlsxExporter exporter, TraceMatrixExporter matrixExporter, WeeklyExporter weeklyExporter, StatusExporter statusExporter) {
         this.exporter = exporter;
         this.matrixExporter = matrixExporter;
         this.weeklyExporter = weeklyExporter;
+        this.statusExporter = statusExporter;
     }
 
     @PostMapping("/api/projects/{p}/export")
@@ -57,6 +59,14 @@ public class ExportController {
             @RequestParam(required = false) List<Long> biz) {
         WeeklyExporter.Plan plan = weeklyExporter.plan(p, week, biz); // every 4xx is decided here, before the stream starts
         return file(plan.fileName(), out -> weeklyExporter.write(out, plan));
+    }
+
+    /** The 현황 under the page's 업무 and 현행 시스템, as a GET for the browser's download. */
+    @GetMapping("/api/projects/{p}/status/export")
+    ResponseEntity<StreamingResponseBody> status(@PathVariable long p, @RequestParam(required = false) List<Long> biz,
+            @RequestParam(required = false) Long system) {
+        StatusExporter.Plan plan = statusExporter.plan(p, biz, system); // every 4xx is decided here, before the stream starts
+        return file(plan.fileName(), out -> statusExporter.write(out, plan));
     }
 
     private static ResponseEntity<StreamingResponseBody> file(String name, StreamingResponseBody body) {

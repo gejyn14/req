@@ -1,6 +1,7 @@
 package req.status;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -20,6 +21,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import org.dhatim.fastexcel.reader.CellType;
 import org.dhatim.fastexcel.reader.ReadableWorkbook;
 import org.dhatim.fastexcel.reader.Row;
 import org.dhatim.fastexcel.reader.Sheet;
@@ -42,6 +44,7 @@ import req.item.FieldEdit;
 import req.item.ItemService;
 import req.item.NewItem;
 import req.link.LinkService;
+import req.matrix.Gap;
 import req.meta.FieldType;
 import req.meta.ItemType;
 import req.meta.LinkType;
@@ -505,10 +508,85 @@ class StatusTest extends IntegrationTest {
             assertThat(cells(summary.get(4))).containsExactly("합계", "4", "4", "3", "1", "1", "1", "6", "2", "1");
 
             List<Row> inA = wb.getSheets().skip(1).findFirst().orElseThrow().read();
-            assertThat(inA).hasSize(2 + 3 + 4 + 2 + 1 + 1 + 1 + 6 + 1);
+            assertThat(inA).as("연결 추가 is counted in 요약, not listed").hasSize(2 + 3 + 4 + 2 + 1 + 1 + 1 + 1);
+            assertThat(inA.stream().map(row -> cells(row).get(0))).doesNotContain("연결 추가");
+
+            // Under the week's counts, the 현황's tables as they are now.
+            List<String> firsts = summary.stream().map(row -> cells(row).get(0)).toList();
+            assertThat(firsts).contains("업무 시트에는 연결 추가를 하나씩 적지 않습니다. 수는 이 표에 있습니다.");
+            assertThat(firsts).anyMatch(f -> f.startsWith("현황 · ") && f.endsWith("기준 (내려받은 시각의 숫자입니다)"));
+            int ba = firsts.indexOf("BA 요구사항");
+            assertThat(cells(summary.get(ba + 1))).containsExactly("업무", "작성중", "확인요청", "확인완료", "보완요청", "합계", "확인율");
+            assertThat(cells(summary.get(ba + 2)).subList(0, 6)).containsExactly("현황 가", "1", "1", "1", "1", "4");
+            assertThat(firsts).contains("문서화", "누락 점검", "주별 추이", StatusRules.CONFIRM);
             List<Row> waiting = wb.getSheets().skip(3).findFirst().orElseThrow().read();
             assertThat(cells(waiting.get(2)).get(0)).isEqualTo(jdbc.sql("select code from item where id = ?").param(ids.get("b2")).query(String.class).single());
         }
+    }
+
+    @Test
+    void the현황WorkbookHasASheetPerTable_numbersOnly_andSaysWhatItCountedAndHow() throws IOException {
+        TestResponse r = session(viewer).get("/api/projects/" + p + "/status/export");
+        assertThat(r.status()).isEqualTo(200);
+        assertThat(r.header("Content-Disposition")).contains("_" + LocalDate.ofInstant(clock.instant(), SEOUL).toString().replace("-", "") + ".xlsx");
+        try (ReadableWorkbook wb = new ReadableWorkbook(new ByteArrayInputStream(r.body()))) {
+            assertThat(wb.getSheets().map(Sheet::getName).toList()).containsExactly("현업 요구사항", "BA 요구사항", "문서화", "누락 점검", "주별 추이");
+            List<List<Row>> sheets = new ArrayList<>();
+            for (Sheet sheet : wb.getSheets().toList()) sheets.add(sheet.read());
+            for (List<Row> sheet : sheets) assertThat(cells(sheet.get(0)).get(0)).startsWith("현황 · 업무 전체 · ").endsWith(" 기준");
+
+            List<Row> bizReq = sheets.get(0);
+            assertThat(cells(bizReq.get(1))).containsExactly("업무", "작성중", "제출", "분석중", "반영완료", "반려", "합계");
+            assertThat(cells(bizReq.get(2))).containsExactly("현황 가", "1", "0", "1", "0", "1", "3");
+            assertThat(cells(bizReq.get(3))).containsExactly("현황 나", "0", "1", "0", "0", "0", "1");
+            assertThat(cells(bizReq.get(4))).containsExactly("합계", "1", "1", "1", "0", "1", "4");
+            assertThat(bizReq.get(2).getCell(1).getType()).as("a count is a number").isEqualTo(CellType.NUMBER);
+
+            List<Row> baReq = sheets.get(1);
+            assertThat(cells(baReq.get(1))).containsExactly("업무", "작성중", "확인요청", "확인완료", "보완요청", "합계", "확인율");
+            assertThat(cells(baReq.get(2)).subList(0, 6)).containsExactly("현황 가", "1", "1", "1", "1", "4");
+            assertThat(rate(baReq.get(2), 6)).as("확인완료 1 of the 3 past 작성중").isCloseTo(1 / 3.0, within(1e-9));
+            assertThat(cells(baReq.get(3))).as("현황 나 has none past 작성중: no 확인율").containsExactly("현황 나", "0", "0", "0", "0", "0");
+            assertThat(baReq.stream().map(row -> cells(row).get(0))).contains(StatusRules.CONFIRM);
+
+            List<Row> doc = sheets.get(2);
+            assertThat(cells(doc.get(1)).get(1)).isEqualTo("화면");
+            assertThat(cells(doc.get(1)).get(7)).isEqualTo("프로그램");
+            assertThat(cells(doc.get(1)).get(13)).isEqualTo("테이블");
+            assertThat(cells(doc.get(2)).subList(1, 7)).containsExactly("전체", "미완료", "완료율", "신규", "변경", "현행");
+            List<String> inA = cells(doc.get(3));
+            assertThat(inA.get(0)).isEqualTo("현황 가");
+            assertThat(List.of(inA.get(1), inA.get(2), inA.get(4), inA.get(5), inA.get(6))).containsExactly("3", "2", "0", "1", "2");
+            assertThat(rate(doc.get(3), 3)).isCloseTo(1 / 3.0, within(1e-9));
+            assertThat(rate(doc.get(3), 15)).as("테이블 t1 has no required field").isCloseTo(1.0, within(1e-9));
+            assertThat(cells(doc.get(4)).subList(7, 9)).as("현황 나's program1").containsExactly("1", "1");
+            assertThat(doc.stream().map(row -> cells(row).get(0))).contains(StatusRules.DONE, "화면: 필수 칸(화면유형, 화면 내용) 중 하나라도 빈 항목이 미완료입니다.",
+                    StatusRules.ORIGIN);
+
+            List<Row> gaps = sheets.get(3);
+            assertThat(cells(gaps.get(2))).containsExactly("", "현업 요구사항", "합계", "BA 요구사항", "합계", "테이블", "합계", "화면", "테이블", "합계",
+                    "현업 요구사항", "BA 요구사항", "화면", "프로그램", "합계", "프로그램", "합계");
+            assertThat(cells(gaps.get(3))).containsExactly("현황 가", "2", "2", "3", "3", "1", "1", "1", "1", "2", "2", "3", "2", "1", "8", "1", "1");
+            assertThat(cells(gaps.get(4))).containsExactly("현황 나", "1", "1", "0", "0", "0", "0", "0", "0", "0", "1", "0", "0", "1", "2", "0", "0");
+            assertThat(gaps.stream().map(row -> cells(row).get(0))).contains("문서화 미완료: " + Gap.UNDOCUMENTED.rule());
+
+            List<Row> trend = sheets.get(4);
+            assertThat(cells(trend.get(1))).containsExactly("주 (월요일)", "생성", "제출", "확인완료");
+            assertThat(cells(trend.get(9)).get(0)).isEqualTo(monday.toString());
+        }
+
+        TestResponse narrowed = session(viewer).get("/api/projects/" + p + "/status/export?biz=" + sb + "&system=" + system);
+        try (ReadableWorkbook wb = new ReadableWorkbook(new ByteArrayInputStream(narrowed.body()))) {
+            List<Row> first = wb.getSheets().findFirst().orElseThrow().read();
+            assertThat(cells(first.get(0)).get(0)).startsWith("현황 · 업무 현황 나 · 현행 시스템 현행 가 · ");
+            assertThat(first).hasSize(2 + 2 + 1);
+        }
+        assertThat(session(viewer).get("/api/projects/" + p + "/status/export?biz=999999").status()).isEqualTo(400);
+    }
+
+    private static double rate(Row row, int c) {
+        assertThat(row.getCell(c).getType()).as("a rate is a number").isEqualTo(CellType.NUMBER);
+        return row.getCell(c).asNumber().doubleValue();
     }
 
     private static List<String> cells(Row row) {
