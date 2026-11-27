@@ -1785,10 +1785,6 @@ dialog.feedbackdialog .count {
   margin-left: 6px;
   color: var(--muted);
 }
-.sbytype li.sna a {
-  color: var(--muted);
-}
-
 dialog.gapdialog {
   inline-size: min(520px, calc(100% - 32px));
   border: 1px solid var(--line);
@@ -2208,6 +2204,23 @@ dialog.gapdialog .gapchosen {
   border-radius: 12px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+/* 링크 복사 (CopyLink.tsx): the outcome beside the button, faded rather than hidden so it is still announced */
+.copylink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.copytip {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.copytip[data-shown] {
+  opacity: 1;
 }
 
 /* 처음 안내 on the home (home/GuideCard.tsx) */

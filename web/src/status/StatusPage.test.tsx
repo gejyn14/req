@@ -6,6 +6,7 @@ import { BizProvider } from '../biz/BizContext'
 import * as lookups from '../lookups'
 import * as metaModule from '../meta'
 import { TEST_META } from '../panels/testing'
+import { platform } from '../platform'
 import { statusApi, type StatusView } from './api'
 import { StatusPage } from './StatusPage'
 
@@ -38,8 +39,19 @@ const VIEW: StatusView = {
     { gap: 'UNDOCUMENTED', bizId: NA, type: 'SCREEN', count: 5 },
     { gap: 'IMPACT', bizId: NA, type: 'PROGRAM', count: 1 },
   ],
+  documents: [
+    { bizId: GA, type: 'SCREEN', items: 4, undocumented: 2, added: 1, changed: 1, kept: 2 },
+    { bizId: NA, type: 'SCREEN', items: 5, undocumented: 5, added: 0, changed: 0, kept: 5 },
+    { bizId: GA, type: 'PROGRAM', items: 2, undocumented: 1, added: 2, changed: 0, kept: 0 },
+  ],
   gapLabels: { BIZ_WITHOUT_BA: 'BA 요구사항 없는 현업 요구사항', UNDOCUMENTED: '문서화 미완료', IMPACT: '영향확인 필요' },
   notApplicable: [],
+  gapRules: { BIZ_WITHOUT_BA: 'BA 요구사항으로 이어지지 않은 현업 요구사항입니다.', UNDOCUMENTED: '필수 칸이 빈 항목입니다.', IMPACT: '다시 확인할 항목입니다.' },
+  rules: [
+    { type: 'SCREEN', fields: ['화면유형', '화면 내용'], document: false, biz: [{ bizId: NA, hidden: ['화면 내용'], added: [] }] },
+    { type: 'PROGRAM', fields: [], document: false, biz: [] },
+  ],
+  recordedSince: '2026-11-20',
   trend: [
     { monday: '2026-11-16', created: 4, submitted: 2, confirmed: 0 },
     { monday: '2026-11-23', created: 1, submitted: 0, confirmed: 2 },
@@ -101,33 +113,112 @@ describe('StatusPage', () => {
     expect(href('현황 가 BA 요구사항 보완요청 1')).toBe('/lists/BA_REQ?status=보완요청&biz=1')
     // 확인완료 2 over the 4 that left 작성중.
     expect(within(within(ba).getByRole('row', { name: /현황 가/ })).getByLabelText('확인율').textContent).toBe('50%')
+    expect(screen.getByText(/확인율 = 확인완료 ÷ \(확인요청 \+ 확인완료 \+ 보완요청\)\. 작성중은 빼고 셉니다\./)).toBeTruthy()
   })
 
-  it('counts each 누락 점검 list by 업무 and type, each count opening the list of that type and gap', async () => {
+  it('counts each 산출물 type\'s 문서화 per 업무: 전체, 미완료, 완료율 and 구분, each count opening its rows', async () => {
     open()
+    const doc = await screen.findByRole('table', { name: '화면 문서화' })
+    expect(within(doc).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '전체', '미완료', '완료율', '신규', '변경', '현행'])
+    expect(href('현황 가 화면 전체 4')).toBe('/lists/SCREEN?biz=1')
+    expect(href('현황 가 화면 미완료 2')).toBe('/lists/SCREEN?biz=1&gap=UNDOCUMENTED')
+    expect(href('현황 가 화면 변경 1')).toBe('/lists/SCREEN?biz=1&origin=변경')
+    expect(href('합계 화면 현행 7')).toBe('/lists/SCREEN?biz=all&origin=현행')
+    expect(screen.getByLabelText('현황 가 화면 완료율').textContent).toBe('50%')
+    expect(screen.getByLabelText('합계 화면 완료율').textContent).toBe('22%')
+
+    // The rule under the table, and the 업무 whose template counts other fields marked.
+    expect(screen.getByText(/필수 칸\(화면유형, 화면 내용\) 중 하나라도 빈 항목이 미완료입니다\./)).toBeTruthy()
+    expect(screen.getByText('필수 칸 다름 — 현황 나: 화면 내용 칸을 쓰지 않아 세지 않습니다.')).toBeTruthy()
+    expect(within(within(doc).getByRole('row', { name: /현황 나/ })).getByText('필수 칸 다름')).toBeTruthy()
+    expect(within(within(doc).getByRole('row', { name: /현황 가/ })).queryByText('필수 칸 다름')).toBeNull()
+
+    const types = screen.getByRole('group', { name: '문서화 산출물 종류' })
+    expect(within(types).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')]))
+      .toEqual([['화면 22%', 'true'], ['프로그램 50%', 'false']])
+    fireEvent.click(within(types).getByRole('button', { name: '프로그램 50%' }))
+    expect(where()).toBe('/status?doc=PROGRAM')
+    await screen.findByRole('table', { name: '프로그램 문서화' })
+    expect(href('현황 가 프로그램 신규 2')).toBe('/lists/PROGRAM?biz=1&origin=신규')
+    expect(screen.getByText(/필수 칸이 없어 모두 완료로 셉니다\./)).toBeTruthy()
+  })
+
+  it('counts one 누락 점검 list at a time, one number per type and 업무, each opening the list of that type and gap', async () => {
+    open()
+    // The first list with anything in it.
     const gaps = await screen.findByRole('table', { name: '누락 점검' })
-    expect(within(gaps).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', 'BA 요구사항 없는 현업 요구사항', '문서화 미완료', '영향확인 필요'])
+    expect(within(gaps).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '화면', '프로그램', '합계'])
     expect(href('현황 가 문서화 미완료 화면 2')).toBe('/lists/SCREEN?biz=1&gap=UNDOCUMENTED')
     expect(href('합계 문서화 미완료 화면 7')).toBe('/lists/SCREEN?biz=all&gap=UNDOCUMENTED')
+    expect(within(gaps).getByRole('row', { name: /현황 가/ }).lastElementChild?.textContent).toBe('3')
+    expect(screen.getByText(/필수 칸이 빈 항목입니다\. 요구사항추적표의 누락 점검과 같은 기준입니다\./)).toBeTruthy()
+
+    const lists = screen.getByRole('group', { name: '누락 점검 목록' })
+    expect(within(lists).getAllByRole('button').map((b) => b.textContent))
+      .toEqual(['BA 요구사항 없는 현업 요구사항 0', '문서화 미완료 8', '영향확인 필요 1'])
+    fireEvent.click(within(lists).getByRole('button', { name: '영향확인 필요 1' }))
+    expect(where()).toBe('/status?missing=IMPACT')
+    const impact = await screen.findByRole('table', { name: '누락 점검' })
+    expect(within(impact).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '프로그램', '합계'])
     expect(href('현황 나 영향확인 필요 프로그램 1')).toBe('/lists/PROGRAM?biz=2&gap=IMPACT')
+
+    fireEvent.click(within(lists).getByRole('button', { name: 'BA 요구사항 없는 현업 요구사항 0' }))
+    expect(await screen.findByText('BA 요구사항 없는 현업 요구사항 항목이 없습니다.')).toBeTruthy()
   })
 
-  it('shows 해당 없음 beside the 요구사항 없는 신규 항목 counts, opening the 추적표 list with why each was set aside', async () => {
+  it('says when the record began, exports what it shows, and copies its address with the conditions', async () => {
+    const download = vi.spyOn(platform, 'download').mockImplementation(() => {})
+    const clip = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue()
+    open('/status?biz=1&doc=PROGRAM')
+    await screen.findByRole('table', { name: '프로그램 문서화' })
+    expect(screen.getByLabelText('기록 시작').textContent).toBe('기록 시작: 2026-11-20')
+
+    fireEvent.click(screen.getByRole('button', { name: '엑셀로 내려받기' }))
+    expect(download).toHaveBeenCalledWith(`/api/projects/${P}/status/export?biz=1`, '현황_현황_20261126.xlsx')
+
+    fireEvent.click(screen.getByRole('button', { name: '링크 복사' }))
+    expect(clip).toHaveBeenCalledWith(`${window.location.origin}/status?biz=1&doc=PROGRAM`)
+    expect(await screen.findByText('복사했습니다.')).toBeTruthy()
+  })
+
+  it('shows each 업무\'s 해당 없음 beside the 요구사항 없는 신규 항목 합계, outside it, opening the 추적표 list with why', async () => {
     read.mockResolvedValue({
       ...VIEW,
       gaps: [...VIEW.gaps, { gap: 'NEW_WITHOUT_REQ', bizId: GA, type: 'SCREEN', count: 4 }],
       gapLabels: { BIZ_WITHOUT_BA: 'BA 요구사항 없는 현업 요구사항', NEW_WITHOUT_REQ: '요구사항 없는 신규 항목', UNDOCUMENTED: '문서화 미완료' },
+      gapRules: { ...VIEW.gapRules, NEW_WITHOUT_REQ: '어느 요구사항에도 이어지지 않은 신규 산출물입니다.' },
       notApplicable: [{ bizId: GA, count: 50 }, { bizId: NA, count: 2 }],
     })
-    open('/status?system=30')
+    open('/status?system=30&missing=NEW_WITHOUT_REQ')
     const gaps = await screen.findByRole('table', { name: '누락 점검' })
-    const ga = within(gaps).getByRole('row', { name: /현황 가/ })
-    expect(within(ga).getAllByRole('cell')[1].textContent).toBe('화면 4해당 없음 50')
+    expect(within(gaps).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '화면', '합계', '해당 없음'])
+    const cells = (name: RegExp) => within(within(gaps).getByRole('row', { name })).getAllByRole('cell').map((c) => c.textContent)
+    expect(cells(/현황 가/)).toEqual(['4', '4', '50'])
     expect(href('현황 가 해당 없음 50')).toBe('/trace-matrix?tab=gaps&gap=NEW_WITHOUT_REQ&na=1&biz=1&system=30')
     // 현황 나 has no 누락 of the kind left, only what was set aside.
+    expect(cells(/현황 나/)).toEqual(['0', '0', '2'])
     expect(href('현황 나 해당 없음 2')).toBe('/trace-matrix?tab=gaps&gap=NEW_WITHOUT_REQ&na=1&biz=2&system=30')
+    expect(cells(/^합계/)).toEqual(['4', '4', '52'])
     expect(href('합계 해당 없음 52')).toBe('/trace-matrix?tab=gaps&gap=NEW_WITHOUT_REQ&na=1&system=30')
-    expect(within(within(gaps).getByRole('row', { name: /업무 없음/ })).getAllByRole('cell')[1].textContent).toBe('0')
+    expect(cells(/업무 없음/)).toEqual(['0', '0', '0'])
+    expect(screen.getByText(/해당 없음은 누락에서 뺀 항목이고, 누르면 사유를 봅니다\./)).toBeTruthy()
+  })
+
+  it('keeps the 요구사항 없는 신규 항목 table while only 해당 없음 is left in it, and no 해당 없음 column on the other lists', async () => {
+    read.mockResolvedValue({
+      ...VIEW,
+      gapLabels: { NEW_WITHOUT_REQ: '요구사항 없는 신규 항목', UNDOCUMENTED: '문서화 미완료' },
+      gapRules: { ...VIEW.gapRules, NEW_WITHOUT_REQ: '어느 요구사항에도 이어지지 않은 신규 산출물입니다.' },
+      notApplicable: [{ bizId: GA, count: 3 }],
+    })
+    open('/status?missing=NEW_WITHOUT_REQ')
+    const gaps = await screen.findByRole('table', { name: '누락 점검' })
+    expect(within(gaps).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '합계', '해당 없음'])
+    expect(href('현황 가 해당 없음 3')).toBe('/trace-matrix?tab=gaps&gap=NEW_WITHOUT_REQ&na=1&biz=1')
+
+    fireEvent.click(within(screen.getByRole('group', { name: '누락 점검 목록' })).getByRole('button', { name: '문서화 미완료 8' }))
+    await waitFor(() => expect(within(screen.getByRole('table', { name: '누락 점검' })).getAllByRole('columnheader').map((h) => h.textContent))
+      .toEqual(['업무', '화면', '프로그램', '합계']))
   })
 
   it('keeps its filters in the address, and the counts it opens carry them', async () => {

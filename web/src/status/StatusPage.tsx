@@ -1,29 +1,37 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { ApiError } from '../api/http'
 import { useBiz } from '../biz/BizContext'
+import { CopyLink } from '../CopyLink'
 import { listLink } from '../grid/listLink'
 import { loadSystems, systemsShown, type SystemRef } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
+import { platform } from '../platform'
 import { seoulText } from '../time'
 import { statusApi, type StatusView } from './api'
 import { BizPicker } from './BizPicker'
 import {
-  confirmRate, gapCounts, gapLink, notApplicableCount, notApplicableLink, number, percent, readStatusFilter, rowBiz, shortDay, statusColumns,
+  bizRuleText, CONFIRM_RULE, confirmRate, docCounts, docLink, docTypes, DONE_RULE, doneRate, fileSafe, gapCount, gapLink, gapTotal, gapTypes,
+  notApplicableCount, notApplicableLink, number, ORIGIN_RULE, percent, readStatusFilter, requiredText, rowBiz, seoulDay, shortDay, statusColumns,
   statusCounts, statusLink, WEEK_CHOICES, weeklyLink, writeStatusFilter, type Row, type StatusFilter,
 } from './model'
 import './status.css'
 
 const rowName = (row: Row) => (row === 'total' ? '합계' : row.name)
+const rowKey = (row: Row) => (row === 'total' ? 'total' : row.id ?? 'none')
+const ORIGINS = [['신규', 'added'], ['변경', 'changed'], ['현행', 'kept']] as const
+const COUNT_NOTE = '숫자를 누르면 그 항목 목록이 열립니다.'
 const NEW_WITHOUT_REQ = 'NEW_WITHOUT_REQ'
 
 /**
- * `/status`: the 현황 of the chosen 업무 and 현행 시스템, for every role. 요구사항 by status, the 추적표's 누락 점검 lists by
- * type, and the weekly trend; every count opens the list it counts (내 것만 off, the filter in the list's address).
+ * `/status`: the 현황 of the chosen 업무 and 현행 시스템, for every role. 요구사항 by status, 문서화 of each 산출물 type, the
+ * 추적표's 누락 점검 lists by type, and the weekly trend; every count opens the list it counts (내 것만 off, the filter in
+ * the list's address), and under each table is how it counts.
  */
 export function StatusPage() {
   const { project, bizList } = useBiz()
   const [params, setParams] = useSearchParams()
+  const here = useLocation()
   const filter = readStatusFilter(params)
   const key = writeStatusFilter(new URLSearchParams(), filter).toString()
   const [view, setView] = useState<StatusView | null>(null)
@@ -60,7 +68,7 @@ export function StatusPage() {
 
   const set = (change: Partial<StatusFilter>) => setParams((p) => writeStatusFilter(p, change), { replace: true })
   const typeLabel = (type: string) => meta?.itemTypes.find((t) => t.code === type)?.label ?? type
-  const typeOrder = (type: string) => meta?.itemTypes.findIndex((t) => t.code === type) ?? 0
+  const typeCodes = meta?.itemTypes.map((t) => t.code) ?? []
   const workflow = (type: string) => meta?.itemTypes.find((t) => t.code === type)?.defaultStatuses ?? []
 
   return (
@@ -71,7 +79,18 @@ export function StatusPage() {
         <button type="button" className="btn sm" disabled={loading} onClick={() => setTick((n) => n + 1)}>
           {loading ? '불러오는 중…' : '새로고침'}
         </button>
+        {view && (
+          <span className="meta" aria-label="기록 시작" title="이 숫자는 매일 밤과 기준선을 만들 때 업무별로 기록됩니다.">
+            기록 시작: {view.recordedSince ?? '아직 없음'}
+          </span>
+        )}
         <Link className="btn sm" to={weeklyLink(null, filter.biz)}>주간 보고</Link>
+        <button type="button" className="btn sm" disabled={!view || !project} title="표마다 시트 하나, 숫자만 담습니다."
+          onClick={() => project && view && platform.download(statusApi.statusExportUrl(project.id, filter.biz, filter.system),
+            `${fileSafe(project.name)}_현황_${seoulDay(view.at)}.xlsx`)}>
+          엑셀로 내려받기
+        </button>
+        <CopyLink what="이 현황" path={() => here.pathname + here.search} />
       </header>
       <form className="sfilters" role="search" aria-label="현황 필터" onSubmit={(e) => e.preventDefault()}>
         <BizPicker bizList={bizList} chosen={filter.biz} onChange={(biz) => set({ biz })} />
@@ -98,9 +117,11 @@ export function StatusPage() {
             filter={filter} />
           <ReqTable view={view} type="BA_REQ" label={typeLabel('BA_REQ')} statuses={statusColumns(view, 'BA_REQ', workflow('BA_REQ'))}
             filter={filter} rate />
+          <p className="snote">{CONFIRM_RULE} {COUNT_NOTE}</p>
+          <h3>문서화</h3>
+          <DocSection view={view} filter={filter} types={typeCodes} typeLabel={typeLabel} onPick={(doc) => set({ doc })} />
           <h3>누락 점검</h3>
-          <p className="meta">요구사항추적표의 누락 점검과 같은 기준입니다. 숫자를 누르면 그 항목만 목록에서 봅니다. 해당 없음은 누락에서 뺀 항목이고, 누르면 사유를 봅니다.</p>
-          <GapTable view={view} filter={filter} typeLabel={typeLabel} typeOrder={typeOrder} />
+          <GapSection view={view} filter={filter} types={typeCodes} typeLabel={typeLabel} onPick={(missing) => set({ missing })} />
           <h3>주별 추이</h3>
           <Trend view={view} filter={filter} />
         </div>
@@ -130,7 +151,7 @@ function ReqTable({ view, type, label, statuses, filter, rate }: {
           <th scope="col">업무</th>
           {statuses.map((s) => <th key={s} scope="col">{s}</th>)}
           <th scope="col">합계</th>
-          {rate && <th scope="col" title="작성중을 지난 것 가운데 확인완료의 비율">확인율</th>}
+          {rate && <th scope="col">확인율</th>}
         </tr>
       </thead>
       <tbody>
@@ -139,7 +160,7 @@ function ReqTable({ view, type, label, statuses, filter, rate }: {
           const total = [...counts.values()].reduce((a, b) => a + b, 0)
           const name = rowName(row)
           return (
-            <tr key={row === 'total' ? 'total' : row.id ?? 'none'} className={row === 'total' ? 'stotal' : undefined}>
+            <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
               <th scope="row">{name}</th>
               {statuses.map((s) => (
                 <td key={s}><Count n={counts.get(s) ?? 0} to={statusLink(type, s, row, filter)} label={`${name} ${label} ${s} ${counts.get(s) ?? 0}`} /></td>
@@ -154,57 +175,148 @@ function ReqTable({ view, type, label, statuses, filter, rate }: {
   )
 }
 
-function GapTable({ view, filter, typeLabel, typeOrder }: {
+/** Buttons choosing what a table below them shows, each with its number; the address keeps the choice. */
+function Picker({ label, options, chosen, onPick }: {
+  label: string
+  options: { key: string; name: string; value: string }[]
+  chosen: string
+  onPick: (key: string) => void
+}) {
+  return (
+    <div className="spick" role="group" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.key} type="button" className="btn sm" aria-pressed={o.key === chosen} onClick={() => onPick(o.key)}>
+          {o.name} <b>{o.value}</b>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * 문서화 of one 산출물 type per 업무: 전체, 미완료 (the 누락 점검's 문서화 미완료, so the count opens those rows), 완료율, and the
+ * 구분. A 업무 whose template hides a required field, or adds one, is marked, and under the table is what it counts.
+ */
+function DocSection({ view, filter, types, typeLabel, onPick }: {
   view: StatusView
   filter: StatusFilter
+  types: string[]
   typeLabel: (type: string) => string
-  typeOrder: (type: string) => number
+  onPick: (type: string) => void
 }) {
+  const offered = docTypes(view, types)
+  if (!offered.length) return <p className="meta">산출물이 아직 없습니다.</p>
+  const type = filter.doc && offered.includes(filter.doc) ? filter.doc : offered[0]
+  const label = typeLabel(type)
+  const rule = view.rules.find((r) => r.type === type)
+  const differs = new Map((rule?.biz ?? []).map((b) => [b.bizId, b]))
   const rows: Row[] = [...view.biz, 'total']
-  const gaps = Object.entries(view.gapLabels)
+  const marked = view.biz.flatMap((b) => {
+    const d = b.id === null ? undefined : differs.get(b.id)
+    return d ? [bizRuleText(b.name, d)] : []
+  })
   return (
-    <table className="tbl stbl sgaps" aria-label="누락 점검">
-      <thead>
-        <tr>
-          <th scope="col">업무</th>
-          {gaps.map(([gap, label]) => <th key={gap} scope="col">{label}</th>)}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => {
-          const name = rowName(row)
-          return (
-            <tr key={row === 'total' ? 'total' : row.id ?? 'none'} className={row === 'total' ? 'stotal' : undefined}>
-              <th scope="row">{name}</th>
-              {gaps.map(([gap, label]) => {
-                const counts = gapCounts(view, gap, row).sort((a, b) => typeOrder(a[0]) - typeOrder(b[0]))
-                const setAside = gap === NEW_WITHOUT_REQ ? notApplicableCount(view, row) : 0
-                return (
-                  <td key={gap}>
-                    {counts.length === 0 && setAside === 0 ? <span className="zero">0</span> : (
-                      <ul className="sbytype">
-                        {counts.map(([type, n]) => (
-                          <li key={type}>
-                            <Link to={gapLink(type, gap, row, filter)} aria-label={`${name} ${label} ${typeLabel(type)} ${n}`}>
-                              {typeLabel(type)} <b>{number(n)}</b>
-                            </Link>
-                          </li>
-                        ))}
-                        {setAside > 0 && (
-                          <li className="sna">
-                            <Link to={notApplicableLink(row, filter)} aria-label={`${name} 해당 없음 ${setAside}`}>해당 없음 <b>{number(setAside)}</b></Link>
-                          </li>
-                        )}
-                      </ul>
-                    )}
-                  </td>
-                )
-              })}
+    <>
+      <Picker label="문서화 산출물 종류" chosen={type} onPick={onPick}
+        options={offered.map((t) => ({ key: t, name: typeLabel(t), value: percent(doneRate(docCounts(view, t, 'total'))) }))} />
+      <table className="tbl stbl" aria-label={`${label} 문서화`}>
+        <caption>{label} 문서화</caption>
+        <thead>
+          <tr>
+            <th scope="col">업무</th>
+            <th scope="col">전체</th>
+            <th scope="col">미완료</th>
+            <th scope="col">완료율</th>
+            {ORIGINS.map(([name]) => <th key={name} scope="col">{name}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const c = docCounts(view, type, row)
+            const name = rowName(row)
+            const own = row !== 'total' && row.id !== null ? differs.get(row.id) : undefined
+            return (
+              <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
+                <th scope="row">
+                  {name}
+                  {own && <span className="stag" title={bizRuleText(name, own)}>필수 칸 다름</span>}
+                </th>
+                <td><Count n={c.items} to={docLink(type, row, filter)} label={`${name} ${label} 전체 ${c.items}`} /></td>
+                <td><Count n={c.undocumented} to={gapLink(type, 'UNDOCUMENTED', row, filter)} label={`${name} ${label} 미완료 ${c.undocumented}`} /></td>
+                <td aria-label={`${name} ${label} 완료율`}>{percent(doneRate(c))}</td>
+                {ORIGINS.map(([origin, k]) => (
+                  <td key={origin}><Count n={c[k]} to={docLink(type, row, filter, origin)} label={`${name} ${label} ${origin} ${c[k]}`} /></td>
+                ))}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      <div className="snote">
+        <p>{DONE_RULE} {requiredText(rule)} {COUNT_NOTE}</p>
+        {marked.map((m) => <p key={m}>필수 칸 다름 — {m}</p>)}
+        <p>{ORIGIN_RULE}</p>
+      </div>
+    </>
+  )
+}
+
+/**
+ * One 누락 점검 list per 업무, one number per type: the 합계 row and column add them up. 요구사항 없는 신규 항목 also shows
+ * each 업무's 해당 없음 beside its 합계, outside it, opening the 추적표 list that says why each was set aside.
+ */
+function GapSection({ view, filter, types, typeLabel, onPick }: {
+  view: StatusView
+  filter: StatusFilter
+  types: string[]
+  typeLabel: (type: string) => string
+  onPick: (gap: string) => void
+}) {
+  const gaps = Object.entries(view.gapLabels)
+  const gap = filter.missing && view.gapLabels[filter.missing] ? filter.missing : (gaps.find(([g]) => gapTotal(view, g) > 0) ?? gaps[0])[0]
+  const label = view.gapLabels[gap]
+  const shown = gapTypes(view, gap, types)
+  const setAside = gap === NEW_WITHOUT_REQ
+  const rows: Row[] = [...view.biz, 'total']
+  return (
+    <>
+      <Picker label="누락 점검 목록" chosen={gap} onPick={onPick}
+        options={gaps.map(([g, name]) => ({ key: g, name, value: number(gapTotal(view, g)) }))} />
+      {shown.length === 0 && !(setAside && notApplicableCount(view, 'total') > 0) ? <p className="meta">{label} 항목이 없습니다.</p> : (
+        <table className="tbl stbl" aria-label="누락 점검">
+          <caption>{label}</caption>
+          <thead>
+            <tr>
+              <th scope="col">업무</th>
+              {shown.map((t) => <th key={t} scope="col">{typeLabel(t)}</th>)}
+              <th scope="col">합계</th>
+              {setAside && <th scope="col" className="sna">해당 없음</th>}
             </tr>
-          )
-        })}
-      </tbody>
-    </table>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const name = rowName(row)
+              const counts = shown.map((t) => gapCount(view, gap, t, row))
+              const na = setAside ? notApplicableCount(view, row) : 0
+              return (
+                <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
+                  <th scope="row">{name}</th>
+                  {shown.map((t, i) => (
+                    <td key={t}><Count n={counts[i]} to={gapLink(t, gap, row, filter)} label={`${name} ${label} ${typeLabel(t)} ${counts[i]}`} /></td>
+                  ))}
+                  <td>{number(counts.reduce((a, b) => a + b, 0))}</td>
+                  {setAside && <td className="sna"><Count n={na} to={notApplicableLink(row, filter)} label={`${name} 해당 없음 ${na}`} /></td>}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      )}
+      <p className="snote">
+        {view.gapRules[gap]} 요구사항추적표의 누락 점검과 같은 기준입니다. {COUNT_NOTE}
+        {setAside && ' 해당 없음은 누락에서 뺀 항목이고, 누르면 사유를 봅니다.'}
+      </p>
+    </>
   )
 }
 

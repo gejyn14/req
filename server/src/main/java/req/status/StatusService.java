@@ -57,9 +57,10 @@ public class StatusService {
     public static final int MAX_WEEKS = 26;
 
     private static final Map<Gap, String> GAP_LABELS = labels(Gap.class, Gap::label);
+    private static final Map<Gap, String> GAP_RULES = labels(Gap.class, Gap::rule);
     private static final Map<Kind, String> KIND_LABELS = labels(Kind.class, Kind::label);
-    /** A virtual thread for each read that goes beside another. */
     private static final Scope ALL = new Scope(Set.of(), null);
+    /** A virtual thread for each read that goes beside another. */
     private static final Executor BESIDE = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("status-beside-", 0).factory());
 
     /** Which 업무 (empty: every 업무) and 현행 시스템 (null: every one). */
@@ -129,7 +130,7 @@ public class StatusService {
         n.gaps().forEach(g -> counted.add(g.bizId()));
         notApplicable.forEach(c -> counted.add(c.bizId()));
         n.documents().forEach(d -> counted.add(d.bizId()));
-        return new StatusView(at, places(projectId, scope, counted), n.statuses(), n.gaps(), notApplicable, n.documents(), GAP_LABELS,
+        return new StatusView(at, places(projectId, scope, counted), n.statuses(), n.gaps(), notApplicable, n.documents(), GAP_LABELS, GAP_RULES,
                 templates.requiredRules(projectId), joined(trend), repo.recordedSince(projectId).orElse(null));
     }
 

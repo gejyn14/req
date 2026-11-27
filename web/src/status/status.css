@@ -22,7 +22,22 @@
   flex-wrap: wrap;
   gap: 4px;
 }
-.bizpick .btn[aria-pressed='true'] {
+.spick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.spick b {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--muted);
+}
+.spick .btn[aria-pressed='true'] b {
+  color: inherit;
+}
+.bizpick .btn[aria-pressed='true'],
+.spick .btn[aria-pressed='true'] {
   background: var(--accent-weak);
   border-color: var(--accent);
   color: var(--accent);
@@ -79,17 +94,30 @@
 .tbl.stbl a:hover {
   text-decoration: underline;
 }
-.tbl.sgaps td {
-  text-align: left;
-  vertical-align: top;
+/* 해당 없음 follows the 합계 but is not in it */
+.tbl.stbl .sna {
+  border-inline-start: 1px solid var(--line-strong);
 }
-.sbytype {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.tbl.stbl td.sna a {
+  color: var(--muted);
 }
-.sbytype b {
-  font-variant-numeric: tabular-nums;
+.snote {
+  max-inline-size: 72ch;
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.snote p {
+  margin: 0 0 2px;
+}
+.stag {
+  margin-inline-start: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
 }
 
 .strendbox {

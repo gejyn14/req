@@ -21,6 +21,8 @@ export interface ListScope {
   gap: string | null
   /** Only the child rows of this item (a document's IO view's 목록에서 보기); a new row goes under it. */
   parent: number | null
+  /** Only the rows whose 구분 reads this (신규, 변경, 현행), in place of the view's own filter on it (a 현황 문서화 count). */
+  origin: string | null
 }
 
 const id = (s: string): number | null => (/^\d+$/.test(s) ? Number(s) : null)
@@ -35,6 +37,7 @@ export function scopeOf(params: URLSearchParams): ListScope {
     system: id(params.get('system') ?? ''),
     gap: params.get('gap') || null,
     parent: id(params.get('parent') ?? ''),
+    origin: params.get('origin') || null,
   }
 }
 
@@ -66,6 +69,10 @@ export function withScope(params: URLSearchParams, change: Partial<ListScope>): 
     if (change.parent !== null) next.set('parent', String(change.parent))
     else next.delete('parent')
   }
+  if (change.origin !== undefined) {
+    if (change.origin) next.set('origin', change.origin)
+    else next.delete('origin')
+  }
   return next
 }
 
@@ -92,12 +99,13 @@ function scopeFilters(scope: Scoped): Filter[] {
   if (scope.status) out.push({ key: 'status', op: 'in', value: [scope.status] })
   if (scope.biz && scope.biz !== 'all' && listBizId(scope.biz, null) === null) out.push({ key: 'biz', op: 'in', value: scope.biz })
   if (scope.system != null) out.push({ key: 'system', op: 'in', value: [scope.system] })
+  if (scope.origin) out.push({ key: 'originLabel', op: 'in', value: [scope.origin] })
   return out
 }
 
-const SCOPE_KEY: Record<string, 'status' | 'biz' | 'system'> = { status: 'status', biz: 'biz', system: 'system' }
+const SCOPE_KEY: Record<string, 'status' | 'biz' | 'system' | 'origin'> = { status: 'status', biz: 'biz', system: 'system', originLabel: 'origin' }
 
-/** The view as the list shows it: a scope's status, 업무 and 현행 시스템 replace the view's own filters on them. */
+/** The view as the list shows it: a scope's status, 업무, 현행 시스템 and 구분 replace the view's own filters on them. */
 export function scopedView(view: ViewState, scope: Scoped): ViewState {
   return scopeFilters(scope).reduce((v, f) => setFilter(v, f.key, f), view)
 }

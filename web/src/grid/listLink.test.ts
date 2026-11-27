@@ -16,8 +16,8 @@ describe('a list scope', () => {
   })
 
   it('reads back from the address, and a change keeps the rest of it', () => {
-    expect(scopeOf(new URLSearchParams('mine=1&status=반려'))).toEqual({ mine: true, status: '반려', biz: null, system: null, gap: null, parent: null })
-    expect(scopeOf(new URLSearchParams('tab=comments'))).toEqual({ mine: false, status: null, biz: null, system: null, gap: null, parent: null })
+    expect(scopeOf(new URLSearchParams('mine=1&status=반려'))).toEqual({ mine: true, status: '반려', biz: null, system: null, gap: null, parent: null, origin: null })
+    expect(scopeOf(new URLSearchParams('tab=comments'))).toEqual({ mine: false, status: null, biz: null, system: null, gap: null, parent: null, origin: null })
     expect(withScope(new URLSearchParams('status=반려&x=1'), { mine: true }).toString()).toBe('status=%EB%B0%98%EB%A0%A4&x=1&mine=1')
     expect(withScope(new URLSearchParams('mine=1&status=반려'), { mine: false, status: null }).toString()).toBe('')
   })
@@ -53,7 +53,7 @@ describe('a list scope', () => {
     expect(listLink('SCREEN', { biz: [3, null], system: 7, gap: 'UNDOCUMENTED' })).toBe('/lists/SCREEN?biz=3&biz=none&system=7&gap=UNDOCUMENTED')
     expect(listLink('SCREEN', { biz: 'all' })).toBe('/lists/SCREEN?biz=all')
     expect(scopeOf(new URLSearchParams('biz=3&biz=none&system=7&gap=UNDOCUMENTED'))).toEqual({
-      mine: false, status: null, biz: [3, null], system: 7, gap: 'UNDOCUMENTED', parent: null,
+      mine: false, status: null, biz: [3, null], system: 7, gap: 'UNDOCUMENTED', parent: null, origin: null,
     })
     expect(scopeOf(new URLSearchParams('biz=all&biz=3')).biz).toBe('all')
     expect(scopeOf(new URLSearchParams('biz=x&system=y')).biz).toBeNull()
@@ -79,9 +79,19 @@ describe('a list scope', () => {
 
   it("a document's IO view opens the flat list of one parent's rows, under that parent's 업무", () => {
     expect(listLink('SCREEN_IO', { biz: [3], parent: 5 })).toBe('/lists/SCREEN_IO?biz=3&parent=5')
-    expect(scopeOf(new URLSearchParams('biz=3&parent=5'))).toEqual({ mine: false, status: null, biz: [3], system: null, gap: null, parent: 5 })
+    expect(scopeOf(new URLSearchParams('biz=3&parent=5'))).toEqual({ mine: false, status: null, biz: [3], system: null, gap: null, parent: 5, origin: null })
     expect(scopeOf(new URLSearchParams('parent=x')).parent).toBeNull()
     expect(withScope(new URLSearchParams('parent=5&x=1'), { parent: null }).toString()).toBe('x=1')
     expect(scopedView(VIEW, { parent: 5 })).toBe(VIEW) // rows are matched by their parent's id, not by a column
+  })
+
+  it("a 현황 문서화 count opens the rows of one 구분, in place of the view's own filter on it", () => {
+    expect(listLink('SCREEN', { biz: [3], origin: '변경' })).toBe('/lists/SCREEN?biz=3&origin=%EB%B3%80%EA%B2%BD')
+    expect(scopeOf(new URLSearchParams('origin=현행')).origin).toBe('현행')
+    const V = setFilter(VIEW, 'originLabel', { key: 'originLabel', op: 'in', value: ['신규'] })
+    const S = { origin: '현행' }
+    expect(scopedView(V, S).filters).toContainEqual({ key: 'originLabel', op: 'in', value: ['현행'] })
+    expect(ownView(setFilter(scopedView(V, S), 'originLabel', null), V, S).drop).toEqual({ origin: null })
+    expect(withScope(new URLSearchParams('origin=현행&x=1'), { origin: null }).toString()).toBe('x=1')
   })
 })

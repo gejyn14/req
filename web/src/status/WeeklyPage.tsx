@@ -8,12 +8,11 @@ import { platform } from '../platform'
 import { seoulText } from '../time'
 import { statusApi, type Change, type Kind, type Place, type Waiting, type WeeklyReport } from './api'
 import { BizPicker } from './BizPicker'
-import { mondayOf, number, readStatusFilter, shiftWeek, writeStatusFilter } from './model'
+import { fileSafe, mondayOf, number, readStatusFilter, shiftWeek, writeStatusFilter } from './model'
 import './status.css'
 
 const DAY_MS = 86_400_000
 const anchor = (bizId: number | null, kind: Kind) => `w-${bizId ?? 'none'}-${kind}`
-const fileSafe = (s: string) => s.replace(/[\\/:*?"<>|]/g, '').trim() || 'export'
 
 /**
  * `/status/weekly?week=2026-11-16`: what changed in one week (Monday to Sunday, Asia/Seoul) for the chosen 업무, read from

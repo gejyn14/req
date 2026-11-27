@@ -7,17 +7,45 @@ export interface Place {
   name: string
 }
 
+/** One 산출물 type in one 업무: its live items, those 문서화 미완료, and those the 구분 calls 신규, 변경 and 현행. */
+export interface DocCount {
+  bizId: number | null
+  type: string
+  items: number
+  undocumented: number
+  added: number
+  changed: number
+  kept: number
+}
+
+/**
+ * What 문서화 미완료 counts for one type (req.template.TemplateService.RequiredRule): the required fields every 업무 shows,
+ * whether an empty document counts, and the 업무 that hide some of them or add their own.
+ */
+export interface RequiredRule {
+  type: string
+  fields: string[]
+  document: boolean
+  biz: { bizId: number; hidden: string[]; added: string[] }[]
+}
+
 /** GET /api/projects/{p}/status (req.status.StatusView): the 현황 read at `at`, `trend` this week last. */
 export interface StatusView {
   at: string
   biz: Place[]
   statuses: { bizId: number | null; type: string; status: string; count: number }[]
   gaps: { gap: string; bizId: number | null; type: string; count: number }[]
+  documents: DocCount[]
   /** Each 누락 점검 list's label, in the 추적표's tab order. */
   gapLabels: Record<string, string>
   /** By 업무, the items 요구사항 없는 신규 항목 leaves out for their 해당 없음. */
   notApplicable: { bizId: number | null; count: number }[]
+  /** What each 누락 점검 list counts, in words. */
+  gapRules: Record<string, string>
+  rules: RequiredRule[]
   trend: { monday: string; created: number; submitted: number; confirmed: number }[]
+  /** The day the nightly record of these numbers began; null before its first night. */
+  recordedSince: string | null
 }
 
 /** The kinds the 주간 보고 counts (req.status.Kind), in its column order. */
@@ -88,5 +116,7 @@ export const statusApi = {
     api.get<WeeklyReport>(`/api/projects/${p}/status/weekly${params([['week', week], ...biz.map((b): [string, number] => ['biz', b])])}`),
   weeklyExportUrl: (p: number, week: string, biz: number[]) =>
     `/api/projects/${p}/status/weekly/export${params([['week', week], ...biz.map((b): [string, number] => ['biz', b])])}`,
+  statusExportUrl: (p: number, biz: number[], system: number | null) =>
+    `/api/projects/${p}/status/export${params([...biz.map((b): [string, number] => ['biz', b]), ['system', system]])}`,
   gapIds: (p: number, gap: string, type: string) => api.get<GapIds>(`/api/projects/${p}/status/gaps/${encodeURIComponent(gap)}${params([['type', type]])}`),
 }

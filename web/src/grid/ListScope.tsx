@@ -40,6 +40,7 @@ export function ScopeButtons({ scope, onScope, names }: {
     <>
       {scope.status && <Chip label={`상태 ${scope.status}`} why="내 할 일이나 현황에서 연 조건입니다." onClear={() => onScope({ status: null })} />}
       {biz && <Chip label={`업무 ${biz}`} why="현황에서 연 조건입니다. 위의 업무 선택 대신 씁니다." onClear={() => onScope({ biz: null })} />}
+      {scope.origin && <Chip label={`구분 ${scope.origin}`} why="현황에서 연 조건입니다." onClear={() => onScope({ origin: null })} />}
       {scope.system !== null && (
         <Chip label={`현행 시스템 ${names?.system(scope.system) ?? scope.system}`} why="현황에서 연 조건입니다." onClear={() => onScope({ system: null })} />
       )}

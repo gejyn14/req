@@ -1,12 +1,19 @@
 import { listLink, type BizScope } from '../grid/listLink'
-import type { Place, StatusView } from './api'
+import type { DocCount, Place, RequiredRule, StatusView } from './api'
 
-/** What the 현황 and the 주간 보고 read from the address: `?biz=3&biz=5&system=2&weeks=8`, `?week=2026-11-16`. */
+/**
+ * What the 현황 and the 주간 보고 read from the address: `?biz=3&biz=5&system=2&weeks=8&doc=SCREEN&missing=UNTESTED`,
+ * `?week=2026-11-16`.
+ */
 export interface StatusFilter {
   /** The chosen 업무; none: every 업무. */
   biz: number[]
   system: number | null
   weeks: number
+  /** The 산출물 type the 문서화 table shows; null: the first one with items. */
+  doc: string | null
+  /** The 누락 점검 list the 누락 table shows; null: the first one with any. */
+  missing: string | null
 }
 
 export const WEEK_CHOICES = [4, 8, 12, 26]
@@ -20,6 +27,8 @@ export function readStatusFilter(params: URLSearchParams): StatusFilter {
     biz: [...new Set(params.getAll('biz').flatMap((b) => id(b) ?? []))],
     system: id(params.get('system')),
     weeks: weeks !== null && WEEK_CHOICES.includes(weeks) ? weeks : DEFAULT_WEEKS,
+    doc: params.get('doc') || null,
+    missing: params.get('missing') || null,
   }
 }
 
@@ -37,6 +46,12 @@ export function writeStatusFilter(params: URLSearchParams, change: Partial<Statu
   if (change.weeks !== undefined) {
     if (change.weeks === DEFAULT_WEEKS) next.delete('weeks')
     else next.set('weeks', String(change.weeks))
+  }
+  for (const k of ['doc', 'missing'] as const) {
+    const v = change[k]
+    if (v === undefined) continue
+    if (v) next.set(k, v)
+    else next.delete(k)
   }
   return next
 }
@@ -93,14 +108,11 @@ export function statusColumns(view: StatusView, type: string, workflow: string[]
   return [...workflow, ...[...extra].sort()]
 }
 
-/**
- * 확인율 of BA 요구사항: 확인완료 over every one that has left 작성중 (확인요청, 확인완료, 보완요청 and any later);
- * null when none has.
- */
+/** 확인율 of BA 요구사항, as {@link CONFIRM_RULE} says; null when none has left 작성중. */
 export function confirmRate(byStatus: Map<string, number>): number | null {
-  let past = 0
-  for (const [status, n] of byStatus) if (status !== '작성중') past += n
-  return past === 0 ? null : (byStatus.get('확인완료') ?? 0) / past
+  const done = byStatus.get('확인완료') ?? 0
+  const past = (byStatus.get('확인요청') ?? 0) + done + (byStatus.get('보완요청') ?? 0)
+  return past === 0 ? null : done / past
 }
 
 /** The row's counts of the gap by type, in the order the types come in the counts. */
@@ -129,6 +141,77 @@ export function notApplicableLink(row: Row, filter: StatusFilter): string {
   return `/trace-matrix?${p}`
 }
 
+/** The list a 문서화 count counts: the type's rows in the row's 업무, all of them or those of one 구분. */
+export function docLink(type: string, row: Row, filter: StatusFilter, origin?: string): string {
+  return listLink(type, { biz: rowBiz(row, filter), system: filter.system, origin: origin ?? null })
+}
+
+const NO_DOCS: DocCount = { bizId: null, type: '', items: 0, undocumented: 0, added: 0, changed: 0, kept: 0 }
+
+/** The row's 문서화 of the type; every type when `type` is null. */
+export function docCounts(view: StatusView, type: string | null, row: Row): DocCount {
+  const here = inRow(row)
+  const out = { ...NO_DOCS, bizId: row === 'total' ? null : row.id, type: type ?? '' }
+  for (const d of view.documents) {
+    if ((type !== null && d.type !== type) || !here(d.bizId)) continue
+    out.items += d.items
+    out.undocumented += d.undocumented
+    out.added += d.added
+    out.changed += d.changed
+    out.kept += d.kept
+  }
+  return out
+}
+
+/** 완료율: the share of the items with every required field filled; null with none. */
+export function doneRate(c: DocCount): number | null {
+  return c.items === 0 ? null : (c.items - c.undocumented) / c.items
+}
+
+/** The 산출물 types the 문서화 table offers: those with items, in the menu's order. */
+export function docTypes(view: StatusView, order: string[]): string[] {
+  const with_ = new Set(view.documents.filter((d) => d.items > 0).map((d) => d.type))
+  return order.filter((t) => with_.has(t))
+}
+
+/** The types a 누락 점검 list counts anything of, in the menu's order. */
+export function gapTypes(view: StatusView, gap: string, order: string[]): string[] {
+  const with_ = new Set(view.gaps.filter((g) => g.gap === gap && g.count > 0).map((g) => g.type))
+  return order.filter((t) => with_.has(t))
+}
+
+/** How many items a 누락 점검 list counts over every row. */
+export function gapTotal(view: StatusView, gap: string): number {
+  return view.gaps.reduce((n, g) => (g.gap === gap ? n + g.count : n), 0)
+}
+
+/** The row's count of one 누락 점검 list and type. */
+export function gapCount(view: StatusView, gap: string, type: string, row: Row): number {
+  const here = inRow(row)
+  return view.gaps.reduce((n, g) => (g.gap === gap && g.type === type && here(g.bizId) ? n + g.count : n), 0)
+}
+
+/** The rule of 문서화 미완료 for one type, as a sentence. */
+export function requiredText(rule: RequiredRule | undefined): string {
+  const fields = rule?.fields ?? []
+  if (rule?.document && fields.length) return `필수 칸(${fields.join(', ')}) 중 하나가 비었거나 문서가 빈 항목이 미완료입니다.`
+  if (rule?.document) return '문서가 빈 항목이 미완료입니다.'
+  if (fields.length) return `필수 칸(${fields.join(', ')}) 중 하나라도 빈 항목이 미완료입니다.`
+  return '필수 칸이 없어 모두 완료로 셉니다.'
+}
+
+/** What one 업무's template does to the rule: the required fields it does not use, and those it adds; '' for none. */
+export function bizRuleText(name: string, b: RequiredRule['biz'][number]): string {
+  const parts: string[] = []
+  if (b.hidden.length) parts.push(`${b.hidden.join(', ')} 칸을 쓰지 않아 세지 않습니다`)
+  if (b.added.length) parts.push(`${b.added.join(', ')} 칸도 채워야 합니다`)
+  return parts.length ? `${name}: ${parts.join('. ')}.` : ''
+}
+
+export const CONFIRM_RULE = '확인율 = 확인완료 ÷ (확인요청 + 확인완료 + 보완요청). 작성중은 빼고 셉니다.'
+export const DONE_RULE = '완료율 = (전체 − 미완료) ÷ 전체.'
+export const ORIGIN_RULE = '구분: 신규는 새로 만드는 것, 변경은 BA 요구사항과 이어진 현행 항목, 현행은 이어지지 않은 현행 항목입니다.'
+
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`)
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 
@@ -150,5 +233,11 @@ export function mondayOf(date: string): string {
 export const shortDay = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
 
 export const number = (n: number) => n.toLocaleString('ko-KR')
+
+/** A name as a file name takes it. */
+export const fileSafe = (s: string) => s.replace(/[\\/:*?"<>|]/g, '').trim() || 'export'
+
+/** `20261127`, the day of an instant in Seoul. */
+export const seoulDay = (at: string) => new Date(new Date(at).getTime() + 9 * 3600_000).toISOString().slice(0, 10).replaceAll('-', '')
 
 export const percent = (r: number | null) => (r === null ? '–' : `${Math.round(r * 100)}%`)

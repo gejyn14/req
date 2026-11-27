@@ -51,6 +51,12 @@ describe('ScopeButtons', () => {
     expect(at()).toBe('/lists/SCREEN')
   })
 
+  it("a 현황 문서화 count's 구분 shows, and a click takes it off", () => {
+    render(<MemoryRouter initialEntries={['/lists/SCREEN?biz=3&origin=변경']}><Bar /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: '구분 변경 조건 지우기' }))
+    expect(at()).toBe('/lists/SCREEN?biz=3')
+  })
+
   it('every 업무 shows as 전체', () => {
     render(<MemoryRouter initialEntries={['/lists/SCREEN?biz=all']}><Bar /></MemoryRouter>)
     expect(screen.getByRole('button', { name: '업무 전체 조건 지우기' })).toBeTruthy()

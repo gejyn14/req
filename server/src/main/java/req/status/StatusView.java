@@ -12,14 +12,16 @@ import req.template.TemplateService.RequiredRule;
  * GET /api/projects/{p}/status: the 현황 of the chosen 업무 (every 업무 when none is chosen) and 현행 시스템, read at
  * {@code at}. {@code biz}: the rows, in the menu's order. {@code statuses}: the live 현업 and BA 요구사항 by 업무 and
  * status. {@code gaps}: the 추적표's gap items (문서화 미완료 and 영향확인 필요 among them) by kind, 업무 and type, as its
- * 누락 점검 lists them, with {@code gapLabels} in its tab order. {@code notApplicable}: by 업무, the items 요구사항 없는 신규
- * 항목 leaves out for their 해당 없음, as the 추적표 lists them. {@code documents}: the live 산출물 and their children by
- * 업무 and type, with how many are 문서화 미완료 and their 구분. {@code rules}: what 문서화 미완료 counts, per type.
- * {@code trend}: the last weeks, this one last. {@code recordedSince}: the day the nightly record of these numbers
- * began ({@link StatusRecorder}), null before its first night.
+ * 누락 점검 lists them, with {@code gapLabels} in its tab order and {@code gapRules} saying what each counts.
+ * {@code notApplicable}: by 업무, the items 요구사항 없는 신규 항목 leaves out for their 해당 없음, as the 추적표 lists
+ * them. {@code documents}: the live 산출물 and their children by 업무 and type, with how many are 문서화 미완료 and
+ * their 구분. {@code rules}: what 문서화 미완료 counts, per type. {@code trend}: the last weeks, this one last.
+ * {@code recordedSince}: the day the nightly record of these numbers began ({@link StatusRecorder}), null before its
+ * first night.
  */
 public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses, List<GapCount> gaps, List<NotApplicableCount> notApplicable,
-        List<DocCount> documents, Map<Gap, String> gapLabels, List<RequiredRule> rules, List<Week> trend, LocalDate recordedSince) {
+        List<DocCount> documents, Map<Gap, String> gapLabels, Map<Gap, String> gapRules, List<RequiredRule> rules, List<Week> trend,
+        LocalDate recordedSince) {
 
     /** One 업무; id null: the items with none. */
     public record Place(Long id, String name) {}
