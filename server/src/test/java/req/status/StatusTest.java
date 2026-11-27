@@ -694,8 +694,9 @@ class StatusTest extends IntegrationTest {
             assertThat(cells(summary.get(4))).containsExactly("합계", "4", "4", "3", "1", "1", "1", "6", "2", "1");
 
             List<Row> inA = wb.getSheets().skip(1).findFirst().orElseThrow().read();
-            assertThat(inA).as("연결 추가 is counted in 요약, not listed").hasSize(2 + 3 + 4 + 2 + 1 + 1 + 1 + 1);
+            assertThat(inA).as("연결 추가 is counted in 요약, not listed: a line under the rows says how many").hasSize(2 + 3 + 4 + 2 + 1 + 1 + 1 + 1 + 1);
             assertThat(inA.stream().map(row -> cells(row).get(0))).doesNotContain("연결 추가");
+            assertThat(cells(inA.getLast()).get(0)).isEqualTo("연결 추가 6건은 하나씩 적지 않습니다. 수는 요약에 있습니다.");
 
             // Under the week's counts, the 현황's tables as they are now.
             List<String> firsts = summary.stream().map(row -> cells(row).get(0)).toList();
@@ -707,6 +708,30 @@ class StatusTest extends IntegrationTest {
             assertThat(firsts).contains("문서화", "누락 점검", "주별 추이", StatusRules.CONFIRM);
             List<Row> waiting = wb.getSheets().skip(3).findFirst().orElseThrow().read();
             assertThat(cells(waiting.get(2)).get(0)).isEqualTo(jdbc.sql("select code from item where id = ?").param(ids.get("b2")).query(String.class).single());
+        }
+    }
+
+    /** K4: an 업무 whose week was only linking gets its sheet, which says how many links it gained and where they are counted. */
+    @Test
+    void an업무WhoseWeekWasOnlyLinksHasItsSheetSayingHowMany() throws IOException {
+        long sc = projects.createBiz(p, "SC", "현황 다").id();
+        Instant now = clock.instant();
+        clock.set(monday.minusDays(3).atTime(10, 0).atZone(SEOUL).toInstant());
+        create(admin, "c1", ItemType.SCREEN, "SC", Map.of());
+        clock.set(now);
+        links.add(admin, LinkType.REQ_ITEM, ids.get("b2"), ids.get("c1"), Map.of());
+        drain();
+        assertThat(sc).isPositive();
+
+        TestResponse r = session(viewer).get("/api/projects/" + p + "/status/weekly/export?week=" + monday);
+        try (ReadableWorkbook wb = new ReadableWorkbook(new ByteArrayInputStream(r.body()))) {
+            assertThat(wb.getSheets().map(Sheet::getName).toList()).containsExactly("요약", "현황 가", "현황 나", "현황 다", "확인요청 대기", "영향확인 대기");
+            List<Row> inC = wb.getSheets().skip(3).findFirst().orElseThrow().read();
+            assertThat(inC.stream().map(row -> cells(row).get(0)).toList()).as("its line, the columns, and how many links").satisfiesExactly(
+                    line -> assertThat(line).startsWith("현황 다 · 주간 보고 · " + monday + " ~ "), head -> assertThat(head).isEqualTo("구분"),
+                    note -> assertThat(note).isEqualTo("연결 추가 1건은 하나씩 적지 않습니다. 수는 요약에 있습니다."));
+            List<Row> inA = wb.getSheets().skip(1).findFirst().orElseThrow().read();
+            assertThat(cells(inA.getLast()).get(0)).isEqualTo("연결 추가 7건은 하나씩 적지 않습니다. 수는 요약에 있습니다.");
         }
     }
 

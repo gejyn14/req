@@ -37,7 +37,8 @@ import req.status.WeeklyReport.Waiting;
  * The 주간 보고 as one xlsx: 요약 (each 업무's counts by kind, then 합계 and what the record cannot answer, then the 현황's
  * tables as they are at the export), one sheet per 업무 with its changes, then 확인요청 대기 and 영향확인 대기. Every change
  * the week counted is written, not only the page's first ones, except 연결 추가: a week of linking is thousands of rows
- * no one reads, so 요약 counts them per 업무 instead.
+ * no one reads, so 요약 counts them per 업무 instead, and the 업무's sheet (one whose week was only linking too) says how
+ * many.
  */
 @Service
 public class WeeklyExporter {
@@ -90,16 +91,20 @@ public class WeeklyExporter {
                     new Col<>("이름", c -> c.deleted() ? c.item().name() + " (삭제됨)" : c.item().name()), new Col<>("유형", c -> c.item().type().label()),
                     new Col<>("시각", c -> AT.format(c.at())), new Col<>("누가", c -> c.by() == null ? "" : c.by().name()),
                     new Col<>("내용", c -> c.detail() == null ? "" : c.detail()));
+            Map<Long, Integer> linked = new HashMap<>();
+            for (KindCount c : r.counts()) if (c.kind() == Kind.LINKED && c.bizId() != null) linked.put(c.bizId(), c.count());
             for (Place b : r.biz()) {
                 List<Change> mine = r.changes().stream().filter(c -> c.kind() != Kind.LINKED && Objects.equals(c.bizId(), b.id()))
                         .sorted(Comparator.comparing((Change c) -> c.kind()).thenComparing(Change::at, Comparator.reverseOrder())).toList();
-                if (mine.isEmpty()) continue;
-                sheet(wb, unique(taken, b.name()), b.name() + " · " + week, changeCols, mine);
+                int links = b.id() == null ? 0 : linked.getOrDefault(b.id(), 0);
+                if (mine.isEmpty() && links == 0) continue;
+                String note = links == 0 ? null : Kind.LINKED.label() + " " + links + "건은 하나씩 적지 않습니다. 수는 요약에 있습니다.";
+                sheet(wb, unique(taken, b.name()), b.name() + " · " + week, changeCols, mine, note);
             }
             sheet(wb, "확인요청 대기", "확인요청 대기 · 오래 기다린 순 · " + AT.format(r.at()) + " 기준", waitingCols(r.at(), bizName, "요청 시각", "요청한 사람"),
-                    r.confirmWaiting());
+                    r.confirmWaiting(), null);
             sheet(wb, "영향확인 대기", "영향확인 대기 · 오래 기다린 순 · " + AT.format(r.at()) + " 기준", waitingCols(r.at(), bizName, "시작", null),
-                    r.impactWaiting());
+                    r.impactWaiting(), null);
             wb.finish();
             out.flush();
         } catch (IOException e) {
@@ -168,7 +173,8 @@ public class WeeklyExporter {
         return cols;
     }
 
-    private static <T> void sheet(Workbook wb, String name, String line, List<Col<T>> cols, List<T> rows) throws IOException {
+    /** {@code note}: a line under the rows, after a blank one; null for none. */
+    private static <T> void sheet(Workbook wb, String name, String line, List<Col<T>> cols, List<T> rows, String note) throws IOException {
         Worksheet ws = wb.newWorksheet(name);
         double[] widths = new double[cols.size()];
         for (int c = 0; c < cols.size(); c++) widths[c] = width(cols.get(c).label());
@@ -194,6 +200,7 @@ public class WeeklyExporter {
             }
             if (++row % FLUSH_EVERY == 0) ws.flush();
         }
+        if (note != null) ws.inlineString(row + 1, 0, note);
         ws.finish();
     }
 
