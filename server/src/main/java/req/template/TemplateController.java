@@ -136,6 +136,12 @@ public class TemplateController {
         return copies.list(u, p, biz);
     }
 
+    /** What the undo would take off the 업무's lists, and how many items hold a value there: asked before it. */
+    @GetMapping(COPIES + "/{id}/undo")
+    TemplateCopies.UndoAsk undoAsk(UserPrincipal u, @PathVariable long p, @PathVariable long id) {
+        return copies.undoAsk(u, p, id);
+    }
+
     @PostMapping(COPIES + "/{id}/undo")
     TemplateCopies.Copy undoCopy(UserPrincipal u, @PathVariable long p, @PathVariable long id) {
         return copies.undo(u, p, id);

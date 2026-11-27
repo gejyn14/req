@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../../api/http'
 import type { BizItem } from '../../biz/BizContext'
 import { loadMeta, type Meta } from '../../meta'
@@ -22,6 +22,12 @@ export interface TypeChange {
 interface Named {
   id: number
   name: string
+}
+
+/** What undo would take off the 업무's lists (req.template.TemplateCopies.UndoAsk): asked before it. */
+export interface UndoAsk {
+  filled: number
+  fields: { type: string; key: string; label: string; filled: number }[]
 }
 
 export interface TemplateCopy {
@@ -54,6 +60,9 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
   const [chosen, setChosen] = useState<string[]>([])
   const [history, setHistory] = useState<TemplateCopy[]>([])
   const [busy, setBusy] = useState(false)
+  const [asking, setAsking] = useState<{ id: number; ask: UndoAsk } | null>(null)
+  const opener = useRef<HTMLButtonElement | null>(null)
+  const cancel = useRef<HTMLButtonElement | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const base = `/api/admin/projects/${projectId}/template-copies`
@@ -106,7 +115,29 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
     return r.id === null ? '이미 같습니다. 바뀐 것이 없습니다.' : `${r.changes.length}종을 복사했습니다. 아래 기록에서 되돌릴 수 있습니다.`
   })
 
+  // Undo deletes the fields the copy added even if people typed into them since: it says so, with how many, and asks.
+  const ask = async (c: TemplateCopy, button: HTMLButtonElement) => {
+    opener.current = button
+    setError('')
+    try {
+      setAsking({ id: c.id, ask: await api.get<UndoAsk>(`${base}/${c.id}/undo`) })
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : '되돌릴 내용을 불러오지 못했습니다.')
+    }
+  }
+  useEffect(() => {
+    if (asking) cancel.current?.focus()
+  }, [asking])
+  const stopAsking = () => {
+    setAsking(null)
+    opener.current?.focus()
+  }
+  const askText = (a: UndoAsk) => a.fields.length === 0
+    ? '되돌리면 숨김과 다시 보임을 복사하기 전으로 돌립니다. 목록에서 빠지는 필드는 없습니다.'
+    : `되돌리면 ${a.fields.map((f) => `${label(f.type)}의 ${f.label}`).join(', ')} 필드가 이 업무의 목록에서 빠집니다. 값이 있는 항목 ${a.filled.toLocaleString('ko-KR')}개. 값은 지우지 않고 남겨 둡니다.`
+
   const undo = (c: TemplateCopy) => run(async () => {
+    setAsking(null)
     await api.post(`${base}/${c.id}/undo`)
     return `${c.from.name}에서 복사한 것을 되돌렸습니다.`
   })
@@ -172,7 +203,15 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
                 {c.undoneAt ? (
                   <span className="meta">되돌림 ({c.undoneBy?.name}, {seoulText(c.undoneAt)})</span>
                 ) : (
-                  <button className="btn sm" type="button" disabled={busy} onClick={() => void undo(c)}>되돌리기</button>
+                  <button className="btn sm" type="button" disabled={busy} aria-expanded={asking?.id === c.id}
+                    onClick={(e) => void ask(c, e.currentTarget)}>되돌리기</button>
+                )}
+                {asking?.id === c.id && (
+                  <div className="undoask" role="group" aria-labelledby={`undoask-${c.id}`}>
+                    <p id={`undoask-${c.id}`}>{askText(asking.ask)}</p>
+                    <button className="btn sm danger" type="button" disabled={busy} onClick={() => void undo(c)}>그래도 되돌리기</button>
+                    <button className="btn sm" type="button" ref={cancel} onClick={stopAsking}>취소</button>
+                  </div>
                 )}
               </li>
             ))}

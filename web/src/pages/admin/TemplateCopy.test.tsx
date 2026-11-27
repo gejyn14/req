@@ -33,6 +33,9 @@ function answer(history: TemplateCopy[]) {
     if (path === '/api/meta') return TEST_META
     if (path === '/api/admin/projects/1/template-copies/preview?from=3&to=4') return PREVIEW
     if (path === '/api/admin/projects/1/template-copies?biz=4') return history
+    if (path === '/api/admin/projects/1/template-copies/7/undo') {
+      return { filled: 3, fields: [{ type: 'SCREEN', key: 'f21', label: '관련 규정', filled: 2 }, { type: 'PROGRAM', key: 'f22', label: '배치 주기', filled: 1 }] }
+    }
     throw new Error(path)
   }) as typeof api.get)
 }
@@ -71,7 +74,19 @@ describe('CopyFromBiz', () => {
     expect(row.textContent).toContain('한피엠')
     expect(row.textContent).toContain('업무 3에서 복사')
     expect(row.textContent).toContain('화면: 숨김 1, 다시 보임 1, 추가 1')
-    fireEvent.click(within(row).getByRole('button', { name: '되돌리기' }))
+    const undo = within(row).getByRole('button', { name: '되돌리기' })
+    fireEvent.click(undo)
+    const ask = await within(row).findByRole('group')
+    expect(ask.textContent, 'asks first, saying what leaves the lists and how many items hold a value there').toContain(
+      '되돌리면 화면의 관련 규정, 프로그램의 배치 주기 필드가 이 업무의 목록에서 빠집니다. 값이 있는 항목 3개. 값은 지우지 않고 남겨 둡니다.')
+    expect(document.activeElement).toBe(within(ask).getByRole('button', { name: '취소' }))
+    fireEvent.click(within(ask).getByRole('button', { name: '취소' }))
+    expect(within(row).queryByRole('group')).toBeNull()
+    expect(document.activeElement, 'back where it was').toBe(undo)
+    expect(post).not.toHaveBeenCalled()
+
+    fireEvent.click(undo)
+    fireEvent.click(within(await within(row).findByRole('group')).getByRole('button', { name: '그래도 되돌리기' }))
     await waitFor(() => expect(post).toHaveBeenCalledWith('/api/admin/projects/1/template-copies/7/undo'))
     expect(onCopied).toHaveBeenCalled()
   })

@@ -6,7 +6,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -35,8 +37,8 @@ public class TemplateCopies {
 
     /**
      * What a copy changes in the target for one item type: the common fields it hides, those it shows again, the source's
-     * fields it adds (a field the target has under the same name is left as it is), and the target's own fields, kept.
-     * Stored as applied: {@code add} with the keys the new fields took.
+     * fields it adds (a field the target has under the same name, or one copied from the same field, is left as it is), and
+     * the target's own fields, kept. Stored as applied: {@code add} with the keys the new fields took.
      */
     public record TypeChange(ItemType type, List<FieldRef> hide, List<FieldRef> show, List<FieldDef> add, List<String> own) {
         boolean empty() {
@@ -45,6 +47,12 @@ public class TemplateCopies {
     }
 
     public record Named(long id, String name) {}
+
+    /** A field undo would take off the 업무's lists, and the items of the 업무 holding a value in it. */
+    public record Filled(ItemType type, String key, String label, int filled) {}
+
+    /** What undo would take off, asked before it: {@code filled} counts each item once, whichever of the fields it fills. */
+    public record UndoAsk(int filled, List<Filled> fields) {}
 
     /** {@code id} null: the target already matched, nothing was written. */
     public record Copy(Long id, Named from, Named to, Named by, Instant at, Named undoneBy, Instant undoneAt, List<TypeChange> changes) {}
@@ -81,8 +89,10 @@ public class TemplateCopies {
             if (!types.contains(type)) continue;
             TemplateRow t = repo.template(projectId, type, true).orElse(null);
             if (t == null) continue;
-            TypeChange c = plan(type, t, from, to);
+            List<FieldRow> live = repo.liveFields(t.id());
+            TypeChange c = plan(type, live, repo.hidden(t.id(), from), repo.hidden(t.id(), to), from, to);
             if (c.empty()) continue;
+            Map<String, String> origins = live.stream().collect(Collectors.toMap(FieldRow::key, FieldRow::origin));
             Set<String> hidden = new LinkedHashSet<>(repo.hidden(t.id(), to));
             c.show().forEach(f -> hidden.remove(f.key()));
             c.hide().forEach(f -> hidden.add(f.key()));
@@ -92,6 +102,7 @@ public class TemplateCopies {
             for (FieldDef f : c.add()) {
                 n += TemplateService.STEP;
                 String key = repo.insertNewField(t.id(), to, f.label(), f.type(), f.options(), f.required(), TemplateService.sortKey(n));
+                repo.setCopiedFrom(t.id(), key, origins.get(f.key()));
                 added.add(new FieldDef(key, f.label(), f.type(), f.options(), f.required(), to));
             }
             templates.changed(projectId, type, t);
@@ -106,6 +117,27 @@ public class TemplateCopies {
     public List<Copy> list(UserPrincipal u, long projectId, long bizId) {
         u.require(Capability.REGISTER_TEAM);
         return repo.copies(projectId, bizId, HISTORY).stream().map(this::view).toList();
+    }
+
+    /** The fields undo would delete that are still live, and how many items of the 업무 hold a value in them. Nothing for an undone copy. */
+    @Transactional(readOnly = true)
+    public UndoAsk undoAsk(UserPrincipal u, long projectId, long id) {
+        u.require(Capability.REGISTER_TEAM);
+        CopyRow row = repo.copy(projectId, id, false)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "복사 기록을 찾을 수 없습니다."));
+        if (row.undoneAt() != null) return new UndoAsk(0, List.of());
+        int total = 0;
+        List<Filled> fields = new ArrayList<>();
+        for (TypeChange c : changes(row)) {
+            TemplateRow t = repo.template(projectId, c.type(), false).orElse(null);
+            if (t == null) continue;
+            List<FieldRow> live = c.add().stream().flatMap(f -> repo.liveField(t.id(), f.key()).stream()).toList();
+            if (live.isEmpty()) continue;
+            Map<String, Integer> filled = repo.filled(projectId, c.type(), row.toBiz(), live.stream().map(FieldRow::key).toList());
+            live.forEach(f -> fields.add(new Filled(c.type(), f.key(), f.label(), filled.getOrDefault(f.key(), 0))));
+            total += filled.get("");
+        }
+        return new UndoAsk(total, fields);
     }
 
     /**
@@ -140,7 +172,10 @@ public class TemplateCopies {
         return plan(type, repo.liveFields(t.id()), repo.hidden(t.id(), from), repo.hidden(t.id(), to), from, to);
     }
 
-    /** What making {@code to} like {@code from} changes, from the template's live fields and each 업무's hidden keys. */
+    /**
+     * What making {@code to} like {@code from} changes, from the template's live fields and each 업무's hidden keys. Two 업무's
+     * fields are the same when they share a name or the field a copy chain started from.
+     */
     static TypeChange plan(ItemType type, List<FieldRow> live, Set<String> fromHidden, Set<String> toHidden, long from, long to) {
         List<FieldRef> hide = new ArrayList<>();
         List<FieldRef> show = new ArrayList<>();
@@ -151,17 +186,21 @@ public class TemplateCopies {
             if (a && !b) hide.add(new FieldRef(f.key(), f.label()));
             if (b && !a) show.add(new FieldRef(f.key(), f.label()));
         }
-        Set<String> fromNames = names(live, from);
-        Set<String> toNames = names(live, to);
-        List<FieldDef> add = live.stream().filter(f -> f.bizId() != null && f.bizId() == from && !toNames.contains(f.label()))
+        Set<String> fromNames = names(live, from, FieldRow::label);
+        Set<String> toNames = names(live, to, FieldRow::label);
+        Set<String> fromOrigins = names(live, from, FieldRow::origin);
+        Set<String> toOrigins = names(live, to, FieldRow::origin);
+        List<FieldDef> add = live.stream()
+                .filter(f -> f.bizId() != null && f.bizId() == from && !toNames.contains(f.label()) && !toOrigins.contains(f.origin()))
                 .map(FieldRow::def).toList();
-        List<String> own = live.stream().filter(f -> f.bizId() != null && f.bizId() == to && !fromNames.contains(f.label()))
+        List<String> own = live.stream()
+                .filter(f -> f.bizId() != null && f.bizId() == to && !fromNames.contains(f.label()) && !fromOrigins.contains(f.origin()))
                 .map(FieldRow::label).toList();
         return new TypeChange(type, hide, show, add, own);
     }
 
-    private static Set<String> names(List<FieldRow> live, long bizId) {
-        return live.stream().filter(f -> f.bizId() != null && f.bizId() == bizId).map(FieldRow::label).collect(Collectors.toSet());
+    private static Set<String> names(List<FieldRow> live, long bizId, Function<FieldRow, String> by) {
+        return live.stream().filter(f -> f.bizId() != null && f.bizId() == bizId).map(by).collect(Collectors.toSet());
     }
 
     private void check(UserPrincipal u, long projectId, long from, long to) {

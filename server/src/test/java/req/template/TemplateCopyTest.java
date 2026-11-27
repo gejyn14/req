@@ -3,6 +3,7 @@ package req.template;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -10,6 +11,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import req.auth.Role;
+import req.auth.UserDirectory;
+import req.auth.UserPrincipal;
+import req.item.Batch;
+import req.item.ItemService;
+import req.item.NewItem;
+import req.meta.ItemType;
 import req.project.ProjectService;
 import req.support.IntegrationTest;
 import req.support.TestResponse;
@@ -23,11 +30,14 @@ import tools.jackson.databind.JsonNode;
 class TemplateCopyTest extends IntegrationTest {
 
     @Autowired ProjectService projects;
+    @Autowired ItemService items;
+    @Autowired UserDirectory directory;
 
     private long p;
     private long source;
     private long target;
     private TestSession admin;
+    private UserPrincipal principal;
 
     @BeforeEach
     void project() {
@@ -35,6 +45,7 @@ class TemplateCopyTest extends IntegrationTest {
         source = projects.createBiz(p, "SRC", "업무 3").id();
         target = projects.createBiz(p, "NEW", "K5 신규팀").id();
         admin = admin();
+        principal = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
         hide(source, "SCREEN", "job_no");
         addField(source, "SCREEN", "관련 규정", "TEXT", true);
         hide(source, "PROGRAM", "source_path");
@@ -137,6 +148,61 @@ class TemplateCopyTest extends IntegrationTest {
 
         assertThat(admin.post(copies() + "/" + id + "/undo", Map.of()).status()).as("a second undo changes nothing").isEqualTo(200);
         assertThat(texts(overrides(target, "SCREEN").path("hidden"), null)).containsExactlyInAnyOrder("menu_path", "content");
+    }
+
+    private static String key(JsonNode fields, String label) {
+        for (JsonNode f : fields) if (f.path("label").asString().equals(label)) return f.path("key").asString();
+        throw new AssertionError(label + " not in " + fields);
+    }
+
+    private void item(long biz, ItemType type, String name, Map<String, Object> fields) {
+        Map<String, Object> values = new HashMap<>(fields);
+        values.put("name", name);
+        values.put("biz", biz);
+        var r = items.apply(principal, p, new Batch(List.of(new NewItem(type, null, null, values)), List.of(), List.of(), List.of(), List.of()));
+        assertThat(r.rejected()).isEmpty();
+    }
+
+    @Test
+    void undoSaysFirstHowManyItemsHaveValuesInTheFieldsItTakesOffTheLists() {
+        long id = copy(admin, "SCREEN", "PROGRAM").json().path("id").asLong();
+        String rule = key(overrides(target, "SCREEN").path("added"), "관련 규정");
+        String cycle = key(overrides(target, "PROGRAM").path("added"), "배치 주기");
+        item(target, ItemType.SCREEN, "규정 있는 화면", Map.of("fields." + rule, "제12조"));
+        item(target, ItemType.SCREEN, "규정 있는 화면 2", Map.of("fields." + rule, "제3조"));
+        item(target, ItemType.SCREEN, "규정 없는 화면", Map.of());
+        item(target, ItemType.PROGRAM, "매일 도는 프로그램", Map.of("fields." + cycle, "매일"));
+        item(source, ItemType.SCREEN, "다른 업무의 화면", Map.of("fields." + key(overrides(source, "SCREEN").path("added"), "관련 규정"), "제1조"));
+
+        TestResponse ask = admin.get(copies() + "/" + id + "/undo");
+        assertThat(ask.status()).as("%s", ask.json()).isEqualTo(200);
+        assertThat(ask.json().path("filled").asInt()).as("items of the target with a value in a field undo takes off").isEqualTo(3);
+        assertThat(texts(ask.json().path("fields"), "label")).containsExactly("관련 규정", "배치 주기");
+        assertThat(ask.json().path("fields").get(0).path("filled").asInt()).isEqualTo(2);
+        assertThat(texts(overrides(target, "SCREEN").path("added"), "label")).as("asking changes nothing").contains("관련 규정");
+        assertThat(user(Role.BA).get(copies() + "/" + id + "/undo").status()).isEqualTo(403);
+
+        admin.post(copies() + "/" + id + "/undo", Map.of());
+        assertThat(admin.get(copies() + "/" + id + "/undo").json().path("filled").asInt()).as("an undone copy takes nothing off").isZero();
+    }
+
+    @Test
+    void aCopiedFieldTheTargetRenamedIsMatchedByItsKeyOnTheNextCopy() {
+        copy(admin, "SCREEN");
+        String rule = key(overrides(target, "SCREEN").path("added"), "관련 규정");
+        assertThat(admin.patch("/api/projects/" + p + "/templates/SCREEN/biz-fields/" + rule + "?biz=" + target, Map.of("label", "적용 규정")).status())
+                .isEqualTo(200);
+
+        TestResponse preview = admin.get(copies() + "/preview?from=" + source + "&to=" + target);
+        assertThat(type(preview.json(), "SCREEN")).as("the renamed field is the copied one: nothing to add").isNull();
+        assertThat(copy(admin, "SCREEN").json().path("changes")).isEmpty();
+        assertThat(texts(overrides(target, "SCREEN").path("added"), "label")).containsExactlyInAnyOrder("신규팀 메모", "적용 규정");
+
+        String sourceRule = key(overrides(source, "SCREEN").path("added"), "관련 규정");
+        assertThat(admin.patch("/api/projects/" + p + "/templates/SCREEN/biz-fields/" + sourceRule + "?biz=" + source, Map.of("label", "근거 규정"))
+                .status()).isEqualTo(200);
+        assertThat(type(admin.get(copies() + "/preview?from=" + source + "&to=" + target).json(), "SCREEN"))
+                .as("nor when the source renames it").isNull();
     }
 
     @Test

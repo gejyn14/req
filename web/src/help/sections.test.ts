@@ -34,6 +34,7 @@ describe('help sections', () => {
     for (const w of ['담을 업무', '고른 업무만', '그 항목에 닿는 연결', '테두리만 있는 칩', '쓰는 것 변경', '업무로 거르기', '기준선 밖']) expect(text('baseline'), w).toContain(w)
     for (const w of ['기준선을 고르면', '기준선 때 값']) expect(text('spec'), w).toContain(w)
     expect(text('admin')).toContain('사용 현황의 지난 날은 그날 맡았던 업무로')
+    for (const w of ['값이 있는 항목 수를 먼저', '이름을 바꿔도 다음 복사에서']) expect(text('admin'), w).toContain(w)
   })
 
   it('every [shortcut] in a text names a keymap entry', () => {

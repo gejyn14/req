@@ -22,14 +22,21 @@ public class TemplateRepository {
 
     public record TemplateRow(long id, int version, List<String> statuses, boolean document) {}
 
+    /** {@code copiedFrom}: on a field a template copy added, the key of the first field it copies (V45). */
     public record FieldRow(long id, Long bizId, String key, String label, FieldType type, Map<String, Object> options,
-            boolean required, String sortKey, boolean deleted) {
+            boolean required, String sortKey, boolean deleted, String copiedFrom) {
         FieldDef def() {
             return new FieldDef(key, label, type, options, required, bizId);
         }
+
+        /** The field a copy chain started from: matched across 업무 whatever either side renamed it since. */
+        String origin() {
+            return copiedFrom == null ? key : copiedFrom;
+        }
     }
 
-    private static final String FIELD_COLS = "id, biz_id, key, label, field_type, options::text, required, sort_key, deleted_at is not null";
+    private static final String FIELD_COLS =
+            "id, biz_id, key, label, field_type, options::text, required, sort_key, deleted_at is not null, copied_from";
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -48,7 +55,7 @@ public class TemplateRepository {
         return new FieldRow(rs.getLong("id"), biz, rs.getString("key"), rs.getString("label"),
                 FieldType.valueOf(rs.getString("field_type")),
                 json.readValue(rs.getString(6), new TypeReference<Map<String, Object>>() {}), rs.getBoolean("required"),
-                rs.getString("sort_key"), rs.getBoolean(9));
+                rs.getString("sort_key"), rs.getBoolean(9), rs.getString("copied_from"));
     }
 
     public Optional<TemplateRow> template(long projectId, ItemType type, boolean lock) {
@@ -87,6 +94,31 @@ public class TemplateRepository {
         String key = "f" + id;
         setKey(id, key);
         return key;
+    }
+
+    public void setCopiedFrom(long templateId, String key, String origin) {
+        jdbc.sql("update template_field set copied_from = ? where template_id = ? and key = ?").param(origin).param(templateId).param(key).update();
+    }
+
+    /**
+     * Per key, the live items of the type in the 업무 (a child by its parent's) holding a value under it; and under {@code ""},
+     * those holding one under any of the keys.
+     */
+    public Map<String, Integer> filled(long projectId, ItemType type, long bizId, List<String> keys) {
+        Map<String, Integer> out = new java.util.HashMap<>();
+        jdbc.sql("""
+                select k.key, count(*) filter (where i.fields -> k.key is not null and i.fields -> k.key <> 'null'::jsonb)
+                from item i left join item par on par.id = i.parent_id cross join unnest(?::text[]) as k(key)
+                where i.project_id = ? and i.item_type = ? and i.deleted_at is null and coalesce(i.biz_id, par.biz_id) = ?
+                group by k.key""")
+                .param(keys.toArray(String[]::new)).param(projectId).param(type.name()).param(bizId)
+                .query((rs, n) -> Map.entry(rs.getString(1), rs.getInt(2))).list().forEach(e -> out.put(e.getKey(), e.getValue()));
+        out.put("", jdbc.sql("""
+                select count(*) from item i left join item par on par.id = i.parent_id
+                where i.project_id = ? and i.item_type = ? and i.deleted_at is null and coalesce(i.biz_id, par.biz_id) = ?
+                  and exists (select 1 from unnest(?::text[]) as k(key) where i.fields -> k.key is not null and i.fields -> k.key <> 'null'::jsonb)""")
+                .param(projectId).param(type.name()).param(bizId).param(keys.toArray(String[]::new)).query(Integer.class).single());
+        return out;
     }
 
     public List<FieldRow> liveFields(long templateId) {
