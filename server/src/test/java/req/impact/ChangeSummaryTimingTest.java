@@ -37,7 +37,7 @@ import req.template.TemplateService;
 class ChangeSummaryTimingTest extends IntegrationTest {
 
     private static final int COLUMNS = 50;
-    private static final int WRITES = 5;
+    private static final int WRITES = 10;
     private static final int READS = 20;
 
     @Autowired ProjectService projects;
@@ -105,8 +105,14 @@ class ChangeSummaryTimingTest extends IntegrationTest {
                 apply[w] = (t1 - t0) / 1_000;
                 notes[w] = (t2 - t1) / 1_000;
             }
+            out.add("D1_TIMING the change flags %,d items for %,d owners".formatted(
+                    jdbc.sql("select count(*) from impact_flag where source_id = ?").param(table).query(Long.class).single(),
+                    jdbc.sql("select count(distinct i.owner_id) from impact_flag f join item i on i.id = f.item_id where f.source_id = ?").param(table)
+                            .query(Long.class).single()));
             out.add(line("write: %d 컬럼 edited (batch)".formatted(COLUMNS), apply));
             out.add(line("write: its flags and notes (IMPACT + NOTIFY drain)", notes));
+            out.add("D1_TIMING write: its flags and notes, each (the first raises them, the rest refresh them): %s ms"
+                    .formatted(Arrays.stream(notes).mapToObj(u -> "%.0f".formatted(u / 1000.0)).toList()));
 
             out.add(read("bell: first page of the 개발자", () -> inbox.page(dev, p, null).items().size()));
             out.add(read("내 할 일 of the 개발자", () -> todos.todo(dev, p).recheck().size()));

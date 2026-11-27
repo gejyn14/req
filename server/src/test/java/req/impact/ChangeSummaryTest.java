@@ -44,6 +44,7 @@ class ChangeSummaryTest extends IntegrationTest {
     @Autowired ProjectService projects;
     @Autowired UserDirectory directory;
     @Autowired ApplicationContext context;
+    @Autowired ImpactService impact;
 
     private UserPrincipal admin;
     private UserPrincipal ba;
@@ -124,6 +125,42 @@ class ChangeSummaryTest extends IntegrationTest {
 
         assertThat(reason(program)).isEqualTo("C0 길이: 없음 → 10, C1 길이: 없음 → 11, C2 길이: 없음 → 12, C3 길이: 없음 → 13, "
                 + "C4 길이: 없음 → 14 외 2건");
+    }
+
+    /** A change of 30 컬럼 made twice: the second folds into the first, so "외 N건" counts each 컬럼 once. */
+    @Test
+    void aWideChangeMadeTwiceCountsEachThingOnce() {
+        for (int i = 7; i < 30; i++) {
+            columns.put("C" + i, create(admin, new NewItem(ItemType.TABLE_COLUMN, table, null, Map.of("code", "C" + i, "name", "컬럼 " + i, "fields.data_type", "VARCHAR"))));
+        }
+        drain();
+        for (int w = 0; w < 2; w++) {
+            clock.advance(Duration.ofMinutes(11));
+            List<FieldEdit> edits = new ArrayList<>();
+            for (int i = 0; i < 30; i++) edits.add(new FieldEdit(columns.get("C" + i), "fields.length", String.valueOf(10 + w)));
+            edit(ba, edits.toArray(FieldEdit[]::new));
+            drain();
+        }
+
+        assertThat(reason(program)).isEqualTo("C0 길이: 없음 → 11, C1 길이: 없음 → 11, C2 길이: 없음 → 11, C3 길이: 없음 → 11, "
+                + "C4 길이: 없음 → 11 외 25건");
+    }
+
+    /** Two flags of one source, one confirmed between two changes: each says what changed since it was raised. */
+    @Test
+    void eachFlagOfOneSourceSaysWhatChangedSinceItWasRaised() {
+        long other = create(admin, new NewItem(ItemType.PROGRAM, null, null, Map.of("name", "주문 조회", "biz", biz, "owner", dev.id())));
+        links.add(admin, LinkType.USES, other, table, Map.of());
+        drain();
+        edit(ba, new FieldEdit(columns.get("C0"), "fields.length", "20"));
+        drain();
+        impact.acknowledge(dev, program);
+        clock.advance(Duration.ofMinutes(11));
+        edit(ba, new FieldEdit(columns.get("C1"), "fields.length", "8"));
+        drain();
+
+        assertThat(reason(program)).isEqualTo("C1 길이: 없음 → 8");
+        assertThat(reason(other)).isEqualTo("C0 길이: 없음 → 20, C1 길이: 없음 → 8");
     }
 
     /** W2a: the change note of one edit of three columns names all three, not the last. */

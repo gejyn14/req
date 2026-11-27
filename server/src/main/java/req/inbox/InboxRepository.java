@@ -50,14 +50,18 @@ class InboxRepository {
     /**
      * Rows go in the order given (the caller sorts them by notification_coalesce's key, so two writers lock existing rows
      * in one order). While a row is unread a coalescing note updates it: its count is added, or replaced for REPLACE_COUNT
-     * kinds; the newest note by time gives the item, the actor and the detail.
+     * kinds; the newest note by time gives the item, the actor and the detail. A summary many notes share (one source's
+     * 영향확인 to each owner) is folded once.
      */
     private static final String UPSERT = """
+            with u as (
+                select * from unnest(?::bigint[], ?::bigint[], ?::text[], ?::bigint[], ?::bigint[], ?::int[], ?::text[], ?::timestamptz[],
+                    ?::timestamptz[], ?::text[]) with ordinality u(user_id, project_id, kind, item_id, actor_id, count, detail, since, at, summary, n)),
+            said(summary, kept) as (
+                select d.summary, change_summary(null, d.summary::jsonb) from (select distinct summary from u where summary is not null) d)
             insert into notification (user_id, project_id, kind, item_id, actor_id, count, detail, created_at, updated_at, summary)
-            select u.user_id, u.project_id, u.kind, u.item_id, u.actor_id, u.count, u.detail::jsonb, u.since, u.at,
-              change_summary(null, u.summary::jsonb)
-            from unnest(?::bigint[], ?::bigint[], ?::text[], ?::bigint[], ?::bigint[], ?::int[], ?::text[], ?::timestamptz[], ?::timestamptz[],
-                ?::text[]) with ordinality u(user_id, project_id, kind, item_id, actor_id, count, detail, since, at, summary, n)
+            select u.user_id, u.project_id, u.kind, u.item_id, u.actor_id, u.count, u.detail::jsonb, u.since, u.at, s.kept
+            from u left join said s on s.summary = u.summary
             order by u.n
             on conflict (user_id, kind, (%s)) where read_at is null and %s do update set
               count = case when excluded.kind = any(?::text[]) then excluded.count else notification.count + excluded.count end,

@@ -5,7 +5,9 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,7 +57,7 @@ public class TodoService {
     }
 
     /** One flag of one of the user's items, with its source. */
-    private record Flag(ItemLabel item, ItemLabel source, Person by, Instant at, int said, String summary) {}
+    private record Flag(ItemLabel item, ItemLabel source, Person by, Instant at, int said, Long rev) {}
 
     /**
      * 영향확인 대기: the user's live items (whose parent, if any, is live) with open flags, grouped by source; the source
@@ -64,12 +66,12 @@ public class TodoService {
     List<Recheck> recheck(long userId, long projectId) {
         List<Flag> flags = jdbc.sql("""
                 select i.id, i.item_type, i.code, i.name, s.id as s_id, s.item_type as s_type, s.code as s_code, s.name as s_name,
-                       f.actor_id, a.display_name, f.at, f.summary::text as summary,
-                       coalesce(jsonb_array_length(f.summary->'lines'), 0) + coalesce((f.summary->>'more')::int, 0) as said
+                       f.actor_id, a.display_name, f.at, f.summary_rev, coalesce(m.said, 0) as said
                 from item i
                   join impact_flag f on f.item_id = i.id
                   join item s on s.id = f.source_id
                   join app_user a on a.id = f.actor_id
+                  left join impact_summary m on m.rev = f.summary_rev
                   left join item p on p.id = i.parent_id
                 where i.owner_id = ? and i.deleted_at is null and i.project_id = ? and (p.id is null or p.deleted_at is null)
                 order by i.code, i.id""")
@@ -77,19 +79,34 @@ public class TodoService {
                 .query((rs, n) -> new Flag(label(rs, "id"),
                         new ItemLabel(rs.getLong("s_id"), ItemType.valueOf(rs.getString("s_type")), rs.getString("s_code"), rs.getString("s_name")),
                         new Person(rs.getLong("actor_id"), rs.getString("display_name")), instant(rs, "at"), rs.getInt("said"),
-                        rs.getString("summary")))
+                        rs.getObject("summary_rev", Long.class)))
                 .list();
         Map<Long, List<Flag>> bySource = new LinkedHashMap<>();
         for (Flag f : flags) bySource.computeIfAbsent(f.source().id(), k -> new ArrayList<>()).add(f);
+        Map<Long, Long> mostSaid = new LinkedHashMap<>();
+        for (List<Flag> group : bySource.values()) {
+            Flag most = group.stream().max(Comparator.comparingInt(Flag::said)).orElseThrow();
+            if (most.rev() != null) mostSaid.put(most.source().id(), most.rev());
+        }
+        Map<Long, String> texts = summaries(mostSaid.values());
         List<Recheck> out = new ArrayList<>();
         for (List<Flag> group : bySource.values()) {
             Flag newest = group.stream().max(Comparator.comparing(Flag::at)).orElseThrow();
             List<ItemLabel> items = group.stream().limit(ITEMS_PER_SOURCE).map(Flag::item).toList();
-            Flag most = group.stream().max(Comparator.comparingInt(Flag::said)).orElseThrow();
-            Summary said = most.summary() == null ? null : Summary.parse(most.summary());
-            out.add(new Recheck(newest.source(), newest.by(), newest.at(), group.size(), items, said == null || said.none() ? null : said.text()));
+            out.add(new Recheck(newest.source(), newest.by(), newest.at(), group.size(), items, texts.get(mostSaid.get(newest.source().id()))));
         }
         out.sort(Comparator.comparing(Recheck::at).reversed().thenComparing(r -> r.source().code()));
+        return out;
+    }
+
+    /** The sentences of the stored summaries, by hash; those that say nothing left out. */
+    private Map<Long, String> summaries(Collection<Long> revs) {
+        Map<Long, String> out = new HashMap<>();
+        if (revs.isEmpty()) return out;
+        jdbc.sql("select rev, summary::text from impact_summary where rev = any(?)").param(revs.toArray(Long[]::new)).query(rs -> {
+            Summary said = Summary.parse(rs.getString(2));
+            if (!said.none()) out.put(rs.getLong(1), said.text());
+        });
         return out;
     }
 

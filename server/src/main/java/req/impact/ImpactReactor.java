@@ -84,6 +84,7 @@ class ImpactReactor implements LaneHandler {
                     if (f.ownerId() != null) owners.add(new OwnerSource(f.ownerId(), f.sourceId()));
                 }
             }
+            repo.dropUnkept(sources.keySet());
             if (flagged.isEmpty()) return;
             ImpactChangedEvent e = new ImpactChangedEvent(projectId, repo.counts(flagged));
             publishAfterCommit(events, e);

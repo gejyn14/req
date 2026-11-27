@@ -57,12 +57,16 @@ class ImpactRepository {
      * goes on from its parent at the same depth, which is not flagged for it. Never flagged: the source and its children.
      * The upsert keeps the newest (actor, at) per (item, source), so two passes in either order end the same; rows go in
      * key order, as {@link #clear} locks them, so the two never deadlock. A flag that was not open before the statement
-     * is recorded in impact_raise, the 주간 보고's 영향확인 발생.
+     * is recorded in impact_raise, the 주간 보고's 영향확인 발생. A flag's summary takes the pass's: folded once per source and
+     * once per summary the open flags of a source kept (they are mostly the same one, and a source may flag thousands),
+     * each stored once in impact_summary and kept on the flag by its hash. {@code folded} is materialized, or the upsert
+     * would run it again for every flag. Only this lane writes kept summaries, so a row's is the one the statement read.
      */
     private static final String PROPAGATE = """
-            with recursive src(source, actor, at, summary) as (
-                select s.id, u.actor, u.at, u.summary::jsonb
+            with recursive src(source, actor, at, summary, rev) as (
+                select s.id, u.actor, u.at, x.summary, hashtextextended(x.summary::text, 0)
                 from unnest(?::bigint[], ?::bigint[], ?::timestamptz[], ?::text[]) u(source, actor, at, summary)
+                cross join lateral (select change_summary(null, u.summary::jsonb)) x(summary)
                 join item s on s.id = u.source and s.project_id = ?
                 where s.item_type in ('GOAL','BIZ_REQ','BA_REQ','IT_REQ') or s.origin = 'NEW'
                    or exists (select 1 from link l join item b on b.id = l.from_id
@@ -82,20 +86,36 @@ class ImpactRepository {
             flagged as (
                 select distinct r.id, r.source from reach r join item i on i.id = r.id
                 where r.flagged and r.id <> r.source and i.parent_id is distinct from r.source),
+            folded(source, kept, summary, rev) as materialized (
+                select k.source, k.kept, y.summary, hashtextextended(y.summary::text, 0)
+                from (select distinct x.source_id, x.summary_rev from flagged f join impact_flag x on x.item_id = f.id and x.source_id = f.source) k(source, kept)
+                join src s on s.source = k.source
+                left join impact_summary o on o.rev = k.kept
+                cross join lateral (select change_summary(o.summary, s.summary)) y(summary)),
+            stored as (
+                insert into impact_summary (rev, source_id, summary, said)
+                select distinct on (a.rev) a.rev, a.source, a.summary,
+                  coalesce(jsonb_array_length(a.summary->'lines'), 0) + coalesce((a.summary->>'more')::int, 0)
+                from (select s.source, s.rev, s.summary from src s where exists (select 1 from flagged f where f.source = s.source)
+                      union all select source, rev, summary from folded) a
+                where a.summary is not null
+                order by a.rev
+                on conflict (rev) do nothing),
             raised as (
                 insert into impact_raise (project_id, item_id, source_id, actor_id, at)
                 select i.project_id, f.id, f.source, s.actor, s.at
                 from flagged f join item i on i.id = f.id join src s on s.source = f.source
                 where not exists (select 1 from impact_flag x where x.item_id = f.id and x.source_id = f.source)),
             ins as (
-                insert into impact_flag (item_id, source_id, project_id, item_type, actor_id, at, summary)
-                select f.id, f.source, ?, i.item_type, s.actor, s.at, change_summary(null, s.summary)
+                insert into impact_flag (item_id, source_id, project_id, item_type, actor_id, at, summary_rev)
+                select f.id, f.source, ?, i.item_type, s.actor, s.at, s.rev
                 from flagged f join item i on i.id = f.id join src s on s.source = f.source
                 order by f.id, f.source
                 on conflict (item_id, source_id) do update set
                   actor_id = case when excluded.at >= impact_flag.at then excluded.actor_id else impact_flag.actor_id end,
                   at = greatest(excluded.at, impact_flag.at),
-                  summary = change_summary(impact_flag.summary, excluded.summary)
+                  summary_rev = coalesce((select d.rev from folded d where d.source = excluded.source_id and d.kept is not distinct from impact_flag.summary_rev),
+                    excluded.summary_rev)
                 returning item_id, source_id, actor_id, at)
             select ins.item_id, ins.source_id, ins.actor_id, ins.at, i.item_type, i.parent_id, i.owner_id
             from ins join item i on i.id = ins.item_id
@@ -179,8 +199,9 @@ class ImpactRepository {
         if (itemIds.isEmpty()) return out;
         jdbc.sql("""
                 select f.item_id, s.id, s.item_type, s.code, s.name, s.origin, s.status, s.biz_id, f.actor_id, u.display_name, f.at,
-                       f.summary::text as summary
+                       m.summary::text as summary
                 from impact_flag f join item s on s.id = f.source_id join app_user u on u.id = f.actor_id
+                  left join impact_summary m on m.rev = f.summary_rev
                 where f.item_id = any(?) order by f.item_id, f.at desc, f.source_id""")
                 .param(itemIds.toArray(Long[]::new))
                 .query(rs -> {
@@ -210,6 +231,15 @@ class ImpactRepository {
         return out;
     }
 
+    /** Drops the sources' stored summaries no flag keeps any more (after a pass folded them into new ones). */
+    void dropUnkept(Collection<Long> sourceIds) {
+        if (sourceIds.isEmpty()) return;
+        jdbc.sql("""
+                delete from impact_summary s where s.source_id = any(?)
+                  and not exists (select 1 from impact_flag f where f.source_id = s.source_id and f.summary_rev = s.rev)""")
+                .param(sourceIds.toArray(Long[]::new)).update();
+    }
+
     /** A source whose flag 확인 cleared. */
     record Cleared(long sourceId, String code) {}
 
@@ -233,14 +263,15 @@ class ImpactRepository {
         Map<OwnerSource, Open> out = new HashMap<>();
         if (sourceIds.isEmpty() || ownerIds.isEmpty()) return out;
         jdbc.sql("""
-                select i.owner_id, f.source_id, count(*)::int,
-                  ((array_agg(f.summary order by coalesce(jsonb_array_length(f.summary->'lines'), 0)
-                    + coalesce((f.summary->>'more')::int, 0) desc nulls last))[1])::text
-                from impact_flag f
-                  join item i on i.id = f.item_id
-                  left join item p on p.id = i.parent_id
-                where f.source_id = any(?) and i.owner_id = any(?) and i.deleted_at is null and (p.id is null or p.deleted_at is null)
-                group by i.owner_id, f.source_id""")
+                select g.owner_id, g.source_id, g.n, (select m.summary::text from impact_summary m where m.rev = g.rev)
+                from (
+                  select i.owner_id, f.source_id, count(*)::int as n, (array_agg(f.summary_rev order by m.said desc nulls last, f.item_id))[1] as rev
+                  from impact_flag f
+                    join item i on i.id = f.item_id
+                    left join item p on p.id = i.parent_id
+                    left join impact_summary m on m.rev = f.summary_rev
+                  where f.source_id = any(?) and i.owner_id = any(?) and i.deleted_at is null and (p.id is null or p.deleted_at is null)
+                  group by i.owner_id, f.source_id) g""")
                 .param(sourceIds.toArray(Long[]::new)).param(ownerIds.toArray(Long[]::new))
                 .query(rs -> {
                     out.put(new OwnerSource(rs.getLong(1), rs.getLong(2)), new Open(rs.getInt(3), Summary.parse(rs.getString(4))));
