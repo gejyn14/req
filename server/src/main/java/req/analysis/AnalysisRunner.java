@@ -525,7 +525,10 @@ class AnalysisRunner {
             Instant now = clock.instant();
             Long seq = null;
             Long version = null;
-            if (inPlace) {
+            if (docs.holds(id, state.head(), doc)) {
+                // Written already: by this run before it stopped (the write is outside the chunk's transaction), or by hand.
+                seq = state.head();
+            } else if (inPlace) {
                 seq = docs.replace(id, doc, markdown, u.id(), cause, now);
                 sum.documents++;
             } else {

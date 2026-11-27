@@ -496,6 +496,52 @@ class AnalysisImportTest extends IntegrationTest {
     }
 
     @Test
+    void aRunStoppedRightAfterADocumentWasWrittenResumesWithoutANamedVersionOfIt() {
+        upload(ba, file(sample("등록합니다.")));
+        long s1 = id("SCREEN", k + "-SCR-1");
+        String pgm = k + "-PGM-1";
+        List<Map<String, Object>> better = new ArrayList<>(sample("등록합니다."));
+        Map<String, Object> s = new LinkedHashMap<>(better.get(0));
+        s.put("document", document("사용자 조회 개정", pgm));
+        better.set(0, s);
+        // the server stops between the document's write and its chunk's commit
+        String fn = "f1_stop_" + k.toLowerCase();
+        jdbc.sql("create function " + fn + "() returns trigger language plpgsql as $$ begin raise exception 'stopped'; end $$").update();
+        jdbc.sql("create trigger " + fn + " before update on analysis_item for each row when (new.item_id = " + s1
+                + " and new.doc_hash is distinct from old.doc_hash) execute function " + fn + "()").update();
+        JsonNode run;
+        try {
+            run = upload(ba, file(better));
+        } finally {
+            jdbc.sql("drop trigger " + fn + " on analysis_item").update();
+            jdbc.sql("drop function " + fn + "()").update();
+        }
+        assertThat(run.get("state").asString()).isEqualTo("FAILED");
+        assertThat(jdbc.sql("select text from doc where item_id = ?").param(s1).query(String.class).single()).contains("사용자 조회 개정");
+
+        long runId = run.get("id").asLong();
+        TestResponse resumed = ba.post("/api/analysis/" + runId + "/resume", Map.of());
+        assertThat(resumed.status()).isEqualTo(200);
+        run = resumed.json();
+        for (int i = 0; i < 300 && !"DONE".equals(run.get("state").asString()); i++) { // FAILED until the runner takes it up
+            sleep(100);
+            run = ba.get("/api/analysis/" + runId).json();
+        }
+        assertThat(run.get("state").asString()).isEqualTo("DONE");
+        assertThat(jdbc.sql("select count(*) from doc_named_version where item_id = ?").param(s1).query(Integer.class).single())
+                .as("the document holds the run's analysis already").isZero();
+        JsonNode left = proposals("SCREEN", s1);
+        assertThat(left == null ? null : left.get("document")).isNull();
+        // and it is still the import's: the next analysis replaces it in place
+        Map<String, Object> s3 = new LinkedHashMap<>(better.get(0));
+        s3.put("document", document("사용자 조회 3차", pgm));
+        better.set(0, s3);
+        upload(ba, file(better));
+        assertThat(jdbc.sql("select text from doc where item_id = ?").param(s1).query(String.class).single()).contains("사용자 조회 3차");
+        assertThat(jdbc.sql("select count(*) from doc_named_version where item_id = ?").param(s1).query(Integer.class).single()).isZero();
+    }
+
+    @Test
     void aPersonsEditNeverFoldsIntoTheImportsRowNorTheImportsIntoAPersons() {
         upload(ba, file(sample("등록합니다.")));
         long s3 = id("SCREEN", k + "-SCR-3");

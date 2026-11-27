@@ -227,6 +227,11 @@ class DocRepository {
     // ---- the readable copy
 
     /** Locks the document's row for the rest of the transaction. */
+    Optional<ReadableRow> readableRow(long itemId) {
+        return jdbc.sql("select readable_seq, text, readable::text from doc where item_id = ?").param(itemId)
+                .query((rs, n) -> new ReadableRow(rs.getLong(1), rs.getString(2), rs.getString(3))).optional();
+    }
+
     Optional<ReadableRow> lockReadable(long itemId) {
         return jdbc.sql("select readable_seq, text, readable::text from doc where item_id = ? for update").param(itemId)
                 .query((rs, n) -> new ReadableRow(rs.getLong(1), rs.getString(2), rs.getString(3))).optional();

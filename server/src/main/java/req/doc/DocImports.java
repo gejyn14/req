@@ -49,6 +49,11 @@ public class DocImports {
         return seq;
     }
 
+    /** Whether the document, as of update {@code head} (its latest), holds {@code doc} already. */
+    public boolean holds(long itemId, long head, Map<String, Object> doc) {
+        return docs.readableIs(itemId, head, RichText.document(doc).get("doc"));
+    }
+
     /** {@code doc} as a whole Yjs state of its own (what a named version keeps), as client {@code client}. */
     public static byte[] state(Map<String, Object> doc, long client) {
         return YDocEncoder.fill(client, FRAGMENT, doc);

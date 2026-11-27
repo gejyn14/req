@@ -233,6 +233,12 @@ public class DocService {
         changes.append(projectId, new Cause(userId, Origin.IMPORT, at), List.of(new Change.Content(itemId, repo.facts(itemId).orElseThrow().type(), null)));
     }
 
+    /** Whether the readable copy is of update {@code seq} and is {@code doc} (its JSON shape). */
+    boolean readableIs(long itemId, long seq, Object doc) {
+        return readTx.execute(s -> repo.readableRow(itemId)).filter(r -> r.seq() == seq && r.json() != null)
+                .map(r -> JSON.readValue(r.json(), Map.class).equals(JSON.readValue(JSON.writeValueAsString(doc), Map.class))).orElse(false);
+    }
+
     /** The readable copy's text, empty when there is none: whether a document holds anything. */
     String readableText(long itemId) {
         return repo.text(itemId).orElse("");
