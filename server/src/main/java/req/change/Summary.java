@@ -8,7 +8,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * What a change did, in the words the 영향확인 and the bell show ("C0 길이: 없음 → 20"): written by whoever makes the
  * change, carried by the {@link Change}, and kept with what it caused (an {@code impact_flag}, a notification). Stored
- * as JSON; the database folds a later summary into a kept one with {@code change_summary} (V37), so a line of the same
+ * as JSON; the database folds a later summary into a kept one with {@code change_summary} (V38), so a line of the same
  * {@link Line#key} keeps its first {@code from} and takes the later {@code to}.
  */
 public record Summary(List<Line> lines, int more) {
