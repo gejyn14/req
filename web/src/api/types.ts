@@ -333,6 +333,16 @@ export interface TraceMatrixView {
   items: Record<string, MatrixItem>
   rows: MatrixRow[]
   gaps: GapList[]
+  /** The items 요구사항 없는 신규 항목 would list but for their 해당 없음, in its order. */
+  notApplicable: NotApplicable[]
+}
+
+/** 해당 없음 (req.matrix.TraceMatrixView.NotApplicable): the item needs no requirement, as `by` said at `at`, for `reason`. */
+export interface NotApplicable {
+  id: number
+  reason: string
+  by: string
+  at: string
 }
 
 /** `origin` is the 구분 label (신규, 변경, 현행; '' for requirements); `status` is '' for a child. */

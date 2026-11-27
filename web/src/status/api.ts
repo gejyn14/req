@@ -15,6 +15,8 @@ export interface StatusView {
   gaps: { gap: string; bizId: number | null; type: string; count: number }[]
   /** Each 누락 점검 list's label, in the 추적표's tab order. */
   gapLabels: Record<string, string>
+  /** By 업무, the items 요구사항 없는 신규 항목 leaves out for their 해당 없음. */
+  notApplicable: { bizId: number | null; count: number }[]
   trend: { monday: string; created: number; submitted: number; confirmed: number }[]
 }
 

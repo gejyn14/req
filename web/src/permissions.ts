@@ -56,6 +56,14 @@ export function canEditCell(user: SessionUser, item: ItemDto, field: string): bo
     : canRewrite(user, item.type, item.bizId, item.createdBy)
 }
 
+/**
+ * 해당 없음 of an item and its undo (Permissions.canSetAside), by the item's 업무 (a child's, its parent's): ADMIN, or a BA
+ * assigned to it.
+ */
+export function canSetAside(user: SessionUser, bizId: number | null): boolean {
+  return user.role === 'ADMIN' || (user.role === 'BA' && bizId !== null && user.bizIds.includes(bizId))
+}
+
 /** What a grid lets the user do on one list. */
 export interface ListRights {
   /** May change this cell of the row. */

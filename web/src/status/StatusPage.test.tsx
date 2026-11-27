@@ -39,6 +39,7 @@ const VIEW: StatusView = {
     { gap: 'IMPACT', bizId: NA, type: 'PROGRAM', count: 1 },
   ],
   gapLabels: { BIZ_WITHOUT_BA: 'BA 요구사항 없는 현업 요구사항', UNDOCUMENTED: '문서화 미완료', IMPACT: '영향확인 필요' },
+  notApplicable: [],
   trend: [
     { monday: '2026-11-16', created: 4, submitted: 2, confirmed: 0 },
     { monday: '2026-11-23', created: 1, submitted: 0, confirmed: 2 },
@@ -109,6 +110,24 @@ describe('StatusPage', () => {
     expect(href('현황 가 문서화 미완료 화면 2')).toBe('/lists/SCREEN?biz=1&gap=UNDOCUMENTED')
     expect(href('합계 문서화 미완료 화면 7')).toBe('/lists/SCREEN?biz=all&gap=UNDOCUMENTED')
     expect(href('현황 나 영향확인 필요 프로그램 1')).toBe('/lists/PROGRAM?biz=2&gap=IMPACT')
+  })
+
+  it('shows 해당 없음 beside the 요구사항 없는 신규 항목 counts, opening the 추적표 list with why each was set aside', async () => {
+    read.mockResolvedValue({
+      ...VIEW,
+      gaps: [...VIEW.gaps, { gap: 'NEW_WITHOUT_REQ', bizId: GA, type: 'SCREEN', count: 4 }],
+      gapLabels: { BIZ_WITHOUT_BA: 'BA 요구사항 없는 현업 요구사항', NEW_WITHOUT_REQ: '요구사항 없는 신규 항목', UNDOCUMENTED: '문서화 미완료' },
+      notApplicable: [{ bizId: GA, count: 50 }, { bizId: NA, count: 2 }],
+    })
+    open('/status?system=30')
+    const gaps = await screen.findByRole('table', { name: '누락 점검' })
+    const ga = within(gaps).getByRole('row', { name: /현황 가/ })
+    expect(within(ga).getAllByRole('cell')[1].textContent).toBe('화면 4해당 없음 50')
+    expect(href('현황 가 해당 없음 50')).toBe('/trace-matrix?tab=gaps&gap=NEW_WITHOUT_REQ&na=1&biz=1&system=30')
+    // 현황 나 has no 누락 of the kind left, only what was set aside.
+    expect(href('현황 나 해당 없음 2')).toBe('/trace-matrix?tab=gaps&gap=NEW_WITHOUT_REQ&na=1&biz=2&system=30')
+    expect(href('합계 해당 없음 52')).toBe('/trace-matrix?tab=gaps&gap=NEW_WITHOUT_REQ&na=1&system=30')
+    expect(within(within(gaps).getByRole('row', { name: /업무 없음/ })).getAllByRole('cell')[1].textContent).toBe('0')
   })
 
   it('keeps its filters in the address, and the counts it opens carry them', async () => {

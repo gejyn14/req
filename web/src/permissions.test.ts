@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ItemDto, Role, SessionUser } from './api/types'
-import { canCreate, canEdit, canEditCell, canRewrite, listRights } from './permissions'
+import { canCreate, canEdit, canEditCell, canRewrite, canSetAside, listRights } from './permissions'
 
 const ME = 7
 const BIZ = 100
@@ -40,6 +40,21 @@ describe('canEdit (Permissions.canEdit)', () => {
 
   it('an item without 업무 is nobody’s by assignment', () => {
     expect(canEdit(user('BA'), 'SCREEN', null, 1)).toBe(false)
+  })
+})
+
+describe('canSetAside (Permissions.canSetAside): 해당 없음 by the item’s 업무', () => {
+  it.each([
+    ['ADMIN', false, true, true],
+    ['ADMIN', false, false, true],
+    ['BA', true, true, true],
+    ['BA', false, true, false],
+    ['BA', true, false, false],
+    ['DEV', true, true, false],
+    ['BUSINESS', true, true, false],
+    ['VIEWER', true, true, false],
+  ] as const)('%s assigned=%s biz=%s -> %s', (role, assigned, hasBiz, expected) => {
+    expect(canSetAside(user(role, assigned), hasBiz ? BIZ : null)).toBe(expected)
   })
 })
 

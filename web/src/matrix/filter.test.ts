@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MatrixItem, MatrixRow, TraceMatrixView } from '../api/types'
-import { filterGaps, filterRows, readFilter, undocumentedByBiz, writeFilter, type MatrixFilter } from './filter'
+import { filterGaps, filterNotApplicable, filterRows, readFilter, undocumentedByBiz, writeFilter, type MatrixFilter } from './filter'
 
 const item = (id: number, type: string, over: Partial<MatrixItem> = {}): MatrixItem => ({
   id, type, code: `${type}-${id}`, name: '', status: '', origin: '', bizId: null, systemId: null, parentId: null, ...over,
@@ -34,6 +34,7 @@ const view: TraceMatrixView = {
     { gap: 'BIZ_WITHOUT_BA', label: 'BA 요구사항 없는 현업 요구사항', ids: [H2.id] },
     { gap: 'UNDOCUMENTED', label: '문서화 미완료', ids: [S1.id, H1.id, C1.id, X.id] },
   ],
+  notApplicable: [],
 }
 
 const NONE: MatrixFilter = { bizId: null, systemId: null, origin: null }
@@ -72,6 +73,17 @@ describe('filterGaps', () => {
 
   it('does not apply 구분', () => {
     expect(filterGaps(view, { ...NONE, origin: '신규' })).toEqual(view.gaps)
+  })
+})
+
+describe('filterNotApplicable', () => {
+  const na = (id: number) => ({ id, reason: '기술 컬럼', by: '박BA', at: '2026-11-25T01:00:00Z' })
+  const marked = { ...view, notApplicable: [na(S1.id), na(C1.id), na(X.id)] }
+
+  it('places a 해당 없음 item as a gap item, through itself, and does not apply 구분', () => {
+    expect(filterNotApplicable(marked, NONE).map((n) => n.id)).toEqual([S1.id, C1.id, X.id])
+    expect(filterNotApplicable(marked, { ...NONE, bizId: 1 }).map((n) => n.id)).toEqual([C1.id])
+    expect(filterNotApplicable(marked, { ...NONE, bizId: 2, origin: '현행' }).map((n) => n.id)).toEqual([S1.id])
   })
 })
 

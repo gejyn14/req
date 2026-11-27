@@ -111,6 +111,24 @@ export function gapCounts(view: StatusView, gap: string, row: Row): [string, num
   return [...out]
 }
 
+/** How many items of the row's 업무 요구사항 없는 신규 항목 leaves out for their 해당 없음. */
+export function notApplicableCount(view: StatusView, row: Row): number {
+  const here = inRow(row)
+  return view.notApplicable.reduce((n, c) => (here(c.bizId) ? n + c.count : n), 0)
+}
+
+/**
+ * The 추적표's 해당 없음 list, where each is shown with why, who and when. It filters on one 업무: the row's, or the only
+ * one chosen; 합계 of several (and 업무 없음) open it for every 업무.
+ */
+export function notApplicableLink(row: Row, filter: StatusFilter): string {
+  const p = new URLSearchParams({ tab: 'gaps', gap: 'NEW_WITHOUT_REQ', na: '1' })
+  const biz = row !== 'total' ? row.id : filter.biz.length === 1 ? filter.biz[0] : null
+  if (biz !== null) p.set('biz', String(biz))
+  if (filter.system !== null) p.set('system', String(filter.system))
+  return `/trace-matrix?${p}`
+}
+
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`)
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 

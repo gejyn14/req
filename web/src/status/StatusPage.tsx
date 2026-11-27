@@ -9,12 +9,13 @@ import { seoulText } from '../time'
 import { statusApi, type StatusView } from './api'
 import { BizPicker } from './BizPicker'
 import {
-  confirmRate, gapCounts, gapLink, number, percent, readStatusFilter, rowBiz, shortDay, statusColumns, statusCounts, statusLink, WEEK_CHOICES,
-  weeklyLink, writeStatusFilter, type Row, type StatusFilter,
+  confirmRate, gapCounts, gapLink, notApplicableCount, notApplicableLink, number, percent, readStatusFilter, rowBiz, shortDay, statusColumns,
+  statusCounts, statusLink, WEEK_CHOICES, weeklyLink, writeStatusFilter, type Row, type StatusFilter,
 } from './model'
 import './status.css'
 
 const rowName = (row: Row) => (row === 'total' ? '합계' : row.name)
+const NEW_WITHOUT_REQ = 'NEW_WITHOUT_REQ'
 
 /**
  * `/status`: the 현황 of the chosen 업무 and 현행 시스템, for every role. 요구사항 by status, the 추적표's 누락 점검 lists by
@@ -98,7 +99,7 @@ export function StatusPage() {
           <ReqTable view={view} type="BA_REQ" label={typeLabel('BA_REQ')} statuses={statusColumns(view, 'BA_REQ', workflow('BA_REQ'))}
             filter={filter} rate />
           <h3>누락 점검</h3>
-          <p className="meta">요구사항추적표의 누락 점검과 같은 기준입니다. 숫자를 누르면 그 항목만 목록에서 봅니다.</p>
+          <p className="meta">요구사항추적표의 누락 점검과 같은 기준입니다. 숫자를 누르면 그 항목만 목록에서 봅니다. 해당 없음은 누락에서 뺀 항목이고, 누르면 사유를 봅니다.</p>
           <GapTable view={view} filter={filter} typeLabel={typeLabel} typeOrder={typeOrder} />
           <h3>주별 추이</h3>
           <Trend view={view} filter={filter} />
@@ -177,9 +178,10 @@ function GapTable({ view, filter, typeLabel, typeOrder }: {
               <th scope="row">{name}</th>
               {gaps.map(([gap, label]) => {
                 const counts = gapCounts(view, gap, row).sort((a, b) => typeOrder(a[0]) - typeOrder(b[0]))
+                const setAside = gap === NEW_WITHOUT_REQ ? notApplicableCount(view, row) : 0
                 return (
                   <td key={gap}>
-                    {counts.length === 0 ? <span className="zero">0</span> : (
+                    {counts.length === 0 && setAside === 0 ? <span className="zero">0</span> : (
                       <ul className="sbytype">
                         {counts.map(([type, n]) => (
                           <li key={type}>
@@ -188,6 +190,11 @@ function GapTable({ view, filter, typeLabel, typeOrder }: {
                             </Link>
                           </li>
                         ))}
+                        {setAside > 0 && (
+                          <li className="sna">
+                            <Link to={notApplicableLink(row, filter)} aria-label={`${name} 해당 없음 ${setAside}`}>해당 없음 <b>{number(setAside)}</b></Link>
+                          </li>
+                        )}
                       </ul>
                     )}
                   </td>

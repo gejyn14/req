@@ -60,5 +60,9 @@ export function eventNote(h: HistoryEntry, names: ReadonlyMap<number, string>): 
   if (h.field === 'impact' && was) {
     return { op: '영향확인', field: '영향', text: `확인: ${Array.isArray(was.sources) ? was.sources.join(', ') : ''}` }
   }
+  if (h.field === 'not_applicable') {
+    if (now) return { op: '해당 없음', field: '누락 점검', text: was ? `${String(now.reason)} (이전 사유: ${String(was.reason)})` : String(now.reason) }
+    if (was) return { op: '누락으로 되돌리기', field: '누락 점검', text: `이전 사유: ${String(was.reason)}` }
+  }
   return { op: '진행', field: h.field ?? '', text: '' }
 }

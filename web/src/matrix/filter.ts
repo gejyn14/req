@@ -1,4 +1,4 @@
-import type { GapList, MatrixItem, MatrixRow, TraceMatrixView } from '../api/types'
+import type { GapList, MatrixItem, MatrixRow, NotApplicable, TraceMatrixView } from '../api/types'
 
 /**
  * The 요구사항추적표's filters (P6), the only copy of their rules. 업무 and 현행 시스템 match a row through its BA
@@ -38,6 +38,12 @@ export function filterRows(v: TraceMatrixView, f: MatrixFilter): MatrixRow[] {
 export function filterGaps(v: TraceMatrixView, f: MatrixFilter): GapList[] {
   if (f.bizId === null && f.systemId === null) return v.gaps
   return v.gaps.map((g) => ({ ...g, ids: g.ids.filter((id) => placeMatches(v.items[id], f)) }))
+}
+
+/** The 해당 없음 items the filter keeps, placed as gap items are: through themselves. */
+export function filterNotApplicable(v: TraceMatrixView, f: MatrixFilter): NotApplicable[] {
+  if (f.bizId === null && f.systemId === null) return v.notApplicable
+  return v.notApplicable.filter((n) => placeMatches(v.items[n.id], f))
 }
 
 /** How many of the items each 업무 has (null: no 업무), in the order the 업무 first appear. */

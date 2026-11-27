@@ -60,6 +60,15 @@ describe('eventNote', () => {
       .toEqual({ op: '영향확인', field: '영향', text: '확인: SCR-0003, TBL-0012' })
   })
 
+  it('해당 없음 says why, a new reason the old one, and its undo the reason it had', () => {
+    expect(eventNote(row({ field: 'not_applicable', newValue: { reason: '현행 화면 그대로' } }), names))
+      .toEqual({ op: '해당 없음', field: '누락 점검', text: '현행 화면 그대로' })
+    expect(eventNote(row({ field: 'not_applicable', oldValue: { reason: '기술 컬럼' }, newValue: { reason: '공통 화면' } }), names))
+      .toEqual({ op: '해당 없음', field: '누락 점검', text: '공통 화면 (이전 사유: 기술 컬럼)' })
+    expect(eventNote(row({ field: 'not_applicable', oldValue: { reason: '기술 컬럼' } }), names))
+      .toEqual({ op: '누락으로 되돌리기', field: '누락 점검', text: '이전 사유: 기술 컬럼' })
+  })
+
   it('an event it does not know still reads as one', () => {
     expect(eventNote(row({ field: 'later', newValue: { any: 1 } }), names)).toEqual({ op: '진행', field: 'later', text: '' })
   })

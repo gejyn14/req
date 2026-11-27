@@ -1588,10 +1588,15 @@ a.mchip[href]:hover {
   font-size: 12.5px;
   color: var(--muted);
 }
+/*
+ * Rows come and go as it scrolls, with spacer rows for the rest: scroll anchoring would keep a spacer in place as rows
+ * are drawn above it, and so move the scroll on by itself.
+ */
 .matrixbox {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overflow-anchor: none;
   background: var(--surface);
   border: 1px solid var(--line);
 }
@@ -1739,6 +1744,97 @@ dialog.feedbackdialog .count {
   margin-top: -6px;
   text-align: right;
   font-size: 12px;
+}
+
+/* 누락 점검: the rows chosen, and the actions on them. */
+.gapbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 12.5px;
+}
+.gapbar .gapall {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gapview.segmented {
+  margin: 0;
+}
+.dtabs .tna {
+  font-size: 11px;
+  color: var(--muted);
+}
+.tbl.gaps .gbox {
+  width: 28px;
+  padding-inline: 8px 0;
+  user-select: none;
+}
+.tbl.gaps input[type='checkbox'] {
+  margin: 0;
+  vertical-align: middle;
+}
+.tbl.gaps tr.gchild td:nth-child(3) {
+  padding-left: 24px;
+}
+.tbl.gaps tr.gchild {
+  background: var(--surface-2);
+}
+.tbl.gaps .gfold {
+  margin-left: 6px;
+  color: var(--muted);
+}
+.sbytype li.sna a {
+  color: var(--muted);
+}
+
+dialog.gapdialog {
+  inline-size: min(520px, calc(100% - 32px));
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--fg);
+  padding: 20px 24px;
+}
+dialog.gapdialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+dialog.gapdialog:modal {
+  overscroll-behavior: contain;
+}
+dialog.gapdialog::backdrop {
+  background: rgb(22 32 43 / 0.28);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+dialog.gapdialog h1 {
+  margin: 0;
+  font-size: 16px;
+}
+dialog.gapdialog p {
+  margin: 0;
+}
+dialog.gapdialog .picker {
+  flex: none;
+}
+/* In the flow, not floating: a modal dialog clips what overflows it. */
+dialog.gapdialog .gchoices {
+  position: static;
+  max-height: 240px;
+  margin-top: 4px;
+  min-width: 0;
+}
+dialog.gapdialog .gchoices .empty {
+  color: var(--muted);
+  cursor: default;
+}
+dialog.gapdialog .gapchosen {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* 의견 and 사용 현황 (관리) */

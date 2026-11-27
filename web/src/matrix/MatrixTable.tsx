@@ -1,21 +1,22 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import type { GapList, MatrixItem, MatrixRow, TraceMatrixView } from '../api/types'
+import type { MatrixItem, MatrixRow, TraceMatrixView } from '../api/types'
 import { OriginPill } from '../panels/TraceTree'
+import { keep, recall } from './kept'
 
-type Items = TraceMatrixView['items']
+export type Items = TraceMatrixView['items']
 
 /** Every entry of a cell list is one line of this height (app.css keeps it so). */
 const LINE = 22
 const ROW_PAD = 8
-const GAP_ROW = 34
 
 /**
  * The rows of a scroll box that are in view, with the space above and below them. Heights are known from the data and
- * read once, so a caller remounts the table (a new key) when its rows change.
+ * read once, so a caller remounts the table (a new key) when its rows change heights. With `keptKey` the box opens
+ * where it was last left under that key ({@link recall}).
  */
-function useWindow(count: number, height: (i: number) => number) {
+export function useWindow(count: number, height: (i: number) => number, keptKey?: string) {
   const box = useRef<HTMLDivElement>(null)
   const v = useVirtualizer({
     count,
@@ -24,19 +25,30 @@ function useWindow(count: number, height: (i: number) => number) {
     overscan: 8,
     // jsdom and the first paint have no size yet: start with a screenful rather than nothing.
     initialRect: { width: 0, height: 800 },
+    initialOffset: () => (keptKey ? recall(keptKey).top : 0),
   })
+  const shown = count > 0
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || !keptKey) return
+    const top = recall(keptKey).top
+    if (top > 0) el.scrollTop = top
+    const onScroll = () => keep(keptKey, { top: el.scrollTop })
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [keptKey, shown])
   const drawn = v.getVirtualItems()
   const total = v.getTotalSize()
   return { box, drawn, top: drawn[0]?.start ?? 0, bottom: drawn.length ? total - drawn[drawn.length - 1].end : 0 }
 }
 
-function codeOf(item: MatrixItem, items: Items): string {
+export function codeOf(item: MatrixItem, items: Items): string {
   const parent = item.parentId === null ? undefined : items[item.parentId]
   return parent ? `${parent.code} › ${item.code}` : item.code
 }
 
 /** The code (a child as "parent › code") opening the item, its 구분, and 연결 보기. */
-function ItemLinks({ item, items }: { item: MatrixItem; items: Items }) {
+export function ItemLinks({ item, items }: { item: MatrixItem; items: Items }) {
   const code = codeOf(item, items)
   return (
     <span className="mentry">
@@ -115,8 +127,8 @@ function Entry({ item, shows, items }: { item: MatrixItem; shows: Column['shows'
  * sizes the columns (app.css keeps drawn cells from widening them). So the columns hold still while rows come and go,
  * and the offsets of the sticky requirement columns are measured once. `onDrawn` runs once rows are on screen.
  */
-export function MatrixTable({ view, rows, onDrawn }: { view: TraceMatrixView; rows: MatrixRow[]; onDrawn?: () => void }) {
-  const w = useWindow(rows.length, (i) => ROW_PAD + LINE * lines(rows[i]))
+export function MatrixTable({ view, rows, onDrawn, keptKey }: { view: TraceMatrixView; rows: MatrixRow[]; onDrawn?: () => void; keptKey?: string }) {
+  const w = useWindow(rows.length, (i) => ROW_PAD + LINE * lines(rows[i]), keptKey)
   const drew = w.drawn.length > 0
   useEffect(() => {
     if (drew) onDrawn?.()
@@ -174,42 +186,6 @@ export function MatrixTable({ view, rows, onDrawn }: { view: TraceMatrixView; ro
                     </td>
                   )
                 })}
-              </tr>
-            )
-          })}
-          {w.bottom > 0 && <tr className="spacer" aria-hidden style={{ height: w.bottom }} />}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
-/** One gap kind's items; only the rows in view are drawn. */
-export function GapTable({ gap, items, typeLabel, bizName }: {
-  gap: GapList
-  items: Items
-  typeLabel: (type: string) => string
-  bizName: (id: number | null) => string
-}) {
-  const w = useWindow(gap.ids.length, () => GAP_ROW)
-  if (gap.ids.length === 0) return <p className="meta">해당하는 항목이 없습니다.</p>
-  return (
-    <div ref={w.box} className="matrixbox">
-      <table className="tbl gaps" aria-label={gap.label} aria-rowcount={gap.ids.length + 1}>
-        <thead>
-          <tr><th>유형</th><th>코드</th><th>이름</th><th>업무</th><th>상태</th></tr>
-        </thead>
-        <tbody>
-          {w.top > 0 && <tr className="spacer" aria-hidden style={{ height: w.top }} />}
-          {w.drawn.map(({ index }) => {
-            const it = items[gap.ids[index]]
-            return (
-              <tr key={gap.ids[index]} style={{ height: GAP_ROW }} aria-rowindex={index + 2}>
-                <td className="nowrap">{it && typeLabel(it.type)}</td>
-                <td>{it && <ItemLinks item={it} items={items} />}</td>
-                <td className="mname" title={it?.name}>{it?.name}</td>
-                <td className="nowrap">{it && bizName(it.bizId)}</td>
-                <td className="nowrap">{it?.status}</td>
               </tr>
             )
           })}
