@@ -150,7 +150,7 @@ test("the PM's Monday: 업무 7's 화면 완료율, its 미완료 rows with the 
   await doc.getByRole('link', { name: `${seven.name} 화면 미완료 2` }).click()
   await expect(page).toHaveURL(new RegExp(`/lists/SCREEN\\?biz=${seven.id}&gap=UNDOCUMENTED$`))
   const grid = page.getByRole('grid', { name: '화면' })
-  await expect(page.getByLabel('건수')).toContainText(/^2 \/ /)
+  await expect(page.getByLabel('건수')).toContainText(/ 2건 \(전체 [\d,]+건\)$/)
   const order = await page.locator('.ghead [role=columnheader]').evaluateAll((hs) => hs.map((h) => h.getAttribute('data-col')))
   expect(order.slice(0, 5)).toEqual(['rowNum', 'code', 'name', 'fields.screen_type', 'fields.content'])
   const cell = async (n: number, col: string) => {

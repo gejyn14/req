@@ -12,8 +12,11 @@ test('엑셀 내보내기 downloads the list as {프로젝트명}_{라벨}_{yyyy
 
   await loginAs(page, 'ba1')
   await page.goto('/lists/SCREEN')
+  // ba1's lists open on ba1's own 업무, which the file name would carry: the whole project's list carries no condition.
+  await page.getByRole('combobox', { name: '업무' }).selectOption({ label: '전체' })
   await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
   await expect(page.getByRole('grid', { name: '화면' })).toBeVisible()
+  await expect(page.getByLabel('건수')).not.toContainText('업무')
 
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: '엑셀 내보내기' }).click()
