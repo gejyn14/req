@@ -139,7 +139,10 @@ export function InboxPanel({ projectId, initial = 'notes', onClose, onRead }: {
         {view === 'recheck' && (todo === null ? <p className="empty">불러오는 중…</p> : (
           <>
             {todo.recheck.length === 0 && <p className="empty">영향확인할 항목이 없습니다</p>}
-            <RecheckGroups groups={todo.recheck} onOpen={go} onAck={ack} />
+            <RecheckGroups groups={todo.recheck} onOpen={go} onAck={ack} onSame={() => {
+              loadTodo()
+              onRead()
+            }} />
           </>
         ))}
       </div>

@@ -63,7 +63,14 @@ public class ImpactService {
 
     /** The drawer's reasons and whether the user may clear them; none for an item that does not exist. */
     public ImpactView view(UserPrincipal u, long itemId) {
-        return repo.target(itemId).map(t -> new ImpactView(repo.reasons(itemId), canAck(u, t))).orElse(new ImpactView(List.of(), false));
+        return repo.target(itemId).map(t -> new ImpactView(withSame(u, t.projectId(), repo.reasons(itemId)), canAck(u, t)))
+                .orElse(new ImpactView(List.of(), false));
+    }
+
+    /** Each reason with the viewer's open rows of its kind. */
+    private List<ImpactView.Reason> withSame(UserPrincipal u, long projectId, List<ImpactView.Reason> reasons) {
+        Map<String, ImpactView.Same> same = repo.same(u.id(), projectId, reasons.stream().map(ImpactView.Reason::kind).filter(k -> k != null).distinct().toList());
+        return reasons.stream().map(r -> r.kind() == null ? r : r.with(same.get(r.kind()))).toList();
     }
 
     /**
@@ -106,6 +113,20 @@ public class ImpactService {
             items.recordEvents(u.id(), clock.instant(), cleared.stream().map(id -> new HistoryEvent(id, HistoryEvent.Kind.IMPACT, what, null, null)).toList());
             ImpactReactor.publishAfterCommit(events, new ImpactChangedEvent(source.projectId(), repo.counts(cleared)));
             return new SourceAck(cleared.size());
+        });
+    }
+
+    /**
+     * "같은 내용 모두 확인": every open row of the kind on the caller's own items in the project of {@code itemId}, each
+     * source's as its group's 확인 clears it ({@link #acknowledgeSource}), in one transaction; how many flags were cleared.
+     * 404 for no item.
+     */
+    public SourceAck acknowledgeKind(UserPrincipal u, long itemId, String kind) {
+        return tx.execute(s -> {
+            long projectId = repo.target(itemId).orElseThrow(ImpactService::notFound).projectId();
+            int cleared = 0;
+            for (long source : repo.sourcesOfKind(u.id(), projectId, kind)) cleared += acknowledgeSource(u, source).cleared();
+            return new SourceAck(cleared);
         });
     }
 

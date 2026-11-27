@@ -187,7 +187,7 @@ describe('Bell', () => {
   })
 
   it('an IMPACT note and its 영향확인 대기 group say what the change did, in the same words', async () => {
-    const said = 'C0 길이: 없음 → 20, 관련 요구사항 추가: REQ-B-0001'
+    const said = 'C0 길이: 없음 → 20, C1 길이: 10 → 20'
     const impact = note(6, { kind: 'IMPACT', opens: 'recheck', item: TODO.recheck[0].source, summary: 'TBL-0012 변경: 내 항목 37개 영향확인 필요', changes: said })
     mount({ [FIRST]: { items: [impact], next: null, unread: 1 } }, { todo: { ...TODO, recheck: [{ ...TODO.recheck[0], summary: said }] } })
     const panel = await openPanel()

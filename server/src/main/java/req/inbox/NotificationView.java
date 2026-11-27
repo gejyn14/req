@@ -63,6 +63,8 @@ public record NotificationView(long id, NoteKind kind, ItemLabel item, String su
             // The edit and the reset it caused are two events (FLOW resets in its own pass): no count for them.
             // A coalesced row keeps the newest change's child: the others may have been other children.
             case CHANGE -> yes(d, "reset") ? code + " 내용이 바뀌어 다시 확인해야 합니다"
+                    : d.get("items") instanceof Number items && items.intValue() > 1
+                    ? actor + "님이 " + code + " 외 " + (items.intValue() - 1) + "개 항목을 바꿨습니다"
                     : yes(d, "deleted") ? actor + "님이 " + code + " 항목을 삭제했습니다" + times
                     : !(d.get("childCode") instanceof String child) ? actor + "님이 " + code + " 내용을 바꿨습니다" + times
                     : count > 1 ? actor + "님이 " + code + " 내용을 바꿨습니다 (" + count + "건, 마지막 " + child + ")"

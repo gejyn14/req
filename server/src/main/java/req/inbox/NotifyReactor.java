@@ -1,8 +1,11 @@
 package req.inbox;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -46,6 +49,7 @@ class NotifyReactor implements LaneHandler {
      */
     @Override
     public void handle(List<Queued> rows) {
+        Map<Long, Recipients.End> ends = recipients.ends(linkEnds(rows));
         Map<List<Object>, Pending> asks = new LinkedHashMap<>();
         Map<Long, Map<Long, Set<Long>>> answered = new HashMap<>();
         for (Queued q : rows) {
@@ -53,7 +57,7 @@ class NotifyReactor implements LaneHandler {
                 if (c instanceof Change.Answered x) {
                     answered.computeIfAbsent(q.projectId(), k -> new HashMap<>()).computeIfAbsent(q.cause().actorId(), k -> new HashSet<>()).add(x.itemId());
                 }
-                for (Ask a : Ask.of(c)) {
+                for (Ask a : c instanceof Change.Linked x ? Ask.linked(x, ends) : Ask.of(c)) {
                     asks.merge(List.of(q.projectId(), q.cause(), a.kind(), a.itemId(), a.to()), new Pending(q.projectId(), q.cause(), a),
                             NotifyReactor::joinDetail);
                 }
@@ -98,7 +102,57 @@ class NotifyReactor implements LaneHandler {
                 best.merge(List.of(x.projectId(), x.cause(), user, a.itemId(), a.kind().inThread()), n, NotifyReactor::stronger);
             }
         }
-        inbox.write(best.values());
+        inbox.write(foldLinks(best.values(), ends));
+    }
+
+    /** The ends of the pass's links, for {@link Ask#linked}. */
+    private static Set<Long> linkEnds(List<Queued> rows) {
+        Set<Long> ids = new LinkedHashSet<>();
+        for (Queued q : rows) {
+            for (Change c : q.changes()) {
+                if (c instanceof Change.Linked x) {
+                    ids.add(x.fromId());
+                    ids.add(x.toId());
+                }
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * One event's link notes to one person, on several items, as one note on the first: a 200-cell paste of links is one
+     * note, not 200. Its lines name each item ("PGM-00759 사용 추가: TBL-00140"), and its detail how many items.
+     */
+    private static List<Note> foldLinks(Collection<Note> notes, Map<Long, Recipients.End> ends) {
+        Map<List<Object>, List<Note>> byPerson = new LinkedHashMap<>();
+        List<Note> out = new ArrayList<>();
+        for (Note n : notes) {
+            if (n.kind() == NoteKind.CHANGE && Boolean.TRUE.equals(n.detail().get(Ask.LINK))) {
+                byPerson.computeIfAbsent(List.of(n.projectId(), n.userId(), n.actorId(), n.at()), k -> new ArrayList<>()).add(n);
+            } else {
+                out.add(n);
+            }
+        }
+        Map<Long, String> codes = new HashMap<>();
+        for (Recipients.End e : ends.values()) codes.put(e.root(), e.rootCode());
+        for (List<Note> group : byPerson.values()) {
+            if (group.size() == 1) {
+                out.add(group.getFirst());
+                continue;
+            }
+            Summary said = null;
+            for (Note n : group) said = Summary.join(said, named(n.summary(), codes.get(n.itemId())));
+            Note first = group.getFirst();
+            out.add(new Note(first.userId(), first.projectId(), NoteKind.CHANGE, first.itemId(), first.actorId(), 1, first.at(),
+                    Map.of(Ask.LINK, true, "items", group.size()), said));
+        }
+        return out;
+    }
+
+    /** The lines, each naming the item first. */
+    private static Summary named(Summary s, String code) {
+        if (s == null || code == null) return s;
+        return new Summary(s.lines().stream().map(l -> new Summary.Line(l.key(), code + " " + l.what(), l.from(), l.to(), l.blocks())).toList(), s.more());
     }
 
     private static Pending joinDetail(Pending a, Pending b) {

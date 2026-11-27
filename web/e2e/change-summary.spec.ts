@@ -46,7 +46,7 @@ test.beforeAll(async () => {
   baReq = { id: ba, code: ((await ba1.get(`/api/items/${ba}`)) as { code: string }).code }
 })
 
-test('a BA changes a 컬럼\'s 길이 and a 테이블\'s link; dev1 reads what changed in the bell, 내 할 일, the banner and the spec, asks from the spec card, and confirms', async ({ browser }) => {
+test('a BA changes a 컬럼\'s 길이 and links a requirement to the 테이블; dev1 reads what changed in the bell, 내 할 일, the banner and the spec, asks from the spec card, and confirms', async ({ browser }) => {
   const d = await person(browser, 'dev1')
   // earlier specs' notes are read, so the bell shows this one first
   await d.goto('/')
@@ -55,7 +55,8 @@ test('a BA changes a 컬럼\'s 길이 and a 테이블\'s link; dev1 reads what c
   expect((await ba1.post(`/api/projects/${projectId}/batch`, { edits: [{ itemId: column.id, field: 'fields.length', value: '20' }] }) as { rejected: unknown[] }).rejected)
     .toEqual([])
   await ba1.post('/api/links', { type: 'REQ_ITEM', fromId: baReq.id, toId: tableId, attrs: {} })
-  const said = `C0 길이: 없음 → 20, 관련 요구사항 추가: ${baReq.code}`
+  // the link is a change of the 테이블, told to its 담당, and raises no 영향확인 of its own: the 프로그램's reason is the 길이 alone
+  const said = 'C0 길이: 없음 → 20'
   const dev1 = await apiAs('dev1')
   await expect.poll(async () => JSON.stringify(await dev1.get(`/api/projects/${projectId}/notifications`)).includes(said), { timeout: 10_000 }).toBe(true)
 
@@ -105,6 +106,48 @@ test('a BA changes a 컬럼\'s 길이 and a 테이블\'s link; dev1 reads what c
   await why.getByRole('button', { name: '확인' }).click()
   await expect(d.getByRole('region', { name: '진행' })).toHaveCount(0)
   expect(((await admin.get(`/api/items/${programId}/impact-count`)) as { count: number }).count).toBe(0)
+  await d.context().close()
+})
+
+test('같은 내용 모두 확인 clears dev1\'s 영향확인 of one kind of change at once, after saying how many; a link tells the 테이블\'s 담당 and flags nothing', async ({ browser }) => {
+  const programs: number[] = []
+  const codes: string[] = []
+  for (let n = 1; n <= 2; n++) {
+    const code = `TS${n}${t}`
+    const table = await created('TABLE', { code, name: `같은 변경 ${n} ${t}`, origin: 'NEW' })
+    const column = await created('TABLE_COLUMN', { code: 'C0', name: '컬럼 0', 'fields.data_type': 'VARCHAR2' }, table)
+    const program = await created('PROGRAM', { code: `PS${n}${t}`, name: `같은 변경 프로그램 ${n} ${t}`, owner: 'dev1' })
+    await ba1.post('/api/links', { type: 'USES', fromId: program, toId: table, attrs: { crud: 'R' } })
+    // the 길이 and the 이름 together: a kind of change no other spec makes on dev1's items
+    expect((await ba1.post(`/api/projects/${projectId}/batch`, {
+      edits: [{ itemId: column, field: 'fields.length', value: '30' }, { itemId: column, field: 'name', value: `주문 번호 ${n}` }],
+    }) as { rejected: unknown[] }).rejected).toEqual([])
+    programs.push(program)
+    codes.push(code)
+  }
+  const flags = async (id: number) => ((await admin.get(`/api/items/${id}/impact-count`)) as { count: number }).count
+  await expect.poll(async () => [await flags(programs[0]), await flags(programs[1])], { timeout: 10_000 }).toEqual([1, 1])
+
+  const d = await person(browser, 'dev1')
+  await d.goto('/')
+  const recheck = d.getByRole('region', { name: '영향확인 대기' })
+  await recheck.getByRole('group', { name: `${codes[0]} 변경` }).getByRole('button', { name: `${codes[0]} 같은 내용 모두 확인` }).click()
+  const dialog = d.getByRole('dialog', { name: '같은 내용 모두 확인' })
+  await expect(dialog).toContainText('같은 내용의 변경 2건을 모두 확인합니다. 내 항목 2개의 영향확인이 사라집니다.')
+  await d.screenshot({ path: shot('d1-same-kind-1440.png') })
+  await dialog.getByRole('button', { name: '모두 확인' }).click()
+  await expect(dialog).toBeHidden()
+  for (const code of codes) await expect(recheck.getByRole('group', { name: `${code} 변경` })).toHaveCount(0)
+  expect([await flags(programs[0]), await flags(programs[1])]).toEqual([0, 0])
+
+  const owned = await created('TABLE', { code: `TL${t}`, name: `연결 받는 테이블 ${t}`, origin: 'NEW', owner: 'dev1' })
+  await ba1.post('/api/links', { type: 'REQ_ITEM', fromId: baReq.id, toId: owned, attrs: {} })
+  const dev1 = await apiAs('dev1')
+  type Note = { kind: string; item: { code: string } | null; changes: string | null }
+  const note = async () => ((await dev1.get(`/api/projects/${projectId}/notifications`)) as { items: Note[] }).items.find((x) => x.item?.code === `TL${t}`)
+  await expect.poll(async () => (await note())?.changes ?? null, { timeout: 10_000 }).toBe(`관련 요구사항 추가: ${baReq.code}`)
+  expect((await note())!.kind).toBe('CHANGE')
+  expect(await flags(owned)).toBe(0)
   await d.context().close()
 })
 

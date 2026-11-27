@@ -56,10 +56,12 @@ class LanesTest {
             new Row(new Change.Status(19, ItemType.IT_REQ, "검토중", "확정"), lanes(NOTIFY)),
             new Row(new Change.Linked(LinkType.GOAL_IT, 24, 19, LinkKind.ADDED), lanes()),
             new Row(new Change.Linked(LinkType.IT_BA, 19, 21, LinkKind.ADDED), lanes()),
-            // D1: a link added or removed is a change of the end that depends on it
-            new Row(new Change.Linked(LinkType.USES, 22, 23, LinkKind.ADDED), lanes(IMPACT)),
-            new Row(new Change.Linked(LinkType.USES, 22, 23, LinkKind.ATTRS), lanes()),
-            new Row(new Change.Linked(LinkType.REQ_ITEM, 21, 22, LinkKind.REMOVED), lanes(IMPACT)),
+            // D1: a link coming, changing or going is told as a change of the end that depends on it, and raises no 영향확인
+            new Row(new Change.Linked(LinkType.USES, 22, 23, LinkKind.ADDED), lanes(NOTIFY)),
+            new Row(new Change.Linked(LinkType.USES, 22, 23, LinkKind.ATTRS), lanes(NOTIFY)),
+            new Row(new Change.Linked(LinkType.REQ_ITEM, 21, 22, LinkKind.REMOVED), lanes(NOTIFY)),
+            new Row(new Change.Linked(LinkType.REQ_ITEM, 19, 22, LinkKind.ADDED), lanes(NOTIFY)),
+            new Row(new Change.Linked(LinkType.MAPS, 26, 23, LinkKind.ADDED), lanes()),
             new Row(new Change.Linked(LinkType.TESTS, 22, 24, LinkKind.ADDED), lanes()),
             new Row(new Change.Linked(LinkType.ERD_REL, 23, 25, LinkKind.ADDED), lanes()),
             new Row(new Change.Commented(30, 1, 1, CommentKind.THREAD, List.of(5L), false), lanes(NOTIFY)),

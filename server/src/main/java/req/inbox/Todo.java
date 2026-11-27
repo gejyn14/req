@@ -20,5 +20,11 @@ public record Todo(List<ToConfirm> confirm, List<Recheck> recheck) {
      * in {@code items}; {@code by} and {@code at} are the newest change of the source that flagged one; {@code summary}
      * what the source's changes did, as the bell's 영향확인 note says it (the flag that tells the most), null when none says.
      */
-    public record Recheck(ItemLabel source, Person by, Instant at, int count, List<ItemLabel> items, String summary) {}
+    /**
+     * {@code kind}: the source's type and the fields its summary names; {@code same}: the user's open rows of that kind,
+     * how many changes and how many of their items ("같은 내용 모두 확인" shows when there is more than one).
+     */
+    public record Recheck(ItemLabel source, Person by, Instant at, int count, List<ItemLabel> items, String summary, String kind, Same same) {}
+
+    public record Same(int rows, int items) {}
 }

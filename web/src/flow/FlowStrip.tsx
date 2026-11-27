@@ -8,6 +8,7 @@ import { seoulText } from '../time'
 import type { Person as LinePerson } from './progress'
 import { ASK_TITLE, ProgressLine } from './ProgressLine'
 import { Recipients, type Person } from './Recipients'
+import { SameKindAck } from '../inbox/SameKindAck'
 import { TextDialog } from './TextDialog'
 import { useFlow } from './useFlow'
 
@@ -65,7 +66,9 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
       )}
       {workflow && view?.origins && view.origins.length > 0 && <Origins origins={view.origins} />}
       {workflow && view?.round && <RoundLine round={view.round} changed={view.round.open ? view.changed ?? [] : []} />}
-      {view && view.impact.reasons.length > 0 && <ImpactLine impact={view.impact} busy={busy !== null} onAck={flow.acknowledge} />}
+      {view && view.impact.reasons.length > 0 && (
+        <ImpactLine itemId={item.id} impact={view.impact} busy={busy !== null} onAck={flow.acknowledge} onSame={flow.reload} />
+      )}
       {error && !asking && <p className="error" role="alert">{error}</p>}
       {asking?.action === 'REQUEST_CONFIRM' && view && (
         <RequestDialog view={view} label={asking.label} onSubmit={(text, to) => flow.act('REQUEST_CONFIRM', text, to)}
@@ -146,8 +149,17 @@ function RoundLine({ round, changed }: { round: FlowRound; changed: string[] }) 
   )
 }
 
-/** 영향확인 필요: each change that flagged the item (its code, to its 변경 이력; who made it; when in MM-DD HH:mm), newest first. */
-function ImpactLine({ impact, busy, onAck }: { impact: ImpactView; busy: boolean; onAck: () => void }) {
+/**
+ * 영향확인 필요: each change that flagged the item (its code, to its 변경 이력; who made it; when in MM-DD HH:mm), newest
+ * first, with 같은 내용 모두 확인 where the user has other rows of its kind.
+ */
+function ImpactLine({ itemId, impact, busy, onAck, onSame }: {
+  itemId: number
+  impact: ImpactView
+  busy: boolean
+  onAck: () => void
+  onSame: () => void
+}) {
   return (
     <div className="flowimpact" role="group" aria-label="영향확인 필요">
       <span className="tstatus impact">영향확인 필요</span>
@@ -156,6 +168,7 @@ function ImpactLine({ impact, busy, onAck }: { impact: ImpactView; busy: boolean
           <li key={r.source.id} className="recip" title={r.source.name ?? undefined}>
             <Link to={`/items/${r.source.id}?tab=history`}>{r.source.code}</Link>
             {r.summary && <> <span className="impactchanges">{r.summary}</span></>} · {r.by.name} · {seoulText(r.at).slice(5)}
+            {r.same && r.same.rows > 1 && <> <SameKindAck itemId={itemId} code={r.source.code} kind={r.kind} same={r.same} onDone={onSame} /></>}
           </li>
         ))}
       </ul>

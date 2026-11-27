@@ -8,7 +8,9 @@ create table impact_summary (
   rev bigint primary key,                       -- hashtextextended(summary::text, 0)
   source_id bigint not null references item on delete cascade,
   summary jsonb not null,
-  said int not null);                           -- its lines and 'more': the flag that tells the most has the largest
+  said int not null,                            -- its lines and 'more': the flag that tells the most has the largest
+  kind text);                                   -- the source's type and the fields its lines name ("TABLE:fields.length"):
+                                                -- "같은 내용 모두 확인" confirms a person's open rows of one kind at once
 create index impact_summary_source on impact_summary (source_id);
 alter table impact_flag add column summary_rev bigint;
 alter table notification add column summary jsonb;

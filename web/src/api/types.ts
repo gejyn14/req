@@ -377,6 +377,16 @@ export interface ImpactReason {
   by: { id: number; name: string }
   at: string
   summary: string | null
+  /** The source's type and the fields its summary names ("TABLE:fields.length"); null when it does not say. */
+  kind?: string | null
+  /** The viewer's open rows of that kind: 같은 내용 모두 확인 shows when there is more than one. */
+  same?: SameKind | null
+}
+
+/** A user's open 영향확인 rows of one kind of change: how many changes, and how many of their items. */
+export interface SameKind {
+  rows: number
+  items: number
 }
 
 export interface FlowRound {
@@ -509,5 +519,8 @@ export interface Todo {
   /** 확인 대기: open rounds waiting for the user's answer, newest request first. */
   confirm: { item: ItemLabel; requestedBy: TodoPerson; requestedAt: string }[]
   /** 영향확인 대기: the user's flagged items by source, the newest flag first; `items` at most 50 of `count`. */
-  recheck: { source: ItemLabel; by: TodoPerson; at: string; count: number; items: ItemLabel[]; summary: string | null }[]
+  recheck: {
+    source: ItemLabel; by: TodoPerson; at: string; count: number; items: ItemLabel[]; summary: string | null
+    kind?: string | null; same?: SameKind | null
+  }[]
 }

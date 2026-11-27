@@ -15,6 +15,8 @@ export interface Flow {
   act: (action: FlowAction, text?: string, recipients?: number[]) => Promise<string | null>
   /** 영향확인 확인: clears every flag of the item; the view shows the reasons left (none). */
   acknowledge: () => Promise<void>
+  /** Reads the view again (after 같은 내용 모두 확인 cleared some of its reasons). */
+  reload: () => void
 }
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
@@ -76,5 +78,7 @@ export function useFlow(itemId: number, version: number, watch: ((cb: (itemId: n
     }
   }, [itemId])
 
-  return { view, error, busy, act, acknowledge }
+  const reload = useCallback(() => setTick((n) => n + 1), [])
+
+  return { view, error, busy, act, acknowledge, reload }
 }

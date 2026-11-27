@@ -17,14 +17,12 @@ import req.change.Lane;
 import req.change.LaneHandler;
 import req.change.Queued;
 import req.change.Summary;
-import req.impact.ImpactRepository.End;
 import req.impact.ImpactRepository.Flagged;
 import req.impact.ImpactRepository.OwnerSource;
 import req.impact.ImpactRepository.Source;
 import req.inbox.Inbox;
 import req.inbox.Note;
 import req.inbox.NoteKind;
-import req.meta.LinkType;
 
 /**
  * The IMPACT lane: 영향확인 flags (P4, P4a, O3, O7). A content change or delete of an item is a change of its source, the
@@ -59,14 +57,12 @@ class ImpactReactor implements LaneHandler {
 
     @Override
     public void handle(List<Queued> rows) {
-        Map<Long, End> ends = repo.ends(linkEnds(rows));
         Map<Long, Map<Long, Source>> byProject = new TreeMap<>();
         for (Queued q : rows) {
             for (Change c : q.changes()) {
                 Caused caused = switch (c) {
                     case Change.Content x -> new Caused(x.parentId() == null ? x.itemId() : x.parentId(), x.summary());
                     case Change.Deleted x -> new Caused(x.parentId() == null ? x.itemId() : x.parentId(), x.summary());
-                    case Change.Linked x -> linked(x, ends);
                     default -> null;
                 };
                 if (caused == null) continue;
@@ -115,36 +111,6 @@ class ImpactReactor implements LaneHandler {
 
     /** The item a change is a change of, and what it did. */
     private record Caused(long sourceId, Summary summary) {}
-
-    /** The ends of the pass's links, for {@link #linked}. */
-    private static Set<Long> linkEnds(List<Queued> rows) {
-        Set<Long> ids = new LinkedHashSet<>();
-        for (Queued q : rows) {
-            for (Change c : q.changes()) {
-                if (c instanceof Change.Linked x) {
-                    ids.add(x.fromId());
-                    ids.add(x.toId());
-                }
-            }
-        }
-        return ids;
-    }
-
-    /**
-     * A link added or removed is a change of the end that depends on it, the end an 영향확인 travels to along it
-     * (LinkType.Impact), or of that end's parent: "관련 요구사항 추가: REQ-B-0042", "C0 관련 요구사항 삭제: …". Null when an
-     * end is gone.
-     */
-    private static Caused linked(Change.Linked x, Map<Long, End> ends) {
-        boolean down = x.type().impact() == LinkType.Impact.DOWNSTREAM;
-        End mine = ends.get(down ? x.toId() : x.fromId());
-        End other = ends.get(down ? x.fromId() : x.toId());
-        if (mine == null || other == null) return null;
-        String label = down ? x.type().reverseLabel() : x.type().forwardLabel();
-        String what = (mine.parentId() == null ? "" : mine.code() + " ") + label + (x.kind() == Change.LinkKind.ADDED ? " 추가" : " 삭제");
-        Summary said = Summary.of(new Summary.Line("link:" + x.type() + ":" + mine.id() + ":" + other.id(), what, null, other.code(), null));
-        return new Caused(mine.parentId() == null ? mine.id() : mine.parentId(), said);
-    }
 
     static void publishAfterCommit(ApplicationEventPublisher events, Object e) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

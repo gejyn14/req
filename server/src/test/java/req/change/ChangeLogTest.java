@@ -263,11 +263,13 @@ class ChangeLogTest extends IntegrationTest {
         LinkView uses = links.add(admin, LinkType.USES, program, table, Map.of("crud", "R"));
         links.updateAttrs(admin, uses.id(), Map.of("crud", "CRUD"));
         links.remove(admin, uses.id());
-        assertThat(drained()).as("D1: a USES link coming and going is a change of the 프로그램").isEqualTo(lanes(
-                List.of(new Change.Linked(LinkType.REFINES, biz, ba, Change.LinkKind.ADDED)),
-                List.of(new Change.Linked(LinkType.USES, program, table, Change.LinkKind.ADDED),
-                        new Change.Linked(LinkType.USES, program, table, Change.LinkKind.REMOVED)),
-                List.of()));
+        assertThat(drained()).as("D1: a USES link coming, changing and going is told as a change of the 프로그램, raising no 영향확인")
+                .isEqualTo(lanes(
+                        List.of(new Change.Linked(LinkType.REFINES, biz, ba, Change.LinkKind.ADDED)),
+                        List.of(),
+                        List.of(new Change.Linked(LinkType.USES, program, table, Change.LinkKind.ADDED),
+                                new Change.Linked(LinkType.USES, program, table, Change.LinkKind.ATTRS),
+                                new Change.Linked(LinkType.USES, program, table, Change.LinkKind.REMOVED))));
 
         links.remove(admin, refines.id());
         Map<Lane, List<Queued>> rows = drainedRows();

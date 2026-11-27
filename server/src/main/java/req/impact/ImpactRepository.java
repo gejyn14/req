@@ -35,9 +35,6 @@ class ImpactRepository {
         }
     }
 
-    /** An item a link change names: its parent, if it is a child, and its code. */
-    record End(long id, Long parentId, String code) {}
-
     /** The open flags of one owner from one source, and the longest summary among them. */
     record Open(int count, Summary summary) {}
 
@@ -93,11 +90,14 @@ class ImpactRepository {
                 left join impact_summary o on o.rev = k.kept
                 cross join lateral (select change_summary(o.summary, s.summary)) y(summary)),
             stored as (
-                insert into impact_summary (rev, source_id, summary, said)
+                insert into impact_summary (rev, source_id, summary, said, kind)
                 select distinct on (a.rev) a.rev, a.source, a.summary,
-                  coalesce(jsonb_array_length(a.summary->'lines'), 0) + coalesce((a.summary->>'more')::int, 0)
+                  coalesce(jsonb_array_length(a.summary->'lines'), 0) + coalesce((a.summary->>'more')::int, 0),
+                  t.item_type || ':' || (select string_agg(d.k, ',' order by d.k) from (select distinct coalesce(substring(l->>'key' from '^[0-9]+:(.+)$'), l->>'key') k
+                                         from jsonb_array_elements(a.summary->'lines') l) d)
                 from (select s.source, s.rev, s.summary from src s where exists (select 1 from flagged f where f.source = s.source)
                       union all select source, rev, summary from folded) a
+                join item t on t.id = a.source
                 where a.summary is not null
                 order by a.rev
                 on conflict (rev) do nothing),
@@ -199,7 +199,7 @@ class ImpactRepository {
         if (itemIds.isEmpty()) return out;
         jdbc.sql("""
                 select f.item_id, s.id, s.item_type, s.code, s.name, s.origin, s.status, s.biz_id, f.actor_id, u.display_name, f.at,
-                       m.summary::text as summary
+                       m.summary::text as summary, m.kind
                 from impact_flag f join item s on s.id = f.source_id join app_user u on u.id = f.actor_id
                   left join impact_summary m on m.rev = f.summary_rev
                 where f.item_id = any(?) order by f.item_id, f.at desc, f.source_id""")
@@ -209,7 +209,7 @@ class ImpactRepository {
                             new ItemRef(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),
                                     rs.getString("origin"), rs.getString("status"), rs.getObject("biz_id", Long.class)),
                             new ImpactView.Person(rs.getLong("actor_id"), rs.getString("display_name")), instant(rs, "at"),
-                            text(rs.getString("summary"))));
+                            text(rs.getString("summary")), rs.getString("kind"), null));
                 });
         return out;
     }
@@ -220,15 +220,35 @@ class ImpactRepository {
         return s == null || s.none() ? null : s.text();
     }
 
-    /** The items by id, those that exist. */
-    Map<Long, End> ends(Collection<Long> ids) {
-        Map<Long, End> out = new HashMap<>();
-        if (ids.isEmpty()) return out;
-        jdbc.sql("select id, parent_id, code from item where id = any(?)").param(ids.toArray(Long[]::new))
+
+    /** The owner's open rows of each kind: the sources, and the owner's live items they flagged. */
+    Map<String, ImpactView.Same> same(long ownerId, long projectId, Collection<String> kinds) {
+        Map<String, ImpactView.Same> out = new HashMap<>();
+        if (kinds.isEmpty()) return out;
+        jdbc.sql("""
+                select m.kind, count(distinct f.source_id)::int, count(distinct f.item_id)::int
+                from impact_flag f join impact_summary m on m.rev = f.summary_rev
+                  join item i on i.id = f.item_id
+                  left join item p on p.id = i.parent_id
+                where i.owner_id = ? and i.project_id = ? and m.kind = any(?) and i.deleted_at is null and (p.id is null or p.deleted_at is null)
+                group by m.kind""")
+                .param(ownerId).param(projectId).param(kinds.toArray(String[]::new))
                 .query(rs -> {
-                    out.put(rs.getLong(1), new End(rs.getLong(1), rs.getObject(2, Long.class), rs.getString(3)));
+                    out.put(rs.getString(1), new ImpactView.Same(rs.getInt(2), rs.getInt(3)));
                 });
         return out;
+    }
+
+    /** The sources of the owner's open rows of the kind, by id. */
+    List<Long> sourcesOfKind(long ownerId, long projectId, String kind) {
+        return jdbc.sql("""
+                select distinct f.source_id
+                from impact_flag f join impact_summary m on m.rev = f.summary_rev
+                  join item i on i.id = f.item_id
+                  left join item p on p.id = i.parent_id
+                where i.owner_id = ? and i.project_id = ? and m.kind = ? and i.deleted_at is null and (p.id is null or p.deleted_at is null)
+                order by f.source_id""")
+                .param(ownerId).param(projectId).param(kind).query(Long.class).list();
     }
 
     /** Drops the sources' stored summaries no flag keeps any more (after a pass folded them into new ones). */

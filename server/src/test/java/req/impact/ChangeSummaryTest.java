@@ -88,17 +88,67 @@ class ChangeSummaryTest extends IntegrationTest {
                 .isEqualTo("C0 길이: 없음 → 20");
     }
 
+    /** Finding 1: a link beside an edit leaves the 영향확인 to the edit. */
     @Test
-    void aLinkAddedIsAChangeOfTheItemThatDependsOnIt() {
+    void aLinkAddedBesideAnEditRaisesNothingOfItsOwn() {
         long req = create(ba, new NewItem(ItemType.BA_REQ, null, null, Map.of("name", "주문 한도", "biz", biz)));
         drain();
-        String code = jdbc.sql("select code from item where id = ?").param(req).query(String.class).single();
         edit(ba, new FieldEdit(columns.get("C0"), "fields.length", "20"));
         clock.advance(Duration.ofSeconds(1));
         links.add(ba, LinkType.REQ_ITEM, req, table, Map.of());
         drain();
 
-        assertThat(reason(program)).isEqualTo("C0 길이: 없음 → 20, 관련 요구사항 추가: " + code);
+        assertThat(reason(program)).isEqualTo("C0 길이: 없음 → 20");
+    }
+
+    /** Finding 1 and 3: a 테이블 added to my 프로그램 raises no 영향확인 anywhere, and tells me, its 담당, what was added. */
+    @Test
+    void aLinkRaisesNo영향확인_andTellsTheOwnerOfTheItemItLandsOn() {
+        long other = create(admin, new NewItem(ItemType.TABLE, null, null, Map.of("name", "고객", "biz", biz, "origin", "NEW")));
+        drain();
+        readAll(dev);
+        long flags = flags();
+        links.add(ba, LinkType.USES, program, other, Map.of());
+        drain();
+
+        assertThat(flags()).isEqualTo(flags);
+        JsonNode note = unread(dev, "CHANGE");
+        assertThat(note.path("item").path("id").asLong()).isEqualTo(program);
+        assertThat(note.path("changes").asString()).isEqualTo("사용 추가: " + code(other));
+    }
+
+    /** Finding 1: 논리 엔터티 ↔ 물리 테이블 is kept in history only. */
+    @Test
+    void aMapsLinkTellsNobodyAndRaisesNothing() {
+        long entity = create(admin, new NewItem(ItemType.ENTITY, null, null, Map.of("name", "주문 엔터티", "biz", biz, "owner", dev.id())));
+        drain();
+        readAll(ba);
+        readAll(dev);
+        long flags = flags();
+        links.add(admin, LinkType.MAPS, entity, table, Map.of());
+        drain();
+
+        assertThat(flags()).isEqualTo(flags);
+        assertThat(unreadCount(ba)).isZero();
+        assertThat(unreadCount(dev)).isZero();
+    }
+
+    /** Finding 1: one batch of links to items one person owns is one note to them, naming each item. */
+    @Test
+    void oneBatchOfLinksIsOneNoteToEachPerson() {
+        long second = create(admin, new NewItem(ItemType.PROGRAM, null, null, Map.of("name", "주문 취소", "biz", biz, "owner", dev.id())));
+        long third = create(admin, new NewItem(ItemType.PROGRAM, null, null, Map.of("name", "주문 변경", "biz", biz, "owner", dev.id())));
+        long req = create(ba, new NewItem(ItemType.BA_REQ, null, null, Map.of("name", "주문 한도", "biz", biz)));
+        drain();
+        readAll(dev);
+        links.addTargets(ba, LinkType.REQ_ITEM, req, List.of(program, second, third));
+        drain();
+
+        JsonNode note = unread(dev, "CHANGE");
+        String name = jdbc.sql("select display_name from app_user where id = ?").param(ba.id()).query(String.class).single();
+        assertThat(note.path("summary").asString()).isEqualTo(name + "님이 " + code(program) + " 외 2개 항목을 바꿨습니다");
+        assertThat(note.path("changes").asString()).isEqualTo(code(program) + " 관련 요구사항 추가: " + code(req) + ", " + code(second)
+                + " 관련 요구사항 추가: " + code(req) + ", " + code(third) + " 관련 요구사항 추가: " + code(req));
     }
 
     @Test
@@ -177,6 +227,41 @@ class ChangeSummaryTest extends IntegrationTest {
         assertThat(reason(program)).isEqualTo("이름: …날짜별로 저장한다. → …날짜별로 저장한다. 음수 금액은 0으로 둔다.");
     }
 
+    /** Finding 1: "같은 내용 모두 확인" confirms every open row of the same kind of change at once, after saying how many. */
+    @Test
+    void rowsOfTheSameKindOfChangeAreConfirmedAtOnce() {
+        long second = create(admin, new NewItem(ItemType.TABLE, null, null, Map.of("name", "배송", "biz", biz, "origin", "NEW", "owner", ba.id())));
+        long column = create(admin, new NewItem(ItemType.TABLE_COLUMN, second, null, Map.of("code", "D0", "name", "배송 번호", "fields.data_type", "VARCHAR")));
+        long third = create(admin, new NewItem(ItemType.TABLE, null, null, Map.of("name", "반품", "biz", biz, "origin", "NEW", "owner", ba.id())));
+        long other = create(admin, new NewItem(ItemType.PROGRAM, null, null, Map.of("name", "배송 조회", "biz", biz, "owner", dev.id())));
+        links.add(admin, LinkType.USES, other, second, Map.of());
+        links.add(admin, LinkType.USES, other, third, Map.of());
+        drain();
+        edit(ba, new FieldEdit(columns.get("C0"), "fields.length", "20"));
+        drain();
+        edit(ba, new FieldEdit(column, "fields.length", "8"));
+        drain();
+        edit(ba, new FieldEdit(third, "name", "반품 원장"));
+        drain();
+
+        TestSession s = session(dev);
+        JsonNode rows = s.get("/api/projects/" + p + "/todo").json().path("recheck");
+        assertThat(rows.size()).isEqualTo(3);
+        JsonNode length = rows.get(1);
+        assertThat(length.path("source").path("id").asLong()).isEqualTo(second);
+        assertThat(length.path("same").path("rows").asInt()).isEqualTo(2);
+        assertThat(length.path("same").path("items").asInt()).isEqualTo(2);
+        assertThat(rows.get(0).path("same").path("rows").asInt()).isEqualTo(1);
+        JsonNode reason = s.get("/api/items/" + program + "/flow").json().path("impact").path("reasons").get(0);
+        assertThat(reason.path("same").path("rows").asInt()).isEqualTo(2);
+
+        assertThat(s.post("/api/items/" + second + "/impact/same/ack", Map.of("kind", length.path("kind").asString())).json().path("cleared").asInt())
+                .isEqualTo(2);
+        JsonNode left = s.get("/api/projects/" + p + "/todo").json().path("recheck");
+        assertThat(left.size()).isEqualTo(1);
+        assertThat(left.get(0).path("source").path("id").asLong()).isEqualTo(third);
+    }
+
     /** W2a: the change note of one edit of three columns names all three, not the last. */
     @Test
     void aCombinedChangeNoteNamesEveryChild() {
@@ -197,6 +282,36 @@ class ChangeSummaryTest extends IntegrationTest {
         drain();
 
         assertThat(reason(program)).isEqualTo("이름: 주문 → 주문 원장, C6 삭제");
+    }
+
+    private String code(long item) {
+        return jdbc.sql("select code from item where id = ?").param(item).query(String.class).single();
+    }
+
+    private long flags() {
+        return jdbc.sql("select count(*) from impact_flag where project_id = ?").param(p).query(Long.class).single();
+    }
+
+    private void readAll(UserPrincipal u) {
+        jdbc.sql("update notification set read_at = now() where user_id = ? and read_at is null").param(u.id()).update();
+    }
+
+    private List<JsonNode> unreadOf(UserPrincipal u) {
+        List<JsonNode> out = new ArrayList<>();
+        session(u).get("/api/projects/" + p + "/notifications").json().path("items").forEach(n -> {
+            if (!n.path("read").asBoolean()) out.add(n);
+        });
+        return out;
+    }
+
+    private long unreadCount(UserPrincipal u) {
+        return unreadOf(u).size();
+    }
+
+    private JsonNode unread(UserPrincipal u, String kind) {
+        List<JsonNode> out = unreadOf(u).stream().filter(n -> n.path("kind").asString().equals(kind)).toList();
+        assertThat(out).hasSize(1);
+        return out.getFirst();
     }
 
     private String reason(long item) {

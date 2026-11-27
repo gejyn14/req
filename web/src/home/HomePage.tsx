@@ -129,7 +129,7 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
         <div className="hsections">
           {shown.map((s) => (
             <Section key={s.key} s={s} role={home.role} typeLabel={typeLabel} onOpen={(i, tab) => navigate(`/items/${i.id}${tab ? `?tab=${tab}` : ''}`)}
-              onAck={ack} />
+              onAck={ack} onSame={load} />
           ))}
           {empty.length > 0 && (
             <section className="hsec hline" aria-label="할 일 없는 칸">
@@ -142,12 +142,13 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
   )
 }
 
-function Section({ s, role, typeLabel, onOpen, onAck }: {
+function Section({ s, role, typeLabel, onOpen, onAck, onSame }: {
   s: HomeSection
   role: Role
   typeLabel: (type: string) => string
   onOpen: (item: ItemLabel, tab?: 'history') => void
   onAck: (sourceId: number) => void
+  onSame: () => void
 }) {
   const spec = role === 'DEV' && s.key === 'MY_ITEMS' ? { ...SECTIONS.MY_ITEMS, open: specLink } : SECTIONS[s.key]
   const [all, setAll] = useState(false)
@@ -187,7 +188,7 @@ function Section({ s, role, typeLabel, onOpen, onAck }: {
           ))}
         </ul>
       )}
-      {s.recheck.length > 0 && <RecheckGroups groups={s.recheck} onOpen={onOpen} onAck={onAck} />}
+      {s.recheck.length > 0 && <RecheckGroups groups={s.recheck} onOpen={onOpen} onAck={onAck} onSame={onSame} />}
       {s.rows.length > 0 && (
         <ul className="hrows" ref={list}>
           {(all || !spec.progress ? s.rows : s.rows.slice(0, FIRST)).map((r) => <RowLine key={`${r.mark ?? ''}${r.item.id}`} r={r} spec={spec} />)}

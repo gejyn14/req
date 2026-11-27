@@ -224,6 +224,30 @@ describe('HomeView', () => {
     expect(within(within(mine).getAllByRole('listitem').find((li) => li.textContent?.includes('PGM-30'))!).getByText('새로 지정')).toBeTruthy()
   })
 
+  it('같은 내용 모두 확인 on a row says how many rows of that kind and of my items it confirms, then confirms them', async () => {
+    const kind = 'TABLE:fields.length'
+    const same = { rows: 3, items: 5 }
+    const { get } = mount({ ...DEV, sections: [section('RECHECK', { count: 37, recheck: [{ ...DEV.sections[0].recheck![0], kind, same }] }), ...DEV.sections.slice(1)] })
+    const group = within(await screen.findByRole('region', { name: '영향확인 대기' })).getByRole('group', { name: 'TBL-0012 변경' })
+    fireEvent.click(within(group).getByRole('button', { name: 'TBL-0012 같은 내용 모두 확인' }))
+    const dialog = screen.getByRole('dialog', { name: '같은 내용 모두 확인' })
+    expect(dialog.textContent).toContain('같은 내용의 변경 3건을 모두 확인합니다. 내 항목 5개의 영향확인이 사라집니다.')
+
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ cleared: 5 })
+    get.mockResolvedValue({ ...DEV, sections: [section('RECHECK'), ...DEV.sections.slice(1)] })
+    fireEvent.click(within(dialog).getByRole('button', { name: '모두 확인' }))
+    expect(post).toHaveBeenCalledWith('/api/items/12/impact/same/ack', { kind })
+    expect(await screen.findByText('영향확인 대기 없음')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('a row whose kind no other row shares has no 같은 내용 모두 확인', async () => {
+    mount({ ...DEV, sections: [section('RECHECK', { count: 37, recheck: [{ ...DEV.sections[0].recheck![0], kind: 'TABLE:name', same: { rows: 1, items: 37 } }] }),
+      ...DEV.sections.slice(1)] })
+    const group = within(await screen.findByRole('region', { name: '영향확인 대기' })).getByRole('group', { name: 'TBL-0012 변경' })
+    expect(within(group).queryByRole('button', { name: /같은 내용 모두 확인/ })).toBeNull()
+  })
+
   it('shows the first-login guide of the role above the sections until it is closed', async () => {
     const close = vi.spyOn(homeApi, 'closeGuide').mockResolvedValue(undefined)
     mount({ ...BUSINESS, guide: true })

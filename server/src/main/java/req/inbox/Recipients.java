@@ -90,6 +90,31 @@ class Recipients {
     }
 
     /** The item's creator, or null when its CREATE row came from an import batch (V18's import_batch). */
+    /** An item a link names: its parent, if it is a child, and the codes of both. */
+    record End(long id, Long parentId, String code, String parentCode) {
+
+        /** The item a change of this one is a change of: itself, or its parent. */
+        long root() {
+            return parentId == null ? id : parentId;
+        }
+
+        String rootCode() {
+            return parentId == null ? code : parentCode;
+        }
+    }
+
+    /** The items by id, those that exist. */
+    Map<Long, End> ends(Collection<Long> itemIds) {
+        Map<Long, End> out = new HashMap<>();
+        if (itemIds.isEmpty()) return out;
+        jdbc.sql("select i.id, i.parent_id, i.code, p.code from item i left join item p on p.id = i.parent_id where i.id = any(?)")
+                .param(ids(itemIds))
+                .query(rs -> {
+                    out.put(rs.getLong(1), new End(rs.getLong(1), rs.getObject(2, Long.class), rs.getString(3), rs.getString(4)));
+                });
+        return out;
+    }
+
     private static String author(String alias) {
         return """
                 case when exists (select 1 from item_history h join import_batch b on b.batch_id = h.batch_id

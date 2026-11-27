@@ -263,6 +263,23 @@ describe('FlowStrip', () => {
       expect(post).toHaveBeenCalledWith('/api/items/5/impact/ack', {})
     })
 
+    it('같은 내용 모두 확인 on a reason confirms my rows of that kind of change, after saying how many, and reads the reasons again', async () => {
+      const kind = 'TABLE:fields.length'
+      const get = vi.spyOn(api, 'get').mockResolvedValue({ ...flagged, impact: { ...flagged.impact,
+        reasons: [{ ...flagged.impact.reasons[0], kind, same: { rows: 2, items: 4 } }, { ...flagged.impact.reasons[1], kind: 'SCREEN:name', same: { rows: 1, items: 1 } }] } })
+      const post = vi.spyOn(api, 'post').mockResolvedValue({ cleared: 4 })
+      render(<FlowStrip item={program} workflow={false} again="" />)
+      const box = await screen.findByRole('group', { name: '영향확인 필요' })
+      expect(within(box).getAllByRole('button', { name: /같은 내용 모두 확인/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['TBL-0012 같은 내용 모두 확인'])
+      fireEvent.click(within(box).getByRole('button', { name: 'TBL-0012 같은 내용 모두 확인' }))
+      const dialog = screen.getByRole('dialog', { name: '같은 내용 모두 확인' })
+      expect(dialog.textContent).toContain('같은 내용의 변경 2건을 모두 확인합니다. 내 항목 4개의 영향확인이 사라집니다.')
+      get.mockResolvedValue({ ...flagged, impact: { ...flagged.impact, reasons: [flagged.impact.reasons[1]] } })
+      fireEvent.click(within(dialog).getByRole('button', { name: '모두 확인' }))
+      expect(post).toHaveBeenCalledWith('/api/items/5/impact/same/ack', { kind })
+      await vi.waitFor(() => expect(within(screen.getByRole('group', { name: '영향확인 필요' })).getAllByRole('listitem')).toHaveLength(1))
+    })
+
     it('a user who may not clear them sees the reasons without 확인; a refused 확인 says why', async () => {
       vi.spyOn(api, 'get').mockResolvedValue({ ...flagged, impact: { ...flagged.impact, canAck: false } })
       render(<FlowStrip item={program} workflow={false} again="" />)
