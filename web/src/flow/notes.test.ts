@@ -25,6 +25,11 @@ describe('causeLabel', () => {
     expect(causeLabel('AUTO:SOMETHING_NEW')).toBe('자동 · SOMETHING_NEW')
   })
 
+  it('names the 현행 분석 run that wrote a row, and a proposal a person applied', () => {
+    expect(causeLabel('ANALYSIS:17:현행 분석 2026-12-01')).toBe('현행 분석 2026-12-01')
+    expect(causeLabel('PROPOSAL:18:현행 분석 2026-12-08')).toBe('제안 적용 · 현행 분석 2026-12-08')
+  })
+
   it('is null for a row the workflow did not write', () => {
     expect(causeLabel(null)).toBeNull()
     expect(causeLabel(undefined)).toBeNull()
@@ -33,6 +38,15 @@ describe('causeLabel', () => {
 })
 
 describe('eventNote', () => {
+  it('a review says which 현행 분석 was confirmed; a dismissed proposal its field and value', () => {
+    expect(eventNote(row({ field: 'review', newValue: { run: '현행 분석 2026-12-01' } }), names))
+      .toEqual({ op: '검토 완료', field: '현행 분석', text: '현행 분석 2026-12-01' })
+    expect(eventNote(row({ field: 'proposal', oldValue: { field: 'link:USES:out', value: ['PGM-1', 'PGM-2'] } }), names))
+      .toEqual({ op: '제안 무시', field: 'link:USES:out', text: 'PGM-1, PGM-2', address: 'link:USES:out' })
+    expect(eventNote(row({ field: 'proposal', oldValue: { field: 'document', value: { version: 3, name: '현행 분석 2026-12-08' } } }), names)?.text)
+      .toBe('문서 버전 현행 분석 2026-12-08')
+  })
+
   it('a round says its number, why it opened and who was asked', () => {
     const n = eventNote(row({ field: 'round', newValue: { round: 2, reason: 'CONTENT_CHANGED', recipients: [7, 8] }, cause: 'AUTO:CONTENT_CHANGED' }), names)
     expect(n).toEqual({ op: '확인요청', field: '2차 확인', text: '내용 변경 · 확인할 사람: 김현업, 이현업' })

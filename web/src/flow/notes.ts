@@ -1,3 +1,4 @@
+import { proposalText } from '../analysis/api'
 import type { FlowAction, HistoryEntry } from '../api/types'
 
 const ACTIONS: Record<FlowAction, string> = {
@@ -17,9 +18,15 @@ const AUTO: Record<string, string> = {
 const REASONS: Record<string, string> = { REQUEST: '확인요청', CONTENT_CHANGED: '내용 변경' }
 const ANSWERS: Record<string, string> = { CONFIRMED: '확인', REVISION: '보완요청', WAITING: '확인 취소' }
 
-/** What moved a workflow status or wrote an event: the action a person took, or 자동 · its rule; null for any other row. */
+/**
+ * What moved a workflow status or wrote an event: the action a person took, or 자동 · its rule; a 현행 분석 run's label for
+ * what it wrote (`ANALYSIS:<run>:<label>`), 제안 적용 for a proposal a person applied (`PROPOSAL:<run>:<label>`); null for
+ * any other row.
+ */
 export function causeLabel(cause: string | null | undefined): string | null {
   if (!cause) return null
+  const analysis = /^(ANALYSIS|PROPOSAL):\d+:(.*)$/s.exec(cause)
+  if (analysis) return analysis[1] === 'ANALYSIS' ? analysis[2] : `제안 적용 · ${analysis[2]}`
   if (cause.startsWith('AUTO:')) {
     const rule = cause.slice('AUTO:'.length)
     return `자동 · ${AUTO[rule] ?? rule}`
@@ -32,6 +39,8 @@ export interface EventNote {
   op: string
   field: string
   text: string
+  /** The field the event is about, when it is one (a dismissed proposal's): 항목 shows its label. */
+  address?: string
 }
 
 type Obj = Record<string, unknown>
@@ -39,7 +48,8 @@ const obj = (v: unknown): Obj | null => (v !== null && typeof v === 'object' && 
 
 /**
  * An EVENT row (req.item.HistoryEvent) in words: a round opened (`round`), an answer given or answers cleared by a
- * content change (`answer`), 영향확인 cleared (`impact`, with the codes of the changes it was for). `names`: user id to
+ * content change (`answer`), 영향확인 cleared (`impact`, with the codes of the changes it was for), a 현행 분석's items
+ * confirmed (`review`, with the run), a proposal dismissed (`proposal`, with its field and value). `names`: user id to
  * name; an unknown one reads 사용자 <id>. Null for a row that is not an event.
  */
 export function eventNote(h: HistoryEntry, names: ReadonlyMap<number, string>): EventNote | null {
@@ -59,6 +69,12 @@ export function eventNote(h: HistoryEntry, names: ReadonlyMap<number, string>): 
   }
   if (h.field === 'impact' && was) {
     return { op: '영향확인', field: '영향', text: `확인: ${Array.isArray(was.sources) ? was.sources.join(', ') : ''}` }
+  }
+  if (h.field === 'review' && now) {
+    return { op: '검토 완료', field: '현행 분석', text: String(now.run ?? '') }
+  }
+  if (h.field === 'proposal' && was) {
+    return { op: '제안 무시', field: String(was.field), text: proposalText(was.value), address: String(was.field) }
   }
   if (h.field === 'not_applicable') {
     if (now) return { op: '해당 없음', field: '누락 점검', text: was ? `${String(now.reason)} (이전 사유: ${String(was.reason)})` : String(now.reason) }

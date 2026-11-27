@@ -5,7 +5,8 @@ import type { ItemKind, Meta } from '../meta'
  * One grid column. Keys (shared with saved views, export and import):
  * `rowNum`; core `code`, `name`, `biz`, `system`, `owner`, `status`; a child's `parent` (its code); template
  * `fields.<key>`; 구분 `originLabel`;
- * link columns `link:<TYPE>:out` / `link:<TYPE>:in`; counts `count:attachments`, `count:comments`, `count:impact` (open 영향확인 flags);
+ * link columns `link:<TYPE>:out` / `link:<TYPE>:in`; counts `count:attachments`, `count:comments`, `count:impact` (open 영향확인 flags),
+ * on the types a 현행 분석 writes `count:ai` (1: AI 작성 · 검토 전) and `count:proposals`;
  * a list compared with another point's `change:mark` and `change:cells` (baseline/changes.ts), never in a saved view.
  */
 export interface ColumnDef {
@@ -26,6 +27,11 @@ export interface ColumnDef {
 }
 
 export const ROW_NUM = 'rowNum'
+export const AI_COUNT = 'count:ai'
+export const PROPOSAL_COUNT = 'count:proposals'
+
+/** The types a 현행 분석 writes (AnalysisCheck.TYPES): their lists, and their rows', carry its marks. */
+const ANALYSED: ReadonlySet<string> = new Set(['ENTITY', 'SCREEN', 'PROCESS', 'PROGRAM', 'INTERFACE', 'TABLE'])
 
 const FIELD_WIDTH: Record<FieldType, number> = {
   TEXT: 160, LONG_TEXT: 260, RICH_TEXT: 260, NUMBER: 90, DATE: 110, SELECT: 110, MULTI_SELECT: 160, USER: 100, BOOLEAN: 64, ITEM_REF: 120,
@@ -134,5 +140,9 @@ export function buildColumns(
   // The row number already marks open comments and 영향확인, so the counts wait in the column menu.
   const count = (key: string, label: string): ColumnDef => ({ key, label, kind: 'count', readOnly: true, required: false, width: 56, defaultHidden: true })
   cols.push(count('count:attachments', '첨부'), count('count:comments', '댓글'), count('count:impact', '영향'))
+  if (ANALYSED.has(type) || ANALYSED.has(t?.parent ?? '')) {
+    cols.push({ ...count(AI_COUNT, 'AI 검토 전'), width: 72, hint: '현행 분석이 쓰고 아직 검토하지 않은 행은 1입니다.' },
+      { ...count(PROPOSAL_COUNT, '제안'), hint: '다시 가져온 현행 분석이 바꾸자고 하는 칸의 수입니다.' })
+  }
   return cols
 }

@@ -881,6 +881,24 @@ describe('Grid', () => {
       expect(grid.querySelector('[data-rh="1"] .grnimp')).toBeNull()
     })
 
+    it('현행 분석 marks are their own prop: AI on the row number of a row not reviewed, a corner on each cell with a proposal', () => {
+      sizeGrids(1200, 400)
+      const rows = [gridItem(1), gridItem(2), gridItem(3)]
+      const marks = new Map([[1, { unreviewed: true, proposals: {} }], [2, { unreviewed: false, proposals: { name: '새 이름' } }]])
+      const { ref, key, grid } = renderWith(rows, { analysis: marks })
+      expect(grid.querySelector('[data-rh="0"] .grnai')?.getAttribute('title')).toBe('AI 작성 · 검토 전')
+      expect(grid.querySelector('[data-rh="1"] .grnai')).toBeNull()
+      const cell = grid.querySelector('[data-r="1"][data-col="name"]') as HTMLElement
+      expect(cell.classList.contains('prop')).toBe(true)
+      expect(cell.title).toBe('현행 분석 제안: 새 이름')
+      expect(grid.querySelector('[data-r="0"][data-col="name"]')?.classList.contains('prop')).toBe(false)
+      // 검토 완료 takes the selected rows: the active one alone, then as many as Shift+arrows reach.
+      expect(ref.current?.selectedIds()).toEqual([1])
+      key('ArrowDown', { shiftKey: true })
+      key('ArrowDown', { shiftKey: true })
+      expect(ref.current?.selectedIds()).toEqual([1, 2, 3])
+    })
+
     it('Shift+F2 comments on the active cell, on the row from the row number or a derived column', () => {
       sizeGrids(1200, 400)
       const onComment = vi.fn()

@@ -163,7 +163,7 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
                   <td className="nowrap">{seoulText(h.changedAt)}</td>
                   <td>{h.changedByName}</td>
                   <td>{note?.op ?? causeLabel(h.cause) ?? fileOps.get(h.id) ?? opLabel(h)}</td>
-                  <td>{note?.field ?? fieldLabel(h)}</td>
+                  <td>{note ? (note.address ? fieldLabel({ ...h, field: note.address }) : note.field) : fieldLabel(h)}</td>
                   <td className="hval">{note ? '' : valueText(h, h.oldValue)}</td>
                   <td className="hval">{note ? note.text : valueText(h, h.newValue)}</td>
                   <td>

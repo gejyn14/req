@@ -49,12 +49,15 @@ async function toError(res: Response): Promise<ApiError> {
   )
 }
 
-async function send(method: string, path: string, body?: unknown, form?: FormData): Promise<Response> {
+async function send(method: string, path: string, body?: unknown, form?: FormData | Blob): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   const token = xsrfToken()
   if (token) headers['X-XSRF-TOKEN'] = token
   let payload: BodyInit | undefined
-  if (form) {
+  if (form instanceof Blob) {
+    headers['Content-Type'] = form.type || 'application/octet-stream'
+    payload = form
+  } else if (form) {
     payload = form
   } else if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
@@ -75,7 +78,7 @@ async function send(method: string, path: string, body?: unknown, form?: FormDat
   return res
 }
 
-async function request<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, form?: FormData | Blob): Promise<T> {
   const res = await send(method, path, body, form)
   const type = res.headers.get('content-type') ?? ''
   if (res.status === 204) return undefined as T
@@ -99,6 +102,8 @@ export const api = {
       throw new ApiError(0, 'NETWORK', '내보내기 중 연결이 끊겼습니다. 다시 시도하세요.')
     }
   },
+  /** POST of raw bytes (a gzip file the page made) as the body; resolves to the parsed JSON. */
+  postBlob: <T>(path: string, body: Blob) => request<T>('POST', path, undefined, body),
   /** Multipart upload of one file; resolves to the parsed JSON, or a Blob when the response is a file. */
   upload: <T>(path: string, file: File, field = 'file') => {
     const form = new FormData()

@@ -1,5 +1,7 @@
-import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
+import { AnalysisStrip } from '../analysis/AnalysisStrip'
+import type { ItemMark } from '../analysis/api'
 import { erdLink } from '../erd/erdLink'
 import type { ItemRef } from '../api/types'
 import { filesOf } from '../attachments/files'
@@ -106,6 +108,12 @@ export function DetailPanel({
   const openOnText = snap.commentCounts.get(itemId)?.[DOC_THREAD] ?? 0
   const files = snap.attachmentCounts.get(itemId) ?? 0
   const flagged = (snap.impactCounts.get(itemId) ?? 0) > 0
+  // 현행 분석: the strip under the header, and 정보's AI marks on the fields the import still holds, while not reviewed.
+  const aiMark = snap.analysis.get(itemId)
+  const [aiFields, setAiFields] = useState<{ itemId: number; fields: ReadonlySet<string> } | null>(null)
+  const onAiMark = useCallback((m: ItemMark | null) => {
+    setAiFields(m?.unreviewed ? { itemId, fields: new Set(m.fields) } : null)
+  }, [itemId])
   const current = tab && tabs.includes(tab) ? tab : tabs[0]
   const reqLinks = snap.links.filter((l) => l.type === 'REQ_ITEM' && l.to.id === itemId).length
   // The REFINES links of the item decide who a 확인요청 asks, so 진행 loads again when they change.
@@ -147,7 +155,7 @@ export function DetailPanel({
       case 'info':
         return columns && ctx
           ? <InfoTab item={item} columns={columns} ctx={ctx} pending={snap.pending} rejected={snap.rejected} me={user ?? null}
-              onEdit={(edit) => store.applyBatch({ edits: [edit] })} />
+              onEdit={(edit) => store.applyBatch({ edits: [edit] })} ai={aiMark && aiFields?.itemId === itemId ? aiFields.fields : undefined} />
           : <p className="meta">불러오는 중…</p>
       case 'document':
         return (
@@ -226,6 +234,9 @@ export function DetailPanel({
       </header>
       {item && (typeMeta?.workflow || flagged) && (
         <FlowStrip key={item.id} item={item} workflow={!!typeMeta?.workflow} watch={store.watchFlow} again={refines} onMention={mention} />
+      )}
+      {item && aiMark && (
+        <AnalysisStrip key={item.id} projectId={projectId} itemId={item.id} mark={aiMark} again={item} columns={columns} onMark={onAiMark} />
       )}
       <div className="dtabs" role="tablist" aria-label="상세 탭">
         {tabs.map((t) => (

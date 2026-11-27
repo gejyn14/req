@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AI_MARK } from '../analysis/api'
 import type { ItemDto, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
 import { cellText, rawValue, type CellContext } from '../grid/cells'
@@ -20,10 +21,12 @@ export interface InfoTabProps {
   me: SessionUser | null
   /** The list store's applyBatch: the same write path as the grid. */
   onEdit: (edit: CellEdit) => void
+  /** The fields a 현행 분석 wrote, not reviewed yet, that still hold its value: marked AI beside their label. */
+  ai?: ReadonlySet<string>
 }
 
 /** 정보: every value column of the item as a form; each change is one edit through the list store. */
-export function InfoTab({ item, columns, ctx, pending, rejected, me, onEdit }: InfoTabProps) {
+export function InfoTab({ item, columns, ctx, pending, rejected, me, onEdit, ai }: InfoTabProps) {
   const shown = columns.filter((c) => c.key !== ROW_NUM && c.kind !== 'link' && c.kind !== 'count')
   return (
     <form className="infoform" aria-label="정보" onSubmit={(e) => e.preventDefault()}>
@@ -31,7 +34,7 @@ export function InfoTab({ item, columns, ctx, pending, rejected, me, onEdit }: I
         const k = cellKey(item.id, col.key)
         return (
           <Field key={col.key} col={col} item={item} ctx={ctx} pending={pending.has(k)} error={rejected.get(k)?.message ?? null}
-            editable={!col.readOnly && me !== null && canEditCell(me, item, col.key)} onEdit={onEdit} />
+            editable={!col.readOnly && me !== null && canEditCell(me, item, col.key)} onEdit={onEdit} ai={ai?.has(col.key) === true} />
         )
       })}
     </form>
@@ -46,6 +49,7 @@ interface FieldProps {
   error: string | null
   editable: boolean
   onEdit: (edit: CellEdit) => void
+  ai: boolean
 }
 
 function Field(p: FieldProps) {
@@ -66,7 +70,7 @@ function Field(p: FieldProps) {
     <div className={`ifield${pending ? ' pending' : ''}${error ? ' rejected' : ''}${col.kind === 'field' && col.fieldType === 'LONG_TEXT' ? ' wide' : ''}`}>
       {kind === 'multi' && editable ? control : (
         <label>
-          <span className="ilabel" title={col.hint}>{col.label}{col.required && <span className="req" aria-hidden="true"> *</span>}</span>
+          <span className="ilabel" title={col.hint}>{col.label}{col.required && <span className="req" aria-hidden="true"> *</span>}{p.ai && <AiTag />}</span>
           {control}
         </label>
       )}
@@ -82,7 +86,7 @@ function Field(p: FieldProps) {
  * change what the item says (canRewrite, which is what makes this cell editable) add them, and a row not yet saved
  * takes none.
  */
-function RichField({ col, item, ctx, pending, error, editable, onEdit }: FieldProps) {
+function RichField({ col, item, ctx, pending, error, editable, onEdit, ai }: FieldProps) {
   const value = rawValue(col, item)
   const doc = useMemo(() => docOf(value), [value])
   const [note, setNote] = useState<string | null>(null)
@@ -91,7 +95,7 @@ function RichField({ col, item, ctx, pending, error, editable, onEdit }: FieldPr
   return (
     <div className={`ifield wide${pending ? ' pending' : ''}${error ? ' rejected' : ''}`}>
       <span className="ilabel">
-        {col.label}{col.required && <span className="req" aria-hidden="true"> *</span>}
+        {col.label}{col.required && <span className="req" aria-hidden="true"> *</span>}{ai && <AiTag />}
         {editable && !error && <span className="isaved" role="status">{typing || pending ? '보내는 중…' : '저장됨'}</span>}
       </span>
       <RichBody key={item.id} doc={doc} text={cellText(col, item, ctx)} label={col.label} editable={editable} hold={!!error} upload={upload}
@@ -170,11 +174,11 @@ function ChoiceField({ col, item, ctx, error, onEdit }: FieldProps) {
 }
 
 /** MULTI_SELECT: one checkbox per choice; each toggle sends the whole set. */
-function MultiField({ col, item, ctx, onEdit }: FieldProps) {
+function MultiField({ col, item, ctx, onEdit, ai }: FieldProps) {
   const current = currentChoices(col, item, ctx)
   return (
     <fieldset className="imulti" aria-label={col.label}>
-      <legend className="ilabel">{col.label}</legend>
+      <legend className="ilabel">{col.label}{ai && <AiTag />}</legend>
       {choicesFor(col, ctx).map((c) => (
         <label key={c} className="icheck">
           <input type="checkbox" checked={current.includes(c)} onChange={(e) => {
@@ -187,4 +191,9 @@ function MultiField({ col, item, ctx, onEdit }: FieldProps) {
       ))}
     </fieldset>
   )
+}
+
+/** A field the 현행 분석 wrote and no one has changed or reviewed since. */
+function AiTag() {
+  return <span className="aifield" title={AI_MARK} aria-label={AI_MARK}>AI</span>
 }

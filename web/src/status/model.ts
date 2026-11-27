@@ -163,6 +163,31 @@ export function docCounts(view: StatusView, type: string | null, row: Row): DocC
   return out
 }
 
+/** The row's 현행 분석 items of the type (null: of every type) and those confirmed. */
+export function reviewCounts(view: StatusView, type: string | null, row: Row): { items: number; reviewed: number } {
+  const here = inRow(row)
+  const out = { items: 0, reviewed: 0 }
+  for (const r of view.reviews ?? []) {
+    if ((type !== null && r.type !== type) || !here(r.bizId)) continue
+    out.items += r.items
+    out.reviewed += r.reviewed
+  }
+  return out
+}
+
+/** 검토율: the share of a 현행 분석's items a BA confirmed; null with none. */
+export function reviewRate(c: { items: number; reviewed: number }): number | null {
+  return c.items === 0 ? null : c.reviewed / c.items
+}
+
+/** The types a 현행 분석 wrote, in the menu's order. */
+export function reviewTypes(view: StatusView, order: string[]): string[] {
+  const has = new Set((view.reviews ?? []).filter((r) => r.items > 0).map((r) => r.type))
+  return order.filter((t) => has.has(t))
+}
+
+export const REVIEW_RULE = '검토율 = 검토 완료 ÷ 현행 분석이 쓴 항목. 하위 항목(화면 IO 등)은 빼고 셉니다.'
+
 /** 완료율: the share of the items with every required field filled; null with none. */
 export function doneRate(c: DocCount): number | null {
   return c.items === 0 ? null : (c.items - c.undocumented) / c.items

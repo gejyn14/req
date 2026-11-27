@@ -11,7 +11,9 @@ const SPOT: GridSpot = { id: 41, key: 'status', top: 900, left: 40 }
 /** A grid's handle as the list page holds it: where it is, and what it was told to go back to. */
 function fakeGrid(spot: GridSpot | null) {
   const restored: GridSpot[] = []
-  const handle: GridHandle = { insertRow: () => {}, focus: () => {}, goTo: () => {}, spot: () => spot, restore: (s) => restored.push(s) }
+  const handle: GridHandle = {
+    insertRow: () => {}, focus: () => {}, goTo: () => {}, spot: () => spot, restore: (s) => restored.push(s), selectedIds: () => [],
+  }
   return { handle, restored }
 }
 

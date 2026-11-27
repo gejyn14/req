@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import * as Y from 'yjs'
+import { analysisApi, type NamedVersion } from '../analysis/api'
 import { api, ApiError } from '../api/http'
 import type { ItemDto, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
@@ -414,32 +415,41 @@ function ImportChoice({ onChoose, onClose }: { onChoose: (how: 'append' | 'repla
 function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; canRestore: boolean; onRestore: (json: object) => void;
   onClose: () => void }) {
   const [list, setList] = useState<DocVersion[] | null>(null)
+  const [named, setNamed] = useState<NamedVersion[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [shown, setShown] = useState<{ v: DocVersion; doc: Y.Doc } | null>(null)
+  const [shown, setShown] = useState<Shown | null>(null)
   const [restored, setRestored] = useState(false)
   const viewer = useRef<Editor | null>(null)
   useEffect(() => {
     let live = true
     api.get<DocVersion[]>(`/api/items/${itemId}/document/versions`).then((l) => live && setList(l), (e) => live && setError(errorText(e)))
+    // a rerun of a 현행 분석 keeps its document beside one someone wrote in, under the run's name
+    analysisApi.named(itemId).then((l) => live && setNamed(l), () => {})
     return () => {
       live = false
     }
   }, [itemId])
   useEffect(() => () => shown?.doc.destroy(), [shown])
 
-  const show = async (v: DocVersion) => {
+  const show = async (key: string, label: string, load: () => Promise<Blob>, onRestored: () => void) => {
     setError(null)
     setRestored(false)
     try {
-      const blob = await api.get<Blob>(`/api/items/${itemId}/document/versions/${v.id}`)
+      const blob = await load()
       const doc = new Y.Doc()
       Y.applyUpdate(doc, new Uint8Array(await blob.arrayBuffer()))
-      setShown({ v, doc })
+      setShown({ key, label, doc, onRestored })
     } catch (e) {
       setError(errorText(e))
     }
   }
   const when = (v: DocVersion) => seoulText(v.lastAt ?? v.madeAt)
+  const showVersion = (v: DocVersion) => void show(`v${v.id}`, `${when(v)} 버전`, () => api.get<Blob>(`/api/items/${itemId}/document/versions/${v.id}`),
+    // the mark keeps this version through the next week's thinning (req.doc.DocThinner); a failed one changes nothing shown
+    () => void api.post(`/api/items/${itemId}/document/versions/${v.id}/restored`).catch(() => {}))
+  const showNamed = (n: NamedVersion) => void show(`n${n.id}`, n.name, () => analysisApi.namedData(itemId, n.id),
+    // restoring it applies the 현행 분석's proposal, so its mark goes (for a BA of the 업무; for others it stays)
+    () => void analysisApi.apply(itemId, 'document').catch(() => {}))
   return (
     <aside className="docversions" aria-label="버전 기록">
       <div className="docvhead">
@@ -447,13 +457,27 @@ function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; 
         <button type="button" className="btn ghost sm" onClick={onClose}>닫기</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
+      {named.length > 0 && (
+        <ul className="docvlist" aria-label="이름 붙은 버전">
+          {named.map((n) => (
+            <li key={n.id}>
+              <button type="button" className={shown?.key === `n${n.id}` ? 'docv on' : 'docv'} aria-pressed={shown?.key === `n${n.id}`}
+                onClick={() => showNamed(n)}>
+                <span className="docvwhen">{n.name}</span>
+                <span className="meta">{seoulText(n.madeAt)} · 사람이 쓴 문서라 덮어쓰지 않고 남긴 현행 분석</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {list === null ? <p className="meta">불러오는 중…</p> : list.length === 0
         ? <p className="meta">아직 남은 버전이 없습니다. 고친 뒤 1분쯤 지나면 버전이 남습니다.</p>
         : (
           <ul className="docvlist">
             {list.map((v) => (
               <li key={v.id}>
-                <button type="button" className={shown?.v.id === v.id ? 'docv on' : 'docv'} aria-pressed={shown?.v.id === v.id} onClick={() => void show(v)}>
+                <button type="button" className={shown?.key === `v${v.id}` ? 'docv on' : 'docv'} aria-pressed={shown?.key === `v${v.id}`}
+                  onClick={() => showVersion(v)}>
                   <span className="docvwhen">{when(v)}</span>
                   <span className="meta">{v.people.map((p) => p.name).join(', ')}</span>
                 </button>
@@ -463,8 +487,8 @@ function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; 
         )}
       {shown && (
         <div className="docvview">
-          <p className="meta">{when(shown.v)} 버전입니다. 읽기만 할 수 있습니다.</p>
-          <DocEditor key={shown.v.id} doc={shown.doc} editable={false} label={`${when(shown.v)} 버전`} onEditor={(e) => {
+          <p className="meta">{shown.label}입니다. 읽기만 할 수 있습니다.</p>
+          <DocEditor key={shown.key} doc={shown.doc} editable={false} label={shown.label} onEditor={(e) => {
             viewer.current = e
           }} />
           {canRestore && (
@@ -472,8 +496,7 @@ function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; 
               if (!viewer.current) return
               onRestore(viewer.current.getJSON())
               setRestored(true)
-              // the mark keeps this version through the next week's thinning (req.doc.DocThinner); a failed one changes nothing shown
-              api.post(`/api/items/${itemId}/document/versions/${shown.v.id}/restored`).catch(() => {})
+              shown.onRestored()
             }}>이 버전으로 되돌리기</button>
           )}
           {restored && <p className="meta" role="status">되돌렸습니다. 지금 내용은 Ctrl+Z로 다시 살릴 수 있습니다.</p>}
@@ -481,4 +504,12 @@ function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; 
       )}
     </aside>
   )
+}
+
+/** A version open in 버전 기록: a kept one or a 현행 분석's named one, and what restoring it tells the server. */
+interface Shown {
+  key: string
+  label: string
+  doc: Y.Doc
+  onRestored: () => void
 }

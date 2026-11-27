@@ -1002,6 +1002,33 @@ describe('ListStore', () => {
     off()
   })
 
+  it('현행 분석 marks come with the list; an analysis message replaces the marks of its ids, a same one changes nothing', async () => {
+    const socket = new FakeSocket()
+    const api = new FakeApi([item({ id: 1 }), item({ id: 2 }), item({ id: 3 })])
+    api.payload.analysis = { unreviewed: [1, 3], proposals: { 2: { 'fields.content': '새 내용' } } }
+    const store = new ListStore({ project: P, type: 'SCREEN', socket, api })
+    await store.load()
+    await new Promise((r) => setTimeout(r, 120))
+    const s0 = store.getSnapshot()
+    expect([...s0.analysis]).toEqual([
+      [1, { unreviewed: true, proposals: {} }], [3, { unreviewed: true, proposals: {} }],
+      [2, { unreviewed: false, proposals: { 'fields.content': '새 내용' } }],
+    ])
+
+    socket.emit({ t: 'analysis', project: P, type: 'SCREEN', marks: { 1: { unreviewed: true, proposals: {} } } }) // as it was
+    expect(store.getSnapshot()).toBe(s0)
+
+    // 검토 완료 of 1, the proposal of 2 applied
+    socket.emit({ t: 'analysis', project: P, type: 'SCREEN', marks: { 1: { unreviewed: false, proposals: {} }, 2: { unreviewed: false, proposals: {} } } })
+    const s1 = store.getSnapshot()
+    expect([...s1.analysis]).toEqual([[3, { unreviewed: true, proposals: {} }]])
+    expect(s1.impactCounts).toBe(s0.impactCounts)
+
+    socket.emit({ t: 'analysis', project: P, type: 'PROGRAM', marks: { 2: { unreviewed: true, proposals: {} } } }) // not this list's
+    socket.emit({ t: 'analysis', project: 2, type: 'SCREEN', marks: { 2: { unreviewed: true, proposals: {} } } })
+    expect([...store.getSnapshot().analysis]).toEqual([[3, { unreviewed: true, proposals: {} }]])
+  })
+
   it('an attachments message arriving while the list loads is applied over the payload', async () => {
     const socket = new FakeSocket()
     const api = new FakeApi([item({ id: 1 })])
@@ -1060,12 +1087,14 @@ describe('ListStore for one item (the item page, a detail panel outside its list
     const api = routes({
       '/api/items/5': item({ id: 5, name: '하나' }), '/api/items/5/links': link(1, 'USES', 5, 300),
       '/api/items/5/comment-counts': { 'fields.content': 2 }, '/api/items/5/attachment-count': { count: 3 }, '/api/items/5/impact-count': { count: 2 },
+      '/api/items/5/analysis': { unreviewed: true, proposals: { name: '둘' } },
     })
     const store = new ListStore({ project: P, type: 'SCREEN', itemId: 5, socket, api })
     await store.load()
     expect(socket.sent[0]).toEqual({ t: 'sub', project: P, type: 'SCREEN', parent: null })
-    expect(api.calls.sort()).toEqual(['/api/items/5', '/api/items/5/attachment-count', '/api/items/5/comment-counts', '/api/items/5/impact-count',
-      '/api/items/5/links'])
+    expect(api.calls.sort()).toEqual(['/api/items/5', '/api/items/5/analysis', '/api/items/5/attachment-count', '/api/items/5/comment-counts',
+      '/api/items/5/impact-count', '/api/items/5/links'])
+    expect([...store.getSnapshot().analysis]).toEqual([[5, { unreviewed: true, proposals: { name: '둘' } }]])
     expect([...store.getSnapshot().commentCounts]).toEqual([[5, { 'fields.content': 2 }]])
     expect([...store.getSnapshot().attachmentCounts]).toEqual([[5, 3]])
     expect([...store.getSnapshot().impactCounts]).toEqual([[5, 2]])

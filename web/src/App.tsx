@@ -27,6 +27,8 @@ const StatusPage = lazyChunk(() => import('./status/StatusPage').then((m) => ({ 
 const WeeklyPage = lazyChunk(() => import('./status/WeeklyPage').then((m) => ({ default: m.WeeklyPage })))
 // The ERDs carry the diagram library, which no other page needs.
 const ErdPage = lazyChunk(() => import('./erd/ErdPage').then((m) => ({ default: m.ErdPage })))
+// 현행 분석 가져오기 is a BA's now and then.
+const AnalysisPage = lazyChunk(() => import('./analysis/AnalysisPage').then((m) => ({ default: m.AnalysisPage })))
 // 요구사항 쓰기 is the 현업's page; the other roles seldom open it.
 const ComposePage = lazyChunk(() => import('./compose/ComposePage').then((m) => ({ default: m.ComposePage })))
 
@@ -41,6 +43,7 @@ export function App() {
           <Route path="/lists/:type" element={<ListPage />} />
           <Route path="/write" element={<StaleChunkBoundary><Suspense fallback={null}><ComposePage /></Suspense></StaleChunkBoundary>} />
           <Route path="/write/:id" element={<StaleChunkBoundary><Suspense fallback={null}><ComposePage /></Suspense></StaleChunkBoundary>} />
+          <Route path="/analysis" element={<StaleChunkBoundary><Suspense fallback={null}><AnalysisPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/import" element={<StaleChunkBoundary><Suspense fallback={null}><ImportPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/trace-matrix" element={<StaleChunkBoundary><Suspense fallback={null}><TraceMatrixPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/erd/:kind" element={<StaleChunkBoundary><Suspense fallback={null}><ErdPage /></Suspense></StaleChunkBoundary>} />

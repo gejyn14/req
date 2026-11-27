@@ -1,12 +1,12 @@
 import type { ResolvedLink } from '../api/links'
 import { CHANGE_MARK, MARK_LABELS, type ChangeIndex } from '../baseline/changes'
-import type { ItemDto, ItemLabel } from '../api/types'
+import type { AnalysisMark, ItemDto, ItemLabel } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import type { ItemKind, Meta } from '../meta'
 import { textOf } from '../richtext/value'
 import { fieldValue } from '../sync/ListStore'
 import { openOnRow, type CommentCounts } from './commentMarks'
-import { originLabel, ROW_NUM, type ColumnDef } from './columns'
+import { AI_COUNT, originLabel, PROPOSAL_COUNT, ROW_NUM, type ColumnDef } from './columns'
 
 /** The other ends of each item's links, by link type and direction. */
 export interface LinkIndex {
@@ -41,6 +41,8 @@ export interface CellContext {
   attachmentCounts: AttachmentCounts
   /** Open 영향확인 flags by item id (ListSnapshot.impactCounts). */
   impactCounts: ImpactCounts
+  /** 현행 분석 marks by item id (ListSnapshot.analysis). */
+  analysis: AnalysisMarks
   /** Open comment threads by item id, then field address (ListSnapshot.commentCounts). */
   commentCounts: CommentCounts
   /** Codes of the items ITEM_REF values and a child's parent point to, as far as they are loaded (lookups.loadLabels). */
@@ -62,10 +64,14 @@ export type AttachmentCounts = ReadonlyMap<number, number>
 /** Open 영향확인 flags by item id; an item without any has no entry. */
 export type ImpactCounts = ReadonlyMap<number, number>
 
+/** 현행 분석 marks by item id; an item no import wrote, or reviewed without proposals, has no entry. */
+export type AnalysisMarks = ReadonlyMap<number, AnalysisMark>
+
 const NO_REFS: ReadonlyMap<number, ItemLabel> = new Map()
 const NO_COUNTS: CommentCounts = new Map()
 const NO_FILES: AttachmentCounts = new Map()
 const NO_FLAGS: ImpactCounts = new Map()
+const NO_MARKS: AnalysisMarks = new Map()
 
 export function makeCellContext(o: {
   kind: ItemKind
@@ -76,6 +82,7 @@ export function makeCellContext(o: {
   systems?: Map<number, string>
   attachmentCounts?: AttachmentCounts
   impactCounts?: ImpactCounts
+  analysis?: AnalysisMarks
   commentCounts?: CommentCounts
   refs?: ReadonlyMap<number, ItemLabel>
   onChip?: (rowId: number, ref: ItemLabel) => void
@@ -90,6 +97,7 @@ export function makeCellContext(o: {
     systems: o.systems ?? new Map(),
     attachmentCounts: o.attachmentCounts ?? NO_FILES,
     impactCounts: o.impactCounts ?? NO_FLAGS,
+    analysis: o.analysis ?? NO_MARKS,
     commentCounts: o.commentCounts ?? NO_COUNTS,
     refs: o.refs ?? NO_REFS,
     onChip: o.onChip,
@@ -115,6 +123,11 @@ export function withImpact(ctx: CellContext, counts: ImpactCounts): CellContext 
   return ctx.impactCounts === counts ? ctx : { ...ctx, impactCounts: counts }
 }
 
+/** The context with the list's 현행 분석 marks, kept apart like the comment counts ({@link withComments}). */
+export function withAnalysis(ctx: CellContext, marks: AnalysisMarks): CellContext {
+  return ctx.analysis === marks ? ctx : { ...ctx, analysis: marks }
+}
+
 /** The context marking what each row must fill (a 문서화 미완료 list), or not (undefined). */
 export function withNeed(ctx: CellContext, need: ((item: ItemDto) => ReadonlySet<string>) | undefined): CellContext {
   return ctx.need === need ? ctx : { ...ctx, need }
@@ -125,9 +138,10 @@ export function withChanges(ctx: CellContext, changes: ChangeIndex | null): Cell
   return ctx.changes === changes ? ctx : { ...ctx, changes }
 }
 
-/** The counts kept apart from the rest of the context, and the count column each feeds. */
-const COUNT_COLUMNS: Partial<Record<keyof CellContext, string>> = {
-  commentCounts: 'count:comments', attachmentCounts: 'count:attachments', impactCounts: 'count:impact',
+/** The counts kept apart from the rest of the context, and the count columns each feeds. */
+const COUNT_COLUMNS: Partial<Record<keyof CellContext, readonly string[]>> = {
+  commentCounts: ['count:comments'], attachmentCounts: ['count:attachments'], impactCounts: ['count:impact'],
+  analysis: [AI_COUNT, PROPOSAL_COUNT],
 }
 
 /**
@@ -139,9 +153,9 @@ export function changedCounts(a: CellContext, b: CellContext): string[] | null {
   const out: string[] = []
   for (const k of Object.keys(a) as (keyof CellContext)[]) {
     if (a[k] === b[k]) continue
-    const col = COUNT_COLUMNS[k]
-    if (!col) return null
-    out.push(col)
+    const cols = COUNT_COLUMNS[k]
+    if (!cols) return null
+    out.push(...cols)
   }
   return out
 }
@@ -184,7 +198,9 @@ export function cellText(col: ColumnDef, item: ItemDto, ctx: CellContext): strin
     case 'count': {
       const n = col.key === 'count:attachments' ? ctx.attachmentCounts.get(item.id)
         : col.key === 'count:impact' ? ctx.impactCounts.get(item.id)
-          : openOnRow(ctx.commentCounts, item.id)
+          : col.key === AI_COUNT ? (ctx.analysis.get(item.id)?.unreviewed ? 1 : 0)
+            : col.key === PROPOSAL_COUNT ? Object.keys(ctx.analysis.get(item.id)?.proposals ?? {}).length
+              : openOnRow(ctx.commentCounts, item.id)
       return n ? String(n) : ''
     }
     case 'change': {

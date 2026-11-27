@@ -9,7 +9,7 @@ import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
 import type { Notify } from '../sync/SyncContext'
 import { GridActions, whyReadOnly, type GridList, type GridStore } from './actions'
 import { anchorSel, followIds, gridIndex, rowIndexOf, sameAnchor, toSel, type SelAnchor } from './anchor'
-import { withAttachments, withComments, withImpact, type AttachmentCounts, type CellContext, type ImpactCounts } from './cells'
+import { withAnalysis, withAttachments, withComments, withImpact, type AnalysisMarks, type AttachmentCounts, type CellContext, type ImpactCounts } from './cells'
 import { commentTarget, type CommentCounts } from './commentMarks'
 import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, initialText, isChoiceKind, toEdit, type EditorKind } from './CellEditor'
 import { ROW_NUM, type ColumnDef } from './columns'
@@ -78,6 +78,8 @@ export interface GridProps {
   attachmentCounts?: AttachmentCounts
   /** Open 영향확인 flags (ListSnapshot.impactCounts; ctx's own when not given), kept apart like `commentCounts`. */
   impactCounts?: ImpactCounts
+  /** 현행 분석 marks (ListSnapshot.analysis; ctx's own when not given), kept apart like `commentCounts`. */
+  analysis?: AnalysisMarks
   /** keymap.comment: a new thread on the active cell (`field`), or on the row (null: the row number, a derived column). */
   onComment?: (itemId: number, field: string | null) => void
   /** Where the others viewing the list are. */
@@ -106,6 +108,8 @@ export interface GridHandle {
   spot(): GridSpot | null
   /** Back to a spot: its cell active again where its row still shows, and the same scroll. */
   restore(spot: GridSpot): void
+  /** The ids of the selected rows (the active row's alone without a selection), saved rows only. */
+  selectedIds(): number[]
 }
 
 /** Where a grid was: what the list keeps to come back to (pages/openDetail.ts). */
@@ -138,15 +142,16 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  */
 export function Grid({
   columns: given, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, rights, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
-  onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts,
+  onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts, analysis,
 }: GridProps) {
   const counts = commentCounts ?? ctx.commentCounts
   const files = attachmentCounts ?? ctx.attachmentCounts
   const flags = impactCounts ?? ctx.impactCounts
+  const marks = analysis ?? ctx.analysis
   /** ctx with the counts, for what reads every cell's text (copy, find); rows get ctx and their own counts. */
-  const cells = useMemo(() => withImpact(withAttachments(withComments(ctx, counts), files), flags), [ctx, counts, files, flags])
+  const cells = useMemo(() => withAnalysis(withImpact(withAttachments(withComments(ctx, counts), files), flags), marks), [ctx, counts, files, flags, marks])
   // The row number as wide as its number and badges need (layout.ts).
-  const rowNum = useMemo(() => rowNumWidth(rows, counts, flags), [rows, counts, flags])
+  const rowNum = useMemo(() => rowNumWidth(rows, counts, flags, marks), [rows, counts, flags, marks])
   const columns = useMemo(
     () => (given[0]?.key === ROW_NUM && given[0].width < rowNum ? [{ ...given[0], width: rowNum }, ...given.slice(1)] : given),
     [given, rowNum],
@@ -611,6 +616,10 @@ export function Grid({
       el.scrollTop = spot.top
       el.scrollLeft = spot.left
     },
+    selectedIds: () => {
+      const { r1, r2 } = range(getSel())
+      return latest.current.rows.slice(Math.max(0, r1), r2 + 1).map((row) => row.id).filter((id) => id > 0)
+    },
   }), [actions, setSel]) // commit reads refs
 
   // ---- mouse
@@ -799,7 +808,7 @@ export function Grid({
                 columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead}
                 selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1} rowSel={inRows}
                 curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} found={find.found} lines={rowLines} ctx={ctx} rights={rights}
-                comments={counts.get(rows[r].id)} attachments={files.get(rows[r].id)} impact={flags.get(rows[r].id)} />
+                comments={counts.get(rows[r].id)} attachments={files.get(rows[r].id)} impact={flags.get(rows[r].id)} ai={marks.get(rows[r].id)} />
             )
           })}
           <textarea ref={sinkRef} className={editing ? 'sink on' : 'sink'} aria-label="셀 입력" rows={1} spellCheck={false}

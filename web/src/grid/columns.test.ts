@@ -66,8 +66,16 @@ describe('buildColumns', () => {
       'rowNum', 'code', 'name', 'biz', 'system', 'originLabel', 'owner', 'status',
       'fields.screen_type', 'fields.content',
       'link:REQ_ITEM:in', 'link:USES:out', 'link:TESTS:out',
-      'count:attachments', 'count:comments', 'count:impact',
+      'count:attachments', 'count:comments', 'count:impact', 'count:ai', 'count:proposals',
     ])
+  })
+
+  it('the types a 현행 분석 writes, and their rows, get its two hidden counts; the others do not', () => {
+    const screen = buildColumns(meta, screenTemplate, 'SCREEN', null)
+    expect(screen.find((c) => c.key === 'count:ai')).toMatchObject({ kind: 'count', label: 'AI 검토 전', readOnly: true, defaultHidden: true })
+    expect(screen.find((c) => c.key === 'count:proposals')).toMatchObject({ kind: 'count', label: '제안', defaultHidden: true })
+    expect(keys(buildColumns(meta, { type: 'SCREEN_IO', version: 1, statuses: [], fields: [] }, 'SCREEN_IO', null))).toContain('count:ai')
+    expect(keys(buildColumns(meta, { type: 'BA_REQ', version: 1, statuses: [], fields: [] }, 'BA_REQ', null))).not.toContain('count:ai')
   })
 
   it('a selected 업무 adds its own fields, marked with that 업무', () => {
@@ -145,9 +153,9 @@ describe('buildColumns', () => {
   })
 })
 
-describe('첨부, 댓글 and 영향', () => {
+describe('첨부, 댓글 and 영향 (and on a 현행 분석 type, AI 검토 전 and 제안)', () => {
   const base = buildColumns(meta, screenTemplate, 'SCREEN', null)
-  const COUNTS = ['count:attachments', 'count:comments', 'count:impact']
+  const COUNTS = ['count:attachments', 'count:comments', 'count:impact', 'count:ai', 'count:proposals']
   const shown = (v: ViewState) => keys(applyView(base, v).columns)
   const reload = (v: ViewState) => normalizeView(JSON.parse(JSON.stringify(v)))
 
@@ -164,12 +172,12 @@ describe('첨부, 댓글 and 영향', () => {
   it('one shown from the menu stays shown after a reload, the others stay hidden', () => {
     const v = reload(setHidden(DEFAULT_VIEW, base, 'count:comments', false))
     expect(shown(v).at(-1)).toBe('count:comments')
-    expect(keys(hiddenColumns(base, v))).toEqual(['count:attachments', 'count:impact'])
+    expect(keys(hiddenColumns(base, v))).toEqual(['count:attachments', 'count:impact', 'count:ai', 'count:proposals'])
   })
 
   it('a view saved before they started hidden keeps them as it saved them', () => {
     const saved = normalizeView({ columns: base.slice(1).map((c) => ({ key: c.key, width: c.width, hidden: false })) })
-    expect(shown(saved).slice(-3)).toEqual(COUNTS)
+    expect(shown(saved).slice(-5)).toEqual(COUNTS)
   })
 })
 

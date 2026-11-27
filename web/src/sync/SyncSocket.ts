@@ -1,5 +1,5 @@
 import { api, ApiError, redirectToLogin } from '../api/http'
-import type { Batch, Diagram, DiagramNode, ItemDto, ItemLabel, LinkView, NotificationView, Rejection } from '../api/types'
+import type { AnalysisMark, Batch, Diagram, DiagramNode, ItemDto, ItemLabel, LinkView, NotificationView, Rejection } from '../api/types'
 import { buildId } from '../buildId'
 
 /** A list on the wire: (project, type, parent); `parent` is set only for a child type scoped to one parent. */
@@ -66,6 +66,7 @@ export type ServerMsg =
   | { t: 'attachments'; project: number; type: string; item: number; count: number }
   /** Open 영향확인 flags of items of one list by item id (0: none), replacing what the client had for those ids. */
   | { t: 'impact'; project: number; type: string; counts: Record<string, number> }
+  | { t: 'analysis'; project: number; type: string; marks: Record<string, AnalysisMark> }
   /** The user's unread notifications in the project now, after any of them changed; `note` their newest, after one was written. */
   | { t: 'inbox'; project: number; unread: number; note?: NotificationView }
   /** Someone else is dragging boxes of an open diagram; `end`: the drag ended there (the stored place follows as `diagram`). */

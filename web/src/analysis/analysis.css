@@ -1,0 +1,127 @@
+/* 현행 분석: the marks of what an import wrote, its proposals, and the upload page. */
+
+/* The active cell's proposal floats over the grid's foot, so the rows never move when it comes and goes. */
+.listbody:has(> .propbar) {
+  position: relative;
+}
+.propbar {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  z-index: 5;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(720px, calc(100% - 32px));
+  padding: 6px 8px 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+}
+.proptag,
+.aitag,
+.aifield {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--violet-weak);
+  color: var(--violet);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+}
+.proptext {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.aifield {
+  margin-left: 6px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 15px;
+}
+
+/* The 상세's line under the header: AI 작성 · 검토 전 or 검토 완료, then the proposals. */
+.aistrip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--violet-weak) 40%, var(--surface));
+}
+.aihead,
+.aiprops li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.aiprops {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aiprops .proptext {
+  flex: 1 1 200px;
+}
+
+/* /analysis */
+.analysispage {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1100px;
+  overflow: auto;
+}
+.analysispage .apick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.analysispage .arun {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+}
+.analysispage .arunhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.analysispage progress {
+  inline-size: min(480px, 100%);
+  accent-color: var(--accent);
+}
+.analysispage .asummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.analysispage .aproblems {
+  max-height: 50vh;
+  overflow: auto;
+}
+.analysispage .aproblems td {
+  vertical-align: top;
+}
+.state-INVALID,
+.state-FAILED {
+  color: var(--bad);
+}
+.state-DONE {
+  color: var(--ok);
+}

@@ -218,6 +218,31 @@
   border-color: transparent var(--p1) transparent transparent;
   pointer-events: none;
 }
+/* A 현행 분석 proposal on the cell: a corner triangle at the left, apart from the comments' at the right. */
+.gcell.prop::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-style: solid;
+  border-width: 8px 8px 0 0;
+  border-color: var(--violet) transparent transparent transparent;
+  pointer-events: none;
+}
+/* AI 작성 · 검토 전: layout.ts rowNumWidth leaves it 22 and a gap of 4. */
+.gcell.grn .grnai {
+  flex: none;
+  width: 22px;
+  margin-right: 4px;
+  border-radius: 8px;
+  background: var(--violet-weak);
+  color: var(--violet);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
 .gcell.grn .grnimp {
   flex: none;
   width: 16px;

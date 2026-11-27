@@ -22,7 +22,7 @@ const HINT = '이 항목이 지금 있는 현행 시스템입니다. 관리자�
 function store(): ListStore {
   const snap = {
     byId: new Map([[5, ITEM]]), links: [], templateVersion: 1, loaded: true, error: null, pending: new Map(), rejected: new Map(),
-    commentCounts: new Map(), attachmentCounts: new Map(), impactCounts: new Map(),
+    commentCounts: new Map(), attachmentCounts: new Map(), impactCounts: new Map(), analysis: new Map(),
   } as unknown as ListSnapshot
   return {
     type: 'SCREEN', subscribe: () => () => {}, getSnapshot: () => snap, applyBatch: () => 'op',

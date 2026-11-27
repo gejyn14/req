@@ -18,6 +18,14 @@ export interface DocCount {
   kept: number
 }
 
+/** One type in one 업무 a 현행 분석 wrote: its items still there, and those confirmed (검토 완료). */
+export interface ReviewCount {
+  bizId: number | null
+  type: string
+  items: number
+  reviewed: number
+}
+
 /**
  * What 문서화 미완료 counts for one type (req.template.TemplateService.RequiredRule): the required fields every 업무 shows,
  * whether an empty document counts, and the 업무 that hide some of them or add their own.
@@ -36,6 +44,8 @@ export interface StatusView {
   statuses: { bizId: number | null; type: string; status: string; count: number }[]
   gaps: { gap: string; bizId: number | null; type: string; count: number }[]
   documents: DocCount[]
+  /** 현행 분석 검토: per 업무 and type, the items an import wrote and those a BA confirmed. */
+  reviews: ReviewCount[]
   /** Each 누락 점검 list's label, in the 추적표's tab order. */
   gapLabels: Record<string, string>
   /** By 업무, the items 요구사항 없는 신규 항목 leaves out for their 해당 없음. */

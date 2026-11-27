@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
-import { api } from '../api/http'
+import { analysisApi, reviewableIds } from '../analysis/api'
+import { cursorBox, ProposalBar } from '../analysis/ProposalBar'
+import { api, ApiError } from '../api/http'
 import type { ItemLabel, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
@@ -8,9 +10,9 @@ import { WriteButton } from '../compose/WriteButton'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
 import { CompareBar, CompareToggle, useCompared, useListCompare } from '../baseline/ListCompare'
 import { CopyLink } from '../CopyLink'
-import { makeCellContext, refIds, withAttachments, withChanges, withComments, withImpact, withNeed } from '../grid/cells'
+import { makeCellContext, refIds, withAnalysis, withAttachments, withChanges, withComments, withImpact, withNeed } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
-import { buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
+import { AI_COUNT, buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
 import { Grid, type GridCursor, type GridHandle } from '../grid/Grid'
 import type { HeaderControls } from '../grid/HeaderRow'
@@ -44,7 +46,7 @@ import { TrashView } from './TrashView'
 
 const EMPTY: ListSnapshot = {
   items: [], byId: new Map(), links: [], pending: new Map(), rejected: new Map(), templateVersion: 0, loaded: false,
-  live: false, error: null, notice: null, commentCounts: new Map(), attachmentCounts: new Map(), impactCounts: new Map(),
+  live: false, error: null, notice: null, commentCounts: new Map(), attachmentCounts: new Map(), impactCounts: new Map(), analysis: new Map(),
 }
 const noSubscribe = () => () => {}
 const emptySnapshot = () => EMPTY
@@ -53,6 +55,8 @@ const NO_IDS: number[] = []
 const IMPACT = 'count:impact'
 /** 영향확인 필요: a plain filter on 영향, so saved views, sort and export treat it as any other. */
 const IMPACT_NEEDED: Filter = { key: IMPACT, op: 'gt', value: 0 }
+/** AI 검토 전: likewise a plain filter, on the 현행 분석's mark. */
+const AI_UNREVIEWED: Filter = { key: AI_COUNT, op: 'gt', value: 0 }
 
 /** The rows with this client's edits pending. */
 function pendingRows(pending: ReadonlyMap<CellKey, unknown>): number[] {
@@ -200,8 +204,10 @@ function TypeList({ type }: { type: string }) {
   // A 문서화 미완료 list marks each row's empty required cells: on the cells every view of the list starts from.
   const cells = useMemo(() => (looked ? withNeed(looked, needOf) : null), [looked, needOf])
   const ctx = useMemo(
-    () => (cells ? withImpact(withAttachments(withComments(cells, snap.commentCounts), snap.attachmentCounts), snap.impactCounts) : null),
-    [cells, snap.commentCounts, snap.attachmentCounts, snap.impactCounts],
+    () => (cells
+      ? withAnalysis(withImpact(withAttachments(withComments(cells, snap.commentCounts), snap.attachmentCounts), snap.impactCounts), snap.analysis)
+      : null),
+    [cells, snap.commentCounts, snap.attachmentCounts, snap.impactCounts, snap.analysis],
   )
   // Rows created here: after the active row, under the selected 업무 (a child list's rows take their parent's), and under
   // the parent the address names.
@@ -233,6 +239,10 @@ function TypeList({ type }: { type: string }) {
   const cmp = useCompared(compare, { columns, view: shownView, items: snap.items, cells, rights, childLabel })
   const shown = cmp.shown
   const impactOnly = view.filters.some((f) => f.key === IMPACT && f.op === 'gt' && f.value === 0)
+  const aiOnly = view.filters.some((f) => f.key === AI_COUNT && f.op === 'gt' && f.value === 0)
+  const analysed = !!columns?.some((c) => c.key === AI_COUNT)
+  const reviewer = user?.role === 'ADMIN' || user?.role === 'BA'
+  const unreviewed = useMemo(() => [...snap.analysis.values()].some((m) => m.unreviewed), [snap.analysis])
   // 바뀐 행만 is a filter too: turning it on or off lets the pins go, as any other filter does.
   const { pins, pin, hold } = usePins(store, [view.sort, cmp.listView.filters, view.groupBy, bizId, mine, type, gapRows])
   const rowsMemo = useState(createRowsMemo)[0]
@@ -244,7 +254,10 @@ function TypeList({ type }: { type: string }) {
   const viewRows = cmp.listColumns && cmp.rows && rctx ? rowsMemo(cmp.rows, cmp.listView, cmp.listColumns, rctx) : null
   const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
   // As wide as the grid draws its row number: the drawer leaves the grid room for it (app.css, DrawerEdge).
-  const rowNum = useMemo(() => rowNumWidth(split?.items ?? [], snap.commentCounts, snap.impactCounts), [split, snap.commentCounts, snap.impactCounts])
+  const rowNum = useMemo(
+    () => rowNumWidth(split?.items ?? [], snap.commentCounts, snap.impactCounts, snap.analysis),
+    [split, snap.commentCounts, snap.impactCounts, snap.analysis],
+  )
   const active = useRef<number | null>(null)
   const editing = useMemo(() => pendingRows(snap.pending), [snap.pending])
   if (split) {
@@ -260,10 +273,31 @@ function TypeList({ type }: { type: string }) {
     [others],
   )
   const presenceFocus = presence.focus
+  // The active cell for the proposal bar, apart from the page's state: moving the cursor redraws the bar alone.
+  const cursor = useState(cursorBox)[0]
   const onCursor = useCallback((cell: GridCursor | null, focused: boolean) => {
     active.current = cell?.id ?? null
+    cursor.set(cell)
     presenceFocus(focused ? cell : null)
-  }, [presenceFocus])
+  }, [presenceFocus, cursor])
+
+  // 검토 완료 of the selected rows a 현행 분석 wrote: those of 업무 the user is a BA of (ADMIN: all).
+  const [reviewing, setReviewing] = useState(false)
+  const reviewSelected = () => {
+    const ids = user ? reviewableIds(grid.current?.selectedIds() ?? [], snap.analysis, snap.byId, user) : []
+    if (!ids.length || projectId === undefined) {
+      notify('검토할 행을 고르세요. 검토 전(AI)인 내 업무의 행만 검토합니다.')
+      return
+    }
+    setReviewing(true)
+    analysisApi.review(projectId, ids).then(
+      (r) => notify(`${r.reviewed.toLocaleString('ko-KR')}건을 검토 완료로 바꿨습니다.`),
+      (e: unknown) => notify(e instanceof ApiError ? e.message : '검토하지 못했습니다.'),
+    ).finally(() => {
+      setReviewing(false)
+      grid.current?.focus()
+    })
+  }
 
   // 휴지통: the type's deleted items instead of the grid.
   const [trash, setTrash] = useState(false)
@@ -357,6 +391,14 @@ function TypeList({ type }: { type: string }) {
         {snap.loaded && !trash && <CompareToggle compare={compare} />}
         <button type="button" className="btn" aria-pressed={impactOnly} title="다른 항목이 바뀌어 다시 확인할 행만 (필터 영향 > 0)"
           onClick={() => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED))}>영향확인 필요</button>
+        {analysed && !trash && (snap.analysis.size > 0 || aiOnly) && (
+          <button type="button" className="btn" aria-pressed={aiOnly} title="현행 분석이 쓰고 아직 검토하지 않은 행만 (필터 AI 검토 전 > 0)"
+            onClick={() => setView((v) => setFilter(v, AI_COUNT, aiOnly ? null : AI_UNREVIEWED))}>AI 검토 전</button>
+        )}
+        {analysed && !trash && reviewer && unreviewed && (
+          <button type="button" className="btn" disabled={reviewing} title="고른 행을 검토 완료로 바꿉니다. 행 번호를 끌면 여러 행을 고릅니다."
+            onClick={reviewSelected}>검토 완료</button>
+        )}
         <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="한 줄 / 세 줄"
           onClick={() => setView(toggleRowLines)}>줄 높이</button>
         <button type="button" className="btn" aria-pressed={trash} title="삭제된 항목" onClick={() => {
@@ -388,6 +430,9 @@ function TypeList({ type }: { type: string }) {
               postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExportingDocs,
             })}>{exportingDocs ?? '문서 내보내기'}</button>
         )}
+        {analysed && !trash && reviewer && typeMeta.kind !== 'CHILD' && (
+          <Link className="btn" to="/analysis" title="현행 분석 파일(JSON 또는 ZIP)을 가져와 검토합니다">현행 분석 가져오기</Link>
+        )}
         {!trash && canImport(user, typeMeta) && (
           <Link className="btn" to={`/import?type=${encodeURIComponent(typeMeta.code)}`} title="엑셀 파일의 행을 이 목록에 추가하거나 갱신">
             엑셀 가져오기
@@ -408,9 +453,15 @@ function TypeList({ type }: { type: string }) {
         ) : (
           <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
             groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cmp.ctx} commentCounts={snap.commentCounts}
-            attachmentCounts={snap.attachmentCounts} impactCounts={snap.impactCounts} store={store} list={list} rights={cmp.rights}
+            attachmentCounts={snap.attachmentCounts} impactCounts={snap.impactCounts} analysis={snap.analysis} store={store} list={list} rights={cmp.rights}
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
             onCursor={onCursor} onOpenDetail={onOpenDetail} onComment={onComment} presence={marks} />
+        )}
+        {!trash && snap.analysis.size > 0 && columns && (
+          <ProposalBar cursor={cursor} marks={snap.analysis} items={snap.byId} columns={columns} user={user ?? null} onDone={(text) => {
+            notify(text)
+            grid.current?.focus()
+          }} />
         )}
         {comments && projectId !== undefined && store && (
           <CommentsPanel projectId={projectId} type={typeMeta.code} columns={columns} items={snap.byId} watch={store.watchComments}

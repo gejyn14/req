@@ -1,30 +1,36 @@
 import { defaultRangeExtractor, useVirtualizer, type Range as VRange } from '@tanstack/react-virtual'
 import { useCallback, useLayoutEffect, useMemo, type RefObject } from 'react'
 import type { ItemDto } from '../api/types'
-import type { ImpactCounts } from './cells'
+import type { AnalysisMarks, ImpactCounts } from './cells'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { openOnRow, type CommentCounts } from './commentMarks'
 import type { GroupHeader } from './viewModel'
 
 /** At most the width of a digit in the row number's code font (grid.css `.grn`, 11.5px; its badges' 10.5px). */
 const DIGIT = 7
+/** The AI of a row not reviewed: its 22 and a gap of 4 (grid.css `.grnai`). */
+const AI_BADGE = 26
+const NO_MARKS: AnalysisMarks = new Map()
 
 /**
  * How wide the row number is for the rows a grid shows, laid out as grid.css `.grn` draws it: the cell's padding and
- * border (17), the ↗ (16), the 영향확인 "!" when a row has one (16 and a gap of 4), the open comments' count when a row
+ * border (17), the ↗ (16), the 영향확인 "!" when a row has one (16 and a gap of 4), the AI of a row a 현행 분석 wrote and no one
+ * has reviewed (22 and a gap of 4), the open comments' count when a row
  * has one (its digits and 8 of padding, at least 16, and a gap of 4), and the widest number, with 2 to spare. Every row
  * shown decides, not only those in view, so scrolling down never moves a column. 56 at the least: up to 999 rows.
  */
-export function rowNumWidth(rows: readonly ItemDto[], comments: CommentCounts, impact: ImpactCounts): number {
+export function rowNumWidth(rows: readonly ItemDto[], comments: CommentCounts, impact: ImpactCounts, analysis: AnalysisMarks = NO_MARKS): number {
   let open = 0
   let flagged = false
+  let ai = false
   for (const r of rows) {
     open = Math.max(open, openOnRow(comments, r.id))
     flagged ||= (impact.get(r.id) ?? 0) > 0
+    ai ||= analysis.get(r.id)?.unreviewed === true
   }
   const digits = (n: number) => String(n).length * DIGIT
   const count = open > 0 ? Math.max(16, 8 + digits(open)) + 4 : 0
-  return Math.max(56, 17 + 16 + (flagged ? 20 : 0) + count + digits(rows.length) + 2)
+  return Math.max(56, 17 + 16 + (flagged ? 20 : 0) + (ai ? AI_BADGE : 0) + count + digits(rows.length) + 2)
 }
 
 /**

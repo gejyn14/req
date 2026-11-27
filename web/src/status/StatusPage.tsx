@@ -13,7 +13,8 @@ import { statusApi, type StatusView } from './api'
 import { BizPicker } from './BizPicker'
 import {
   bizRuleText, CONFIRM_RULE, confirmRate, docCounts, docLink, docTypes, DONE_RULE, doneRate, fileSafe, gapCount, gapLink, gapTotal, gapTypes,
-  NOT_APPLICABLE_RULE, notApplicableCount, notApplicableLink, number, ORIGIN_RULE, percent, readStatusFilter, requiredText, rowBiz, seoulDay,
+  NOT_APPLICABLE_RULE, notApplicableCount, notApplicableLink, number, ORIGIN_RULE, percent, readStatusFilter, requiredText, REVIEW_RULE,
+  reviewCounts, reviewRate, reviewTypes, rowBiz, seoulDay,
   shortDay, statusColumns, statusCounts, statusLink, WEEK_CHOICES, weeklyLink, writeStatusFilter, type Row, type StatusFilter,
 } from './model'
 import './status.css'
@@ -122,6 +123,12 @@ export function StatusPage() {
           <p className="snote">{CONFIRM_RULE} {COUNT_NOTE}</p>
           <h3>문서화</h3>
           <DocSection view={view} filter={filter} types={typeCodes} typeLabel={typeLabel} onPick={(doc) => set({ doc })} />
+          {reviewTypes(view, typeCodes).length > 0 && (
+            <>
+              <h3>현행 분석 검토</h3>
+              <ReviewSection view={view} types={reviewTypes(view, typeCodes)} typeLabel={typeLabel} />
+            </>
+          )}
           <h3>누락 점검</h3>
           <GapSection view={view} filter={filter} types={typeCodes} typeLabel={typeLabel} onPick={(missing) => set({ missing })} />
           <h3>주별 추이</h3>
@@ -259,6 +266,39 @@ function DocSection({ view, filter, types, typeLabel, onPick }: {
         {marked.map((m) => <p key={m}>필수 칸 다름 — {m}</p>)}
         <p>{ORIGIN_RULE}</p>
       </div>
+    </>
+  )
+}
+
+/** 검토율 of what a 현행 분석 wrote: per 업무 and type, 검토 완료 of 전체, and over all types. */
+function ReviewSection({ view, types, typeLabel }: { view: StatusView; types: string[]; typeLabel: (type: string) => string }) {
+  const rows: Row[] = [...view.biz.filter((b) => reviewCounts(view, null, b).items > 0), 'total']
+  const cell = (c: { items: number; reviewed: number }) => (c.items === 0 ? '–' : `${number(c.reviewed)} / ${number(c.items)} · ${percent(reviewRate(c))}`)
+  return (
+    <>
+      <table className="tbl stbl" aria-label="현행 분석 검토율">
+        <caption>현행 분석 검토율</caption>
+        <thead>
+          <tr>
+            <th scope="col">업무</th>
+            {types.map((t) => <th key={t} scope="col">{typeLabel(t)}</th>)}
+            <th scope="col">검토율</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const all = reviewCounts(view, null, row)
+            return (
+              <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
+                <th scope="row">{rowName(row)}</th>
+                {types.map((t) => <td key={t} aria-label={`${rowName(row)} ${typeLabel(t)} 검토`}>{cell(reviewCounts(view, t, row))}</td>)}
+                <td aria-label={`${rowName(row)} 검토율`}>{percent(reviewRate(all))}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      <p className="snote">{REVIEW_RULE}</p>
     </>
   )
 }

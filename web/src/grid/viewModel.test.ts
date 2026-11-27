@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ItemDto } from '../api/types'
-import { withAttachments, withComments, withImpact } from './cells'
+import { withAnalysis, withAttachments, withComments, withImpact } from './cells'
 import type { CommentCounts } from './commentMarks'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { GRID_COLS, gridContext, gridItem } from './testing'
@@ -293,6 +293,26 @@ describe('createRowsMemo and 영향확인 counts', () => {
     const plain = view()
     const first = memo(list, plain, cols, at(new Map()))
     expect(memo(list, plain, cols, at(new Map([[1, 2]])))).toBe(first) // nothing reads 영향: kept as planned
+  })
+})
+
+describe('createRowsMemo and 현행 분석 marks', () => {
+  const AI: ColumnDef = { key: 'count:ai', label: 'AI 검토 전', kind: 'count', readOnly: true, required: false, width: 72 }
+  const PROPOSALS: ColumnDef = { key: 'count:proposals', label: '제안', kind: 'count', readOnly: true, required: false, width: 56 }
+  const cols = [...COLS, AI, PROPOSALS]
+  const list = [gridItem(1, { name: 'b' }), gridItem(2, { name: 'a' }), gridItem(3, { name: 'c' })]
+  const cells = gridContext()
+  const at = (marks: [number, { unreviewed: boolean; proposals: Record<string, unknown> }][]) => ({ ...ctx, cells: withAnalysis(cells, new Map(marks)) })
+  const ids = (rows: Row[]) => items(rows).map((i) => i.id)
+
+  it('AI 검토 전 is the filter AI 검토 전 > 0: it keeps the rows not reviewed, and a review takes a row out', () => {
+    const memo = createRowsMemo()
+    const ai = view({ filters: [{ key: 'count:ai', op: 'gt', value: 0 }] })
+    const both: [number, { unreviewed: boolean; proposals: Record<string, unknown> }][] = [
+      [1, { unreviewed: true, proposals: {} }], [3, { unreviewed: false, proposals: { 'fields.content': '새 값' } }]]
+    expect(ids(memo(list, ai, cols, at(both)))).toEqual([1])
+    expect(ids(memo(list, ai, cols, at([[3, { unreviewed: false, proposals: { 'fields.content': '새 값' } }]])))).toEqual([])
+    expect(ids(computeRows(list, view({ filters: [{ key: 'count:proposals', op: 'gt', value: 0 }] }), cols, at(both)))).toEqual([3])
   })
 })
 

@@ -44,6 +44,7 @@ const VIEW: StatusView = {
     { bizId: NA, type: 'SCREEN', items: 5, undocumented: 5, added: 0, changed: 0, kept: 5 },
     { bizId: GA, type: 'PROGRAM', items: 2, undocumented: 1, added: 2, changed: 0, kept: 0 },
   ],
+  reviews: [],
   gapLabels: { BIZ_WITHOUT_BA: 'BA 요구사항 없는 현업 요구사항', UNDOCUMENTED: '문서화 미완료', IMPACT: '영향확인 필요' },
   notApplicable: [],
   gapRules: { BIZ_WITHOUT_BA: 'BA 요구사항으로 이어지지 않은 현업 요구사항입니다.', UNDOCUMENTED: '필수 칸이 빈 항목입니다.', IMPACT: '다시 확인할 항목입니다.' },
@@ -114,6 +115,31 @@ describe('StatusPage', () => {
     // 확인완료 2 over the 4 that left 작성중.
     expect(within(within(ba).getByRole('row', { name: /현황 가/ })).getByLabelText('확인율').textContent).toBe('50%')
     expect(screen.getByText(/확인율 = 확인완료 ÷ \(확인요청 \+ 확인완료 \+ 보완요청\)\. 작성중은 빼고 셉니다\./)).toBeTruthy()
+  })
+
+  it('shows 검토율 of what a 현행 분석 wrote per 업무 and type, only once one has', async () => {
+    open()
+    await screen.findByRole('table', { name: '화면 문서화' })
+    expect(screen.queryByRole('table', { name: '현행 분석 검토율' })).toBeNull()
+    cleanup()
+    read.mockResolvedValue({
+      ...VIEW,
+      reviews: [
+        { bizId: GA, type: 'SCREEN', items: 4, reviewed: 1 },
+        { bizId: GA, type: 'PROGRAM', items: 2, reviewed: 0 },
+        { bizId: NA, type: 'SCREEN', items: 2, reviewed: 2 },
+      ],
+    })
+    open()
+    const t = await screen.findByRole('table', { name: '현행 분석 검토율' })
+    expect(within(t).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '화면', '프로그램', '검토율'])
+    expect(within(t).getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['현황 가', '현황 나', '합계'])
+    expect(screen.getByLabelText('현황 가 화면 검토').textContent).toBe('1 / 4 · 25%')
+    expect(screen.getByLabelText('현황 나 프로그램 검토').textContent).toBe('–')
+    expect(screen.getByLabelText('현황 가 검토율').textContent).toBe('17%')
+    expect(screen.getByLabelText('합계 화면 검토').textContent).toBe('3 / 6 · 50%')
+    expect(screen.getByLabelText('합계 검토율').textContent).toBe('38%')
+    expect(screen.getByText(/검토율 = 검토 완료 ÷ 현행 분석이 쓴 항목\./)).toBeTruthy()
   })
 
   it('counts each 산출물 type\'s 문서화 per 업무: 전체, 미완료, 완료율 and 구분, each count opening its rows', async () => {

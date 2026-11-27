@@ -30,7 +30,7 @@ const ME: SessionUser = { id: 8, login: 'ba1', displayName: '김민준', role: '
 function fakeStore(flags = 0, item = ITEM, counts: Record<string, number> = {}): ListStore {
   const snap = {
     byId: new Map([[5, item]]), links: [], templateVersion: 1, loaded: true, error: null, pending: new Map(), rejected: new Map(),
-    commentCounts: new Map(Object.keys(counts).length ? [[5, counts]] : []), attachmentCounts: new Map(), impactCounts: new Map(flags > 0 ? [[5, flags]] : []),
+    commentCounts: new Map(Object.keys(counts).length ? [[5, counts]] : []), attachmentCounts: new Map(), impactCounts: new Map(flags > 0 ? [[5, flags]] : []), analysis: new Map(),
   } as unknown as ListSnapshot
   return {
     type: item.type, subscribe: () => () => {}, getSnapshot: () => snap, applyBatch: () => 'op',

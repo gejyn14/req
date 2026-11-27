@@ -1,5 +1,6 @@
 import { memo } from 'react'
-import type { ItemDto } from '../api/types'
+import { AI_MARK, proposalText } from '../analysis/api'
+import type { AnalysisMark, ItemDto } from '../api/types'
 import type { ListRights } from '../permissions'
 import { cellKey, type CellError, type CellKey } from '../sync/ListStore'
 import { CHANGE_MARK } from '../baseline/changes'
@@ -45,6 +46,8 @@ export interface RowProps {
   attachments: number | undefined
   /** The item's open 영향확인 flags, likewise: the row number's mark and 영향. */
   impact: number | undefined
+  /** The item's 현행 분석 mark, likewise: AI on the row number, a mark on each cell with a proposal. */
+  ai: AnalysisMark | undefined
 }
 
 const COMMENT_COUNT = 'count:comments'
@@ -69,6 +72,7 @@ export const Row = memo(function Row(p: RowProps) {
           <button type="button" tabIndex={-1} className="grnopen" title="상세 열기 (행 번호를 더블클릭해도 열립니다)" aria-label="상세 열기">
             ↗
           </button>
+          {p.ai?.unreviewed && <span className="grnai" title={AI_MARK} aria-label={AI_MARK}>AI</span>}
           {!!p.impact && <span className="grnimp" title={`영향확인 필요 ${p.impact}건`} aria-label="영향확인 필요">!</span>}
           {open > 0 && <span className="grncmt" title={`열린 댓글 ${open}개`}>{open}</span>}
           {p.r + 1}
@@ -91,6 +95,8 @@ export const Row = memo(function Row(p: RowProps) {
     if (p.pending.has(k)) cls.push('pending')
     const cmt = p.comments?.[col.key] ?? 0
     if (cmt) cls.push('hascmt')
+    const proposal = p.ai?.proposals[col.key]
+    if (proposal !== undefined) cls.push('prop')
     if (changed?.keys.has(col.key)) cls.push('chg')
     if (changed && col.key === CHANGE_MARK) cls.push(`mk-${changed.mark.toLowerCase()}`)
     const content = col.key === COMMENT_COUNT ? (open || '')
@@ -100,7 +106,7 @@ export const Row = memo(function Row(p: RowProps) {
             : <CellContent col={col} item={p.item} ctx={p.ctx} />
     return (
       <div key={col.key} role="gridcell" aria-colindex={i + 1} aria-selected={c === p.curC || undefined} aria-readonly={readOnly || undefined}
-        data-r={p.r} data-c={c} data-col={col.key} data-cmt={cmt || undefined} title={rej?.message ?? (cmt ? `열린 댓글 ${cmt}개` : undefined)}
+        data-r={p.r} data-c={c} data-col={col.key} data-cmt={cmt || undefined} title={rej?.message ?? (proposal !== undefined ? `현행 분석 제안: ${proposalText(proposal)}` : cmt ? `열린 댓글 ${cmt}개` : undefined)}
         className={cls.join(' ')} style={style}>
         {p.lines === 3 ? <div className="gtx">{content}</div> : content}
       </div>

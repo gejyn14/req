@@ -1,6 +1,6 @@
 import { ApiError } from '../api/http'
 import { resolveLinks, type ResolvedLink } from '../api/links'
-import type { Batch, FieldEdit, ItemDto, ItemLabel, LinkCellEdit, LinkCellRestore, LinkCellsAnswer, LinkSet, LinkView, ListPayload, Move, NewItem } from '../api/types'
+import type { AnalysisMark, Batch, FieldEdit, ItemDto, ItemLabel, LinkCellEdit, LinkCellRestore, LinkCellsAnswer, LinkSet, LinkView, ListPayload, Move, NewItem } from '../api/types'
 import { fieldValue, withField } from './fields'
 import {
   BATCH_TOO_LARGE, BATCH_TOO_LARGE_MESSAGE, BUSY, BUSY_RETRY_MS, overBatchBudget, type ListKeyMsg, type MsgOf, type OutboxEntry, type ServerMsg,
@@ -52,6 +52,11 @@ export interface ListSnapshot {
    * any changed, gives a new map; each id it names is also a `flow` for {@link ListStore.watchFlow} (its reasons changed).
    */
   impactCounts: ReadonlyMap<number, number>
+  /**
+   * 현행 분석 marks by item id (an item no import wrote or proposed: no entry). An `analysis` message replaces the marks of
+   * the ids it names and gives a new map.
+   */
+  analysis: ReadonlyMap<number, AnalysisMark>
 }
 
 /** An edit as the UI makes it: `value` goes to the server; `local` (default `value`) shows until the server answers. */
@@ -210,6 +215,7 @@ export class ListStore {
   private commentCounts: ReadonlyMap<number, Readonly<Record<string, number>>> = new Map()
   private attachmentCounts: ReadonlyMap<number, number> = new Map()
   private impactCounts: ReadonlyMap<number, number> = new Map()
+  private analysis: ReadonlyMap<number, AnalysisMark> = new Map()
 
   /** Subscribed and loaded on the current connection: batches go out at once. */
   private live = false
@@ -247,6 +253,7 @@ export class ListStore {
       s.on('attachments', (m) => this.onList(m)),
       s.on('flow', (m) => this.onList(m)),
       s.on('impact', (m) => this.onList(m)),
+      s.on('analysis', (m) => this.onList(m)),
       s.on('ack', (m) => this.onOp(m)),
       s.on('error', (m) => this.onOp(m)),
       s.onState((st) => this.onSocketState(st)),
@@ -316,7 +323,7 @@ export class ListStore {
     this.snap = {
       items, byId, links: this.linksArr, pending, rejected: new Map(this.rejected), templateVersion: this.templateVersion,
       loaded: this.loaded, live: this.live, error: this.error, notice: this.notice, commentCounts: this.commentCounts,
-      attachmentCounts: this.attachmentCounts, impactCounts: this.impactCounts,
+      attachmentCounts: this.attachmentCounts, impactCounts: this.impactCounts, analysis: this.analysis,
     }
     return this.snap
   }
@@ -534,7 +541,7 @@ export class ListStore {
   private async fetchPayload(): Promise<ListPayload> {
     const id = this.itemId
     if (id === null) return this.api.get<ListPayload>(this.listUrl())
-    const [item, links, counts, files, flags] = await Promise.all([
+    const [item, links, counts, files, flags, mark] = await Promise.all([
       this.api.get<ItemDto>(`/api/items/${id}`),
       this.api.get<LinkSet>(`/api/items/${id}/links`).catch((e: unknown) => {
         if (e instanceof ApiError && e.status === 404) return null
@@ -543,12 +550,17 @@ export class ListStore {
       this.api.get<Record<string, number>>(`/api/items/${id}/comment-counts`).catch(() => ({})),
       this.api.get<{ count: number }>(`/api/items/${id}/attachment-count`).then((r) => r.count, () => 0),
       this.api.get<{ count: number }>(`/api/items/${id}/impact-count`).then((r) => r.count, () => 0),
+      this.api.get<{ unreviewed: boolean; proposals: Record<string, unknown> } | undefined>(`/api/items/${id}/analysis`).catch(() => undefined),
     ])
     if (links === null) throw new ApiError(404, 'NOT_FOUND', GONE)
     return {
       templateVersion: this.templateVersion, items: [item], links: links.links, ends: links.ends,
       commentCounts: Object.keys(counts).length ? { [id]: counts } : {},
       attachmentCounts: files > 0 ? { [id]: files } : {}, impactCounts: flags > 0 ? { [id]: flags } : {},
+      analysis: {
+        unreviewed: mark?.unreviewed ? [id] : [],
+        proposals: mark && Object.keys(mark.proposals).length ? { [id]: mark.proposals } : {},
+      },
     }
   }
 
@@ -681,6 +693,7 @@ export class ListStore {
     this.commentCounts = new Map(Object.entries(p.commentCounts ?? {}).map(([id, c]) => [Number(id), c]))
     this.attachmentCounts = new Map(Object.entries(p.attachmentCounts ?? {}).map(([id, n]) => [Number(id), n]))
     this.impactCounts = new Map(Object.entries(p.impactCounts ?? {}).map(([id, n]) => [Number(id), n]))
+    this.analysis = analysisMarks(p.analysis)
     this.readForeign()
   }
 
@@ -759,6 +772,8 @@ export class ListStore {
         return m.project === this.project && m.type === this.type && (this.itemId === null || m.item === this.itemId)
       case 'impact':
         return m.project === this.project && m.type === this.type && (this.itemId === null || String(this.itemId) in m.counts)
+      case 'analysis':
+        return m.project === this.project && m.type === this.type && (this.itemId === null || String(this.itemId) in m.marks)
       default:
         return m.t === 'links'
     }
@@ -826,6 +841,19 @@ export class ListStore {
       case 'flow':
         this.flowWatchers.forEach((cb) => cb(m.item))
         return false
+      case 'analysis': {
+        const ids = Object.keys(m.marks).map(Number).filter((id) => this.itemId === null || id === this.itemId)
+        const changed = ids.filter((id) => !sameMark(this.analysis.get(id), m.marks[id]))
+        if (!changed.length) return false
+        const next = new Map(this.analysis)
+        for (const id of changed) {
+          const mark = m.marks[id]
+          if (marked(mark)) next.set(id, { unreviewed: mark.unreviewed, proposals: mark.proposals ?? {} })
+          else next.delete(id)
+        }
+        this.analysis = next
+        return true
+      }
       case 'impact': {
         const ids = Object.keys(m.counts).map(Number).filter((id) => this.itemId === null || id === this.itemId)
         const changed = ids.filter((id) => (this.impactCounts.get(id) ?? 0) !== m.counts[id])
@@ -1211,4 +1239,24 @@ function showMoves(items: ItemDto[], moves: Move[]): void {
     }
     items.splice(at < 0 ? from : at, 0, it)
   }
+}
+
+/** The payload's marks as the snapshot keeps them: by item id, an entry for each item not reviewed or with a proposal. */
+export function analysisMarks(a: ListPayload['analysis']): ReadonlyMap<number, AnalysisMark> {
+  const out = new Map<number, AnalysisMark>()
+  if (!a) return out
+  for (const id of a.unreviewed) out.set(id, { unreviewed: true, proposals: {} })
+  for (const [id, proposals] of Object.entries(a.proposals)) {
+    const n = Number(id)
+    out.set(n, { unreviewed: out.get(n)?.unreviewed ?? false, proposals })
+  }
+  return out
+}
+
+const marked = (m: AnalysisMark) => m.unreviewed || Object.keys(m.proposals ?? {}).length > 0
+
+/** Whether a message's mark is the one kept (no entry: nothing marked). */
+function sameMark(kept: AnalysisMark | undefined, m: AnalysisMark): boolean {
+  if (!kept) return !marked(m)
+  return kept.unreviewed === m.unreviewed && JSON.stringify(kept.proposals) === JSON.stringify(m.proposals ?? {})
 }

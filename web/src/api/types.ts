@@ -130,6 +130,14 @@ export interface ListPayload {
   attachmentCounts: Record<string, number>
   /** Open 영향확인 flags by item id (items without any left out). */
   impactCounts: Record<string, number>
+  /** 현행 분석 marks: the items AI 작성 · 검토 전, and proposals by item id then field address. */
+  analysis?: { unreviewed: number[]; proposals: Record<string, Record<string, unknown>> }
+}
+
+/** One item's 현행 분석 mark in a list: AI 작성 · 검토 전, and the values a BA may apply or dismiss, by field address. */
+export interface AnalysisMark {
+  unreviewed: boolean
+  proposals: Record<string, unknown>
 }
 
 /** One template field (req.template.FieldDef). `options.choices` for SELECT and MULTI_SELECT. */
