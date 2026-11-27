@@ -264,13 +264,17 @@ class WorkflowServiceTest extends IntegrationTest {
         FlowView asked = act(ba, req, Action.REQUEST_CONFIRM);
         assertThat(asked.round().recipients()).extracting(r -> r.user().id()).containsExactly(biz1.id());
 
-        for (UserPrincipal reader : List.of(viewer, nowViewer)) {
+        jdbc.sql("update app_user set role = 'VIEWER' where id = ?").param(biz1.id()).update();
+        directory.invalidate(biz1.id());
+        UserPrincipal askedThenViewer = directory.principal(biz1.id());
+        for (UserPrincipal reader : List.of(viewer, nowViewer, askedThenViewer)) {
             assertThat(workflow.view(reader, req).actions()).extracting(FlowView.ActionView::action)
                     .doesNotContain(Action.CONFIRM, Action.ASK_REVISION);
             refused(() -> act(reader, req, Action.CONFIRM), "REFUSED", null);
             refused(() -> act(reader, req, Action.ASK_REVISION, "고쳐 주세요"), "REFUSED", null);
         }
         assertThat(status(req)).isEqualTo("확인요청");
+        assertThat(act(ba, req, Action.CANCEL_REQUEST).status()).as("the BA takes the request back to ask someone else").isEqualTo("작성중");
     }
 
     @Test
