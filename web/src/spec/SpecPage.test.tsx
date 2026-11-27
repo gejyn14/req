@@ -216,6 +216,23 @@ describe('SpecPage', () => {
     await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/api/items/7/comments', { field: 'fields.source_path', body: '경로가 바뀌나요?' }))
   })
 
+  it('질문 where threads are open says how many and opens them, so nobody asks again (W1 finding 7)', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/api/projects') return [{ id: 2, code: 'P', name: '프로젝트' }]
+      if (path === '/api/projects/2/biz') return [{ id: MG, code: 'MG', name: '증거금', active: true }]
+      if (path === '/api/items/7/spec') return { ...structuredClone(SPEC), openThreads: { 7: { 'fields.source_path': 1 }, 8: { _row: 2 } } }
+      throw new Error(`unexpected GET ${path}`)
+    })
+    open()
+    const root = await screen.findByRole('region', { name: 'PGM-1 한도 조회 프로그램' })
+    const asked = within(root).getByRole('link', { name: 'PGM-1 소스 위치 질문 1' })
+    expect(asked.textContent).toBe('질문 1')
+    expect(asked.getAttribute('href')).toBe('/items/7?tab=comments')
+    expect(within(root).getByRole('button', { name: 'PGM-1 설명 질문' }).textContent, 'a field without one asks').toBe('질문')
+    const card = within(screen.getByRole('region', { name: '테이블' })).getByRole('link', { name: 'TB_LIMIT 질문 2' })
+    expect(card.getAttribute('href')).toBe('/items/8?tab=comments')
+  })
+
   it('lists who uses the item without their fields, with the owner and the link', async () => {
     open()
     const used = await screen.findByRole('region', { name: '화면 · 사용처' })
@@ -270,6 +287,21 @@ describe('SpecPage', () => {
     expect(within(stage).getByText('조회')).toBeTruthy()
     expect(within(stage).getByRole('link', { name: '그림 탭에서 열기' }).getAttribute('href')).toBe('/items/11?tab=drawing')
     expect(screen.queryByText('화면 그림: 화면의 그림 탭에서 봅니다.')).toBeNull()
+  })
+
+  it('a 화면 명세\'s 목차 lists its 문서 and its 그림 and goes to each (W1 finding 10)', async () => {
+    const went: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      went.push(this.id)
+    }
+    open(11)
+    const toc = await screen.findByRole('navigation', { name: '목차' })
+    expect(within(toc).getAllByRole('link').map((a) => a.textContent)).toEqual(['SCR-1', '문서', '그림'])
+    await screen.findByText('SCR-1 화면 그림 · 요소 2개', {}, { timeout: 3000 })
+    fireEvent.click(within(toc).getByRole('link', { name: '문서' }))
+    fireEvent.click(within(toc).getByRole('link', { name: '그림' }))
+    expect(went).toEqual(['spec-root-doc', 'spec-root-drawing'])
+    expect(document.getElementById('spec-root-drawing')!.textContent).toContain('SCR-1 화면 그림')
   })
 
   it('says so when the item is gone', async () => {

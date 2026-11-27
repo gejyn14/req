@@ -38,6 +38,8 @@ interface SpecModel {
   origin(item: ItemDto): string
   impact(id: number): ImpactReason[]
   comments(id: number): number
+  /** The item's open threads on the field (null: on the item). */
+  threads(id: number, field: string | null): number
   code(id: number): string
   via(v: SpecVia): string
   /** The readable copy of the item's co-edited document, when it has one. */
@@ -80,6 +82,7 @@ function specModel(spec: DevSpec, meta: Meta, lookups: SpecLookups): SpecModel {
     origin: (it) => originLabel(types.get(it.type)?.kind ?? 'DELIVERABLE', it.origin, reqLinked.has(it.id) ? 1 : 0),
     impact: (id) => spec.impact[String(id)] ?? [],
     comments: (id) => spec.openComments[String(id)] ?? 0,
+    threads: (id, field) => spec.openThreads?.[String(id)]?.[field ?? '_row'] ?? 0,
     code,
     document: (id) => spec.documents?.[String(id)],
     spec: (id) => shown.get(id),
@@ -149,9 +152,12 @@ export function DevSpecView({ spec, meta, lookups, actions, onAsked }: {
   const root = spec.root.item
   const above = spec.sections.filter((s) => s.part === 'ABOVE')
   const rest = spec.sections.filter((s) => s.part !== 'ABOVE')
+  const rootDoc = m.document(root.id)
   const parts = [
     ...above.map((s) => ({ id: sectionId(s), label: sectionLabel(s, m), count: s.items.length })),
     { id: ROOT_ID, label: root.code, count: null },
+    ...(rootDoc ? [{ id: ROOT_DOC_ID, label: '문서', count: null }] : []),
+    ...(rootDoc && holds(rootDoc.doc, 'screenDrawing') ? [{ id: ROOT_DRAWING_ID, label: '그림', count: null }] : []),
     ...rest.map((s) => ({ id: sectionId(s), label: sectionLabel(s, m), count: s.items.length })),
   ]
   return (
@@ -189,7 +195,7 @@ export function DevSpecView({ spec, meta, lookups, actions, onAsked }: {
           <div className="specline">
             <p className="meta">{m.type(root.type)?.label ?? root.type}</p>
             <div className="grow" />
-            <Ask target={{ itemId: root.id, code: root.code, field: null, label: null }} />
+            <Ask target={{ itemId: root.id, code: root.code, field: null, label: null }} open={m.threads(root.id, null)} />
           </div>
           <h2><span className="tcode">{root.code}</span> {root.name}</h2>
           <div className="specline">
@@ -198,7 +204,7 @@ export function DevSpecView({ spec, meta, lookups, actions, onAsked }: {
             <span className="meta">수정 {seoulText(root.updatedAt)}</span>
           </div>
           <Reasons id={root.id} m={m} />
-          <Fields item={root} m={m} />
+          <Fields item={root} m={m} root />
           {!m.inDocument(root.id) && <Children parent={root} rows={spec.root.children} m={m} />}
         </section>
         {rest.map((s) => <Section key={`${s.part}:${s.type}`} s={s} m={m} />)}
@@ -215,6 +221,11 @@ export function DevSpecView({ spec, meta, lookups, actions, onAsked }: {
 }
 
 const ROOT_ID = 'spec-root'
+const ROOT_DOC_ID = 'spec-root-doc'
+const ROOT_DRAWING_ID = 'spec-root-drawing'
+
+/** The document has a node of the type. */
+const holds = (n: RichNode, type: string): boolean => n.type === type || (n.content ?? []).some((c) => holds(c, type))
 const sectionId = (s: SpecSection) => `spec-${s.part.toLowerCase()}-${s.type.toLowerCase()}`
 
 function sectionLabel(s: SpecSection, m: SpecModel): string {
@@ -236,10 +247,16 @@ const AskContext = createContext<((t: AskTarget) => void) | null>(null)
 
 const askName = (t: AskTarget) => `${t.code}${t.label ? ` ${t.label}` : ''} 질문`
 
-/** 질문: starts a comment thread on the item or the field, from the page (F27). */
-function Ask({ target }: { target: AskTarget }) {
+/**
+ * 질문: starts a comment thread on the item or the field, from the page (F27). Where threads are open already it says how
+ * many and opens them on the item's 댓글, so a reader answers there instead of asking again (W1 finding 7).
+ */
+function Ask({ target, open }: { target: AskTarget; open: number }) {
   const ask = useContext(AskContext)
   if (!ask) return null
+  if (open > 0) {
+    return <Link className="btn ghost sm specask" aria-label={`${askName(target)} ${open}`} to={`/items/${target.itemId}?tab=comments`}>질문 {open}</Link>
+  }
   return <button type="button" className="btn ghost sm specask" aria-label={askName(target)} onClick={() => ask(target)}>질문</button>
 }
 
@@ -381,7 +398,7 @@ function Head({ si, m, fold }: { si: SpecItem; m: SpecModel; fold?: Fold | null 
       {si.via.length > 0 && <span className="specvia">{si.via.map((v) => m.via(v)).join(', ')}</span>}
       {fold && !fold.open && childType && <span className="meta">{childType} {si.children.length.toLocaleString('ko-KR')}</span>}
       <div className="grow" />
-      <Ask target={{ itemId: item.id, code: item.code, field: null, label: null }} />
+      <Ask target={{ itemId: item.id, code: item.code, field: null, label: null }} open={m.threads(item.id, null)} />
       {erd && <Link className="btn ghost sm" to={erd} aria-label={`${item.code} ERD에서 보기`}>ERD에서 보기</Link>}
       <Link className="btn ghost sm" to={`/items/${item.id}`} aria-label={`${item.code} 열기`}>열기</Link>
     </div>
@@ -418,8 +435,11 @@ function Facts({ item, m }: { item: ItemDto; m: SpecModel }) {
 
 const wide = (c: ColumnDef) => c.fieldType === 'RICH_TEXT' || c.fieldType === 'LONG_TEXT'
 
-/** The template's fields as label and value; an empty one shows as —, so what is missing is plain. */
-function Fields({ item, m }: { item: ItemDto; m: SpecModel }) {
+/**
+ * The template's fields as label and value; an empty one shows as —, so what is missing is plain. The root's document and
+ * its drawing are where the 목차 goes.
+ */
+function Fields({ item, m, root }: { item: ItemDto; m: SpecModel; root?: boolean }) {
   const cols = m.columns(item.type, item.bizId).filter((c) => c.kind === 'field')
   const doc = m.document(item.id)
   if (!cols.length && !doc) return null
@@ -429,17 +449,21 @@ function Fields({ item, m }: { item: ItemDto; m: SpecModel }) {
         <div key={c.key} className={wide(c) ? 'wide' : undefined}>
           <dt>
             {c.label}
-            {commentField(c) !== null && <Ask target={{ itemId: item.id, code: item.code, field: commentField(c), label: c.label }} />}
+            {commentField(c) !== null && (
+              <Ask target={{ itemId: item.id, code: item.code, field: commentField(c), label: c.label }} open={m.threads(item.id, commentField(c))} />
+            )}
           </dt>
           <dd><Value col={c} item={item} m={m} blank="—" /></dd>
         </div>
       ))}
       {doc && (
-        <div className="wide">
+        <div className="wide" id={root ? ROOT_DOC_ID : undefined}>
           <dt>문서</dt>
           <dd>
             <IoViewContext.Provider value={(screen) => <IoRows screen={m.spec(screen ?? item.id)} m={m} />}>
-              <DrawingViewContext.Provider value={() => <SpecDrawing item={item} elements={doc.drawing} m={m} />}>
+              <DrawingViewContext.Provider value={() => (
+                <div id={root ? ROOT_DRAWING_ID : undefined}><SpecDrawing item={item} elements={doc.drawing} m={m} /></div>
+              )}>
                 <RichBody doc={doc.doc} text={doc.text} label="문서" editable={false} document />
               </DrawingViewContext.Provider>
             </IoViewContext.Provider>

@@ -89,8 +89,9 @@ public class DevSpecService {
         all.addAll(ids(rootChildren));
         all.addAll(parts.keySet());
         children.values().forEach(c -> all.addAll(ids(c)));
+        Map<Long, Map<String, Integer>> threads = comments.openCounts(all);
         return new DevSpec(new SpecItem(root, List.of(), rootChildren), sections, templates(projectId, root, rootChildren, inFull, linked, children),
-                impact.reasons(all), openComments(all), traces.reqLinked(all), docs.readable(all));
+                impact.reasons(all), openComments(threads), threads, traces.reqLinked(all), docs.readable(all));
     }
 
     /**
@@ -124,9 +125,9 @@ public class DevSpecService {
         return keys.stream().map(k -> new Template(k.bizId(), templates.resolve(projectId, k.type(), k.bizId()))).toList();
     }
 
-    private Map<Long, Integer> openComments(Collection<Long> ids) {
+    private static Map<Long, Integer> openComments(Map<Long, Map<String, Integer>> threads) {
         Map<Long, Integer> out = new LinkedHashMap<>();
-        comments.openCounts(ids).forEach((id, byField) -> out.put(id, byField.values().stream().mapToInt(Integer::intValue).sum()));
+        threads.forEach((id, byField) -> out.put(id, byField.values().stream().mapToInt(Integer::intValue).sum()));
         return out;
     }
 

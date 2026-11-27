@@ -14,11 +14,14 @@ import req.template.ResolvedTemplate;
  * in one snapshot. {@code sections} come in page order: every ABOVE section, then BELOW, then USED_BY, each part by item
  * type. {@code templates} label the fields of the root, of every ABOVE and BELOW item and of their children. The state
  * maps are keyed by item id and leave out the items without any: open 영향확인 reasons (newest first), open comment
- * threads, and {@code reqLinked}, the items a live BA 요구사항 or IT 요건 links to (a 현행 one shows 변경). {@code documents}: the
+ * threads, the same by where each thread is ({@code openThreads}: a field's key, {@code _row} for the item, {@code _doc}
+ * for its document's text), and {@code reqLinked}, the items a live BA 요구사항 or IT 요건 links to (a 현행 one shows
+ * 변경). {@code documents}: the
  * readable copy ({doc, text}, and a 화면's {drawing}) of each item's co-edited document, for the items that have one.
  */
 public record DevSpec(SpecItem root, List<Section> sections, List<Template> templates, Map<Long, List<ImpactView.Reason>> impact,
-        Map<Long, Integer> openComments, Set<Long> reqLinked, Map<Long, Map<String, Object>> documents) {
+        Map<Long, Integer> openComments, Map<Long, Map<String, Integer>> openThreads, Set<Long> reqLinked,
+        Map<Long, Map<String, Object>> documents) {
 
     /**
      * Where a linked item sits. ABOVE: a requirement the root realizes or a 프로세스명세서 that describes it, and the

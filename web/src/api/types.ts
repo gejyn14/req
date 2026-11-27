@@ -255,6 +255,8 @@ export interface DevSpec {
   templates: { bizId: number | null; template: ResolvedTemplate }[]
   impact: Record<string, ImpactReason[]>
   openComments: Record<string, number>
+  /** The same by where each thread is: a field's comment address, `_row` for the item, `_doc` for its document's text. */
+  openThreads?: Record<string, Record<string, number>>
   /** The items a live BA 요구사항 links to: a 현행 one shows 변경. */
   reqLinked: number[]
   /**

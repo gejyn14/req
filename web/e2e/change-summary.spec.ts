@@ -100,6 +100,8 @@ test('a BA changes a 컬럼\'s 길이 and links a requirement to the 테이블; 
   await expect(ask).toBeHidden()
   await expect(d.getByRole('status').filter({ hasText: '질문을 남겼습니다' })).toContainText(`${tableCode}에 질문을 남겼습니다`)
   expect(JSON.stringify(await admin.get(`/api/items/${tableId}/comments`))).toContain(question)
+  // the card now says a question is open, and opens it, so the next reader does not ask again
+  await expect(tables.getByRole('link', { name: `${tableCode} 질문 1` })).toHaveAttribute('href', `/items/${tableId}?tab=comments`)
 
   // confirms on the banner
   await d.goto(`/items/${programId}`)
@@ -180,7 +182,10 @@ test('a 화면\'s 개발 명세 draws the 화면 그림 its 문서 holds', async
   const root = d.getByRole('region', { name: new RegExp(`^${screen.code} `) })
   await expect(root.getByText(`${screen.code} 화면 그림 · 요소 2개`)).toBeVisible()
   await expect(root.getByText('화면 그림: 화면의 그림 탭에서 봅니다.')).toHaveCount(0)
-  await expect(d.getByRole('navigation', { name: '목차' })).toBeVisible()
+  const toc = d.getByRole('navigation', { name: '목차' })
+  await expect(toc.getByRole('link')).toHaveText([screen.code, '문서', '그림'])
+  await toc.getByRole('link', { name: '그림' }).click()
+  await expect(root.getByText(`${screen.code} 화면 그림 · 요소 2개`)).toBeInViewport()
   await d.screenshot({ path: shot('d1-spec-drawing-1440.png') })
   await d.context().close()
 })

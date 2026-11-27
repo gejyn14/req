@@ -294,6 +294,18 @@ class DevSpecTest extends IntegrationTest {
         assertThat(s.reqLinked()).contains(program, screen, column1).doesNotContain(callee, table);
     }
 
+    /** D1, W1 finding 7: each 질문 on the page says how many threads its item or field has open, and opens them. */
+    @Test
+    void eachItemCarriesItsOpenThreadsByField() {
+        comments.create(admin, callee, null, "공통 모듈 확인 필요");
+        comments.create(admin, column1, "fields.data_type", "길이 확인");
+        comments.create(admin, column1, "fields.data_type", "바이트인가요");
+
+        DevSpec s = specs.spec(program);
+        assertThat(s.openThreads()).containsEntry(callee, Map.of("_row", 1)).containsEntry(column1, Map.of("fields.data_type", 2))
+                .doesNotContainKey(program);
+    }
+
     /** D1, F29: a 화면's drawing, as its 문서 tab last sent it, comes with its document for the page to draw. */
     @Test
     void aScreensDocumentComesWithItsDrawing() {
