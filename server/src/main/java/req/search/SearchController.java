@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import req.common.ApiException;
+import req.auth.UserPrincipal;
 import req.meta.ItemType;
 import req.meta.LinkType;
 
@@ -30,14 +31,14 @@ public class SearchController {
 
     /**
      * GET /api/projects/{p}/items/similar?types=BIZ_REQ,BA_REQ&name=&text=&exclude=: up to five live items of the types
-     * most like what is being written, best first. At least one type.
+     * most like what is being written, best first, without another person's 작성중. At least one type.
      */
     @GetMapping("/api/projects/{p}/items/similar")
-    List<SimilarItem> similar(@PathVariable long p, @RequestParam(required = false) String types, @RequestParam(required = false) String name,
-            @RequestParam(required = false) String text, @RequestParam(required = false) Long exclude) {
+    List<SimilarItem> similar(UserPrincipal u, @PathVariable long p, @RequestParam(required = false) String types,
+            @RequestParam(required = false) String name, @RequestParam(required = false) String text, @RequestParam(required = false) Long exclude) {
         Set<ItemType> only = parse(types);
         if (only.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TYPE", "항목 유형을 하나 이상 고르세요.");
-        return search.similar(p, only, name, text, exclude);
+        return search.similar(p, only, name, text, exclude, u.id());
     }
 
     /**

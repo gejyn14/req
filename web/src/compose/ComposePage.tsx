@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { ItemDto, ResolvedTemplate } from '../api/types'
 import { attachmentApi } from '../attachments/api'
@@ -8,6 +8,7 @@ import { useBiz } from '../biz/BizContext'
 import { loadMeta, type Meta } from '../meta'
 import { canCreate } from '../permissions'
 import { RichBody } from '../richtext/RichBody'
+import { useNotify } from '../sync/SyncContext'
 import { seoulText } from '../time'
 import type { SimilarItem } from './api'
 import {
@@ -21,6 +22,30 @@ import { SimilarList, useSimilar } from './SimilarList'
 import './compose.css'
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+export const LEFT_NOTE = '작성중으로 저장했습니다. 내 할 일의 작성 계속에서 이어 씁니다.'
+
+/**
+ * The requirement that leaving /write saved, by the history entry it was written in: going back to that entry opens it,
+ * and a new /write is still a new one.
+ */
+const LEFT_KEY = 'req.write.left'
+function rememberLeft(entry: string, id: number) {
+  try {
+    sessionStorage.setItem(LEFT_KEY, JSON.stringify({ entry, id }))
+  } catch {
+    // storage unavailable: coming back shows an empty page, and 작성 계속 still has it
+  }
+}
+function takeLeft(entry: string): number | null {
+  try {
+    const left = JSON.parse(sessionStorage.getItem(LEFT_KEY) ?? 'null') as { entry: string; id: number } | null
+    if (left?.entry !== entry) return null
+    sessionStorage.removeItem(LEFT_KEY)
+    return left.id
+  } catch {
+    return null
+  }
+}
 /** Written in: anything but the 업무, which the page fills in itself. */
 const hasContent = (d: Draft) => changed(d, emptyDraft(d.bizId)).length > 0
 
@@ -32,12 +57,17 @@ const hasContent = (d: Draft) => changed(d, emptyDraft(d.bizId)).length > 0
 export function ComposePage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const entry = useLocation().key
   const routeId = id === undefined ? null : Number(id)
   const [adopted, setAdopted] = useState<{ id: number; key: string } | null>(null)
   const [round, setRound] = useState(0)
   const key = adopted?.id === routeId ? adopted.key : `${routeId ?? 'new'}:${round}`
+  useEffect(() => {
+    const left = routeId === null ? takeLeft(entry) : null
+    if (left !== null) navigate(`/write/${left}`, { replace: true })
+  }, [routeId, entry, navigate])
   return (
-    <Composer key={key} openedId={routeId}
+    <Composer key={key} openedId={routeId} entry={entry}
       onCreated={(newId) => {
         setAdopted({ id: newId, key })
         navigate(`/write/${newId}`, { replace: true })
@@ -50,8 +80,15 @@ export function ComposePage() {
   )
 }
 
-function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onCreated: (id: number) => void; onNew: () => void }) {
+function Composer({ openedId, entry, onCreated, onNew }: {
+  openedId: number | null
+  /** The history entry it is written in. */
+  entry: string
+  onCreated: (id: number) => void
+  onNew: () => void
+}) {
   const { user } = useAuth()
+  const notify = useNotify()
   const { project, bizList, bizId: chosenBiz } = useBiz()
   const navigate = useNavigate()
   const projectId = project?.id
@@ -131,10 +168,17 @@ function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onC
   const created = itemId !== null
   const dirty = phase === 'writing' && (created ? changed(draft, savedDraft).length > 0 : hasContent(draft))
 
-  // Leaving keeps what was written: a requirement started and not yet saved is saved as it is, at 작성중.
+  // Leaving keeps what was written: a requirement started and not yet saved is saved as it is, at 작성중, and says so.
   const leave = useRef(() => {})
   leave.current = () => {
-    if (dirty) void saverOf()?.save(draftRef.current)
+    const s = dirty ? saverOf() : null
+    if (!s) return
+    const wasNew = s.itemId === null
+    s.save(draftRef.current).then((r) => {
+      if (!r.ok || s.itemId === null) return
+      if (wasNew) rememberLeft(entry, s.itemId)
+      notify(LEFT_NOTE)
+    }, () => {})
   }
   useEffect(() => {
     mounted.current = true

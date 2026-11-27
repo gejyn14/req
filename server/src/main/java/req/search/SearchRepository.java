@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import req.link.ItemRef;
+import req.meta.BizReqStatus;
 import req.meta.ItemType;
 import req.meta.LinkType;
 import tools.jackson.databind.JsonNode;
@@ -142,8 +143,13 @@ class SearchRepository {
      * one: the text's similarity, over every live item of the types. Parameters in order: project, the id left out, the
      * name twice and the text; without a name, the text, project and the id left out.
      */
+    /**
+     * Positional parameters: the text when not {@code named}, then the project, the item excluded, the viewer, then with
+     * {@code named} the name twice and the text. Another person's 작성중 is no one's requirement yet: it is left out.
+     */
     static String similarSql(Set<ItemType> types, boolean named, int limit) {
-        String live = "from item i left join item p on p.id = i.parent_id where i.project_id = ? and " + LIVE + typeFilter(types) + " and i.id <> ?";
+        String live = "from item i left join item p on p.id = i.parent_id where i.project_id = ? and " + LIVE + typeFilter(types)
+                + " and i.id <> ? and (i.status is distinct from '" + BizReqStatus.DRAFT.label() + "' or i.created_by = ?)";
         String columns = "select i.id, i.item_type, i.code, i.name, i.status, i.biz_id, ";
         if (!named) return columns + "similarity(i.search_text, ?) as score " + live + " order by score desc, i.id desc limit " + limit;
         return "with near as materialized (select i.id " + live + " order by i.name <-> ? limit " + NEAREST_NAMES + ") " + columns
@@ -151,10 +157,10 @@ class SearchRepository {
                 + " order by score desc, i.id desc limit " + limit;
     }
 
-    List<SimilarItem> similar(long projectId, Set<ItemType> types, String name, String text, long exclude, int limit) {
+    List<SimilarItem> similar(long projectId, Set<ItemType> types, String name, String text, long exclude, long viewer, int limit) {
         var spec = jdbc.sql(similarSql(types, !name.isEmpty(), limit));
-        spec = name.isEmpty() ? spec.param(text).param(projectId).param(exclude)
-                : spec.param(projectId).param(exclude).param(name).param(name).param(text);
+        spec = name.isEmpty() ? spec.param(text).param(projectId).param(exclude).param(viewer)
+                : spec.param(projectId).param(exclude).param(viewer).param(name).param(name).param(text);
         return spec.query((rs, n) -> {
             long biz = rs.getLong("biz_id");
             return new SimilarItem(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),

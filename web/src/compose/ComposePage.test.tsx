@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/http'
 import type { ItemDto, ResolvedTemplate, SessionUser } from '../api/types'
@@ -9,6 +9,7 @@ import { attachmentApi } from '../attachments/api'
 import type { AttachmentView } from '../attachments/types'
 import { AuthProvider } from '../auth/AuthContext'
 import { BizProvider } from '../biz/BizContext'
+import { NotifyProvider } from '../sync/SyncContext'
 import * as metaModule from '../meta'
 import { TEST_META } from '../panels/testing'
 import type { SimilarItem } from './api'
@@ -108,6 +109,7 @@ describe('ComposePage', () => {
     items = {}
     vi.spyOn(metaModule, 'loadMeta').mockResolvedValue(TEST_META)
     localStorage.clear()
+    sessionStorage.clear()
   })
   afterEach(() => {
     cleanup()
@@ -334,5 +336,58 @@ describe('ComposePage', () => {
     cleanup()
     await waitFor(() => expect(batches(post)).toHaveLength(1))
     expect(batches(post)[0]).toEqual({ creates: [{ type: 'BIZ_REQ', values: { name: '떠나기 전에 쓴 것' } }] })
+  })
+
+  it('leaving says where the saved draft waits, and coming back opens it', async () => {
+    const post = mockApi()
+    items[12] = saved({ name: '떠나기 전에 쓴 것' })
+    function Away() {
+      const navigate = useNavigate()
+      return (
+        <>
+          <Link to="/">내 할 일</Link>
+          <button type="button" onClick={() => navigate(-1)}>뒤로</button>
+        </>
+      )
+    }
+    render(
+      <MemoryRouter initialEntries={['/write']}>
+        <AuthProvider>
+          <BizProvider>
+            <NotifyProvider>
+              <Routes>
+                <Route path="/write" element={<ComposePage />} />
+                <Route path="/write/:id" element={<ComposePage />} />
+                <Route path="*" element={null} />
+              </Routes>
+              <Where />
+              <Away />
+            </NotifyProvider>
+          </BizProvider>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    await ready()
+    fireEvent.change(field('요구사항 이름'), { target: { value: '떠나기 전에 쓴 것' } })
+    fireEvent.click(screen.getByRole('link', { name: '내 할 일' }))
+    expect(await screen.findByText('작성중으로 저장했습니다. 내 할 일의 작성 계속에서 이어 씁니다.')).toBeTruthy()
+    expect(batches(post)).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '뒤로' }))
+    await waitFor(() => expect(at()).toBe('/write/12'))
+    await waitFor(() => expect(field('요구사항 이름').value).toBe('떠나기 전에 쓴 것'))
+  })
+
+  it('요구사항 쓰기 pressed again after leaving starts a new one', async () => {
+    mockApi()
+    try {
+      sessionStorage.setItem('req.write.left', JSON.stringify({ entry: 'an-older-page', id: 12 }))
+    } catch {
+      // no storage in this run
+    }
+    mount('/write')
+    await ready()
+    expect(at()).toBe('/write')
+    expect(field('요구사항 이름').value).toBe('')
   })
 })

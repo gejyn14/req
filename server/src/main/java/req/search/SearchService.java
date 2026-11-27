@@ -115,14 +115,14 @@ public class SearchService {
      * text), each cut to its first {@link #NAME_MAX} or {@link #TEXT_MAX} characters. The name is compared with each
      * item's name, and the name and text together with the item's search text, and the two closenesses averaged:
      * compared whole, a body that grows brings first the requirements written in the same words about another subject
-     * (docs/perf/phase3.md). {@code exclude} is the item being written.
+     * (docs/perf/phase3.md). {@code exclude} is the item being written. Another person's 작성중 is left out.
      */
-    public List<SimilarItem> similar(long projectId, Set<ItemType> types, String name, String text, Long exclude) {
+    public List<SimilarItem> similar(long projectId, Set<ItemType> types, String name, String text, Long exclude, long viewer) {
         String n = cut(name, NAME_MAX);
         String t = cut(text, TEXT_MAX);
         if ((n + t).codePoints().filter(c -> !Character.isWhitespace(c)).count() < SIMILAR_MIN) return List.of();
         String whole = n.isEmpty() ? t : t.isEmpty() ? n : n + "\n" + t;
-        List<SimilarItem> best = tx.execute(s -> repo.similar(projectId, types, n, whole, exclude == null ? 0 : exclude, SIMILAR_LIMIT));
+        List<SimilarItem> best = tx.execute(s -> repo.similar(projectId, types, n, whole, exclude == null ? 0 : exclude, viewer, SIMILAR_LIMIT));
         return best.stream().filter(x -> x.score() >= SIMILAR_FLOOR).toList();
     }
 

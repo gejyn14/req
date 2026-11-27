@@ -77,7 +77,7 @@ class SimilarTimingTest extends IntegrationTest {
                     Runtime.getRuntime().availableProcessors()));
             String whole = q0.name() + "\n" + q0.body();
             List<String> plan = jdbc.sql("explain (analyze, buffers) " + SearchRepository.similarSql(Set.of(ItemType.BIZ_REQ, ItemType.BA_REQ), true, 5))
-                    .param(p).param(0L).param(q0.name()).param(q0.name()).param(whole).query(String.class).list();
+                    .param(p).param(0L).param(0L).param(q0.name()).param(q0.name()).param(whole).query(String.class).list();
             plan.forEach(l -> out.add("SIMILAR_TIMING   " + l));
             assertThat(String.join("\n", plan)).contains("Index Scan using item_req_name");
             assertThat(p95(ms)).as("ms for GET /items/similar on 2,000 requirements of 50,050 items").isLessThan(150);

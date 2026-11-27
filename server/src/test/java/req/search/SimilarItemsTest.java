@@ -146,8 +146,22 @@ class SimilarItemsTest extends IntegrationTest {
     }
 
     @Test
+    void someoneElsesDraftIsNotOffered_oneSubmittedIs_andTheWritersOwnDraftIs() {
+        String name = "해외 주식 체결 내역 메일 발송";
+        String body = "해외 주식 체결 내역을 매일 고객에게 메일로 보내야 합니다.";
+        long draft = create(ItemType.BIZ_REQ, name, body);
+        TestSession colleague = loginFresh(uniqueLogin(), Role.BUSINESS);
+        assertThat(ids(similar(colleague, p, name, body, null))).as("작성중 by admin").doesNotContain(draft);
+        assertThat(ids(similar(admin(), p, name, body, null))).as("the writer's own draft").contains(draft);
+
+        jdbc.sql("update item set status = '제출' where id = ?").param(draft).update();
+        assertThat(ids(similar(colleague, p, name, body, null))).contains(draft);
+    }
+
+    @Test
     void everySignedInRoleMayAskAndNobodyElse() {
         long id = create(ItemType.BIZ_REQ, "휴면 계좌 조회 화면", "휴면 계좌를 영업점별로 조회할 수 있어야 합니다.");
+        jdbc.sql("update item set status = '제출' where id = ?").param(id).update();
         for (Role role : Role.values()) {
             assertThat(ids(similar(loginFresh(uniqueLogin(), role), p, "휴면 계좌 조회", null, null))).as(role.name()).contains(id);
         }
@@ -188,7 +202,7 @@ class SimilarItemsTest extends IntegrationTest {
             // item_list and sort; with sorting priced out, only the trigram index gives the nearest names in order.
             jdbc.sql("set local enable_seqscan = off").update();
             jdbc.sql("set local enable_sort = off").update();
-            return jdbc.sql("explain " + SearchRepository.similarSql(Set.of(ItemType.BIZ_REQ, ItemType.BA_REQ), true, 5)).param(p).param(0L)
+            return jdbc.sql("explain " + SearchRepository.similarSql(Set.of(ItemType.BIZ_REQ, ItemType.BA_REQ), true, 5)).param(p).param(0L).param(0L)
                     .param("계좌 잔고").param("계좌 잔고").param("계좌 잔고 조회").query(String.class).list();
         });
         assertThat(String.join("\n", plan)).contains("item_req_name");
