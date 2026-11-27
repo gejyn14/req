@@ -169,6 +169,8 @@ interface Waiting {
   kind: BoundKind
   x: number
   y: number
+  /** Its intent in the drawing (Drawing.intend), swapped for the widget once the row has its id. */
+  intent: number
 }
 
 /** What Mod+C took, so Mod+V can put copies in this or another 화면's drawing. */
@@ -261,10 +263,19 @@ function Live({ provider, drawing, item, me, list, notice }: Opened & { item: It
       next.delete(temp)
       return next
     })
-    if (real === null) return
-    const [id] = drawing.add([newElement(w.kind, w, { item: real })])
+    if (real === null) return drawing.drop(w.intent)
+    const id = drawing.fulfil(w.intent, newElement(w.kind, w, { item: real }))
     handle.current?.choose([id])
   }), [store, drawing])
+
+  // A widget whose row was made after its tab closed (an intent left behind) gets its place back, once per opening.
+  const settled = useRef(false)
+  const rowsLoaded = !!rowsSnap?.loaded
+  useEffect(() => {
+    if (settled.current || !live || !editable || !rowsLoaded || !rowsSnap) return
+    settled.current = true
+    drawing.settle(rowsSnap.items, new Set([...waitingRef.current.values()].map((w) => w.intent)))
+  }, [drawing, live, editable, rowsLoaded, rowsSnap])
 
   const center = (h: number): XY => {
     const c = handle.current?.center() ?? { x: 0, y: 0 }
@@ -281,9 +292,12 @@ function Live({ provider, drawing, item, me, list, notice }: Opened & { item: It
       return
     }
     if (!store || !rowsSnap) return
-    const op = store.applyBatch({ creates: [{ values: { name: nextName(spec.label, rowsSnap.items), 'fields.io': spec.io } }] })
+    const name = nextName(spec.label, rowsSnap.items)
+    const intent = drawing.intend(kind as BoundKind, where, name)
+    const op = store.applyBatch({ creates: [{ values: { name, 'fields.io': spec.io } }] })
     const temp = op ? store.tempIdsOf(op)[0] : undefined
-    if (temp !== undefined) setWaiting((m) => new Map(m).set(temp, { kind, ...where }))
+    if (temp !== undefined) setWaiting((m) => new Map(m).set(temp, { kind, ...where, intent }))
+    else drawing.drop(intent)
   }
 
   const placeRow = (row: ItemDto, at?: XY) => {
@@ -386,14 +400,14 @@ function Live({ provider, drawing, item, me, list, notice }: Opened & { item: It
     const bound = clipboard.items.filter((c) => 'item' in c.draft && c.values)
     const ids = drawing.add(free.map((c) => moved(c.draft)))
     if (bound.length && store) {
+      const drafts = bound.map((c) => moved(c.draft))
+      const intents = drafts.map((d, i) => drawing.intend(d.kind as BoundKind, d, String(bound[i].values!.name ?? '')))
       const op = store.applyBatch({ creates: bound.map((c) => ({ values: c.values! })) })
       const temps = op ? store.tempIdsOf(op) : []
+      intents.slice(temps.length).forEach((i) => drawing.drop(i))
       setWaiting((m) => {
         const next = new Map(m)
-        temps.forEach((t, i) => {
-          const d = moved(bound[i].draft)
-          next.set(t, { kind: d.kind as BoundKind, x: d.x, y: d.y })
-        })
+        temps.forEach((t, i) => next.set(t, { kind: drafts[i].kind as BoundKind, x: drafts[i].x, y: drafts[i].y, intent: intents[i] }))
         return next
       })
     }

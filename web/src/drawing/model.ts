@@ -129,6 +129,22 @@ function owners(elements: readonly Element[]): Map<number, number> {
 /** The origin of {@link Drawing.dedupe}'s writes: no one's undo takes a cleanup back. */
 const CLEANUP = Symbol('drawing cleanup')
 
+/**
+ * A bound widget placed before its row exists (F1): written down beside the drawing, then, once the row's id is known,
+ * swapped for the widget in one change. A tab closed between the two leaves the intent, and the next writer to open
+ * the drawing settles it ({@link Drawing.settle}).
+ */
+export interface Intent {
+  id: number
+  kind: BoundKind
+  x: number
+  y: number
+  /** The new row's name: unique among the 화면's rows when it was placed (nextName, or a pasted row's). */
+  name: string
+}
+
+const INTENTS = 'drawingIntents'
+
 function newId(): number {
   return Math.floor(Math.random() * (Number.MAX_SAFE_INTEGER - 1)) + 1
 }
@@ -141,11 +157,13 @@ function newId(): number {
 export class Drawing {
   readonly map: Y.Map<Y.Map<unknown>>
   readonly undo: Y.UndoManager
+  private readonly intentMap: Y.Map<Y.Map<unknown>>
   private cache: Element[] | null = null
   private readonly listeners = new Set<() => void>()
 
   constructor(readonly doc: Y.Doc) {
     this.map = doc.getMap<Y.Map<unknown>>(DRAWING)
+    this.intentMap = doc.getMap<Y.Map<unknown>>(INTENTS)
     this.undo = new Y.UndoManager(this.map, { trackedOrigins: new Set([this]), captureTimeout: 0 })
     this.map.observeDeep(this.changed)
   }
@@ -215,6 +233,72 @@ export class Drawing {
     this.doc.transact(() => {
       for (const id of ids) this.map.delete(String(id))
     }, this)
+  }
+
+  /** The widgets placed whose rows had no id yet when they were last written. */
+  intents(): Intent[] {
+    const out: Intent[] = []
+    this.intentMap.forEach((m, key) => {
+      const kind = m.get('kind'), x = m.get('x'), y = m.get('y'), name = m.get('name')
+      if (positiveId(Number(key)) && typeof kind === 'string' && isBound(kind as Kind) && finite(x) && finite(y) && typeof name === 'string') {
+        out.push({ id: Number(key), kind: kind as BoundKind, x, y, name })
+      }
+    })
+    return out
+  }
+
+  /** Writes down a bound widget whose row is being made; its id, for {@link fulfil} or {@link drop}. */
+  intend(kind: BoundKind, at: { x: number; y: number }, name: string): number {
+    const id = newId()
+    this.doc.transact(() => {
+      const m = new Y.Map<unknown>()
+      for (const [k, v] of Object.entries({ kind, x: at.x, y: at.y, name })) m.set(k, v)
+      this.intentMap.set(String(id), m)
+    }, CLEANUP)
+    return id
+  }
+
+  /** The intent's row has its id: the widget goes on the drawing (this user's to undo) and the intent off, in one change. */
+  fulfil(intent: number, draft: Draft): number {
+    let id = 0
+    this.doc.transact(() => {
+      ;[id] = this.add([draft])
+      this.intentMap.delete(String(intent))
+    }, this)
+    return id
+  }
+
+  /** The intent's row was refused: nothing to place. */
+  drop(intent: number): void {
+    if (this.intentMap.has(String(intent))) this.doc.transact(() => this.intentMap.delete(String(intent)), CLEANUP)
+  }
+
+  /**
+   * On opening the drawing: each intent but those of this tab's rows still being made (`mine`) is settled in one change
+   * no one undoes. A row of its name that no widget shows gets the widget where it was placed; with none (the row was
+   * never made, or the tab closed first), the intent goes. Two writers settling at once may both place one: dedupe keeps
+   * the lower. False when there was none.
+   */
+  settle(rows: readonly ItemDto[], mine: ReadonlySet<number>): boolean {
+    const open = this.intents().filter((i) => !mine.has(i.id))
+    if (!open.length) return false
+    const placed = placedRows(this.elements())
+    const free = new Map<string, ItemDto>()
+    for (const r of rows) if (!placed.has(r.id) && r.name && !free.has(r.name)) free.set(r.name, r)
+    this.doc.transact(() => {
+      let z = this.top()
+      for (const i of open) {
+        const row = free.get(i.name)
+        if (row) {
+          free.delete(i.name)
+          const m = new Y.Map<unknown>()
+          for (const [k, v] of Object.entries({ ...newElement(i.kind, i, { item: row.id }), z: ++z })) m.set(k, v)
+          this.map.set(String(newId()), m)
+        }
+        this.intentMap.delete(String(i.id))
+      }
+    }, CLEANUP)
+    return true
   }
 
   /**

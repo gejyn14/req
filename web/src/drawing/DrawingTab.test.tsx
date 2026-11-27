@@ -144,9 +144,11 @@ describe('DrawingTab', () => {
     const [b] = batches()
     expect(b.batch).toEqual({ creates: [{ type: 'SCREEN_IO', parentId: 5, afterId: null, values: { name: '입력칸 1', 'fields.io': '입력' } }] })
     expect(stored().elements()).toEqual([])
+    await waitFor(() => expect(stored().intents(), 'the widget is written down before its row is made').toMatchObject([{ kind: 'input', name: '입력칸 1' }]))
 
     answer(b.op, [io(31, '입력칸 1', { io: '입력' })], [31])
     await waitFor(() => expect(stored().elements()).toMatchObject([{ kind: 'input', item: 31 }]))
+    expect(stored().intents()).toEqual([])
     await waitFor(() => expect(widget('입력칸 1')).not.toBeNull())
     expect(screen.getAllByText('입력칸 1', { selector: '.dw-label' })).toHaveLength(1)
   })
@@ -275,6 +277,22 @@ describe('DrawingTab', () => {
     expect(copy.markdown).toContain('주문을 등록하는 화면')
     expect(copy.markdown).toMatch(/\| SIO-11 \| 주문번호 \|.*\| 입력 \|/)
     expect(copy.markdown).toMatch(/\| SIO-13 \| 합계 \|.*\| 출력 \|/)
+  })
+
+  it('a widget placed just before the tab closed comes back on the next load: the row made without it takes its place', async () => {
+    rows.push(io(31, '입력칸 1', { io: '입력' }))
+    seed((d) => {
+      d.add([newElement('input', { x: 0, y: 0 }, { item: 11 })])
+      d.intend('input', { x: 40, y: 80 }, '입력칸 1')
+      d.intend('output', { x: 40, y: 120 }, '출력 9') // its row was never made
+    })
+    open()
+    await ready()
+    await waitFor(() => expect(stored().intents()).toEqual([]))
+    expect(stored().elements()).toMatchObject([{ item: 11 }, { kind: 'input', item: 31, x: 40, y: 80 }])
+    await waitFor(() => expect(widget('입력칸 1')).not.toBeNull())
+    expect(palette().queryByRole('button', { name: /SIO-31/ }), 'not left under 그림에 없는 IO 항목').toBeNull()
+    expect(stored().undo.undoStack, 'no one\'s undo takes the cleanup back').toHaveLength(0)
   })
 
   it('a writer who opens the drawing removes a second widget of one row in one change, keeping the lowest', async () => {
