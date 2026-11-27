@@ -145,6 +145,20 @@ final class SheetReader {
         });
     }
 
+    /** Rows 1 to {@code n} of one sheet, cleaned, in one read; a blank row or one past the end is empty. */
+    static List<Object[]> firstRows(Path file, int sheet, int n) {
+        return withWorkbook(file, wb -> {
+            List<Object[]> out = new ArrayList<>();
+            for (int i = 0; i < n; i++) out.add(new Object[0]);
+            Sheet s = wb.getSheet(sheet).orElse(null);
+            if (s == null) return out;
+            try (Stream<Row> rows = s.openStream()) {
+                rows.takeWhile(r -> r.getRowNum() <= n).forEach(r -> out.set(r.getRowNum() - 1, cells(wb, r)));
+            }
+            return out;
+        });
+    }
+
     private interface WorkbookFn<T> {
         T apply(ReadableWorkbook wb) throws IOException;
     }

@@ -14,8 +14,9 @@ import req.meta.ItemType;
  * The WINGS 화면조사 formats (spec §6.4, §6.12), the first import presets. Their 판정 columns are never mapped.
  *
  * <ul>
- *   <li>{@link #WINGS_SCREEN_LIST} (전체화면목록): header row 1, data from row 2; columns found by header text (화면ID or
- *       화면번호 or 화면아이디 = code, 화면명 = name, 업무번호 = 업무번호); new screens added as 현행; 예시 rows skipped.
+ *   <li>{@link #WINGS_SCREEN_LIST} (전체화면목록): the header is the row of the first five that names the most of its
+ *       columns (row 1 when none does), the data from the row after it; columns found by header text (화면ID or 화면번호
+ *       or 화면아이디 = code, 화면명 = name, 업무번호 = 업무번호); new screens added as 현행; 예시 rows skipped.
  *   <li>{@link #WINGS_SCREEN_INFO} (화면설명): every sheet; I = 화면ID, M = 화면 내용, N = 주요기능, O–U = the 기능 구분
  *       marks 조회 등록 수정 삭제 관리 출력 기타. Only screens already in the list are updated: a data row is any row whose
  *       column I is a screen's code once spaces are taken out and letters upper-cased.
@@ -40,14 +41,28 @@ final class ImportPresets {
 
     private ImportPresets() {}
 
-    /** The preset's request for an upload whose chosen sheet has {@code header} (its row 1) as cells. */
-    static ImportRequest request(String preset, int sheet, Object[] header) {
-        if (WINGS_SCREEN_LIST.equals(preset)) return screenList(sheet, header);
+    /** The preset's request for an upload whose chosen sheet starts with {@code rows} (row 1 first). */
+    static ImportRequest request(String preset, int sheet, List<Object[]> rows) {
+        if (WINGS_SCREEN_LIST.equals(preset)) return screenList(sheet, rows);
         if (WINGS_SCREEN_INFO.equals(preset)) return screenInfo();
         throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_PRESET", "알 수 없는 가져오기 형식입니다: " + preset);
     }
 
-    static ImportRequest screenList(int sheet, Object[] header) {
+    static ImportRequest screenList(int sheet, List<Object[]> rows) {
+        int headerRow = 1;
+        List<ColumnMap> mapping = rows.isEmpty() ? List.of() : screenListColumns(rows.getFirst());
+        for (int at = 2; at <= rows.size(); at++) {
+            List<ColumnMap> found = screenListColumns(rows.get(at - 1));
+            if (found.size() > mapping.size()) {
+                headerRow = at;
+                mapping = found;
+            }
+        }
+        return new ImportRequest(sheet, headerRow, headerRow + 1, ItemType.SCREEN, mapping, true, true, Map.of("origin", "CURRENT"), "예시",
+                WINGS_SCREEN_LIST);
+    }
+
+    private static List<ColumnMap> screenListColumns(Object[] header) {
         List<ColumnMap> mapping = new ArrayList<>();
         boolean code = false;
         boolean name = false;
@@ -65,7 +80,7 @@ final class ImportPresets {
                 jobNo = true;
             }
         }
-        return new ImportRequest(sheet, 1, 2, ItemType.SCREEN, mapping, true, true, Map.of("origin", "CURRENT"), "예시", WINGS_SCREEN_LIST);
+        return mapping;
     }
 
     static ImportRequest screenInfo() {

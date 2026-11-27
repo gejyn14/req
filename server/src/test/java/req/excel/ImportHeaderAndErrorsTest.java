@@ -39,6 +39,19 @@ class ImportHeaderAndErrorsTest extends ImportFixture {
     }
 
     @Test
+    void the전체화면목록Preset_findsItsHeaderUnderATitleToo() {
+        UUID up = upload(admin, ItemType.SCREEN, xlsx(row("W2C 화면 목록"), row("팀명", "화면번호", "업무번호", "화면명"),
+                row("회계팀", "IH31", "0101", "가")));
+        ImportRequest r = imports.preset(admin, up, ImportPresets.WINGS_SCREEN_LIST, 0);
+        assertThat(r.headerRow()).isEqualTo(2);
+        assertThat(r.dataStartRow()).isEqualTo(3);
+        assertThat(r.mapping()).containsExactly(map(1, "code"), map(2, "fields.job_no"), map(3, "name"));
+
+        UUID plain = upload(admin, ItemType.SCREEN, xlsx(row("화면번호", "화면명"), row("IH32", "나")));
+        assertThat(imports.preset(admin, plain, ImportPresets.WINGS_SCREEN_LIST, 0).headerRow()).as("row 1 as before").isEqualTo(1);
+    }
+
+    @Test
     void aNewRowWithoutAName_isAnError_andAnUpdateMayLeaveTheNameOut() {
         long kept = create(ItemType.SCREEN, Map.of("code", "IH10", "name", "있는 화면"));
         UUID up = upload(admin, ItemType.SCREEN, xlsx(row("화면ID", "화면명"), row("IH11", "  "), row("IH10", null), row("IH12", "새 화면")));

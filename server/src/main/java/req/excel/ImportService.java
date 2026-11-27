@@ -178,15 +178,15 @@ public class ImportService {
 
     // ---- presets, preview, commit
 
-    /** The preset's request for this upload ({@code sheet}: the sheet whose row 1 is the header, for 전체화면목록). */
+    /** The preset's request for this upload ({@code sheet}: the sheet whose first rows hold the header, for 전체화면목록). */
     public ImportRequest preset(UserPrincipal u, UUID id, String preset, int sheet) {
         Stored s = sessions.get(u, id);
         if (preset == null || !ImportPresets.NAMES.contains(preset)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_PRESET", "알 수 없는 가져오기 형식입니다: " + preset);
         }
         int at = Math.max(sheet, 0);
-        Object[] header = ImportPresets.WINGS_SCREEN_LIST.equals(preset) ? SheetReader.row(s.file(), at, 1) : new Object[0];
-        return ImportPresets.request(preset, at, header);
+        List<Object[]> rows = ImportPresets.WINGS_SCREEN_LIST.equals(preset) ? SheetReader.firstRows(s.file(), at, HEADER_SEARCH) : List.of();
+        return ImportPresets.request(preset, at, rows);
     }
 
     /** What a commit of the request would do; writes nothing. */
