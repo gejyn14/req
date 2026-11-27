@@ -173,7 +173,7 @@ test('엑셀 내보내기 downloads the filtered matrix: its rows, then a sheet 
 
   const parts = unzip(readFileSync((await file.path())!))
   const sheets = [...parts.get('xl/workbook.xml')!.matchAll(/<sheet name="([^"]*)"/g)].map(([, name]) => xmlText(name))
-  expect(sheets).toEqual(['추적표', 'BA 요구사항 없는 현업 요구사항', '산출물 없는 BA 요구사항', '요구사항 없는 신규 항목',
+  expect(sheets).toEqual(['추적표', 'BA 요구사항 없는 현업 요구사항', '산출물 없는 BA 요구사항', '요구사항 없는 신규 항목', '해당 없음',
     '단위테스트 없는 변경·신규 항목', '문서화 미완료', '영향확인 필요'])
 
   const rows = rowsOf(parts.get('xl/worksheets/sheet1.xml')!)
