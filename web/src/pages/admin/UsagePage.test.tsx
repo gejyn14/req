@@ -21,6 +21,12 @@ const usage: UsageView = {
     { day: '2031-06-15', role: 'BA', count: 1 },
     { day: '2031-06-01', role: 'BUSINESS', count: 3 },
   ],
+  bizActive: [
+    { day: '2031-06-15', bizId: 11, count: 2 },
+    { day: '2031-06-13', bizId: 11, count: 1 },
+    { day: '2031-06-15', bizId: null, count: 1 },
+    { day: '2031-06-01', bizId: 11, count: 3 },
+  ],
   created: [
     { day: '2031-06-15', role: 'BUSINESS', type: 'BIZ_REQ', written: 2, imported: 0 },
     { day: '2031-06-01', role: 'ADMIN', type: 'BIZ_REQ', written: 0, imported: 3 },
@@ -28,9 +34,9 @@ const usage: UsageView = {
   ],
   comments: [{ day: '2031-06-14', role: 'BUSINESS', count: 5 }],
   biz: [
-    { bizId: 11, code: 'UA', name: '가업무', items: 7, undocumented: 2, lastActivity: '2031-06-14T16:01:00Z' },
-    { bizId: 12, code: 'UC', name: '다업무', items: 0, undocumented: 0, lastActivity: null },
-    { bizId: null, code: null, name: null, items: 1, undocumented: 0, lastActivity: '2031-06-14T16:00:00Z' },
+    { bizId: 11, code: 'UA', name: '가업무', items: 7, undocumented: 2, lastActivity: '2031-06-14T16:01:00Z', assigned: 4 },
+    { bizId: 12, code: 'UC', name: '다업무', items: 0, undocumented: 0, lastActivity: null, assigned: 2 },
+    { bizId: null, code: null, name: null, items: 1, undocumented: 0, lastActivity: '2031-06-14T16:00:00Z', assigned: 0 },
   ],
   confirmResponseTime: null,
 }
@@ -95,6 +101,15 @@ describe('UsagePage', () => {
     expect(cells(rowOf(biz, '가업무'))).toEqual(['가업무', '7', '2 (29%)', seoulText('2031-06-14T16:01:00Z')])
     expect(cells(rowOf(biz, '다업무'))).toEqual(['다업무', '0', '0', '-'])
     expect(cells([...biz.querySelectorAll<HTMLElement>('tbody tr')].at(-1)!)).toEqual(['(업무 없음)', '1', '0 (0%)', seoulText('2031-06-14T16:00:00Z')])
+  })
+
+  it('counts, per 업무, the people assigned to it who signed in each day of the last week, and those assigned to none', async () => {
+    open()
+    const logins = await screen.findByRole('table', { name: '업무별 접속' })
+    expect(cells(logins.querySelector('thead tr')!)).toEqual(['업무', '배정', '오늘', '06-14', '06-13', '06-12', '06-11', '06-10', '06-09'])
+    expect(cells(rowOf(logins, '가업무'))).toEqual(['가업무', '4', '2', '0', '1', '0', '0', '0', '0'])
+    expect(cells(rowOf(logins, '다업무'))).toEqual(['다업무', '2', '0', '0', '0', '0', '0', '0', '0'])
+    expect(cells(rowOf(logins, '배정 없음'))).toEqual(['배정 없음', '-', '1', '0', '0', '0', '0', '0', '0'])
   })
 
   it('keeps a place for 확인 응답 시간', async () => {

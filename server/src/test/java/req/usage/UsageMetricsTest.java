@@ -140,9 +140,11 @@ class UsageMetricsTest extends IntegrationTest {
         softly.assertThat(lines(u.path("comments"), "day", "role", "count")).as("metric 4: comments by day and role")
                 .containsExactlyInAnyOrder("2031-06-15 BUSINESS 2", "2031-06-15 BA 1");
 
-        softly.assertThat(lines(u.path("biz"), "bizId", "code", "name", "items", "undocumented", "lastActivity")).as("metric 5: per 업무")
-                .containsExactly(a + " UA 가업무 7 2 " + commented, b + " UB 나업무 3 1 " + D1, c + " UC 다업무 0 0 null",
-                        "null null null 1 0 " + D2);
+        softly.assertThat(lines(u.path("biz"), "bizId", "code", "name", "items", "undocumented", "lastActivity", "assigned")).as("metric 5: per 업무")
+                .containsExactly(a + " UA 가업무 7 2 " + commented + " 2", b + " UB 나업무 3 1 " + D1 + " 0", c + " UC 다업무 0 0 null 0",
+                        "null null null 1 0 " + D2 + " 0");
+        softly.assertThat(lines(u.path("bizActive"), "day", "bizId", "count")).as("who signed in, per 업무 they are assigned to")
+                .containsExactlyInAnyOrder("2031-06-01 " + a + " 2", "2031-06-01 null 2", "2031-06-15 " + a + " 1", "2031-06-15 null 2");
 
         softly.assertThat(u.has("confirmResponseTime")).as("확인 응답 시간 has its slot").isTrue();
         softly.assertThat(u.path("confirmResponseTime").isNull()).isTrue();

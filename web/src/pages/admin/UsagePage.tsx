@@ -4,9 +4,11 @@ import { ROLES } from '../../api/types'
 import { useBiz } from '../../biz/BizContext'
 import { loadMeta, type Meta } from '../../meta'
 import { seoulText } from '../../time'
-import { bizReqShare, byRole, windowDays, type RoleRow, type UsageView } from './usage'
+import { bizLogins, bizReqShare, byRole, windowDays, type RoleRow, type UsageView } from './usage'
 
 const percent = (part: number, whole: number) => `${Math.round((part * 100) / whole)}%`
+/** The days the logins by 업무 show, newest first: a week, so 50 업무 fit on a screen. */
+const BIZ_DAYS = 7
 
 /** 사용 현황: whether people use req, over the last 30 days, by role and by 업무 (ADMIN). */
 export function UsagePage() {
@@ -95,6 +97,8 @@ export function UsagePage() {
         </tbody>
       </table>
 
+      <BizLogins usage={usage} days={days.slice(0, BIZ_DAYS)} />
+
       <h3>일별</h3>
       <div className="ugrid">
         <RoleTable label="일별 접속 사용자" first="날짜" rows={byRole(days, usage.activeUsers, (a) => a.day, (a) => a.count)} name={dayLabel} />
@@ -112,6 +116,38 @@ export function UsagePage() {
 }
 
 const dayLabel = (day: string) => day.slice(5)
+
+/** Each 업무's people who signed in, per day of the last week; the accounts assigned to none last. */
+function BizLogins({ usage, days }: { usage: UsageView; days: string[] }) {
+  const rows = [
+    ...usage.biz.flatMap((b) => (b.bizId === null ? [] : [{ key: String(b.bizId), name: b.name ?? '', assigned: String(b.assigned), on: bizLogins(usage, b.bizId) }])),
+    { key: 'none', name: '배정 없음', assigned: '-', on: bizLogins(usage, null) },
+  ]
+  return (
+    <>
+      <h3>업무별 접속</h3>
+      <table className="tbl utbl">
+        <caption className="sr">업무별 접속</caption>
+        <thead>
+          <tr><th>업무</th><th>배정</th>{days.map((d) => <th key={d}>{d === usage.to ? '오늘' : dayLabel(d)}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key}>
+              <th scope="row">{r.name}</th>
+              <td>{r.assigned}</td>
+              {days.map((d) => {
+                const n = r.on.get(d) ?? 0
+                return <td key={d} className={n === 0 ? 'zero' : undefined}>{n}</td>
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="meta">그 업무에 배정된 사람 중 그날 들어온 사람 수입니다. 여러 업무에 배정된 사람은 업무마다 셉니다. 배정 없음은 어느 업무에도 배정되지 않은 계정입니다.</p>
+    </>
+  )
+}
 
 /** Rows by role in the order of ROLES, then 가져오기 when `imported`, then the total with a bar against the largest. */
 function RoleTable({ label, first, rows, name, imported = false }: {

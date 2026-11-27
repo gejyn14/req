@@ -6,6 +6,8 @@ export interface UsageView {
   to: string
   accounts: { role: Role; accounts: number; neverSignedIn: number }[]
   activeUsers: DayCount[]
+  /** The people assigned to each 업무 who signed in that day (bizId null: those assigned to none). */
+  bizActive: { day: string; bizId: number | null; count: number }[]
   created: Created[]
   comments: DayCount[]
   biz: BizUsage[]
@@ -35,6 +37,8 @@ export interface BizUsage {
   items: number
   undocumented: number
   lastActivity: string | null
+  /** The active accounts assigned to the 업무. */
+  assigned: number
 }
 
 /** One row of a table by role: what each role wrote, what was imported, and the row's total. */
@@ -66,6 +70,11 @@ export function byRole<T extends { role: Role }>(keys: string[], xs: T[], keyOf:
     row.total += written(x) + imported(x)
   }
   return [...rows.values()]
+}
+
+/** How many of an 업무's people (null: of none) signed in on each day. */
+export function bizLogins(usage: UsageView, bizId: number | null): Map<string, number> {
+  return new Map(usage.bizActive.filter((b) => b.bizId === bizId).map((b) => [b.day, b.count]))
 }
 
 /** The 현업 요구사항 of the window: written in req, and imported. */

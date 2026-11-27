@@ -16,6 +16,7 @@ import req.matrix.LiveItems;
 import req.meta.ItemType;
 import req.template.TemplateService.Required;
 import req.usage.UsageView.Accounts;
+import req.usage.UsageView.BizDay;
 import req.usage.UsageView.BizUsage;
 import req.usage.UsageView.Created;
 import req.usage.UsageView.DayCount;
@@ -39,8 +40,8 @@ class UsageRepository {
     UsageView load(long projectId, LocalDate from, LocalDate to, List<Required> required) {
         OffsetDateTime start = from.atStartOfDay(ActiveDays.SEOUL).toOffsetDateTime();
         OffsetDateTime end = to.plusDays(1).atStartOfDay(ActiveDays.SEOUL).toOffsetDateTime();
-        return new UsageView(from, to, accounts(), activeUsers(from, to), created(projectId, start, end), comments(projectId, start, end),
-                biz(projectId, required), null);
+        return new UsageView(from, to, accounts(), activeUsers(from, to), bizActive(projectId, from, to), created(projectId, start, end),
+                comments(projectId, start, end), biz(projectId, required), null);
     }
 
     private List<Accounts> accounts() {
@@ -55,6 +56,23 @@ class UsageRepository {
                 + "group by d.day, u.role")
                 .param(from).param(to)
                 .query((rs, n) -> new DayCount(rs.getObject(1, LocalDate.class), Role.valueOf(rs.getString(2)), rs.getLong(3))).list();
+    }
+
+    /** Per day, the people of each of the project's 업무 who signed in, and those of none. */
+    private List<BizDay> bizActive(long projectId, LocalDate from, LocalDate to) {
+        List<BizDay> out = new ArrayList<>(jdbc.sql("""
+                select d.day, ub.biz_id, count(*) from user_day d join user_biz ub on ub.user_id = d.user_id join biz b on b.id = ub.biz_id
+                where b.project_id = ? and d.day between ? and ? group by 1, 2""")
+                .param(projectId).param(from).param(to)
+                .query((rs, n) -> new BizDay(rs.getObject(1, LocalDate.class), rs.getLong(2), rs.getLong(3))).list());
+        out.addAll(jdbc.sql("""
+                select d.day, count(*) from user_day d
+                where d.day between ? and ? and not exists (select 1 from user_biz ub join biz b on b.id = ub.biz_id
+                  where ub.user_id = d.user_id and b.project_id = ?)
+                group by 1""")
+                .param(from).param(to).param(projectId)
+                .query((rs, n) -> new BizDay(rs.getObject(1, LocalDate.class), null, rs.getLong(2))).list());
+        return out;
     }
 
     /** Each item's CREATE history row; an import's batch is in import_batch. */
@@ -94,14 +112,17 @@ class UsageRepository {
                 .query(rs -> {
                     last.put(rs.getObject(1, Long.class), rs.getObject(2, OffsetDateTime.class).toInstant());
                 });
+        Map<Long, Long> assigned = counts(jdbc.sql("""
+                select ub.biz_id, count(*) from user_biz ub join biz b on b.id = ub.biz_id join app_user u on u.id = ub.user_id
+                where b.project_id = ? and u.active group by 1""").param(projectId));
         List<BizUsage> out = new ArrayList<>(jdbc.sql("select id, code, name from biz where project_id = ? order by sort_key").param(projectId)
                 .query((rs, n) -> {
                     long id = rs.getLong(1);
                     return new BizUsage(id, rs.getString(2), rs.getString(3), items.getOrDefault(id, 0L), undocumented.getOrDefault(id, 0L),
-                            last.get(id));
+                            last.get(id), assigned.getOrDefault(id, 0L));
                 }).list());
         if (items.containsKey(null)) {
-            out.add(new BizUsage(null, null, null, items.get(null), undocumented.getOrDefault(null, 0L), last.get(null)));
+            out.add(new BizUsage(null, null, null, items.get(null), undocumented.getOrDefault(null, 0L), last.get(null), 0));
         }
         return out;
     }
