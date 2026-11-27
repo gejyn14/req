@@ -67,7 +67,7 @@ test('a BA links 200 화면 to one BA 요구사항 and sets 50 aside, and the �
 
   await page.getByRole('button', { name: '요구사항에 연결' }).click()
   const link = page.getByRole('dialog', { name: '요구사항에 연결' })
-  await link.getByRole('combobox', { name: 'BA 요구사항' }).fill(baCode)
+  await link.getByRole('combobox', { name: '요구사항', exact: true }).fill(baCode)
   await link.getByRole('option', { name: new RegExp(baCode) }).click()
   await page.screenshot({ path: test.info().outputPath('gaps-link-dialog-1440.png') })
   const started = Date.now()
