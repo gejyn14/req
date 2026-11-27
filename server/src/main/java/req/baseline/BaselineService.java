@@ -72,11 +72,12 @@ public class BaselineService {
      * {@link Capability#TAKE_BASELINE}. One REPEATABLE READ transaction copies the live items, then the links between
      * them, then keeps their documents, then reads the names and templates they need, all from the snapshot its first read took: an edit or a
      * document's update that commits meanwhile is wholly left out. No item or document is locked, so editors never wait
-     * for it. {@code stageId} null: the project's first 단계. Its {@link BaselineCreatedEvent} goes out before the commit,
-     * so the 현황's record of the moment reads the same snapshot.
+     * for it. {@code stageId} null: the project's first 단계. {@code bizIds}: the 업무 it keeps (F47), null for every 업무;
+     * it then keeps only their items, the links between those, and their documents. Its {@link BaselineCreatedEvent} goes
+     * out before the commit, so the 현황's record of the moment reads the same snapshot.
      */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
-    public BaselineView create(UserPrincipal u, long projectId, String name, Long stageId) {
+    public BaselineView create(UserPrincipal u, long projectId, String name, Long stageId, List<Long> bizIds) {
         u.require(Capability.TAKE_BASELINE);
         String n = name == null ? "" : name.strip();
         if (n.isEmpty() || n.length() > MAX_NAME) {
@@ -86,15 +87,20 @@ public class BaselineService {
         List<BaselineStage> stages = repo.stages(projectId);
         long stage = stages.stream().filter(s -> stageId == null || s.id() == stageId).findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_STAGE", "이 프로젝트의 단계를 고르세요.")).id();
+        List<Long> biz = bizIds == null ? null : List.copyOf(new LinkedHashSet<>(bizIds));
+        if (biz != null && biz.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BIZ", "기준선에 담을 업무를 하나 이상 고르세요.");
+        if (biz != null && repo.bizOf(projectId, biz).size() != biz.size()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BIZ", "이 프로젝트의 업무를 고르세요.");
+        }
         long id;
         var at = clock.instant();
         try {
-            id = repo.insert(projectId, n, stage, u.id(), at);
+            id = repo.insert(projectId, n, stage, biz, u.id(), at);
         } catch (DuplicateKeyException e) {
             throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_NAME", "같은 이름의 기준선이 있습니다: " + n);
         }
         long t0 = System.nanoTime();
-        int items = repo.copyItems(id, projectId);
+        int items = repo.copyItems(id, projectId, biz);
         repo.analyze("baseline_item");
         long t1 = System.nanoTime();
         int links = repo.copyLinks(id, projectId);
@@ -108,7 +114,7 @@ public class BaselineService {
         frozen.forEach((type, t) -> t.fields().stream().filter(f -> f.type() == FieldType.USER).forEach(f -> userFields.add(new UserField(type, f.key()))));
         var names = new FrozenNames(repo.bizNames(projectId), repo.systemNames(projectId), repo.userNames(id, userFields));
         repo.finish(id, items, links, documents, new BaselineLabels(names, frozen));
-        events.publishEvent(new BaselineCreatedEvent(projectId, id, at));
+        events.publishEvent(new BaselineCreatedEvent(projectId, id, at, biz));
         log.info("baseline {} of project {}: items {} ms ({} rows), links {} ms ({} rows), documents {} ms ({}), labels {} ms", id, projectId,
                 ms(t0, t1), items, ms(t1, t2), links, ms(t2, t3), documents, ms(t3, System.nanoTime()));
         return repo.find(projectId, id).orElseThrow();
@@ -261,8 +267,9 @@ public class BaselineService {
         DocumentDiff document = DocumentDiff.of(shown.type(), before == null ? null : repo.keptDocument(baselineId, itemId).orElse(null),
                 after == null ? null : repo.liveDocument(itemId).orElse(null));
         List<ChildChange> children = both ? children(projectId, itemId, baselineId) : List.of();
-        List<LinkChange> links = both ? links(baselineId, itemId) : List.of();
-        DiffState state = before == null ? DiffState.ADDED_SINCE
+        List<LinkChange> links = both ? links(view, itemId) : List.of();
+        DiffState state = before == null && !view.covers(after.bizId()) ? DiffState.OUTSIDE
+                : before == null ? DiffState.ADDED_SINCE
                 : after == null ? DiffState.REMOVED_SINCE
                 : changed.isEmpty() && (document == null || !document.changed()) && children.isEmpty() && links.isEmpty() ? DiffState.SAME
                 : DiffState.CHANGED;
@@ -288,13 +295,18 @@ public class BaselineService {
         return out;
     }
 
-    /** The links the item gained or lost since the baseline, in link id order. */
-    private List<LinkChange> links(long baselineId, long itemId) {
+    /**
+     * The links the item gained or lost since the baseline, in link id order. A live link to an item of an 업무 the
+     * baseline did not cover is no gain: it never kept that 업무's links.
+     */
+    private List<LinkChange> links(BaselineView baseline, long itemId) {
         Map<Long, ItemLink> kept = new LinkedHashMap<>();
-        for (ItemLink l : repo.keptLinks(baselineId, itemId)) kept.put(l.id(), l);
+        for (ItemLink l : repo.keptLinks(baseline.id(), itemId)) kept.put(l.id(), l);
         List<LinkChange> out = new ArrayList<>();
         for (ItemLink l : repo.liveLinks(itemId)) {
-            if (kept.remove(l.id()) == null) out.add(new LinkChange(l.id(), Mark.ADDED, l.type(), l.outgoing(), l.other()));
+            if (kept.remove(l.id()) == null && baseline.covers(l.otherBiz())) {
+                out.add(new LinkChange(l.id(), Mark.ADDED, l.type(), l.outgoing(), l.other()));
+            }
         }
         for (ItemLink l : kept.values()) out.add(new LinkChange(l.id(), Mark.REMOVED, l.type(), l.outgoing(), l.other()));
         out.sort(Comparator.comparingLong(LinkChange::id));
@@ -303,13 +315,17 @@ public class BaselineService {
 
     /**
      * The item's document as the baseline kept it: the updates to apply in order (req.doc.YProtocol#updates), its
-     * drawing in them. 404 when the baseline is another project's or kept no document of the item.
+     * drawing in them. 404 when the baseline is another project's or kept no document of the item, saying so when it never
+     * covered the item's 업무.
      */
     @Transactional(readOnly = true)
     public byte[] documentState(long projectId, long baselineId, long itemId) {
-        find(projectId, baselineId);
+        BaselineView view = find(projectId, baselineId);
         List<byte[]> updates = repo.documentState(baselineId, itemId);
-        if (updates.isEmpty()) throw notFound("기준선에 이 항목의 문서가 없습니다.");
+        if (updates.isEmpty()) {
+            boolean outside = repo.item(baselineId, itemId).isEmpty() && repo.liveItem(itemId).map(i -> !view.covers(i.bizId())).orElse(false);
+            throw notFound(outside ? "이 기준선은 이 항목의 업무를 담지 않았습니다." : "기준선에 이 항목의 문서가 없습니다.");
+        }
         return YProtocol.updates(updates);
     }
 

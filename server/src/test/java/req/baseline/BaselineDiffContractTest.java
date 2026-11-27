@@ -54,7 +54,7 @@ class BaselineDiffContractTest {
     }
 
     private static Map<String, Object> generate() {
-        var baseline = new BaselineView(7, "현행 기준선", new BaselineView.Stage(1, "현행 확정"), new BaselineView.UserRef(1, "관리자"),
+        var baseline = new BaselineView(7, "현행 기준선", new BaselineView.Stage(1, "현행 확정"), null, new BaselineView.UserRef(1, "관리자"),
                 Instant.parse("2026-11-25T00:00:00Z"), 120, 300, 40);
         var template = new ResolvedTemplate(ItemType.SCREEN, 3, List.of("작성중", "검토중"),
                 List.of(new FieldDef("menu_path", "메뉴 경로", FieldType.TEXT, Map.of(), false, null)), false);
@@ -80,6 +80,10 @@ class BaselineDiffContractTest {
                 ioTemplate, List.of(), List.of()));
         diffs.put(DiffState.REMOVED_SINCE, new BaselineDiff(baseline, DiffState.REMOVED_SINCE, before, null, List.of(), template, names, List.of(),
                 null, ioTemplate, List.of(), List.of()));
+        var scoped = new BaselineView(8, "결제 현행 확정", new BaselineView.Stage(1, "현행 확정"), List.of(new BaselineView.BizRef(5, "결제")),
+                new BaselineView.UserRef(1, "관리자"), Instant.parse("2026-11-26T00:00:00Z"), 30, 12, 4);
+        diffs.put(DiffState.OUTSIDE, new BaselineDiff(scoped, DiffState.OUTSIDE, null, before, List.of(), template, names, List.of(), null,
+                ioTemplate, List.of(), List.of()));
         var root = new LinkedHashMap<String, Object>();
         root.put("states", Arrays.stream(DiffState.values()).map(Enum::name).toList());
         root.put("diffs", diffs.values());
@@ -89,7 +93,8 @@ class BaselineDiffContractTest {
                 new RowChange(41, Mark.CHANGED, List.of("name", "fields.menu_path"), true, true, 2, 2),
                 new RowChange(42, Mark.REMOVED, List.of(), false, false, 0, 0),
                 new RowChange(43, Mark.ADDED, List.of(), false, false, 0, 0),
-                new RowChange(44, Mark.CHANGED, List.of(), false, false, 1, 0)), List.of(screen("지운 화면", "증거금 > 삭제"))));
+                new RowChange(44, Mark.CHANGED, List.of(), false, false, 1, 0),
+                new RowChange(45, Mark.OUTSIDE, List.of(), false, false, 0, 0)), List.of(screen("지운 화면", "증거금 > 삭제"))));
         return root;
     }
 

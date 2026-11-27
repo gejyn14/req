@@ -1,5 +1,5 @@
 {
-  "states" : [ "SAME", "CHANGED", "ADDED_SINCE", "REMOVED_SINCE" ],
+  "states" : [ "SAME", "CHANGED", "ADDED_SINCE", "REMOVED_SINCE", "OUTSIDE" ],
   "diffs" : [ {
     "baseline" : {
       "id" : 7,
@@ -8,6 +8,7 @@
         "id" : 1,
         "name" : "현행 확정"
       },
+      "biz" : null,
       "createdBy" : {
         "id" : 1,
         "name" : "관리자"
@@ -106,6 +107,7 @@
         "id" : 1,
         "name" : "현행 확정"
       },
+      "biz" : null,
       "createdBy" : {
         "id" : 1,
         "name" : "관리자"
@@ -328,6 +330,7 @@
         "id" : 1,
         "name" : "현행 확정"
       },
+      "biz" : null,
       "createdBy" : {
         "id" : 1,
         "name" : "관리자"
@@ -407,6 +410,7 @@
         "id" : 1,
         "name" : "현행 확정"
       },
+      "biz" : null,
       "createdBy" : {
         "id" : 1,
         "name" : "관리자"
@@ -478,8 +482,91 @@
     },
     "children" : [ ],
     "links" : [ ]
+  }, {
+    "baseline" : {
+      "id" : 8,
+      "name" : "결제 현행 확정",
+      "stage" : {
+        "id" : 1,
+        "name" : "현행 확정"
+      },
+      "biz" : [ {
+        "id" : 5,
+        "name" : "결제"
+      } ],
+      "createdBy" : {
+        "id" : 1,
+        "name" : "관리자"
+      },
+      "createdAt" : "2026-11-26T00:00:00Z",
+      "itemCount" : 30,
+      "linkCount" : 12,
+      "documentCount" : 4
+    },
+    "state" : "OUTSIDE",
+    "before" : null,
+    "after" : {
+      "id" : 41,
+      "type" : "SCREEN",
+      "code" : "SCR-0041",
+      "name" : "계좌조회",
+      "bizId" : 3,
+      "systemId" : null,
+      "origin" : "CURRENT",
+      "ownerId" : null,
+      "status" : "작성중",
+      "parentId" : null,
+      "sortKey" : "a0",
+      "fields" : {
+        "menu_path" : "증거금 > 조회"
+      },
+      "version" : 2,
+      "createdBy" : 1,
+      "updatedBy" : 1,
+      "updatedAt" : "2026-11-25T01:00:00Z"
+    },
+    "changed" : [ ],
+    "template" : {
+      "type" : "SCREEN",
+      "version" : 3,
+      "statuses" : [ "작성중", "검토중" ],
+      "fields" : [ {
+        "key" : "menu_path",
+        "label" : "메뉴 경로",
+        "type" : "TEXT",
+        "options" : { },
+        "required" : false,
+        "bizId" : null
+      } ],
+      "document" : false
+    },
+    "names" : {
+      "biz" : {
+        "3" : "증거금"
+      },
+      "systems" : { },
+      "users" : { }
+    },
+    "refs" : [ ],
+    "document" : null,
+    "childTemplate" : {
+      "type" : "SCREEN_IO",
+      "version" : 2,
+      "statuses" : [ ],
+      "fields" : [ {
+        "key" : "data_type",
+        "label" : "데이터 타입",
+        "type" : "TEXT",
+        "options" : { },
+        "required" : false,
+        "bizId" : null
+      } ],
+      "document" : false
+    },
+    "children" : [ ],
+    "links" : [ ]
   } ],
-  "marks" : [ "ADDED", "REMOVED", "CHANGED" ],
+  "marks" : [ "ADDED", "REMOVED", "CHANGED", "OUTSIDE" ],
   "blockKinds" : [ "PARAGRAPH", "HEADING", "LIST_ITEM", "TABLE_ROW", "CODE", "IMAGE", "IO", "DRAWING", "RULE" ],
   "changes" : {
     "older" : {
@@ -489,6 +576,7 @@
         "id" : 1,
         "name" : "현행 확정"
       },
+      "biz" : null,
       "createdBy" : {
         "id" : 1,
         "name" : "관리자"
@@ -530,6 +618,14 @@
       "document" : false,
       "drawing" : false,
       "children" : 1,
+      "links" : 0
+    }, {
+      "id" : 45,
+      "mark" : "OUTSIDE",
+      "cells" : [ ],
+      "document" : false,
+      "drawing" : false,
+      "children" : 0,
       "links" : 0
     } ],
     "others" : [ {

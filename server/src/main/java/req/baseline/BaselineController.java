@@ -23,7 +23,8 @@ import req.template.ResolvedTemplate;
 @RestController
 public class BaselineController {
 
-    record NewBaseline(String name, Long stageId) {}
+    /** {@code bizIds}: the 업무 it keeps; none for every 업무. */
+    record NewBaseline(String name, Long stageId, List<Long> bizIds) {}
 
     record StageName(String name) {}
 
@@ -43,7 +44,7 @@ public class BaselineController {
 
     @PostMapping("/api/projects/{p}/baselines")
     BaselineView create(UserPrincipal u, @PathVariable long p, @RequestBody NewBaseline body) {
-        return baselines.create(u, p, body.name(), body.stageId());
+        return baselines.create(u, p, body.name(), body.stageId(), body.bizIds());
     }
 
     @DeleteMapping("/api/projects/{p}/baselines/{b}")

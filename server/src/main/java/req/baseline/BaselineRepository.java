@@ -31,8 +31,10 @@ class BaselineRepository {
     /** A USER field of a template: its values are user ids the copy names. */
     record UserField(ItemType type, String key) {}
 
-    private static final String VIEW_COLS = "b.id, b.name, b.stage_id, s.name as stage_name, b.created_by, u.display_name, b.created_at, b.item_count, "
-            + "b.link_count, b.document_count";
+    /** {@code biz_names}: the frozen names of every 업무 then, read only for a baseline that covers some. */
+    private static final String VIEW_COLS = "b.id, b.name, b.stage_id, s.name as stage_name, b.biz_ids, "
+            + "case when b.biz_ids is not null then b.labels #>> '{names,biz}' end as biz_names, b.created_by, u.display_name, b.created_at, "
+            + "b.item_count, b.link_count, b.document_count";
     private static final String VIEW_FROM = " from baseline b join app_user u on u.id = b.created_by join baseline_stage s on s.id = b.stage_id ";
     private static final String COPY_COLS = "item_type, code, name, biz_id, system_id, origin, owner_id, status, parent_id, sort_key, fields, version, "
             + "created_by, updated_by, updated_at";
@@ -58,8 +60,19 @@ class BaselineRepository {
 
     private BaselineView view(ResultSet rs, int n) throws SQLException {
         return new BaselineView(rs.getLong("id"), rs.getString("name"), new BaselineView.Stage(rs.getLong("stage_id"), rs.getString("stage_name")),
-                new BaselineView.UserRef(rs.getLong("created_by"), rs.getString("display_name")), instant(rs, "created_at"), rs.getInt("item_count"),
-                rs.getInt("link_count"), rs.getInt("document_count"));
+                biz(rs), new BaselineView.UserRef(rs.getLong("created_by"), rs.getString("display_name")), instant(rs, "created_at"),
+                rs.getInt("item_count"), rs.getInt("link_count"), rs.getInt("document_count"));
+    }
+
+    /** The 업무 a baseline covers, in the order they were picked, each by its name then; null: every 업무. */
+    private List<BaselineView.BizRef> biz(ResultSet rs) throws SQLException {
+        java.sql.Array ids = rs.getArray("biz_ids");
+        if (ids == null) return null;
+        String names = rs.getString("biz_names");
+        Map<String, Object> byId = names == null ? Map.of() : mapReader.readValue(names);
+        List<BaselineView.BizRef> out = new ArrayList<>();
+        for (Long id : (Long[]) ids.getArray()) out.add(new BaselineView.BizRef(id, String.valueOf(byId.getOrDefault(String.valueOf(id), ""))));
+        return out;
     }
 
     private ItemDto dto(ResultSet rs, int n) throws SQLException {
@@ -83,18 +96,30 @@ class BaselineRepository {
         return jdbc.sql("select exists (select 1 from project where id = ?)").param(projectId).query(Boolean.class).single();
     }
 
-    /** Throws DuplicateKeyException when the project has a baseline of that name. */
-    long insert(long projectId, String name, long stageId, long userId, Instant at) {
-        return jdbc.sql("insert into baseline (project_id, name, stage_id, created_by, created_at, item_count, link_count, labels) "
-                + "values (?, ?, ?, ?, ?, 0, 0, '{}') returning id")
-                .param(projectId).param(name).param(stageId).param(userId).param(at.atOffset(ZoneOffset.UTC)).query(Long.class).single();
+    /** {@code bizIds} null: every 업무. Throws DuplicateKeyException when the project has a baseline of that name. */
+    long insert(long projectId, String name, long stageId, List<Long> bizIds, long userId, Instant at) {
+        return jdbc.sql("insert into baseline (project_id, name, stage_id, biz_ids, created_by, created_at, item_count, link_count, labels) "
+                + "values (?, ?, ?, cast(? as bigint[]), ?, ?, 0, 0, '{}') returning id")
+                .param(projectId).param(name).param(stageId).param(bizIds == null ? null : bizIds.toArray(Long[]::new)).param(userId)
+                .param(at.atOffset(ZoneOffset.UTC)).query(Long.class).single();
     }
 
-    /** Copies the project's live items (a child's parent live too); how many. */
-    int copyItems(long baselineId, long projectId) {
-        return jdbc.sql("insert into baseline_item (baseline_id, item_id, " + COPY_COLS + ") select ?, i.id, " + COPY_FROM_ITEM
-                + " from " + LiveItems.FROM + " where " + LiveItems.WHERE)
-                .param(baselineId).param(projectId).update();
+    /**
+     * Copies the project's live items (a child's parent live too) of these 업무, null for every 업무; how many. A child row
+     * goes with its parent, whatever 업무 it names itself.
+     */
+    int copyItems(long baselineId, long projectId, List<Long> bizIds) {
+        String sql = "insert into baseline_item (baseline_id, item_id, " + COPY_COLS + ") select ?, i.id, " + COPY_FROM_ITEM
+                + " from " + LiveItems.FROM + " where " + LiveItems.WHERE;
+        if (bizIds == null) return jdbc.sql(sql).param(baselineId).param(projectId).update();
+        return jdbc.sql(sql + " and (case when i.parent_id is null then i.biz_id else (select q.biz_id from item q where q.id = i.parent_id) end) = any(?)")
+                .param(baselineId).param(projectId).param(bizIds.toArray(Long[]::new)).update();
+    }
+
+    /** Which of these ids are the project's 업무. */
+    List<Long> bizOf(long projectId, List<Long> ids) {
+        return jdbc.sql("select id from biz where project_id = ? and id = any(?)").param(projectId).param(ids.toArray(Long[]::new)).query(Long.class)
+                .list();
     }
 
     /**
@@ -338,11 +363,14 @@ class BaselineRepository {
     /** A document at both points; a side is null when that point holds no document of the item. */
     record DocPair(long itemId, DocSide older, DocSide newer) {}
 
-    /** A link at one point only, seen from one of its ends: {@code added} when only the newer point holds it. */
-    record LinkEnd(long linkId, long endId, boolean added) {}
+    /**
+     * A link at one point only, seen from one of its ends: {@code added} when only the newer point holds it;
+     * {@code otherBiz}: the 업무 of its other end at that point, read only when asked.
+     */
+    record LinkEnd(long linkId, long endId, boolean added, Long otherBiz) {}
 
     /** A link that touches an item, with its other end as that point holds it. */
-    record ItemLink(long id, LinkType type, boolean outgoing, ItemLabel other) {}
+    record ItemLink(long id, LinkType type, boolean outgoing, ItemLabel other, Long otherBiz) {}
 
     private static final String SIDE_COLS = "id, item_type, code, name, biz_id, system_id, origin, owner_id, status, parent_id, sort_key, fields, version, "
             + "created_by, updated_by, updated_at";
@@ -415,29 +443,35 @@ class BaselineRepository {
 
     /**
      * The links one point holds and the other does not, each seen from its ends of the type (a link between two of the
-     * type comes twice). A point holds a link whose two ends it holds: a baseline's copy, or two live items.
+     * type comes twice). A point holds a link whose two ends it holds: a baseline's copy, or two live items. {@code otherBiz}:
+     * whether to read the 업무 of each one's other end, which costs the copy a join.
      */
-    List<LinkEnd> differingLinks(long projectId, ItemType type, Long older, Long newer) {
-        var spec = jdbc.sql("select coalesce(a.link_id, b.link_id) as link_id, coalesce(a.end_id, b.end_id) as end_id, a.link_id is null as added "
-                + "from (" + linkEndsAt(older) + ") a full join (" + linkEndsAt(newer) + ") b on b.link_id = a.link_id and b.end_id = a.end_id "
-                + "where a.link_id is null or b.link_id is null");
+    List<LinkEnd> differingLinks(long projectId, ItemType type, Long older, Long newer, boolean otherBiz) {
+        var spec = jdbc.sql("select coalesce(a.link_id, b.link_id) as link_id, coalesce(a.end_id, b.end_id) as end_id, a.link_id is null as added, "
+                + "coalesce(a.other_biz, b.other_biz) as other_biz "
+                + "from (" + linkEndsAt(older, otherBiz) + ") a full join (" + linkEndsAt(newer, otherBiz) + ") b on b.link_id = a.link_id "
+                + "and b.end_id = a.end_id where a.link_id is null or b.link_id is null");
         for (Long point : new Long[] {older, newer}) {
             for (int side = 0; side < 2; side++) for (Object p : params(point, projectId, type)) spec = spec.param(p);
         }
-        return spec.query((rs, n) -> new LinkEnd(rs.getLong("link_id"), rs.getLong("end_id"), rs.getBoolean("added"))).list();
+        return spec.query((rs, n) -> new LinkEnd(rs.getLong("link_id"), rs.getLong("end_id"), rs.getBoolean("added"),
+                rs.getObject("other_biz", Long.class))).list();
     }
 
-    /** link_id and end_id of each link with an end of the type at a point, once per such end; binds {@link #params} twice. */
-    private static String linkEndsAt(Long baselineId) {
+    /** link_id, end_id and other_biz of each link with an end of the type at a point, once per such end; binds {@link #params} twice. */
+    private static String linkEndsAt(Long baselineId, boolean otherBiz) {
         if (baselineId != null) {
-            return "select l.link_id, i.item_id as end_id from baseline_item i join baseline_link l on l.baseline_id = i.baseline_id "
-                    + "and l.from_id = i.item_id where i.baseline_id = ? and i.item_type = ? "
-                    + "union all select l.link_id, i.item_id from baseline_item i join baseline_link l on l.baseline_id = i.baseline_id "
-                    + "and l.to_id = i.item_id where i.baseline_id = ? and i.item_type = ?";
+            String other = otherBiz ? "o.biz_id" : "null::bigint";
+            String join = otherBiz ? " join baseline_item o on o.baseline_id = l.baseline_id and o.item_id = l." : "";
+            return "select l.link_id, i.item_id as end_id, " + other + " as other_biz from baseline_item i join baseline_link l "
+                    + "on l.baseline_id = i.baseline_id and l.from_id = i.item_id" + (otherBiz ? join + "to_id" : "")
+                    + " where i.baseline_id = ? and i.item_type = ? "
+                    + "union all select l.link_id, i.item_id, " + other + " from baseline_item i join baseline_link l on l.baseline_id = i.baseline_id "
+                    + "and l.to_id = i.item_id" + (otherBiz ? join + "from_id" : "") + " where i.baseline_id = ? and i.item_type = ?";
         }
-        return "select l.id as link_id, i.id as end_id from " + LiveItems.FROM + " join link l on l.from_id = i.id " + LIVE_OTHER + "l.to_id "
-                + "where " + LIVE_OF_TYPE + LIVE_OTHER_WHERE
-                + " union all select l.id, i.id from " + LiveItems.FROM + " join link l on l.to_id = i.id " + LIVE_OTHER + "l.from_id "
+        return "select l.id as link_id, i.id as end_id, o.biz_id as other_biz from " + LiveItems.FROM + " join link l on l.from_id = i.id " + LIVE_OTHER
+                + "l.to_id where " + LIVE_OF_TYPE + LIVE_OTHER_WHERE
+                + " union all select l.id, i.id, o.biz_id from " + LiveItems.FROM + " join link l on l.to_id = i.id " + LIVE_OTHER + "l.from_id "
                 + "where " + LIVE_OF_TYPE + LIVE_OTHER_WHERE;
     }
 
@@ -449,7 +483,7 @@ class BaselineRepository {
     /** The links the baseline copied with the item at an end, the other end as the copy holds it. */
     List<ItemLink> keptLinks(long baselineId, long itemId) {
         return jdbc.sql("""
-                select l.link_id, l.link_type, l.from_id = ? as outgoing, o.item_id, o.item_type, o.code, o.name
+                select l.link_id, l.link_type, l.from_id = ? as outgoing, o.item_id, o.item_type, o.code, o.name, o.biz_id
                 from baseline_link l join baseline_item o on o.baseline_id = l.baseline_id
                   and o.item_id = case when l.from_id = ? then l.to_id else l.from_id end
                 where l.baseline_id = ? and (l.from_id = ? or l.to_id = ?)""")
@@ -458,14 +492,14 @@ class BaselineRepository {
 
     /** The live links with the item at an end and the other end live, as it is now. */
     List<ItemLink> liveLinks(long itemId) {
-        return jdbc.sql("select l.id, l.link_type, l.from_id = ? as outgoing, o.id, o.item_type, o.code, o.name from link l "
+        return jdbc.sql("select l.id, l.link_type, l.from_id = ? as outgoing, o.id, o.item_type, o.code, o.name, o.biz_id from link l "
                         + LIVE_OTHER + "case when l.from_id = ? then l.to_id else l.from_id end where (l.from_id = ? or l.to_id = ?)" + LIVE_OTHER_WHERE)
                 .param(itemId).param(itemId).param(itemId).param(itemId).query(this::itemLink).list();
     }
 
     private ItemLink itemLink(ResultSet rs, int n) throws SQLException {
         return new ItemLink(rs.getLong(1), LinkType.valueOf(rs.getString(2)), rs.getBoolean(3),
-                new ItemLabel(rs.getLong(4), ItemType.valueOf(rs.getString(5)), rs.getString(6), rs.getString(7)));
+                new ItemLabel(rs.getLong(4), ItemType.valueOf(rs.getString(5)), rs.getString(6), rs.getString(7)), rs.getObject(8, Long.class));
     }
 
     /** The type's documents whose readable copy, drawing or last update differ between two points, or that are at only one. */

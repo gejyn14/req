@@ -182,6 +182,7 @@ public class StatusService {
                 label = view.name();
                 day = LocalDate.ofInstant(view.createdAt(), SeoulWeek.SEOUL);
                 baselineId = view.id();
+                if (view.biz() != null) biz = view.biz().stream().map(BaselineView.BizRef::id).toList();
                 kept = repo.ofBaseline(view.id());
             }
         }
@@ -195,11 +196,11 @@ public class StatusService {
     }
 
     /**
-     * Every 업무's numbers as they are now, read on the caller's transaction (a 기준선's snapshot, when it is one) and never
-     * shared with a read another request started.
+     * These 업무's numbers (empty: every 업무's) as they are now, read on the caller's transaction (a 기준선's snapshot, when
+     * it is one) and never shared with a read another request started.
      */
-    public StatusNumbers numbers(long projectId) {
-        return numbers(projectId, ALL, facts(projectId));
+    public StatusNumbers numbers(long projectId, Set<Long> bizIds) {
+        return numbers(projectId, bizIds.isEmpty() ? ALL : new Scope(bizIds, null), facts(projectId));
     }
 
     private StatusNumbers numbers(long projectId, Scope scope, GapFacts facts) {

@@ -137,7 +137,7 @@ final class ExportColumns {
         });
     }
 
-    private static final Map<Mark, String> MARKS = Map.of(Mark.ADDED, "추가", Mark.REMOVED, "삭제", Mark.CHANGED, "변경");
+    private static final Map<Mark, String> MARKS = Map.of(Mark.ADDED, "추가", Mark.REMOVED, "삭제", Mark.CHANGED, "변경", Mark.OUTSIDE, "기준선 밖");
 
     private static ApiException invalid(String message) {
         return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_COLUMN", message);

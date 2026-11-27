@@ -289,7 +289,7 @@ class TraceMatrixTimingTest extends IntegrationTest {
             for (int run = 1; run <= 3; run++) {
                 appender.list.clear();
                 long t0 = System.nanoTime();
-                var b = baselines.create(admin, p, "기준선 " + run, null);
+                var b = baselines.create(admin, p, "기준선 " + run, null, null);
                 double ms = (System.nanoTime() - t0) / 1e6;
                 Map<String, Double> phases = new LinkedHashMap<>();
                 for (ILoggingEvent e : appender.list) {

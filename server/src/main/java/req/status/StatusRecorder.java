@@ -3,6 +3,7 @@ package req.status;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -85,7 +86,7 @@ public class StatusRecorder {
     private boolean record(long projectId, LocalDate day) {
         long t0 = System.nanoTime();
         Instant at = clock.instant();
-        StatusNumbers numbers = snapshot.execute(s -> status.numbers(projectId));
+        StatusNumbers numbers = snapshot.execute(s -> status.numbers(projectId, Set.of()));
         String kept = json.writeValueAsString(numbers);
         boolean written = repo.insertNight(projectId, day, at, kept);
         log.info("현황 record of project {} for {}: {} in {} ms, {} bytes", projectId, day, written ? "kept" : "already there",
@@ -94,14 +95,14 @@ public class StatusRecorder {
     }
 
     /**
-     * In the 기준선's transaction, so its numbers are those of the copy it took. A record that fails is logged and the
-     * 기준선 is taken without it: the 기준선 is what the user asked for.
+     * In the 기준선's transaction, so its numbers are those of the copy it took: only its 업무's, when it keeps some. A
+     * record that fails is logged and the 기준선 is taken without it: the 기준선 is what the user asked for.
      */
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
     void onBaseline(BaselineCreatedEvent e) {
         try {
             savepoint.executeWithoutResult(s -> {
-                StatusNumbers numbers = status.numbers(e.projectId());
+                StatusNumbers numbers = status.numbers(e.projectId(), e.bizIds() == null ? Set.of() : Set.copyOf(e.bizIds()));
                 repo.insertBaseline(e.projectId(), e.baselineId(), LocalDate.ofInstant(e.at(), SeoulWeek.SEOUL), e.at(),
                         json.writeValueAsString(numbers));
             });

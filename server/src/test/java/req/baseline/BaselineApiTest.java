@@ -214,7 +214,7 @@ class BaselineApiTest extends IntegrationTest {
                 st.setLong(3, admin.id());
                 st.executeUpdate();
             }
-            Future<BaselineView> taking = pool.submit(() -> baselines.create(admin, p, "현행 기준선", null));
+            Future<BaselineView> taking = pool.submit(() -> baselines.create(admin, p, "현행 기준선", null, null));
             waitUntilBlocked();
             items.apply(admin, p, new Batch(List.of(), List.of(new FieldEdit(a, "name", "a1"), new FieldEdit(c, "name", "c1")), List.of(),
                     List.of(), List.of()));

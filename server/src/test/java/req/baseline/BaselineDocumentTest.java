@@ -274,7 +274,7 @@ class BaselineDocumentTest extends IntegrationTest {
                 st.setLong(3, admin.id());
                 st.executeUpdate();
             }
-            Future<BaselineView> taking = pool.submit(() -> baselines.create(admin, p, "현행 확정 기준선", null));
+            Future<BaselineView> taking = pool.submit(() -> baselines.create(admin, p, "현행 확정 기준선", null, null));
             waitUntilBlocked();
             update(s, 6, b64("move"));
             readable(s, paragraphs("둘째 판"), drawing(120), 6);
