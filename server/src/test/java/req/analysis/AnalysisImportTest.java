@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import req.auth.Role;
 import req.auth.UserDirectory;
+import req.change.ChangeReactor;
 import req.doc.DocImports;
 import req.support.IntegrationTest;
 import req.support.TestResponse;
@@ -35,6 +36,7 @@ class AnalysisImportTest extends IntegrationTest {
 
     @Autowired DocImports docs;
     @Autowired UserDirectory directory;
+    @Autowired ChangeReactor reactor;
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -282,6 +284,34 @@ class AnalysisImportTest extends IntegrationTest {
                 .query(Integer.class).single()).isOne();
         assertThat(jdbc.sql("select count(*) from import_batch b join item_history h on h.batch_id = b.batch_id where h.item_id = ?").param(s1)
                 .query(Integer.class).single()).isPositive();
+    }
+
+    /**
+     * D1: the import writes as an import, as an Excel import does: its edits, links and documents keep no change summary,
+     * raise no 영향확인 and send no note, even on items someone owns. Its changes queue for the flow lane only.
+     */
+    @Test
+    void aRerunTellsNobodyAndRaisesNothingOnItemsSomeoneOwns() {
+        assertThat(upload(ba, file(sample("등록합니다."))).get("state").asString()).isEqualTo("DONE");
+        TestSession dev = user(Role.DEV, biz);
+        long devId = dev.get("/api/auth/me").json().path("id").asLong();
+        List<Long> owned = List.of(id("SCREEN", k + "-SCR-1"), id("SCREEN", k + "-SCR-2"), id("PROGRAM", k + "-PGM-1"));
+        for (long item : owned) jdbc.sql("update item set owner_id = ? where id = ?").param(devId).param(item).update();
+        reactor.drainNow();
+        long flags = jdbc.sql("select count(*) from impact_flag").query(Long.class).single();
+        long queued = jdbc.sql("select coalesce(max(id), 0) from change_queue").query(Long.class).single();
+
+        List<Map<String, Object>> again = new ArrayList<>(sample("새로 등록합니다."));
+        again.set(1, screen(k + "-SCR-2", "사용자 등록", "새로 등록합니다.", Map.of("links", Map.of("사용", List.of(k + "-PGM-1")))));
+        JsonNode run = upload(ba, file(again));
+        assertThat(run.get("state").asString()).as(run.toString()).isEqualTo("DONE");
+        assertThat(field(owned.get(1), "content")).isEqualTo("새로 등록합니다.");
+        assertThat(jdbc.sql("select count(*) from change_queue where id > ? and lane <> 'FLOW'").param(queued).query(Long.class).single())
+                .as("an import's changes go to the flow lane only").isZero();
+        reactor.drainNow();
+
+        assertThat(jdbc.sql("select count(*) from impact_flag").query(Long.class).single()).isEqualTo(flags);
+        assertThat(jdbc.sql("select count(*) from notification where user_id = ?").param(devId).query(Long.class).single()).isZero();
     }
 
     @Test

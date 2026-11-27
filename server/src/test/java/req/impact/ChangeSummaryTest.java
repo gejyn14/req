@@ -117,6 +117,26 @@ class ChangeSummaryTest extends IntegrationTest {
         assertThat(note.path("changes").asString()).isEqualTo("사용 추가: " + code(other));
     }
 
+    /**
+     * An IT 요건 is a requirement like a BA 요구사항: linked to a 프로그램 by REQ_ITEM it tells the 프로그램's 담당 and raises
+     * nothing; its edit flags the 프로그램, saying what changed.
+     */
+    @Test
+    void anIt요건TellsAndFlagsLikeABa요구사항() {
+        long it = create(ba, new NewItem(ItemType.IT_REQ, null, null, Map.of("name", "조회 응답 2초 이내", "biz", biz)));
+        drain();
+        readAll(dev);
+        long flags = flags();
+        links.add(ba, LinkType.REQ_ITEM, it, program, Map.of());
+        drain();
+        assertThat(flags()).isEqualTo(flags);
+        assertThat(unread(dev, "CHANGE").path("changes").asString()).isEqualTo("관련 요구사항 추가: " + code(it));
+
+        edit(ba, new FieldEdit(it, "name", "조회 응답 1초 이내"));
+        drain();
+        assertThat(reason(program)).isEqualTo("이름: 조회 응답 2초 이내 → 조회 응답 1초 이내");
+    }
+
     /** Finding 1: 논리 엔터티 ↔ 물리 테이블 is kept in history only. */
     @Test
     void aMapsLinkTellsNobodyAndRaisesNothing() {
