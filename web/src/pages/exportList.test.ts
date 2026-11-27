@@ -34,6 +34,12 @@ describe('exportBody', () => {
     expect(exportBody('SCREEN', [{ id: 9 }], cols, 7)).toMatchObject({ itemIds: [9], baselineId: 7 })
     expect(exportBody('SCREEN', [{ id: 9 }], cols)).not.toHaveProperty('baselineId')
   })
+
+  it('names the point a compared list is compared with: a baseline, or now', () => {
+    expect(exportBody('SCREEN', [{ id: 9 }], cols, undefined, { against: 7 })).toMatchObject({ compare: { against: 7 } })
+    expect(exportBody('SCREEN', [{ id: 9 }], cols, 7, { against: null })).toMatchObject({ baselineId: 7, compare: { against: null } })
+    expect(exportBody('SCREEN', [{ id: 9 }], cols)).not.toHaveProperty('compare')
+  })
 })
 
 describe('fileNameOf', () => {

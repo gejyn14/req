@@ -6,7 +6,8 @@ import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { WriteButton } from '../compose/WriteButton'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
-import { makeCellContext, refIds, withAttachments, withComments, withImpact } from '../grid/cells'
+import { CompareControls, useCompared, useListCompare } from '../baseline/ListCompare'
+import { makeCellContext, refIds, withAttachments, withChanges, withComments, withImpact } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
 import { buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
@@ -20,7 +21,7 @@ import { ScopeButtons, useListScope } from '../grid/ListScope'
 import { useListView } from '../grid/useListView'
 import { ViewPicker } from '../grid/ViewPicker'
 import {
-  applyView, createRowsMemo, moveColumn, resizeColumn, setFilter, splitRows, toggleRowLines, toggleSort, type Filter, type ViewState,
+  createRowsMemo, moveColumn, resizeColumn, setFilter, splitRows, toggleRowLines, toggleSort, type Filter, type ViewState,
 } from '../grid/viewModel'
 import { loadMeta, type Meta } from '../meta'
 import { CommentsPanel } from '../panels/CommentsPanel'
@@ -218,15 +219,19 @@ function TypeList({ type }: { type: string }) {
   const view = useMemo(() => scopedView(ownedView, scope), [ownedView, scope])
   const gapRows = useGapRows(projectId, scope.gap, typeMeta?.code)
   const mine = scope.mine && user ? user.id : null
-  const shown = useMemo(() => (columns ? applyView(columns, view) : null), [columns, view])
+  // 기준선 비교: the list against a baseline, its rows marked and the rows deleted since shown beside them (read only).
+  const compare = useListCompare(projectId, typeMeta?.code, null, snap.loaded ? snap.items : null)
+  const cmp = useCompared(compare, { columns, view, items: snap.items, cells, rights })
+  const shown = cmp.shown
   const impactOnly = view.filters.some((f) => f.key === IMPACT && f.op === 'gt' && f.value === 0)
   const { pins, pin, hold } = usePins(store, [view.sort, view.filters, view.groupBy, bizId, mine, type, gapRows])
   const rowsMemo = useState(createRowsMemo)[0]
+  const rowCells = useMemo(() => (ctx ? withChanges(ctx, cmp.index) : null), [ctx, cmp.index])
   const rctx = useMemo(
-    () => (ctx && gapRows !== undefined ? { cells: ctx, bizId, mine, pinned: pins, only: gapRows?.ids ?? null, parent: scope.parent } : null),
-    [ctx, bizId, mine, pins, gapRows, scope.parent],
+    () => (rowCells && gapRows !== undefined ? { cells: rowCells, bizId, mine, pinned: pins, only: gapRows?.ids ?? null, parent: scope.parent } : null),
+    [rowCells, bizId, mine, pins, gapRows, scope.parent],
   )
-  const viewRows = columns && rctx ? rowsMemo(snap.items, view, columns, rctx) : null
+  const viewRows = cmp.listColumns && cmp.rows && rctx ? rowsMemo(cmp.rows, cmp.listView, cmp.listColumns, rctx) : null
   const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
   // As wide as the grid draws its row number: the drawer leaves the grid room for it (app.css, DrawerEdge).
   const rowNum = useMemo(() => rowNumWidth(split?.items ?? [], snap.commentCounts, snap.impactCounts), [split, snap.commentCounts, snap.impactCounts])
@@ -305,7 +310,7 @@ function TypeList({ type }: { type: string }) {
         <h2>{typeMeta.label}</h2>
         {snap.loaded && (
           <span className="meta" aria-label="건수">
-            {split && split.items.length !== snap.items.length ? `${split.items.length.toLocaleString('ko-KR')} / ` : ''}
+            {split && split.items.length !== (cmp.rows ?? snap.items).length ? `${split.items.length.toLocaleString('ko-KR')} / ` : ''}
             {snap.items.length.toLocaleString('ko-KR')}건
           </span>
         )}
@@ -325,6 +330,7 @@ function TypeList({ type }: { type: string }) {
           gap: gapRows?.label ?? null,
           parent: (id) => refs.get(id)?.code ?? `#${id}`,
         }} />
+        {snap.loaded && !trash && <CompareControls compare={compare} at={null} />}
         <button type="button" className="btn" aria-pressed={impactOnly} title="다른 항목이 바뀌어 다시 확인할 행만 (필터 영향 > 0)"
           onClick={() => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED))}>영향확인 필요</button>
         <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="한 줄 / 세 줄"
@@ -342,6 +348,7 @@ function TypeList({ type }: { type: string }) {
         {snap.loaded && split && shown && projectId !== undefined && !trash && (
           <button type="button" className="btn" disabled={exporting !== null || exportingDocs !== null} title="지금 보이는 행과 열을 엑셀 파일로" onClick={() => void exportList({
             projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items, columns: shown.columns,
+            compare: cmp.index && compare.against !== undefined ? { against: compare.against } : undefined,
             whenSaved: () => socket?.whenSaved() ?? Promise.resolve(), unsaved: () => socket?.getStatus().unsaved ?? 0,
             postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExporting,
           })}>{exporting ?? '엑셀 내보내기'}</button>
@@ -365,14 +372,14 @@ function TypeList({ type }: { type: string }) {
       {snap.error && <p className="error" role="alert">{snap.error}</p>}
       {snap.notice && noticeShown === snap.notice.at && <p className="error" role="status">{snap.notice.message}</p>}
       <div className="listbody" style={{ '--rownum-w': `${rowNum}px` } as CSSProperties}>
-        {!snap.loaded || !columns || !shown || !split || !cells || !store || !list ? (
+        {!snap.loaded || !columns || !shown || !split || !cmp.ctx || !store || !list ? (
           <p className="meta">목록을 불러오는 중…</p>
         ) : trash ? (
           <TrashView store={store} label={typeMeta.label} rights={rights} />
         ) : (
           <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
-            groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cells} commentCounts={snap.commentCounts}
-            attachmentCounts={snap.attachmentCounts} impactCounts={snap.impactCounts} store={store} list={list} rights={rights}
+            groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cmp.ctx} commentCounts={snap.commentCounts}
+            attachmentCounts={snap.attachmentCounts} impactCounts={snap.impactCounts} store={store} list={list} rights={cmp.rights}
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
             onCursor={onCursor} onOpenDetail={onOpenDetail} onComment={onComment} presence={marks} />
         )}

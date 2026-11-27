@@ -6,7 +6,7 @@ import type { BizItem } from '../biz/BizContext'
 import type { Meta } from '../meta'
 import { useChildList } from '../panels/useChildList'
 import type { SocketLike } from '../sync/SyncSocket'
-import { Drawing, shown } from './model'
+import { Drawing, drawingElements, shown, type Shown } from './model'
 import { Widget } from './Widget'
 import './drawing.css'
 
@@ -39,7 +39,20 @@ function Live({ doc, screen, socket, projectId, meta, bizList, childType }: Draw
   const elements = useSyncExternalStore(drawing.subscribe, drawing.elements)
   const { snap } = useChildList({ socket, projectId, childType, parent: screen, meta, bizList })
   const views = useMemo(() => (snap ? shown(elements, snap.byId) : []), [elements, snap])
+  return <Stage screen={screen} views={views} open={() => navigate(`/items/${screen.id}?tab=drawing`)} />
+}
 
+/**
+ * The drawing as a 기준선 keeps it: the elements of its Y.Doc, the bound ones drawn with the IO 항목 rows as they were.
+ * It neither changes nor opens anything.
+ */
+export function FrozenDrawing({ doc, screen, rows }: { doc: Y.Doc; screen: ItemDto; rows: ReadonlyMap<number, ItemDto> }) {
+  const views = useMemo(() => shown(drawingElements(doc), rows), [doc, rows])
+  return <Stage screen={screen} views={views} open={null} />
+}
+
+/** The drawing scaled down to the width it has; `open` (the 그림 tab) on a click, or null for none. */
+function Stage({ screen, views, open }: { screen: ItemDto; views: Shown[]; open: (() => void) | null }) {
   const stage = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   useEffect(() => {
@@ -55,19 +68,21 @@ function Live({ doc, screen, socket, projectId, meta, bizList, childType }: Draw
   const w = Math.max(...views.map((v) => v.el.x + v.el.w)) - left + PAD * 2
   const h = Math.max(...views.map((v) => v.el.y + v.el.h)) - top + PAD * 2
   const scale = width > 0 && views.length ? Math.min(1, width / w) : 1
-  const open = () => navigate(`/items/${screen.id}?tab=drawing`)
 
   return (
     <div className="drawpreview" contentEditable={false}>
       <div className="rtiohead">
         <span>{screen.code} 화면 그림{views.length ? ` · 요소 ${views.length}개` : ''}</span>
-        <a href={`/items/${screen.id}?tab=drawing`} onClick={(e) => {
-          e.preventDefault()
-          open()
-        }}>그림 탭에서 열기</a>
+        {open && (
+          <a href={`/items/${screen.id}?tab=drawing`} onClick={(e) => {
+            e.preventDefault()
+            open()
+          }}>그림 탭에서 열기</a>
+        )}
       </div>
-      <div ref={stage} className="dwstage" title="누르면 그림 탭에서 엽니다" onClick={open} style={{ height: views.length ? h * scale : undefined }}>
-        {views.length === 0 ? <p className="meta">아직 그린 것이 없습니다. 그림 탭에서 그립니다.</p> : (
+      <div ref={stage} className="dwstage" title={open ? '누르면 그림 탭에서 엽니다' : undefined} onClick={open ?? undefined}
+        style={{ height: views.length ? h * scale : undefined }}>
+        {views.length === 0 ? <p className="meta">{open ? '아직 그린 것이 없습니다. 그림 탭에서 그립니다.' : '그린 것이 없습니다.'}</p> : (
           <div className="dwinner" style={{ width: w, height: h, transform: `scale(${scale})` }}>
             {views.map((v) => (
               <div key={v.el.id} className="dwat" style={{ left: v.el.x - left + PAD, top: v.el.y - top + PAD, width: v.el.w, height: v.el.h }}>

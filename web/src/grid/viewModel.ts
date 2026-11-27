@@ -86,7 +86,7 @@ type Kind = 'text' | 'choice' | 'number' | 'date'
 /** How a column filters and sorts. */
 export function filterKind(col: ColumnDef): Kind {
   if (col.kind === 'count') return 'number'
-  if (col.kind === 'link') return 'text'
+  if (col.kind === 'link' || col.kind === 'change') return 'text'
   switch (col.key) {
     case 'code':
     case 'name':

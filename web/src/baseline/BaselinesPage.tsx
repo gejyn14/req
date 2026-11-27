@@ -6,14 +6,15 @@ import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { loadMeta, type Meta } from '../meta'
 import { seoulText } from '../time'
-import { baselinesPath, FIRST_BASELINE_NAME, type BaselineView } from './api'
+import { baselinesPath, baselineStagesPath, FIRST_BASELINE_NAME, type BaselineStage, type BaselineView } from './api'
 import './baseline.css'
 
 const errorText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback)
 
 /**
- * /baselines — the project's baselines, newest first, each list of each opening as it was. ADMIN takes one (the first
- * named 현행 기준선 unless they say otherwise) and deletes one after naming it in a confirmation.
+ * /baselines — the project's baselines, newest first, each list of each opening as it was. ADMIN takes one at a 단계
+ * (the first named 현행 기준선 unless they say otherwise), deletes one after naming it in a confirmation, and keeps the
+ * list of 단계.
  */
 export function BaselinesPage() {
   const { user } = useAuth()
@@ -25,8 +26,10 @@ export function BaselinesPage() {
     loadMeta().then(setMeta, () => {})
   }, [])
   const [rows, setRows] = useState<BaselineView[] | null>(null)
+  const [stages, setStages] = useState<BaselineStage[] | null>(null)
   const [error, setError] = useState('')
   const [name, setName] = useState('')
+  const [stageId, setStageId] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState<BaselineView | null>(null)
 
@@ -39,9 +42,19 @@ export function BaselinesPage() {
       setError(errorText(e, '기준선을 불러오지 못했습니다.'))
     }
   }, [])
+  const loadStages = useCallback(async (p: number) => {
+    try {
+      setStages(await api.get<BaselineStage[]>(baselineStagesPath(p)))
+    } catch (e) {
+      setError(errorText(e, '단계를 불러오지 못했습니다.'))
+    }
+  }, [])
   useEffect(() => {
-    if (projectId !== undefined) void load(projectId)
-  }, [projectId, load])
+    if (projectId === undefined) return
+    void load(projectId)
+    if (admin) void loadStages(projectId)
+  }, [projectId, admin, load, loadStages])
+  const stage = stages?.some((s) => s.id === stageId) ? stageId : stages?.[0]?.id ?? null
 
   const create = async (e: FormEvent) => {
     e.preventDefault()
@@ -49,9 +62,9 @@ export function BaselinesPage() {
     setBusy(true)
     setError('')
     try {
-      await api.post(baselinesPath(projectId), { name: name.trim() })
+      await api.post(baselinesPath(projectId), stage === null ? { name: name.trim() } : { name: name.trim(), stageId: stage })
       setName('')
-      await load(projectId)
+      await Promise.all([load(projectId), loadStages(projectId)])
     } catch (err) {
       setError(errorText(err, '기준선을 만들지 못했습니다.'))
     } finally {
@@ -63,7 +76,7 @@ export function BaselinesPage() {
     if (projectId === undefined) return null
     try {
       await api.del(`${baselinesPath(projectId)}/${b.id}`)
-      await load(projectId)
+      await Promise.all([load(projectId), loadStages(projectId)])
       return null
     } catch (e) {
       return errorText(e, '기준선을 삭제하지 못했습니다.')
@@ -73,12 +86,20 @@ export function BaselinesPage() {
   return (
     <section className="page baselines">
       <h2>기준선</h2>
-      <p className="meta">기준선을 만든 시점의 모든 항목과 연결을 그대로 보관합니다. 이후에 이름이 바뀌어도 기준선에서는 그때의 이름으로 보입니다.</p>
+      <p className="meta">
+        기준선을 만든 시점의 모든 항목, 연결, 문서와 그림을 그대로 보관합니다. 이후에 이름이 바뀌어도 기준선에서는 그때의 이름으로 보입니다.
+      </p>
       {admin && (
         <form className="bnew" onSubmit={(e) => void create(e)}>
           <label className="field">
             <span>새 기준선 이름</span>
             <input className="inp" aria-label="새 기준선 이름" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>단계</span>
+            <select className="inp" aria-label="단계" value={stage ?? ''} disabled={!stages?.length} onChange={(e) => setStageId(Number(e.target.value))}>
+              {stages?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
           </label>
           <button type="submit" className="btn primary" disabled={busy || name.trim() === ''}>{busy ? '만드는 중…' : '기준선 만들기'}</button>
         </form>
@@ -88,16 +109,18 @@ export function BaselinesPage() {
       {rows !== null && rows.length > 0 && (
         <table className="tbl" aria-label="기준선 목록">
           <thead>
-            <tr><th>이름</th><th>만든 사람</th><th>만든 시각</th><th>항목</th><th>연결</th><th>목록</th>{admin && <th />}</tr>
+            <tr><th>이름</th><th>단계</th><th>만든 사람</th><th>만든 시각</th><th>항목</th><th>연결</th><th>문서</th><th>목록</th>{admin && <th />}</tr>
           </thead>
           <tbody>
             {rows.map((b) => (
               <tr key={b.id} aria-label={b.name}>
                 <td className="nowrap">{b.name}</td>
+                <td className="nowrap">{b.stage.name}</td>
                 <td className="nowrap">{b.createdBy.name}</td>
                 <td className="nowrap">{seoulText(b.createdAt)}</td>
                 <td className="num">{b.itemCount.toLocaleString('ko-KR')}</td>
                 <td className="num">{b.linkCount.toLocaleString('ko-KR')}</td>
+                <td className="num">{b.documentCount.toLocaleString('ko-KR')}</td>
                 <td>
                   <span className="blists">
                     {meta?.itemTypes.map((t) => <Link key={t.code} to={`/baselines/${b.id}/lists/${t.code}`}>{t.label}</Link>)}
@@ -113,8 +136,66 @@ export function BaselinesPage() {
           </tbody>
         </table>
       )}
+      {admin && stages && projectId !== undefined && (
+        <Stages projectId={projectId} stages={stages} onChange={() => Promise.all([loadStages(projectId), load(projectId)]).then(() => {})} />
+      )}
       {deleting && <ConfirmDelete baseline={deleting} onConfirm={() => remove(deleting)} onClose={() => setDeleting(null)} />}
     </section>
+  )
+}
+
+/** ADMIN's list of 단계: one renamed, one added at the end, one no baseline stands for deleted. */
+function Stages({ projectId, stages, onChange }: { projectId: number; stages: BaselineStage[]; onChange: () => Promise<void> }) {
+  const [adding, setAdding] = useState('')
+  const [error, setError] = useState('')
+  const run = async (act: () => Promise<unknown>, fallback: string) => {
+    setError('')
+    try {
+      await act()
+      await onChange()
+      return true
+    } catch (e) {
+      setError(errorText(e, fallback))
+      return false
+    }
+  }
+  const add = async (e: FormEvent) => {
+    e.preventDefault()
+    const n = adding.trim()
+    if (n === '') return
+    if (await run(() => api.post(baselineStagesPath(projectId), { name: n }), '단계를 추가하지 못했습니다.')) setAdding('')
+  }
+  return (
+    <section className="bstages" aria-label="단계">
+      <h3>단계</h3>
+      <p className="meta">기준선마다 단계를 하나 고릅니다. 기준선이 하나라도 있는 단계는 지울 수 없습니다.</p>
+      <ul className="bstagelist" aria-label="단계 목록">
+        {stages.map((s) => (
+          <StageRow key={`${s.id}:${s.name}`} stage={s}
+            onRename={(n) => run(() => api.put(`${baselineStagesPath(projectId)}/${s.id}`, { name: n }), '단계 이름을 바꾸지 못했습니다.')}
+            onDelete={() => run(() => api.del(`${baselineStagesPath(projectId)}/${s.id}`), '단계를 지우지 못했습니다.')} />
+        ))}
+      </ul>
+      <form className="bnew" onSubmit={(e) => void add(e)}>
+        <input className="inp" aria-label="새 단계 이름" maxLength={40} value={adding} onChange={(e) => setAdding(e.target.value)} />
+        <button type="submit" className="btn" disabled={adding.trim() === ''}>단계 추가</button>
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
+  )
+}
+
+function StageRow({ stage, onRename, onDelete }: { stage: BaselineStage; onRename: (name: string) => Promise<boolean>; onDelete: () => Promise<boolean> }) {
+  const [name, setName] = useState(stage.name)
+  const changed = name.trim() !== '' && name.trim() !== stage.name
+  return (
+    <li>
+      <input className="inp" aria-label={`${stage.name} 이름`} maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
+      <span className="meta">기준선 {stage.baselines.toLocaleString('ko-KR')}개</span>
+      <button type="button" className="btn sm" disabled={!changed} onClick={() => void onRename(name.trim())}>이름 저장</button>
+      <button type="button" className="btn sm" disabled={stage.baselines > 0} title={stage.baselines > 0 ? '이 단계의 기준선이 있습니다' : undefined}
+        onClick={() => void onDelete()}>삭제</button>
+    </li>
   )
 }
 
@@ -148,8 +229,8 @@ function ConfirmDelete({ baseline, onConfirm, onClose }: {
         }}>
         <h3 id={titleId}>기준선 &lsquo;{baseline.name}&rsquo;을(를) 삭제할까요?</h3>
         <p className="meta">
-          {baseline.itemCount.toLocaleString('ko-KR')}개 항목과 {baseline.linkCount.toLocaleString('ko-KR')}개 연결의 사본이 지워지며 되돌릴 수 없습니다.
-          현재 항목은 바뀌지 않습니다.
+          {baseline.itemCount.toLocaleString('ko-KR')}개 항목, {baseline.linkCount.toLocaleString('ko-KR')}개 연결과
+          {' '}{baseline.documentCount.toLocaleString('ko-KR')}개 문서의 사본이 지워지며 되돌릴 수 없습니다. 현재 항목은 바뀌지 않습니다.
         </p>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="mactions">

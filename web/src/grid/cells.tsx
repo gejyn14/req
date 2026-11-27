@@ -1,4 +1,5 @@
 import type { ResolvedLink } from '../api/links'
+import { CHANGE_MARK, MARK_LABELS, type ChangeIndex } from '../baseline/changes'
 import type { ItemDto, ItemLabel } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import type { ItemKind, Meta } from '../meta'
@@ -46,6 +47,8 @@ export interface CellContext {
   refs: ReadonlyMap<number, ItemLabel>
   /** A link chip was clicked: the row's item and the item the chip shows. Without it, chips are plain text. */
   onChip?: (rowId: number, ref: ItemLabel) => void
+  /** The list compared with another point (무엇이 바뀌었나): each row that differs. Null when it is not compared. */
+  changes: ChangeIndex | null
 }
 
 /** Attachments by item id; an item without any has no entry. */
@@ -85,6 +88,7 @@ export function makeCellContext(o: {
     commentCounts: o.commentCounts ?? NO_COUNTS,
     refs: o.refs ?? NO_REFS,
     onChip: o.onChip,
+    changes: null,
   }
 }
 
@@ -104,6 +108,11 @@ export function withAttachments(ctx: CellContext, counts: AttachmentCounts): Cel
 /** The context with the list's 영향확인 counts, kept apart like the comment counts ({@link withComments}). */
 export function withImpact(ctx: CellContext, counts: ImpactCounts): CellContext {
   return ctx.impactCounts === counts ? ctx : { ...ctx, impactCounts: counts }
+}
+
+/** The context with a compare's changes (null: none). */
+export function withChanges(ctx: CellContext, changes: ChangeIndex | null): CellContext {
+  return ctx.changes === changes ? ctx : { ...ctx, changes }
 }
 
 /** The counts kept apart from the rest of the context, and the count column each feeds. */
@@ -129,7 +138,7 @@ export function changedCounts(a: CellContext, b: CellContext): string[] | null {
 
 /** The stored value behind a column: a field address, or null for derived columns. */
 export function rawValue(col: ColumnDef, item: ItemDto): unknown {
-  if (col.kind === 'link' || col.kind === 'count' || col.key === ROW_NUM || col.key === 'originLabel' || col.key === 'parent') return null
+  if (col.kind === 'link' || col.kind === 'count' || col.kind === 'change' || col.key === ROW_NUM || col.key === 'originLabel' || col.key === 'parent') return null
   return fieldValue(item, col.key)
 }
 
@@ -159,6 +168,11 @@ export function cellText(col: ColumnDef, item: ItemDto, ctx: CellContext): strin
         : col.key === 'count:impact' ? ctx.impactCounts.get(item.id)
           : openOnRow(ctx.commentCounts, item.id)
       return n ? String(n) : ''
+    }
+    case 'change': {
+      const r = ctx.changes?.rows.get(item.id)
+      if (!r) return ''
+      return col.key === CHANGE_MARK ? MARK_LABELS[r.mark] : r.text
     }
   }
   switch (col.key) {

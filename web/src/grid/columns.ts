@@ -5,12 +5,13 @@ import type { ItemKind, Meta } from '../meta'
  * One grid column. Keys (shared with saved views, export and import):
  * `rowNum`; core `code`, `name`, `biz`, `system`, `owner`, `status`; a child's `parent` (its code); template
  * `fields.<key>`; 구분 `originLabel`;
- * link columns `link:<TYPE>:out` / `link:<TYPE>:in`; counts `count:attachments`, `count:comments`, `count:impact` (open 영향확인 flags).
+ * link columns `link:<TYPE>:out` / `link:<TYPE>:in`; counts `count:attachments`, `count:comments`, `count:impact` (open 영향확인 flags);
+ * a list compared with another point's `change:mark` and `change:cells` (baseline/changes.ts), never in a saved view.
  */
 export interface ColumnDef {
   key: string
   label: string
-  kind: 'core' | 'field' | 'link' | 'count'
+  kind: 'core' | 'field' | 'link' | 'count' | 'change'
   fieldType?: FieldType
   readOnly: boolean
   required: boolean

@@ -1,4 +1,5 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 import { makeCellContext } from '../grid/cells'
 import { TEST_META } from '../panels/testing'
@@ -16,6 +17,10 @@ const live = {
   ctx: makeCellContext({ kind: 'DELIVERABLE', meta: TEST_META, links: [], bizList: [{ id: 3, code: 'MG', name: '위탁증거금', active: true }] }),
 }
 
+function show(diff: BaselineDiff) {
+  render(<MemoryRouter><BaselineCompareView diff={diff} meta={TEST_META} live={live} /></MemoryRouter>)
+}
+
 function cells(label: string): string[] {
   const row = within(screen.getByRole('table', { name: '기준선 비교' })).getByRole('row', { name: label })
   return within(row).getAllByRole('cell').map((c) => c.textContent ?? '')
@@ -30,7 +35,7 @@ describe('BaselineCompareView', () => {
   })
 
   it('SAME: each cell before and now, with the names each side had, and nothing marked', () => {
-    render(<BaselineCompareView diff={diffOf('SAME')} meta={TEST_META} live={live} />)
+    show(diffOf('SAME'))
     expect(screen.getByRole('status').textContent).toBe('기준선과 같습니다.')
     expect(screen.getByRole('columnheader', { name: '기준선 · 현행 기준선' })).toBeTruthy()
     expect(cells('화면명')).toEqual(['계좌조회', '계좌조회'])
@@ -40,20 +45,43 @@ describe('BaselineCompareView', () => {
   })
 
   it('CHANGED: the changed cell is marked, the others not', () => {
-    render(<BaselineCompareView diff={diffOf('CHANGED')} meta={TEST_META} live={live} />)
+    show({ ...diffOf('CHANGED'), document: null })
     expect(screen.getByRole('status').textContent).toBe('기준선 이후 1개 값이 바뀌었습니다.')
     expect(cells('화면명')).toEqual(['계좌조회', '위탁계좌조회'])
     expect(screen.getAllByText('변경')).toHaveLength(1)
   })
 
+  it('CHANGED with its document: each block edit in order, the drawing, and the document as kept', () => {
+    show(diffOf('CHANGED'))
+    expect(screen.getByRole('status').textContent).toBe('기준선 이후 1개 값과 문서가 바뀌었습니다.')
+    const doc = screen.getByRole('region', { name: '문서 비교' })
+    const edits = within(doc).getAllByRole('listitem').map((li) => li.textContent)
+    expect(edits).toEqual([
+      '변경문단계좌번호로 조회한다.계좌번호나 고객번호로 조회한다.',
+      '추가표 행고객번호 | 9자리',
+      '삭제제목 2제약',
+    ])
+    expect(within(doc).getByText('그림이 바뀌었습니다.')).toBeTruthy()
+    expect(within(doc).getByRole('link', { name: '기준선 문서 보기' }).getAttribute('href')).toBe('/baselines/7/items/41')
+  })
+
+  it('a document only restyled, or the same, reads as the same; only its document changed reads so', () => {
+    const d = diffOf('CHANGED')
+    show({ ...d, changed: [], document: { before: true, after: true, blocks: [], drawingChanged: true } })
+    expect(screen.getByRole('status').textContent).toBe('기준선 이후 문서가 바뀌었습니다.')
+    cleanup()
+    show({ ...diffOf('SAME'), document: { before: true, after: true, blocks: [], drawingChanged: false } })
+    expect(within(screen.getByRole('region', { name: '문서 비교' })).getByText('문서는 기준선과 같습니다.')).toBeTruthy()
+  })
+
   it('ADDED_SINCE: 기준선 이후 추가, and only the current side', () => {
-    render(<BaselineCompareView diff={diffOf('ADDED_SINCE')} meta={TEST_META} live={live} />)
+    show(diffOf('ADDED_SINCE'))
     expect(screen.getByRole('status').textContent).toBe('기준선 이후 추가')
     expect(cells('화면명')).toEqual(['', '계좌조회'])
   })
 
   it('REMOVED_SINCE: 기준선 이후 삭제, and only the baseline side', () => {
-    render(<BaselineCompareView diff={diffOf('REMOVED_SINCE')} meta={TEST_META} live={live} />)
+    show(diffOf('REMOVED_SINCE'))
     expect(screen.getByRole('status').textContent).toBe('기준선 이후 삭제')
     expect(cells('화면명')).toEqual(['계좌조회', ''])
   })

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { ResolvedLink } from '../api/links'
 import type { ItemDto } from '../api/types'
@@ -9,7 +10,8 @@ import { usePanelCells } from '../panels/usePanelCells'
 import { RichBody } from '../richtext/RichBody'
 import { docOf, textOf } from '../richtext/value'
 import { seoulText } from '../time'
-import { baselineDiffPath, type BaselineDiff, type BaselineView } from './api'
+import { baselineDiffPath, baselineDocumentPage, type BaselineDiff, type BaselineView, type BlockEdit, type DocBlock, type DocumentDiff } from './api'
+import { BLOCK_KIND_LABELS, MARK_LABELS } from './changes'
 import { frozenContext } from './FrozenStore'
 import './baseline.css'
 
@@ -32,6 +34,21 @@ const STATE_NOTE: Record<BaselineDiff['state'], string> = {
 }
 
 const changeKey = (c: ColumnDef) => (c.key === 'originLabel' ? 'origin' : c.key)
+
+/** The most block edits drawn at once: a document rewritten through shows these and how many more. */
+const MAX_EDITS = 200
+
+/** A baseline as a picker offers it: its name, 단계 and when it was taken. */
+export const baselineOption = (b: BaselineView) => `${b.name} · ${b.stage.name} · ${seoulText(b.createdAt)}`
+
+const documentChanged = (d: DocumentDiff | null) => !!d && (d.blocks.length > 0 || d.drawingChanged || d.before !== d.after)
+
+function stateNote(diff: BaselineDiff): string {
+  if (diff.state !== 'CHANGED') return STATE_NOTE[diff.state]
+  const doc = documentChanged(diff.document)
+  if (diff.changed.length === 0) return doc ? '기준선 이후 문서가 바뀌었습니다.' : STATE_NOTE.SAME
+  return `기준선 이후 ${diff.changed.length}개 값${doc ? '과 문서가' : '이'} 바뀌었습니다.`
+}
 
 /**
  * The cells to compare: each one the baseline's template gave the item (labelled as it was then), then a field added
@@ -81,7 +98,7 @@ export function BaselineCompareView({ diff, meta, live }: BaselineCompareViewPro
   const kind = meta.itemTypes.find((t) => t.code === shown?.type)?.kind ?? 'DELIVERABLE'
   const frozen = useMemo(() => frozenContext(meta, kind, { names: diff.names, links: NO_LINKS, refs: diff.refs }), [meta, kind, diff])
   const rows = useMemo(() => compareRows(diff, meta, live.columns), [diff, meta, live.columns])
-  const note = diff.state === 'CHANGED' ? `기준선 이후 ${diff.changed.length}개 값이 바뀌었습니다.` : STATE_NOTE[diff.state]
+  const note = stateNote(diff)
   return (
     <div className={`bcompare ${diff.state.toLowerCase()}`}>
       <p className="bstate" role="status">
@@ -103,7 +120,49 @@ export function BaselineCompareView({ diff, meta, live }: BaselineCompareViewPro
           ))}
         </tbody>
       </table>
+      {diff.document && shown && <DocumentCompare doc={diff.document} baselineId={diff.baseline.id} itemId={shown.id} />}
     </div>
+  )
+}
+
+const blockLabel = (b: DocBlock) => (b.kind === 'HEADING' ? `${BLOCK_KIND_LABELS.HEADING} ${b.level}` : BLOCK_KIND_LABELS[b.kind])
+/** Blocks whose text says nothing a reader can use (a picture's address, a 화면's id): their kind alone. */
+const TEXTLESS = new Set(['IMAGE', 'IO', 'DRAWING', 'RULE'])
+const blockText = (b: DocBlock | null) => (b && !TEXTLESS.has(b.kind) ? b.text : '')
+
+function Edit({ e }: { e: BlockEdit }) {
+  const at = e.after ?? e.before!
+  const pill = e.change === 'ADDED' ? 'new' : e.change === 'REMOVED' ? 'gone' : 'chg'
+  return (
+    <li className={e.change.toLowerCase()}>
+      <span className={`pill ${pill}`}>{MARK_LABELS[e.change]}</span>
+      <span className="bkind">{blockLabel(at)}</span>
+      <span className="btexts">
+        {e.before && blockText(e.before) && <del>{blockText(e.before)}</del>}
+        {e.after && blockText(e.after) && <ins>{blockText(e.after)}</ins>}
+      </span>
+    </li>
+  )
+}
+
+/** The item's document against the baseline's, block by block (a paragraph, a heading, a table row…), and its drawing. */
+function DocumentCompare({ doc, baselineId, itemId }: { doc: DocumentDiff; baselineId: number; itemId: number }) {
+  const same = doc.before && doc.after && doc.blocks.length === 0 && !doc.drawingChanged
+  return (
+    <section className="bdoc" aria-label="문서 비교">
+      <h4>문서</h4>
+      {!doc.before && <p className="meta">기준선에는 문서가 없었습니다.</p>}
+      {!doc.after && <p className="meta">지금은 문서가 없습니다.</p>}
+      {same && <p className="meta">문서는 기준선과 같습니다.</p>}
+      {doc.drawingChanged && <p><span className="pill chg">그림이 바뀌었습니다.</span></p>}
+      {doc.blocks.length > 0 && (
+        <ol className="bblocks">
+          {doc.blocks.slice(0, MAX_EDITS).map((e, i) => <Edit key={i} e={e} />)}
+        </ol>
+      )}
+      {doc.blocks.length > MAX_EDITS && <p className="meta">외 {(doc.blocks.length - MAX_EDITS).toLocaleString('ko-KR')}곳이 더 바뀌었습니다.</p>}
+      {doc.before && <Link to={baselineDocumentPage(baselineId, itemId)}>기준선 문서 보기</Link>}
+    </section>
   )
 }
 
@@ -141,7 +200,7 @@ export function BaselineCompare({ itemId, projectId, meta, baselines }: Baseline
       <label className="field inline">
         <span>기준선</span>
         <select className="inp" aria-label="비교할 기준선" value={baselineId} onChange={(e) => setPicked(Number(e.target.value))}>
-          {baselines.map((b) => <option key={b.id} value={b.id}>{b.name} · {seoulText(b.createdAt)}</option>)}
+          {baselines.map((b) => <option key={b.id} value={b.id}>{baselineOption(b)}</option>)}
         </select>
       </label>
       {error && <p className="error" role="alert">{error}</p>}

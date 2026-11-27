@@ -20,6 +20,7 @@ const ImportPage = lazyChunk(() => import('./pages/ImportPage').then((m) => ({ d
 const TraceMatrixPage = lazyChunk(() => import('./matrix/TraceMatrixPage').then((m) => ({ default: m.TraceMatrixPage })))
 const BaselinesPage = lazyChunk(() => import('./baseline/BaselinesPage').then((m) => ({ default: m.BaselinesPage })))
 const BaselineListPage = lazyChunk(() => import('./baseline/BaselineListPage').then((m) => ({ default: m.BaselineListPage })))
+const BaselineDocumentPage = lazyChunk(() => import('./baseline/BaselineDocumentPage').then((m) => ({ default: m.BaselineDocumentPage })))
 const SpecPage = lazyChunk(() => import('./spec/SpecPage').then((m) => ({ default: m.SpecPage })))
 const HelpPage = lazyChunk(() => import('./help/HelpPage'))
 const StatusPage = lazyChunk(() => import('./status/StatusPage').then((m) => ({ default: m.StatusPage })))
@@ -45,6 +46,7 @@ export function App() {
           <Route path="/erd/:kind" element={<StaleChunkBoundary><Suspense fallback={null}><ErdPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/baselines" element={<StaleChunkBoundary><Suspense fallback={null}><BaselinesPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/baselines/:bid/lists/:type" element={<StaleChunkBoundary><Suspense fallback={null}><BaselineListPage /></Suspense></StaleChunkBoundary>} />
+          <Route path="/baselines/:bid/items/:id" element={<StaleChunkBoundary><Suspense fallback={null}><BaselineDocumentPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/items/:id" element={<ItemPage />} />
           <Route path="/items/:id/trace" element={<TracePage />} />
           <Route path="/items/:id/spec" element={<StaleChunkBoundary><Suspense fallback={null}><SpecPage /></Suspense></StaleChunkBoundary>} />

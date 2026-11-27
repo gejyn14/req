@@ -49,6 +49,21 @@
   flex-wrap: wrap;
   gap: 4px 10px;
 }
+.baselines .bstages {
+  margin-top: 24px;
+  max-width: 640px;
+}
+.bstagelist {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.bstagelist li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
 .frozenbar {
   display: flex;
   align-items: center;
@@ -58,4 +73,67 @@
 .frozenbar .pill {
   color: var(--accent);
   background: var(--accent-weak);
+}
+
+/* 기준선 비교 on a list: the controls in the header, a changed cell filled, the mark coloured by what it says. */
+.lcompare {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gcell.chg {
+  background: var(--warn-weak);
+}
+.gcell.mk-changed {
+  color: var(--warn);
+  font-weight: 600;
+}
+.gcell.mk-added {
+  color: var(--ok);
+  font-weight: 600;
+  background: var(--ok-weak);
+}
+.gcell.mk-removed {
+  color: var(--bad);
+  font-weight: 600;
+  background: var(--bad-weak);
+}
+
+/* 기준선 비교 of a document: each block edit, the old words struck through, the new underlined. */
+.bdoc {
+  margin-top: 16px;
+}
+.bdoc h4 {
+  margin: 0 0 6px;
+}
+.bblocks {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.bblocks li {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 4px 8px;
+  align-items: baseline;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.bblocks .bkind {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.bblocks del {
+  color: var(--bad);
+}
+.bblocks ins {
+  color: var(--ok);
+  text-decoration: underline;
+}
+.bblocks .btexts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
 }

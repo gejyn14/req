@@ -9,16 +9,17 @@ import { ColumnMenu } from '../grid/ColumnMenu'
 import { buildColumns, ROW_NUM } from '../grid/columns'
 import { Grid, type GridHandle } from '../grid/Grid'
 import type { HeaderControls } from '../grid/HeaderRow'
-import { applyView, createRowsMemo, DEFAULT_VIEW, moveColumn, resizeColumn, splitRows, toggleSort, type ViewState } from '../grid/viewModel'
+import { createRowsMemo, DEFAULT_VIEW, moveColumn, resizeColumn, splitRows, toggleSort, type ViewState } from '../grid/viewModel'
 import { systemsShown } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
 import { exportList } from '../pages/exportList'
 import { platform } from '../platform'
 import { useNotify } from '../sync/SyncContext'
 import { seoulText } from '../time'
-import { baselineItemsPath, baselineTemplatePath, type BaselineList } from './api'
+import { baselineDocumentPage, baselineItemsPath, baselineTemplatePath, type BaselineList } from './api'
 import { BaselineCompare } from './BaselineCompare'
 import { FROZEN_RIGHTS, frozenColumns, frozenContext, frozenStore } from './FrozenStore'
+import { CompareControls, useCompared, useListCompare } from './ListCompare'
 import './baseline.css'
 
 const NO_CELLS = new Map()
@@ -26,7 +27,8 @@ const NOT_SAVING = () => Promise.resolve()
 
 /**
  * /baselines/:bid/lists/:type — one type's list as a baseline holds it: read only, with the names and the template it
- * was taken with, under a view of its own (sort, filter, group). Mod+Enter on a row compares it with the item now.
+ * was taken with, under a view of its own (sort, filter, group). Mod+Enter on a row compares it with the item now, and
+ * opens its document as kept. 기준선 비교 marks what changed since, or against another baseline.
  */
 export function BaselineListPage() {
   const { bid = '', type = '' } = useParams()
@@ -86,10 +88,12 @@ export function BaselineListPage() {
 
   const [view, setView] = useState<ViewState>(DEFAULT_VIEW)
   useEffect(() => setView(DEFAULT_VIEW), [type])
-  const shown = useMemo(() => (columns ? applyView(columns, view) : null), [columns, view])
+  const compare = useListCompare(projectId, typeMeta?.code, baselineId, null)
+  const cmp = useCompared(compare, { columns, view, items: data?.items ?? null, cells: ctx, rights: FROZEN_RIGHTS })
+  const shown = cmp.shown
   const rowsMemo = useState(createRowsMemo)[0]
-  const rctx = useMemo(() => (ctx ? { cells: ctx, bizId } : null), [ctx, bizId])
-  const rows = data && columns && rctx ? rowsMemo(data.items, view, columns, rctx) : null
+  const rctx = useMemo(() => (cmp.ctx ? { cells: cmp.ctx, bizId } : null), [cmp.ctx, bizId])
+  const rows = cmp.rows && cmp.listColumns && rctx ? rowsMemo(cmp.rows, cmp.listView, cmp.listColumns, rctx) : null
   const split = useMemo(() => (rows ? splitRows(rows) : null), [rows])
 
   const grid = useRef<GridHandle>(null)
@@ -110,7 +114,7 @@ export function BaselineListPage() {
   if (!typeMeta) return <p className="meta">알 수 없는 목록입니다: {type}</p>
   const baseline = data?.baseline
   const menuCol = menu && columns?.find((c) => c.key === menu.key)
-  const compared = comparing !== null ? data?.items.find((i) => i.id === comparing) : undefined
+  const compared = comparing !== null ? cmp.rows?.find((i) => i.id === comparing) : undefined
 
   return (
     <section className="listpage frozen" aria-label={`${typeMeta.label} (기준선)`}>
@@ -119,7 +123,7 @@ export function BaselineListPage() {
         {baseline && <span className="pill" title={`${baseline.createdBy.name} · ${seoulText(baseline.createdAt)}`}>기준선 · {baseline.name}</span>}
         {split && data && (
           <span className="meta" aria-label="건수">
-            {split.items.length !== data.items.length ? `${split.items.length.toLocaleString('ko-KR')} / ` : ''}
+            {split.items.length !== (cmp.rows ?? data.items).length ? `${split.items.length.toLocaleString('ko-KR')} / ` : ''}
             {data.items.length.toLocaleString('ko-KR')}건 · 읽기 전용
           </span>
         )}
@@ -127,22 +131,24 @@ export function BaselineListPage() {
           {meta.itemTypes.map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
         </select>
         <div className="grow" />
+        {data && <CompareControls compare={compare} at={baselineId} />}
         <Link className="btn" to="/baselines">기준선 목록</Link>
         <Link className="btn" to={`/lists/${typeMeta.code}`}>현재 목록</Link>
         {split && shown && projectId !== undefined && (
           <button type="button" className="btn" disabled={exporting !== null} title="지금 보이는 행과 열을 기준선의 이름으로 엑셀 파일에" onClick={() => void exportList({
             projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items, columns: shown.columns, baselineId,
+            compare: cmp.index && compare.against !== undefined ? { against: compare.against } : undefined,
             whenSaved: NOT_SAVING, unsaved: () => 0, postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExporting,
           })}>{exporting ?? '엑셀 내보내기'}</button>
         )}
       </header>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="listbody">
-        {!error && (!split || !shown || !ctx || !store || !list) ? (
+        {!error && (!split || !shown || !cmp.ctx || !store || !list) ? (
           <p className="meta">목록을 불러오는 중…</p>
-        ) : split && shown && ctx && store && list ? (
+        ) : split && shown && cmp.ctx && store && list ? (
           <Grid key={`${baselineId}:${type}`} ref={grid} label={`${typeMeta.label} (기준선)`} columns={shown.columns} frozen={shown.frozen}
-            rows={split.items} groups={split.groups} pending={NO_CELLS} rejected={NO_CELLS} ctx={ctx} store={store} list={list}
+            rows={split.items} groups={split.groups} pending={NO_CELLS} rejected={NO_CELLS} ctx={cmp.ctx} store={store} list={list}
             rights={FROZEN_RIGHTS} sorted rowLines={view.rowLines} header={header} notify={notify}
             onOpenDetail={(id, inWindow) => (inWindow ? platform.openWindow(`/items/${id}`) : setComparing(id))} />
         ) : null}
@@ -156,6 +162,9 @@ export function BaselineListPage() {
               <div className="dtitle">
                 <h3><span className="tcode">{compared.code}</span>{compared.name && <span className="dname">{compared.name}</span>}</h3>
               </div>
+              {template?.document && data?.items.some((i) => i.id === compared.id) && (
+                <Link className="btn sm" to={baselineDocumentPage(baselineId, compared.id)}>문서 보기</Link>
+              )}
               <button type="button" className="btn sm" onClick={() => {
                 setComparing(null)
                 grid.current?.focus()

@@ -2,6 +2,7 @@ import { memo } from 'react'
 import type { ItemDto } from '../api/types'
 import type { ListRights } from '../permissions'
 import { cellKey, type CellError, type CellKey } from '../sync/ListStore'
+import { CHANGE_MARK } from '../baseline/changes'
 import { CellContent, isEmpty, rawValue, type CellContext } from './cells'
 import { rowTotal, type ItemCommentCounts } from './commentMarks'
 import { ROW_NUM, type ColumnDef } from './columns'
@@ -57,6 +58,7 @@ const IMPACT_COUNT = 'count:impact'
 export const Row = memo(function Row(p: RowProps) {
   const rng = { r1: p.r, r2: p.r, c1: p.selC1, c2: p.selC2 }
   const open = rowTotal(p.comments)
+  const changed = p.ctx.changes?.rows.get(p.item.id)
   const cell = (i: number) => {
     const col = p.columns[i]
     const frozen = i < p.frozenCount
@@ -88,6 +90,8 @@ export const Row = memo(function Row(p: RowProps) {
     if (p.pending.has(k)) cls.push('pending')
     const cmt = p.comments?.[col.key] ?? 0
     if (cmt) cls.push('hascmt')
+    if (changed?.keys.has(col.key)) cls.push('chg')
+    if (changed && col.key === CHANGE_MARK) cls.push(`mk-${changed.mark.toLowerCase()}`)
     const content = col.key === COMMENT_COUNT ? (open || '')
       : col.key === ATTACHMENT_COUNT ? (p.attachments || '')
         : col.key === IMPACT_COUNT ? (p.impact || '')

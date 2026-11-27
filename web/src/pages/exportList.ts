@@ -8,17 +8,23 @@ export interface ExportBody {
   widths: Record<string, number>
   /** The list as of this baseline (its copy, frozen names and labels) instead of the live one. */
   baselineId?: number
+  /** The list compared with another point (a baseline, or null for now): its 비교 and 바뀐 곳 columns, its rows only that point has. */
+  compare?: { against: number | null }
 }
 
 /** The most the button waits for the outbox to drain before it exports what the server has. */
 export const SAVE_WAIT_MS = 10_000
 
 /** The shown rows in view order, never a group header or a row not created on the server yet (temp ids are 0 or less). */
-export function exportBody(type: string, rows: { id: number }[], columns: Pick<ColumnDef, 'key' | 'width'>[], baselineId?: number): ExportBody {
+export function exportBody(
+  type: string, rows: { id: number }[], columns: Pick<ColumnDef, 'key' | 'width'>[], baselineId?: number, compare?: ExportBody['compare'],
+): ExportBody {
   const widths: Record<string, number> = {}
   for (const c of columns) widths[c.key] = Math.round(c.width)
   const body: ExportBody = { type, itemIds: rows.map((r) => r.id).filter((id) => id > 0), columns: columns.map((c) => c.key), widths }
-  return baselineId === undefined ? body : { ...body, baselineId }
+  if (baselineId !== undefined) body.baselineId = baselineId
+  if (compare) body.compare = compare
+  return body
 }
 
 /** The file name of a Content-Disposition: the UTF-8 `filename*`, else the plain `filename`, else the fallback. */
@@ -46,6 +52,8 @@ export interface ExportDeps {
   columns: Pick<ColumnDef, 'key' | 'width'>[]
   /** A baseline's list (BaselineListPage): nothing to wait for, and the server reads the baseline's copy. */
   baselineId?: number
+  /** The list as compared (무엇이 바뀌었나). */
+  compare?: ExportBody['compare']
   /** The sync socket's outbox: resolves when no batch is waiting for an answer. */
   whenSaved: () => Promise<void>
   /** Batches not answered yet. */
@@ -78,7 +86,7 @@ export async function exportList(d: ExportDeps): Promise<void> {
     clearTimeout(timer)
     const left = !waited && d.unsaved() > 0
     d.progress('내보내는 중…')
-    const { blob, disposition } = await d.postFile(`/api/projects/${d.projectId}/export`, exportBody(d.type, d.rows, d.columns, d.baselineId))
+    const { blob, disposition } = await d.postFile(`/api/projects/${d.projectId}/export`, exportBody(d.type, d.rows, d.columns, d.baselineId, d.compare))
     await d.saveFile(fileNameOf(disposition, `${d.typeLabel}.xlsx`), blob)
     if (left) d.notify(UNSAVED_NOTICE)
   } catch (e) {

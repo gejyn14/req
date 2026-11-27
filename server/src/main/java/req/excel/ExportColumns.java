@@ -119,7 +119,7 @@ final class ExportColumns {
             RowChange r = byId.get(it.id());
             if (r == null) return null;
             List<String> what = new ArrayList<>();
-            for (String k : r.cells()) what.add(labels.getOrDefault(k, k));
+            for (String k : r.cells()) what.add(labels.getOrDefault(k.equals("origin") ? "originLabel" : k, k));
             if (r.document()) what.add("문서");
             if (r.drawing()) what.add("그림");
             return what.isEmpty() ? null : String.join(", ", what);
