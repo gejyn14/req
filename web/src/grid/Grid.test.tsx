@@ -537,8 +537,8 @@ describe('Grid', () => {
       document.elementFromPoint = () => null
     })
 
-    it('Enter opens it in a dialog; a typed key opens it too and goes nowhere; Esc closes it and sends nothing', async () => {
-      const { store, sink, key } = renderWith([gridItem(1, { fields: { content: body } })], { columns: [...COLUMNS, RICH] })
+    it('Enter opens it in a dialog; Esc closes it and sends nothing', async () => {
+      const { store, key } = renderWith([gridItem(1, { fields: { content: body } })], { columns: [...COLUMNS, RICH] })
       toBody(key)
       key('Enter')
       const dialog = await screen.findByRole('dialog', { name: '요구 내용' })
@@ -546,12 +546,31 @@ describe('Grid', () => {
       expect(within(dialog).getByRole('toolbar', { name: '서식' })).toBeTruthy()
       fireEvent.keyDown(within(dialog).getByRole('textbox', { name: '요구 내용' }), { key: 'Escape' })
       expect(screen.queryByRole('dialog')).toBeNull()
+      expect(store.applied).toEqual([])
+    })
 
-      fireEvent.input(sink, { target: { value: 'x' } })
-      expect(await screen.findByRole('dialog', { name: '요구 내용' })).toBeTruthy()
+    it('what is typed on an empty body opens the dialog and is its first text, keys typed while it opens too', async () => {
+      const { store, sink, key } = renderWith([gridItem(1, { fields: {} })], { columns: [...COLUMNS, RICH] })
+      toBody(key)
+      fireEvent.input(sink, { target: { value: '월' } })
+      fireEvent.input(sink, { target: { value: '월말' } })
+      const dialog = await screen.findByRole('dialog', { name: '요구 내용' })
+      const box = await within(dialog).findByRole('textbox', { name: '요구 내용' })
+      await vi.waitFor(() => expect(box.textContent).toBe('월말'))
       expect(sink.value).toBe('')
       expect(sink.className).not.toContain('on')
-      fireEvent.click(screen.getByRole('button', { name: '취소' }))
+      fireEvent.click(within(dialog).getByRole('button', { name: '저장' }))
+      expect(store.applied[0].edits![0].value).toEqual({ doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '월말' }] }] },
+        text: '월말' })
+    })
+
+    it('what is typed on a written body goes at its end; 취소 drops it with the rest', async () => {
+      const { store, sink, key } = renderWith([gridItem(1, { fields: { content: body } })], { columns: [...COLUMNS, RICH] })
+      toBody(key)
+      fireEvent.input(sink, { target: { value: 'x' } })
+      const dialog = await screen.findByRole('dialog', { name: '요구 내용' })
+      await vi.waitFor(() => expect(within(dialog).getByRole('heading', { level: 2 }).textContent).toBe('증거금 한도x'))
+      fireEvent.click(within(dialog).getByRole('button', { name: '취소' }))
       expect(screen.queryByRole('dialog')).toBeNull()
       expect(store.applied).toEqual([])
     })

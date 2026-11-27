@@ -162,8 +162,16 @@ export function Grid({
   const ix = useMemo(() => gridIndex(rows.map((r) => r.id), dataCols.map((c) => c.key)), [rows, dataCols])
   const [pos, setPosState] = useState<SelAnchor>(() => anchorSel(single(0, 0), ix))
   const [editing, setEditingState] = useState<Editing | null>(null)
-  /** A rich text cell open in its dialog: the row and column as they were when it opened. */
-  const [rich, setRich] = useState<{ item: ItemDto; col: ColumnDef } | null>(null)
+  /**
+   * A rich text cell open in its dialog: the row and column as they were when it opened, and (opened by typing) what was
+   * typed, which the dialog takes once its body has the focus.
+   */
+  const [rich, setRichState] = useState<{ item: ItemDto; col: ColumnDef; typed?: () => string } | null>(null)
+  const richRef = useRef(rich)
+  const setRich = useCallback((r: typeof rich) => {
+    richRef.current = r
+    setRichState(r)
+  }, [])
   const posRef = useRef(pos)
   const editRef = useRef(editing)
   const setPos = useCallback((p: SelAnchor) => {
@@ -303,6 +311,13 @@ export function Grid({
     sink.style.height = ''
   }
 
+  /** The text typed into the sink, which leaves it. */
+  const takeSink = () => {
+    const text = sinkRef.current?.value ?? ''
+    clearSink()
+    return text
+  }
+
   const beginEdit = (mode: Editing['mode'], fromSink: boolean): boolean => {
     const { rows: rs, dataCols: cols, ctx: cx } = latest.current
     const f = getSel().focus
@@ -311,10 +326,10 @@ export function Grid({
     const sink = sinkRef.current
     if (!item || !col || !editable(item, col) || !sink) return false
     const kind = editorKind(col)
-    if (kind === 'rich') { // a typed key opens the dialog and goes nowhere: a body is not a line of text
-      clearSink()
+    if (kind === 'rich') { // a body is not a line of text: what is typed (and typed on while it opens) goes to the dialog
+      if (!fromSink) clearSink()
       setSel(single(f.r, f.c))
-      setRich({ item, col })
+      setRich({ item, col, typed: fromSink ? takeSink : undefined })
       return true
     }
     const initial = initialText(col, item, cx)
@@ -368,6 +383,7 @@ export function Grid({
   const saveRich = (doc: RichNode) => {
     const r = rich
     setRich(null)
+    clearSink()
     if (!r) return
     const idx = rowIndexOf(r.item.id, latest.current.ix, realIdOf)
     const item = idx === undefined ? undefined : latest.current.rows[idx]
@@ -378,6 +394,7 @@ export function Grid({
 
   const closeRich = () => {
     setRich(null)
+    clearSink()
     focusSink()
   }
 
@@ -514,16 +531,17 @@ export function Grid({
       else grow()
       return
     }
+    if (richRef.current) return // typed on while the dialog opens: it takes the sink's text
     if ((e.nativeEvent as InputEvent).isComposing) return // compositionstart decided; a read-only cell clears at its end
     if (lostEdit.blocked() || !beginEdit('enter', true)) clearSink()
   }
 
   const onCompositionStart = () => {
-    if (!editRef.current && !lostEdit.blocked()) beginEdit('enter', true)
+    if (!editRef.current && !richRef.current && !lostEdit.blocked()) beginEdit('enter', true)
   }
 
   const onCompositionEnd = () => {
-    if (!editRef.current) clearSink() // composed over a read-only cell
+    if (!editRef.current && !richRef.current) clearSink() // composed over a read-only cell
   }
 
   const onBlur = () => {
@@ -726,7 +744,7 @@ export function Grid({
   return (
     <div className="gridbox">
       {find.bar}
-      {rich && <RichCellDialog col={rich.col} item={rich.item} upload={richUpload(rich.item)} onSave={saveRich} onClose={closeRich} />}
+      {rich && <RichCellDialog col={rich.col} item={rich.item} typed={rich.typed} upload={richUpload(rich.item)} onSave={saveRich} onClose={closeRich} />}
       {lost && (
         <LostEdit text={lost.text} onClose={() => {
           lostEdit.close()

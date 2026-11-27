@@ -40,6 +40,8 @@ export interface RichEditorProps {
   /** Why a picture could not be added. */
   onError?: (text: string) => void
   autoFocus?: boolean
+  /** Text typed before the body had the focus (a grid cell's first keys): taken once it has, and put at its end. */
+  typed?: () => string
   /** What a picture whose file cannot be shown reads as instead of a broken image (a copy kept after its files went). */
   pictureGone?: string
   /** The project whose items `#` finds and the chips name; without it, the app's current project. */
@@ -233,6 +235,19 @@ export function RichEditor(p: RichEditorProps) {
         }
         return false
       },
+    },
+    onCreate: ({ editor: ed }) => {
+      const take = latest.current.typed
+      if (!take) return
+      // after the focus has moved here, so an IME composition the old place held is finished and in its text
+      setTimeout(() => {
+        if (ed.isDestroyed) return
+        ed.commands.focus('end')
+        setTimeout(() => {
+          const text = take()
+          if (text && !ed.isDestroyed) ed.chain().focus('end').insertContent(text).run()
+        }, 0)
+      }, 0)
     },
     onUpdate: ({ editor: ed }) => {
       setDirty(true)

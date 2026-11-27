@@ -9,6 +9,8 @@ import type { ColumnDef } from './columns'
 export interface RichCellDialogProps {
   col: ColumnDef
   item: ItemDto
+  /** Opened by typing: takes what was typed, which goes at the end of the body once it has the focus. */
+  typed?: () => string
   /** Puts a picture among the item's files (absent for a row not saved yet). */
   upload?: (file: File) => Promise<number>
   /** 저장 or Mod+Enter with a changed body. */
@@ -21,7 +23,7 @@ export interface RichCellDialogProps {
  * A rich text cell's editor: a grid cell holds one line of text, so its body is written here. The body is the one the
  * cell held when it opened; 저장 sends what is written as one edit, 취소 and Esc leave the cell as it was.
  */
-export function RichCellDialog({ col, item, upload, onSave, onClose }: RichCellDialogProps) {
+export function RichCellDialog({ col, item, typed, upload, onSave, onClose }: RichCellDialogProps) {
   const [initial] = useState(() => docOf(rawValue(col, item)))
   const written = useRef(initial)
   const [uploading, setUploading] = useState(0)
@@ -45,7 +47,7 @@ export function RichCellDialog({ col, item, upload, onSave, onClose }: RichCellD
         }}>
         <h3 id="rtcell-title">{col.label}</h3>
         <p className="meta">{item.code}{item.name ? ` · ${item.name}` : ''}</p>
-        <RichBody doc={initial} text={textOf(rawValue(col, item))} label={col.label} editable autoFocus upload={upload}
+        <RichBody doc={initial} text={textOf(rawValue(col, item))} label={col.label} editable autoFocus typed={typed} upload={upload}
           onChange={(d) => {
             written.current = d
           }}
