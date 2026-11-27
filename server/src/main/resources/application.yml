@@ -101,6 +101,9 @@ req:
     # people typing in one document left no 3 s gap, and an @mention there waited for its bell 25 s at p50 and 124 s at
     # p95. Each copy is one 이력 row, so a busy document writes one about this often.
     readable-busy: 30s
+    # One document stores one readable copy this often at most; a copy that comes sooner waits, the newest winning.
+    # Three people typing in one document sent 1.3 a second when each stopped after every word (F2).
+    readable-gap: 1s
     # Past either, a writer is asked for its whole state, which replaces the updates; quiet this long, too. Each
     # compaction is a version in 버전 기록. A join with 50,000 updates in the log took under 0.2 s, so the count only
     # keeps 50 typists from making a version every 12 s; 1MB catches a large paste.

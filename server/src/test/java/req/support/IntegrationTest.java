@@ -31,13 +31,15 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import({TestcontainersConfig.class, IntegrationTest.TestClockConfig.class})
-@TestPropertySource(properties = {IntegrationTest.NO_LANES, IntegrationTest.NO_THINNING, IntegrationTest.NO_RECORDING})
+@TestPropertySource(properties = {IntegrationTest.NO_LANES, IntegrationTest.NO_THINNING, IntegrationTest.NO_RECORDING, IntegrationTest.NO_COPY_GAP})
 public abstract class IntegrationTest {
 
     public static final String NO_LANES = "req.changes.background=false";
     public static final String NO_THINNING = "req.doc.thin-cron=-";
     /** Nor is the 현황 recorded at night or at start (req.status.StatusRecorder): a test records its own project. */
     public static final String NO_RECORDING = "req.status.record-cron=-";
+    /** Nor do readable copies wait for req.doc.readable-gap: a socket's copies are stored in its order. DocReadableGapTest sets one. */
+    public static final String NO_COPY_GAP = "req.doc.readable-gap=0s";
 
     /** Password given to users the helpers create. */
     public static final String PW = "Passw0rd!test1";

@@ -21,6 +21,7 @@ import org.springframework.web.socket.CloseStatus;
 import req.auth.UserPrincipal;
 import req.doc.DocRepository.Facts;
 import req.doc.DocRepository.Stored;
+import req.doc.DocRoom.Copy;
 import req.doc.DocRoom.Grant;
 import req.doc.DocRoom.Member;
 import req.doc.DocRoom.Presence;
@@ -43,7 +44,7 @@ import tools.jackson.databind.node.ObjectNode;
  * document has been still for a while, one writer is asked for its whole state (COMPACT_REQUEST); it is kept as the
  * next snapshot if it holds everything it would replace ({@link DocService#compact}). A few seconds after the last
  * update, one writer is asked for the readable copy (READABLE_REQUEST); should it leave before answering, the next
- * writer is asked at once.
+ * writer is asked at once. Writers send it too when they stop typing; a document stores one a readable-gap at most.
  */
 @Component
 public class DocRooms {
@@ -65,6 +66,7 @@ public class DocRooms {
     private final int docBurst;
     private final long readableIdleNanos;
     private final long readableBusyNanos;
+    private final long readableGapNanos;
     private final long compactBytes;
     private final int compactCount;
     private final long compactIdleNanos;
@@ -82,6 +84,7 @@ public class DocRooms {
             @Value("${req.doc.doc-burst:2000}") int docBurst,
             @Value("${req.doc.readable-idle:3s}") Duration readableIdle,
             @Value("${req.doc.readable-busy:30s}") Duration readableBusy,
+            @Value("${req.doc.readable-gap:1s}") Duration readableGap,
             @Value("${req.doc.compact-size:1MB}") DataSize compactSize,
             @Value("${req.doc.compact-count:10000}") int compactCount,
             @Value("${req.doc.compact-idle:60s}") Duration compactIdle,
@@ -98,6 +101,7 @@ public class DocRooms {
         this.docBurst = docBurst;
         this.readableIdleNanos = readableIdle.toNanos();
         this.readableBusyNanos = readableBusy.toNanos();
+        this.readableGapNanos = readableGap.toNanos();
         this.compactBytes = compactSize.toBytes();
         this.compactCount = compactCount;
         this.compactIdleNanos = compactIdle.toNanos();
@@ -394,27 +398,54 @@ public class DocRooms {
     }
 
     /**
-     * A writer's readable copy. It holds every update up to its seq, so each claim up to there was either used by it or
-     * its chip was taken out again: those claims go once it is in.
+     * A writer's readable copy. One document stores one a readable-gap at most (each is an 이력 row and a 내용 변경):
+     * one that comes sooner waits, a newer one taking its place, and the sweep stores it once the gap has passed.
      */
     void readable(Member m, UserPrincipal u, YProtocol.Readable r) {
         DocRoom room = m.room;
         if (!docs.canWrite(u, room.facts)) return;
-        long head;
+        Copy due;
         room.lock.lock();
         try {
-            head = room.head;
+            if (r.seq() > room.head) return; // it cannot hold an update not stored yet
+            if (room.waitingCopy != null && room.waitingCopy.readable().seq() > r.seq()) return;
+            room.waitingCopy = new Copy(u.id(), r);
+            room.readableAsked = Math.max(room.readableAsked, r.seq());
+            due = dueCopy(room, System.nanoTime());
         } finally {
             room.lock.unlock();
         }
-        if (r.seq() > head) return; // it cannot hold an update not stored yet
-        docs.saveReadable(room.itemId, room.facts.projectId(), r.seq(), r.json(), u.id(), clock.instant());
-        room.lock.lock();
+        if (due != null) store(room, due);
+    }
+
+    /** Under the room's lock: the waiting copy, taken, when none is being stored and the gap since the last has passed. */
+    private static Copy dueCopy(DocRoom room, long now) {
+        Copy c = room.waitingCopy;
+        if (c == null || room.storingCopy || now < room.copyDueNanos) return null;
+        room.waitingCopy = null;
+        room.storingCopy = true;
+        return c;
+    }
+
+    /** Stores a copy taken by {@link #dueCopy}; the mentions it credits are the stored claims up to its seq (doc_claim). */
+    private void store(DocRoom room, Copy copy) {
+        YProtocol.Readable r = copy.readable();
         try {
-            room.readableAsked = Math.max(room.readableAsked, r.seq());
-            room.readableStored = Math.max(room.readableStored, r.seq());
+            docs.saveReadable(room.itemId, room.facts.projectId(), r.seq(), r.json(), copy.userId(), clock.instant());
+            room.lock.lock();
+            try {
+                room.readableStored = Math.max(room.readableStored, r.seq());
+            } finally {
+                room.lock.unlock();
+            }
         } finally {
-            room.lock.unlock();
+            room.lock.lock();
+            try {
+                room.storingCopy = false;
+                room.copyDueNanos = System.nanoTime() + readableGapNanos;
+            } finally {
+                room.lock.unlock();
+            }
         }
     }
 
@@ -475,12 +506,14 @@ public class DocRooms {
             long now = System.nanoTime();
             for (DocRoom room : rooms.values()) {
                 List<Member> stalled = new ArrayList<>();
+                Copy due = null;
                 room.lock.lock();
                 try {
                     if (room.closed || !room.loaded) continue;
                     for (Member o : room.members.values()) if (o.out.stalled()) stalled.add(o);
+                    due = dueCopy(room, now);
                     if (room.members.isEmpty()) {
-                        if (now - room.emptySinceNanos >= lingerNanos) {
+                        if (now - room.emptySinceNanos >= lingerNanos && due == null && room.waitingCopy == null && !room.storingCopy) {
                             room.closed = true;
                             rooms.remove(room.itemId, room);
                         }
@@ -502,6 +535,7 @@ public class DocRooms {
                 } finally {
                     room.lock.unlock();
                 }
+                if (due != null) storeLater(room, due);
                 for (Member o : stalled) o.out.terminate("a send took longer than the limit");
             }
         } catch (RuntimeException e) {
@@ -563,12 +597,23 @@ public class DocRooms {
         return rooms.containsKey(itemId);
     }
 
-    /** Forgets every room whose sockets are all gone, as the sweep does after a while. */
+    /** A copy the sweep took, stored off its thread: the sweep goes on to the other rooms. */
+    private void storeLater(DocRoom room, Copy copy) {
+        Thread.ofVirtual().name("doc-readable").start(() -> {
+            try {
+                store(room, copy);
+            } catch (RuntimeException e) {
+                log.error("Readable copy of document {} not stored", room.itemId, e);
+            }
+        });
+    }
+
+    /** Forgets every room whose sockets are all gone and whose readable copy is stored, as the sweep does after a while. */
     void evictEmpty() {
         for (DocRoom room : rooms.values()) {
             room.lock.lock();
             try {
-                if (!room.members.isEmpty()) continue;
+                if (!room.members.isEmpty() || room.waitingCopy != null || room.storingCopy) continue;
                 room.closed = true;
                 rooms.remove(room.itemId, room);
             } finally {

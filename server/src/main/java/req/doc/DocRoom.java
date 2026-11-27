@@ -46,6 +46,9 @@ final class DocRoom {
     /** A whole state asked of one member, said to hold every update up to {@code seq}. */
     record Grant(Member member, long seq, long bytes, int count, long atNanos) {}
 
+    /** A readable copy and the writer who sent it. */
+    record Copy(long userId, YProtocol.Readable readable) {}
+
     /** The latest awareness state of one Yjs client, already stamped with its user. */
     record Presence(Member owner, long clock, String state) {}
 
@@ -74,6 +77,12 @@ final class DocRoom {
     long readableStored;
     /** The member last asked for the readable copy; null once it left. */
     Member readableFrom;
+    /** The newest readable copy that came within readable-gap of the last one stored, to store once the gap has passed. */
+    Copy waitingCopy;
+    /** A readable copy is being stored. */
+    boolean storingCopy;
+    /** When the next readable copy may be stored. */
+    long copyDueNanos;
     Grant grant;
     long nextGrantNanos;
     long emptySinceNanos;
