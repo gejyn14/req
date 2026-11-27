@@ -45,11 +45,11 @@ class StatusRepository {
         this.jdbc = jdbc;
     }
 
-    /** The live 현업 and BA 요구사항 by 업무, type and status, in these 업무 (empty: every 업무) and this 현행 시스템. */
+    /** The live 현업 요구사항, BA 요구사항 and IT 요건 by 업무, type and status, in these 업무 (empty: every 업무) and this 현행 시스템. */
     List<StatusCount> statuses(long projectId, Collection<Long> bizIds, Long systemId) {
         var q = jdbc.sql("""
                 select i.biz_id, i.item_type, i.status, count(*)::int from item i
-                where i.project_id = ? and i.item_type in ('BIZ_REQ', 'BA_REQ') and i.deleted_at is null %s %s
+                where i.project_id = ? and i.item_type in ('BIZ_REQ', 'BA_REQ', 'IT_REQ') and i.deleted_at is null %s %s
                 group by 1, 2, 3 order by 1 nulls last, 2, 3""".formatted(bizIds.isEmpty() ? "" : "and i.biz_id = any(?)", systemId == null ? "" : "and i.system_id = ?"))
                 .param(projectId);
         if (!bizIds.isEmpty()) q = q.param(bizIds.toArray(Long[]::new));

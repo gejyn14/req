@@ -74,7 +74,7 @@ public class StatusService {
     /** One item a gap list names, placed as the 누락 점검 filters place it: through itself. */
     private record GapItem(Gap gap, long id, ItemType type, Long bizId, Long systemId) {}
 
-    /** {@code notApplicable}: the 해당 없음 items of 요구사항 없는 신규 항목, placed as its items are. */
+    /** {@code notApplicable}: the 해당 없음 items of each gap list, placed as its items are. */
     private record GapFacts(Instant at, List<GapItem> items, List<GapItem> notApplicable, List<ItemTally> tally) {}
 
     private record GapPlace(Gap gap, Long bizId, ItemType type) {}
@@ -146,9 +146,12 @@ public class StatusService {
         }
         List<GapCount> gaps = byPlace.entrySet().stream().map(e -> new GapCount(e.getKey().gap(), e.getKey().bizId(), e.getKey().type(), e.getValue()))
                 .toList();
-        Map<Long, Integer> setAside = new LinkedHashMap<>();
-        for (GapItem g : facts.notApplicable()) if (scope.holds(g.bizId(), g.systemId())) setAside.merge(g.bizId(), 1, Integer::sum);
-        List<NotApplicableCount> notApplicable = setAside.entrySet().stream().map(e -> new NotApplicableCount(e.getKey(), e.getValue())).toList();
+        Map<GapPlace, Integer> setAside = new LinkedHashMap<>();
+        for (GapItem g : facts.notApplicable()) {
+            if (scope.holds(g.bizId(), g.systemId())) setAside.merge(new GapPlace(g.gap(), g.bizId(), null), 1, Integer::sum);
+        }
+        List<NotApplicableCount> notApplicable = setAside.entrySet().stream()
+                .map(e -> new NotApplicableCount(e.getKey().gap(), e.getKey().bizId(), e.getValue())).toList();
         Map<DocPlace, int[]> byType = new TreeMap<>(DocPlace.ORDER);
         for (ItemTally t : facts.tally()) {
             if (!scope.holds(t.bizId(), t.systemId())) continue;
@@ -266,7 +269,7 @@ public class StatusService {
         for (TraceMatrixView.GapList list : v.gaps()) {
             for (long id : list.ids()) items.add(gapItem(v, list.gap(), id));
         }
-        List<GapItem> notApplicable = v.notApplicable().stream().map(n -> gapItem(v, Gap.NEW_WITHOUT_REQ, n.id())).toList();
+        List<GapItem> notApplicable = v.notApplicable().stream().map(n -> gapItem(v, n.gap(), n.id())).toList();
         return new GapFacts(v.at(), items, notApplicable, r.tally());
     }
 

@@ -187,7 +187,7 @@ describe('StatusPage', () => {
       gaps: [...VIEW.gaps, { gap: 'NEW_WITHOUT_REQ', bizId: GA, type: 'SCREEN', count: 4 }],
       gapLabels: { BIZ_WITHOUT_BA: 'BA 요구사항 없는 현업 요구사항', NEW_WITHOUT_REQ: '요구사항 없는 신규 항목', UNDOCUMENTED: '문서화 미완료' },
       gapRules: { ...VIEW.gapRules, NEW_WITHOUT_REQ: '어느 요구사항에도 이어지지 않은 신규 산출물입니다.' },
-      notApplicable: [{ bizId: GA, count: 50 }, { bizId: NA, count: 2 }],
+      notApplicable: [{ gap: 'NEW_WITHOUT_REQ', bizId: GA, count: 50 }, { gap: 'NEW_WITHOUT_REQ', bizId: NA, count: 2 }],
     })
     open('/status?system=30&missing=NEW_WITHOUT_REQ')
     const gaps = await screen.findByRole('table', { name: '누락 점검' })
@@ -201,7 +201,7 @@ describe('StatusPage', () => {
     expect(cells(/^합계/)).toEqual(['4', '4', '52'])
     expect(href('합계 해당 없음 52')).toBe('/trace-matrix?tab=gaps&gap=NEW_WITHOUT_REQ&na=1&system=30')
     expect(cells(/업무 없음/)).toEqual(['0', '0', '0'])
-    expect(screen.getByText(/해당 없음: 요구사항이 필요 없다고 사유와 함께 정해 누락에서 뺀 신규 항목입니다\. 합계에 넣지 않고 따로 셉니다\. 해당 없음 수를 누르면 추적표에서 사유를 봅니다\./))
+    expect(screen.getByText(/해당 없음: 사유와 함께 정해 누락에서 뺀 항목입니다\. 요구사항이 필요 없는 신규 항목과 산출물이 필요 없는 IT 요건입니다\. 합계에 넣지 않고 따로 셉니다\. 해당 없음 수를 누르면 추적표에서 사유를 봅니다\./))
       .toBeTruthy()
   })
 
@@ -210,7 +210,7 @@ describe('StatusPage', () => {
       ...VIEW,
       gapLabels: { NEW_WITHOUT_REQ: '요구사항 없는 신규 항목', UNDOCUMENTED: '문서화 미완료' },
       gapRules: { ...VIEW.gapRules, NEW_WITHOUT_REQ: '어느 요구사항에도 이어지지 않은 신규 산출물입니다.' },
-      notApplicable: [{ bizId: GA, count: 3 }],
+      notApplicable: [{ gap: 'NEW_WITHOUT_REQ', bizId: GA, count: 3 }, { gap: 'IT_WITHOUT_DELIVERABLE', bizId: GA, count: 9 }],
     })
     open('/status?missing=NEW_WITHOUT_REQ')
     const gaps = await screen.findByRole('table', { name: '누락 점검' })
@@ -220,6 +220,39 @@ describe('StatusPage', () => {
     fireEvent.click(within(screen.getByRole('group', { name: '누락 점검 목록' })).getByRole('button', { name: '문서화 미완료 8' }))
     await waitFor(() => expect(within(screen.getByRole('table', { name: '누락 점검' })).getAllByRole('columnheader').map((h) => h.textContent))
       .toEqual(['업무', '화면', '프로그램', '합계']))
+  })
+
+  it('counts IT 요건 by 업무 and status beside the 현업 and BA 요구사항, each count opening its list', async () => {
+    read.mockResolvedValue({
+      ...VIEW,
+      statuses: [...VIEW.statuses, { bizId: GA, type: 'IT_REQ', status: '작성중', count: 2 }, { bizId: GA, type: 'IT_REQ', status: '확정', count: 5 },
+        { bizId: NA, type: 'IT_REQ', status: '검토중', count: 1 }],
+    })
+    open()
+    const it = await screen.findByRole('table', { name: 'IT 요건' })
+    expect(within(it).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '작성중', '검토중', '확정', '합계'])
+    const cells = (name: RegExp) => within(within(it).getByRole('row', { name })).getAllByRole('cell').map((c) => c.textContent)
+    expect(cells(/현황 가/)).toEqual(['2', '0', '5', '7'])
+    expect(cells(/^합계/)).toEqual(['2', '1', '5', '8'])
+    expect(href('현황 가 IT 요건 확정 5')).toBe('/lists/IT_REQ?status=확정&biz=1')
+    expect(href('합계 IT 요건 합계 8')).toBe('/lists/IT_REQ?biz=all')
+  })
+
+  it('shows each 업무\'s 해당 없음 beside 산출물 없는 IT 요건, apart from the 신규 항목\'s, opening its own 추적표 list', async () => {
+    read.mockResolvedValue({
+      ...VIEW,
+      gaps: [...VIEW.gaps, { gap: 'IT_WITHOUT_DELIVERABLE', bizId: GA, type: 'IT_REQ', count: 3 }],
+      gapLabels: { BIZ_WITHOUT_BA: 'BA 요구사항 없는 현업 요구사항', IT_WITHOUT_DELIVERABLE: '산출물 없는 IT 요건', NEW_WITHOUT_REQ: '요구사항 없는 신규 항목' },
+      gapRules: { ...VIEW.gapRules, IT_WITHOUT_DELIVERABLE: '반영 항목이 하나도 없는 IT 요건입니다.', NEW_WITHOUT_REQ: '신규 산출물입니다.' },
+      notApplicable: [{ gap: 'NEW_WITHOUT_REQ', bizId: GA, count: 50 }, { gap: 'IT_WITHOUT_DELIVERABLE', bizId: GA, count: 1 }],
+    })
+    open('/status?missing=IT_WITHOUT_DELIVERABLE')
+    const gaps = await screen.findByRole('table', { name: '누락 점검' })
+    expect(within(gaps).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', 'IT 요건', '합계', '해당 없음'])
+    const cells = (name: RegExp) => within(within(gaps).getByRole('row', { name })).getAllByRole('cell').map((c) => c.textContent)
+    expect(cells(/현황 가/)).toEqual(['3', '3', '1'])
+    expect(href('현황 가 해당 없음 1')).toBe('/trace-matrix?tab=gaps&gap=IT_WITHOUT_DELIVERABLE&na=1&biz=1')
+    expect(href('현황 가 산출물 없는 IT 요건 IT 요건 3')).toBe('/lists/IT_REQ?biz=1&gap=IT_WITHOUT_DELIVERABLE')
   })
 
   it('keeps its filters in the address, and the counts it opens carry them', async () => {

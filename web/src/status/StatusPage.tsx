@@ -5,6 +5,7 @@ import { useBiz } from '../biz/BizContext'
 import { CopyLink } from '../CopyLink'
 import { listLink } from '../grid/listLink'
 import { loadSystems, systemsShown, type SystemRef } from '../lookups'
+import { SETS_ASIDE } from '../matrix/gapList'
 import { loadMeta, type Meta } from '../meta'
 import { platform } from '../platform'
 import { seoulText } from '../time'
@@ -21,7 +22,6 @@ const rowName = (row: Row) => (row === 'total' ? '합계' : row.name)
 const rowKey = (row: Row) => (row === 'total' ? 'total' : row.id ?? 'none')
 const ORIGINS = [['신규', 'added'], ['변경', 'changed'], ['현행', 'kept']] as const
 const COUNT_NOTE = '숫자를 누르면 그 항목 목록이 열립니다.'
-const NEW_WITHOUT_REQ = 'NEW_WITHOUT_REQ'
 
 /**
  * `/status`: the 현황 of the chosen 업무 and 현행 시스템, for every role. 요구사항 by status, 문서화 of each 산출물 type, the
@@ -117,6 +117,8 @@ export function StatusPage() {
             filter={filter} />
           <ReqTable view={view} type="BA_REQ" label={typeLabel('BA_REQ')} statuses={statusColumns(view, 'BA_REQ', workflow('BA_REQ'))}
             filter={filter} rate />
+          <ReqTable view={view} type="IT_REQ" label={typeLabel('IT_REQ')} statuses={statusColumns(view, 'IT_REQ', workflow('IT_REQ'))}
+            filter={filter} />
           <p className="snote">{CONFIRM_RULE} {COUNT_NOTE}</p>
           <h3>문서화</h3>
           <DocSection view={view} filter={filter} types={typeCodes} typeLabel={typeLabel} onPick={(doc) => set({ doc })} />
@@ -262,8 +264,9 @@ function DocSection({ view, filter, types, typeLabel, onPick }: {
 }
 
 /**
- * One 누락 점검 list per 업무, one number per type: the 합계 row and column add them up. 요구사항 없는 신규 항목 also shows
- * each 업무's 해당 없음 beside its 합계, outside it, opening the 추적표 list that says why each was set aside.
+ * One 누락 점검 list per 업무, one number per type: the 합계 row and column add them up. 요구사항 없는 신규 항목 and 산출물
+ * 없는 IT 요건 also show each 업무's 해당 없음 beside its 합계, outside it, opening the 추적표 list that says why each was set
+ * aside.
  */
 function GapSection({ view, filter, types, typeLabel, onPick }: {
   view: StatusView
@@ -276,13 +279,13 @@ function GapSection({ view, filter, types, typeLabel, onPick }: {
   const gap = filter.missing && view.gapLabels[filter.missing] ? filter.missing : (gaps.find(([g]) => gapTotal(view, g) > 0) ?? gaps[0])[0]
   const label = view.gapLabels[gap]
   const shown = gapTypes(view, gap, types)
-  const setAside = gap === NEW_WITHOUT_REQ
+  const setAside = SETS_ASIDE.has(gap)
   const rows: Row[] = [...view.biz, 'total']
   return (
     <>
       <Picker label="누락 점검 목록" chosen={gap} onPick={onPick}
         options={gaps.map(([g, name]) => ({ key: g, name, value: number(gapTotal(view, g)) }))} />
-      {shown.length === 0 && !(setAside && notApplicableCount(view, 'total') > 0) ? <p className="meta">{label} 항목이 없습니다.</p> : (
+      {shown.length === 0 && !(setAside && notApplicableCount(view, 'total', gap) > 0) ? <p className="meta">{label} 항목이 없습니다.</p> : (
         <table className="tbl stbl" aria-label="누락 점검">
           <caption>{label}</caption>
           <thead>
@@ -297,7 +300,7 @@ function GapSection({ view, filter, types, typeLabel, onPick }: {
             {rows.map((row) => {
               const name = rowName(row)
               const counts = shown.map((t) => gapCount(view, gap, t, row))
-              const na = setAside ? notApplicableCount(view, row) : 0
+              const na = setAside ? notApplicableCount(view, row, gap) : 0
               return (
                 <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
                   <th scope="row">{name}</th>
@@ -305,7 +308,7 @@ function GapSection({ view, filter, types, typeLabel, onPick }: {
                     <td key={t}><Count n={counts[i]} to={gapLink(t, gap, row, filter)} label={`${name} ${label} ${typeLabel(t)} ${counts[i]}`} /></td>
                   ))}
                   <td>{number(counts.reduce((a, b) => a + b, 0))}</td>
-                  {setAside && <td className="sna"><Count n={na} to={notApplicableLink(row, filter)} label={`${name} 해당 없음 ${na}`} /></td>}
+                  {setAside && <td className="sna"><Count n={na} to={notApplicableLink(row, filter, gap)} label={`${name} 해당 없음 ${na}`} /></td>}
                 </tr>
               )
             })}

@@ -13,8 +13,8 @@ import req.template.TemplateService.RequiredRule;
  * {@code at}. {@code biz}: the rows, in the menu's order. {@code statuses}: the live 현업 and BA 요구사항 by 업무 and
  * status. {@code gaps}: the 추적표's gap items (문서화 미완료 and 영향확인 필요 among them) by kind, 업무 and type, as its
  * 누락 점검 lists them, with {@code gapLabels} in its tab order and {@code gapRules} saying what each counts.
- * {@code notApplicable}: by 업무, the items 요구사항 없는 신규 항목 leaves out for their 해당 없음, as the 추적표 lists
- * them. {@code documents}: the live 산출물 and their children by 업무 and type, with how many are 문서화 미완료 and
+ * {@code notApplicable}: by gap and 업무, the items 요구사항 없는 신규 항목 or 산출물 없는 IT 요건 leaves out for their
+ * 해당 없음, as the 추적표 lists them. {@code documents}: the live 산출물 and their children by 업무 and type, with how many are 문서화 미완료 and
  * their 구분. {@code rules}: what 문서화 미완료 counts, per type. {@code trend}: the last weeks, this one last.
  * {@code recordedSince}: the day the nightly record of these numbers began ({@link StatusRecorder}), null before its
  * first night.
@@ -30,7 +30,8 @@ public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses
 
     public record GapCount(Gap gap, Long bizId, ItemType type, int count) {}
 
-    public record NotApplicableCount(Long bizId, int count) {}
+    /** The items {@code gap} leaves out for their 해당 없음 in one 업무. */
+    public record NotApplicableCount(Gap gap, Long bizId, int count) {}
 
     /** One 산출물 type in one 업무: its live items, those 문서화 미완료, and those the 구분 calls 신규, 변경 and 현행. */
     public record DocCount(Long bizId, ItemType type, int items, int undocumented, int added, int changed, int kept) {}

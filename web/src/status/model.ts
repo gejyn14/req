@@ -123,18 +123,18 @@ export function gapCounts(view: StatusView, gap: string, row: Row): [string, num
   return [...out]
 }
 
-/** How many items of the row's 업무 요구사항 없는 신규 항목 leaves out for their 해당 없음. */
-export function notApplicableCount(view: StatusView, row: Row): number {
+/** How many items of the row's 업무 the list `gap` leaves out for their 해당 없음. */
+export function notApplicableCount(view: StatusView, row: Row, gap: string): number {
   const here = inRow(row)
-  return view.notApplicable.reduce((n, c) => (here(c.bizId) ? n + c.count : n), 0)
+  return view.notApplicable.reduce((n, c) => (c.gap === gap && here(c.bizId) ? n + c.count : n), 0)
 }
 
 /**
  * The 추적표's 해당 없음 list, where each is shown with why, who and when. It filters on one 업무: the row's, or the only
  * one chosen; 합계 of several (and 업무 없음) open it for every 업무.
  */
-export function notApplicableLink(row: Row, filter: StatusFilter): string {
-  const p = new URLSearchParams({ tab: 'gaps', gap: 'NEW_WITHOUT_REQ', na: '1' })
+export function notApplicableLink(row: Row, filter: StatusFilter, gap: string): string {
+  const p = new URLSearchParams({ tab: 'gaps', gap, na: '1' })
   const biz = row !== 'total' ? row.id : filter.biz.length === 1 ? filter.biz[0] : null
   if (biz !== null) p.set('biz', String(biz))
   if (filter.system !== null) p.set('system', String(filter.system))
@@ -210,8 +210,8 @@ export function bizRuleText(name: string, b: RequiredRule['biz'][number]): strin
 
 export const CONFIRM_RULE = '확인율 = 확인완료 ÷ (확인요청 + 확인완료 + 보완요청). 작성중은 빼고 셉니다.'
 export const DONE_RULE = '완료율 = (전체 − 미완료) ÷ 전체.'
-export const ORIGIN_RULE = '구분: 신규는 새로 만드는 것, 변경은 BA 요구사항과 이어진 현행 항목, 현행은 이어지지 않은 현행 항목입니다.'
-export const NOT_APPLICABLE_RULE = '해당 없음: 요구사항이 필요 없다고 사유와 함께 정해 누락에서 뺀 신규 항목입니다. 합계에 넣지 않고 따로 셉니다.'
+export const ORIGIN_RULE = '구분: 신규는 새로 만드는 것, 변경은 BA 요구사항이나 IT 요건과 이어진 현행 항목, 현행은 이어지지 않은 현행 항목입니다.'
+export const NOT_APPLICABLE_RULE = '해당 없음: 사유와 함께 정해 누락에서 뺀 항목입니다. 요구사항이 필요 없는 신규 항목과 산출물이 필요 없는 IT 요건입니다. 합계에 넣지 않고 따로 셉니다.'
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`)
 const iso = (d: Date) => d.toISOString().slice(0, 10)

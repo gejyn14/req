@@ -39,7 +39,8 @@ export interface StatusView {
   /** Each 누락 점검 list's label, in the 추적표's tab order. */
   gapLabels: Record<string, string>
   /** By 업무, the items 요구사항 없는 신규 항목 leaves out for their 해당 없음. */
-  notApplicable: { bizId: number | null; count: number }[]
+  /** By list (요구사항 없는 신규 항목, 산출물 없는 IT 요건) and 업무: the items it leaves out for their 해당 없음. */
+  notApplicable: { gap: string; bizId: number | null; count: number }[]
   /** What each 누락 점검 list counts, in words. */
   gapRules: Record<string, string>
   rules: RequiredRule[]

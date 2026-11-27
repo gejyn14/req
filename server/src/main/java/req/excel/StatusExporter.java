@@ -178,6 +178,7 @@ public class StatusExporter {
         List<Table> out = new ArrayList<>();
         out.add(requirements(v, ItemType.BIZ_REQ, false));
         out.add(requirements(v, ItemType.BA_REQ, true));
+        out.add(requirements(v, ItemType.IT_REQ, false));
         out.add(documents(v));
         out.add(gaps(v));
         out.add(trend(v));
@@ -296,7 +297,7 @@ public class StatusExporter {
         List<Group> groups = per.stream().map(c -> {
             List<String> cols = new ArrayList<>(c.types().stream().map(ItemType::label).toList());
             cols.add("합계");
-            if (c.gap() == Gap.NEW_WITHOUT_REQ) cols.add("해당 없음");
+            if (c.gap().setsAside()) cols.add("해당 없음");
             return new Group(v.gapLabels().get(c.gap()), cols);
         }).toList();
         List<Line> lines = new ArrayList<>();
@@ -311,8 +312,8 @@ public class StatusExporter {
                     total += n;
                 }
                 values.add(total);
-                if (c.gap() == Gap.NEW_WITHOUT_REQ) {
-                    values.add(v.notApplicable().stream().filter(x -> here.test(x.bizId())).mapToInt(x -> x.count()).sum());
+                if (c.gap().setsAside()) {
+                    values.add(v.notApplicable().stream().filter(x -> x.gap() == c.gap() && here.test(x.bizId())).mapToInt(x -> x.count()).sum());
                 }
             }
             lines.add(new Line(name(row), values, row == null));

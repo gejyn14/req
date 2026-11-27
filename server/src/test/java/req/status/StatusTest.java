@@ -230,7 +230,7 @@ class StatusTest extends IntegrationTest {
         JsonNode v = get(admin, "/api/projects/" + p + "/status");
         assertThat(v.path("biz").findValuesAsString("name")).containsExactly("현황 가", "현황 나");
         assertThat(keys(v.path("gapLabels"))).containsExactly(
-                "BIZ_WITHOUT_BA", "BA_WITHOUT_DELIVERABLE", "NEW_WITHOUT_REQ", "UNTESTED", "UNDOCUMENTED", "IMPACT");
+                "BIZ_WITHOUT_BA", "BA_WITHOUT_DELIVERABLE", "IT_WITHOUT_DELIVERABLE", "NEW_WITHOUT_REQ", "UNTESTED", "UNDOCUMENTED", "IMPACT");
         assertThat(v.path("gapLabels").path("UNDOCUMENTED").asString()).isEqualTo("문서화 미완료");
         assertThat(v.path("gapRules").path("NEW_WITHOUT_REQ").asString()).isEqualTo(
                 "어느 요구사항에도 이어지지 않은 신규 산출물입니다. 하위 항목은 상위 항목이 이어져 있으면 빠집니다. 해당 없음으로 정한 항목도 빠집니다. 상위 항목의 해당 없음은 하위 항목을 빼지 않습니다.");
@@ -396,30 +396,60 @@ class StatusTest extends IntegrationTest {
         assertThat(jdbc.sql("select count(*) from status_record where baseline_id = ?").param(baseline).query(Long.class).single()).isZero();
     }
 
-    /** "업무 count" per 해당 없음 count, sorted. */
+    /** "GAP 업무 count" per 해당 없음 count, sorted. */
     private List<String> notApplicable(JsonNode v) {
         List<String> out = new ArrayList<>();
-        v.path("notApplicable").forEach(n -> out.add(bizName(n.path("bizId")) + " " + n.path("count").asInt()));
+        v.path("notApplicable").forEach(n -> out.add(n.path("gap").asString() + " " + bizName(n.path("bizId")) + " " + n.path("count").asInt()));
         return out.stream().sorted().toList();
+    }
+
+    @Test
+    void itRequirementsCountBy업무AndStatus_inTheirOwnGapList_andTheNightKeepsThem() throws IOException {
+        create(ba, "it1", ItemType.IT_REQ, "SA", Map.of("fields.category", "성능", "fields.content", "2초 안에 첫 화면"));
+        create(ba, "it2", ItemType.IT_REQ, "SA", Map.of("fields.category", "보안", "fields.content", "비밀번호 암호화", "status", "확정"));
+        create(ba, "it3", ItemType.IT_REQ, "SB", Map.of());
+        links.add(admin, LinkType.REQ_ITEM, ids.get("it1"), ids.get("program2"), Map.of());
+        assertThat(gapActions.setAside(ba, p, List.of(ids.get("it2")), "인프라 구성으로 충족").changed()).isEqualTo(1);
+
+        JsonNode v = get(admin, "/api/projects/" + p + "/status");
+        assertThat(statuses(v)).contains("SA IT_REQ 작성중 1", "SA IT_REQ 확정 1", "SB IT_REQ 작성중 1");
+        assertThat(gaps(v)).contains("IT_WITHOUT_DELIVERABLE SB IT_REQ 1", "UNDOCUMENTED SB IT_REQ 1")
+                .noneMatch(g -> g.startsWith("IT_WITHOUT_DELIVERABLE SA"));
+        assertThat(notApplicable(v)).containsExactly("IT_WITHOUT_DELIVERABLE SA 1");
+        assertThat(v.path("gapLabels").path("IT_WITHOUT_DELIVERABLE").asString()).isEqualTo("산출물 없는 IT 요건");
+
+        recorder.recordDue();
+        JsonNode night = jsonMapper.readTree(nights().getFirst().substring(11));
+        assertThat(night).isEqualTo(numbersNow());
+        assertThat(statuses(night)).contains("SA IT_REQ 확정 1");
+
+        TestResponse r = session(viewer).get("/api/projects/" + p + "/status/export");
+        try (ReadableWorkbook wb = new ReadableWorkbook(new ByteArrayInputStream(r.body()))) {
+            assertThat(wb.getSheets().map(Sheet::getName).toList()).startsWith("현업 요구사항", "BA 요구사항", "IT 요건", "문서화");
+            List<Row> it = wb.getSheets().skip(2).findFirst().orElseThrow().read();
+            assertThat(cells(it.get(1))).containsExactly("업무", "작성중", "검토중", "확정", "합계");
+            assertThat(cells(it.get(2))).containsExactly("현황 가", "1", "0", "1", "2");
+            assertThat(cells(it.get(3))).containsExactly("현황 나", "1", "0", "0", "1");
+        }
     }
 
     @Test
     void theNightAndA기준선KeepEach업무s해당없음BesideIts누락() {
         assertThat(gapActions.setAside(ba, p, List.of(ids.get("t1")), "기술 테이블").changed()).isEqualTo(1);
         JsonNode now = numbersNow();
-        assertThat(notApplicable(now)).containsExactly("SA 1");
+        assertThat(notApplicable(now)).containsExactly("NEW_WITHOUT_REQ SA 1");
 
         recorder.recordDue();
         JsonNode night = jsonMapper.readTree(nights().getFirst().substring(11));
         assertThat(night).as("what the 현황 showed").isEqualTo(now);
-        assertThat(notApplicable(night)).containsExactly("SA 1");
+        assertThat(notApplicable(night)).containsExactly("NEW_WITHOUT_REQ SA 1");
         assertThat(gaps(night)).as("t1 left 요구사항 없는 신규 항목").noneMatch(g -> g.startsWith("NEW_WITHOUT_REQ "));
 
         TestResponse r = session(admin).post("/api/projects/" + p + "/baselines", Map.of("name", "해당 없음 " + UUID.randomUUID()));
         assertThat(r.status()).isEqualTo(200);
         String kept = jdbc.sql("select numbers::text from status_record where baseline_id = ?").param(r.json().path("id").asLong())
                 .query(String.class).single();
-        assertThat(notApplicable(jsonMapper.readTree(kept))).containsExactly("SA 1");
+        assertThat(notApplicable(jsonMapper.readTree(kept))).containsExactly("NEW_WITHOUT_REQ SA 1");
     }
 
     // ---- 주간 보고
@@ -560,7 +590,7 @@ class StatusTest extends IntegrationTest {
         assertThat(r.status()).isEqualTo(200);
         assertThat(r.header("Content-Disposition")).contains("_" + LocalDate.ofInstant(clock.instant(), SEOUL).toString().replace("-", "") + ".xlsx");
         try (ReadableWorkbook wb = new ReadableWorkbook(new ByteArrayInputStream(r.body()))) {
-            assertThat(wb.getSheets().map(Sheet::getName).toList()).containsExactly("현업 요구사항", "BA 요구사항", "문서화", "누락 점검", "주별 추이");
+            assertThat(wb.getSheets().map(Sheet::getName).toList()).containsExactly("현업 요구사항", "BA 요구사항", "IT 요건", "문서화", "누락 점검", "주별 추이");
             List<List<Row>> sheets = new ArrayList<>();
             for (Sheet sheet : wb.getSheets().toList()) sheets.add(sheet.read());
             for (List<Row> sheet : sheets) assertThat(cells(sheet.get(0)).get(0)).startsWith("현황 · 업무 전체 · ").endsWith(" 기준");
@@ -579,7 +609,10 @@ class StatusTest extends IntegrationTest {
             assertThat(cells(baReq.get(3))).as("현황 나 has none past 작성중: no 확인율").containsExactly("현황 나", "0", "0", "0", "0", "0");
             assertThat(baReq.stream().map(row -> cells(row).get(0))).contains(StatusRules.CONFIRM);
 
-            List<Row> doc = sheets.get(2);
+            assertThat(cells(sheets.get(2).get(1))).containsExactly("업무", "작성중", "검토중", "확정", "합계");
+            assertThat(cells(sheets.get(2).get(2))).containsExactly("현황 가", "0", "0", "0", "0");
+
+            List<Row> doc = sheets.get(3);
             assertThat(cells(doc.get(1)).get(1)).isEqualTo("화면");
             assertThat(cells(doc.get(1)).get(7)).isEqualTo("프로그램");
             assertThat(cells(doc.get(1)).get(13)).isEqualTo("테이블");
@@ -593,14 +626,16 @@ class StatusTest extends IntegrationTest {
             assertThat(doc.stream().map(row -> cells(row).get(0))).contains(StatusRules.DONE, "화면: 필수 칸(화면유형, 화면 내용) 중 하나라도 빈 항목이 미완료입니다.",
                     StatusRules.ORIGIN);
 
-            List<Row> gaps = sheets.get(3);
-            assertThat(cells(gaps.get(2))).containsExactly("", "현업 요구사항", "합계", "BA 요구사항", "합계", "테이블", "합계", "해당 없음", "화면", "테이블",
-                    "합계", "현업 요구사항", "BA 요구사항", "화면", "프로그램", "합계", "프로그램", "합계");
-            assertThat(cells(gaps.get(3))).containsExactly("현황 가", "2", "2", "3", "3", "1", "1", "0", "1", "1", "2", "2", "3", "2", "1", "8", "1", "1");
-            assertThat(cells(gaps.get(4))).containsExactly("현황 나", "1", "1", "0", "0", "0", "0", "0", "0", "0", "0", "1", "0", "0", "1", "2", "0", "0");
+            List<Row> gaps = sheets.get(4);
+            assertThat(cells(gaps.get(2))).containsExactly("", "현업 요구사항", "합계", "BA 요구사항", "합계", "합계", "해당 없음", "테이블", "합계", "해당 없음",
+                    "화면", "테이블", "합계", "현업 요구사항", "BA 요구사항", "화면", "프로그램", "합계", "프로그램", "합계");
+            assertThat(cells(gaps.get(3))).containsExactly("현황 가", "2", "2", "3", "3", "0", "0", "1", "1", "0", "1", "1", "2", "2", "3", "2", "1", "8",
+                    "1", "1");
+            assertThat(cells(gaps.get(4))).containsExactly("현황 나", "1", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1", "0", "0", "1", "2",
+                    "0", "0");
             assertThat(gaps.stream().map(row -> cells(row).get(0))).contains("문서화 미완료: " + Gap.UNDOCUMENTED.rule());
 
-            List<Row> trend = sheets.get(4);
+            List<Row> trend = sheets.get(5);
             assertThat(cells(trend.get(1))).containsExactly("주 (월요일)", "생성", "제출", "확인완료");
             assertThat(cells(trend.get(9)).get(0)).isEqualTo(monday.toString());
         }
@@ -617,12 +652,12 @@ class StatusTest extends IntegrationTest {
     @Test
     void bothWorkbooksCountEach업무s해당없음Beside요구사항없는신규항목_outsideIts합계() throws IOException {
         assertThat(gapActions.setAside(ba, p, List.of(ids.get("t1")), "기술 테이블").changed()).isEqualTo(1);
-        String rule = "해당 없음: 요구사항이 필요 없다고 사유와 함께 정해 누락에서 뺀 신규 항목입니다. 합계에 넣지 않고 따로 셉니다.";
+        String rule = "해당 없음: 사유와 함께 정해 누락에서 뺀 항목입니다. 요구사항이 필요 없는 신규 항목과 산출물이 필요 없는 IT 요건입니다. 합계에 넣지 않고 따로 셉니다.";
 
         TestResponse r = session(viewer).get("/api/projects/" + p + "/status/export");
         assertThat(r.status()).isEqualTo(200);
         try (ReadableWorkbook wb = new ReadableWorkbook(new ByteArrayInputStream(r.body()))) {
-            List<Row> gaps = wb.getSheets().skip(3).findFirst().orElseThrow().read();
+            List<Row> gaps = wb.getSheets().skip(4).findFirst().orElseThrow().read();
             int at = cells(gaps.get(1)).indexOf("요구사항 없는 신규 항목");
             assertThat(cells(gaps.get(2)).subList(at, at + 2)).as("t1 was its only 누락: no type column is left").containsExactly("합계", "해당 없음");
             assertThat(cells(gaps.get(3)).getFirst()).isEqualTo("현황 가");
