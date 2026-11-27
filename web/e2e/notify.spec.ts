@@ -138,7 +138,8 @@ test('a 연결 note opens the links it holds, by the item each landed on, each e
 
   const d = await signedIn(browser, 'dev1')
   const panel = await openBell(d)
-  await panel.getByText(/^김민준님이 연결 \d+건을 바꿨습니다/).click()
+  // other specs leave ba1's 연결 notes for dev1 too: this one holds this test's lines
+  await panel.getByRole('button', { name: new RegExp(`^김민준님이 연결 \\d+건을 바꿨습니다.*PLN${t}`) }).click()
   await expect(d).toHaveURL(/\/notes\/\d+$/)
   for (const n of [1, 2]) {
     const group = d.locator('section').filter({ has: d.getByRole('heading', { level: 3, name: `PLN${t}${n} 연결 프로그램 ${n}` }) })
