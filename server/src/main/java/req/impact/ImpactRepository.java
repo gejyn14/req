@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import req.change.Summary;
 import req.impact.ImpactChangedEvent.ItemCount;
 import req.link.ItemRef;
 import req.meta.ItemType;
@@ -23,8 +24,22 @@ import req.meta.LinkType;
 @Repository
 class ImpactRepository {
 
-    /** One changed item that may raise flags, with the newest change of it in the pass. */
-    record Source(long sourceId, long actorId, Instant at) {}
+    /** One changed item that may raise flags, with the newest change of it in the pass and what the pass's changes did. */
+    record Source(long sourceId, long actorId, Instant at, Summary summary) {
+
+        /** With a later change of the same item: the newer actor and time, and both summaries in order. */
+        Source then(Source other) {
+            Source older = other.at().isBefore(at) ? other : this;
+            Source newer = older == this ? other : this;
+            return new Source(sourceId, newer.actorId(), newer.at(), Summary.join(older.summary(), newer.summary()));
+        }
+    }
+
+    /** An item a link change names: its parent, if it is a child, and its code. */
+    record End(long id, Long parentId, String code) {}
+
+    /** The open flags of one owner from one source, and the longest summary among them. */
+    record Open(int count, Summary summary) {}
 
     /** One flag the pass wrote or refreshed, with what the bell (U5) needs: the flagged item's owner, and the source. */
     record Flagged(long itemId, ItemType type, Long parentId, Long ownerId, long sourceId, long actorId, Instant at) {}
@@ -45,9 +60,9 @@ class ImpactRepository {
      * is recorded in impact_raise, the 주간 보고's 영향확인 발생.
      */
     private static final String PROPAGATE = """
-            with recursive src(source, actor, at) as (
-                select s.id, u.actor, u.at
-                from unnest(?::bigint[], ?::bigint[], ?::timestamptz[]) u(source, actor, at)
+            with recursive src(source, actor, at, summary) as (
+                select s.id, u.actor, u.at, u.summary::jsonb
+                from unnest(?::bigint[], ?::bigint[], ?::timestamptz[], ?::text[]) u(source, actor, at, summary)
                 join item s on s.id = u.source and s.project_id = ?
                 where s.item_type in ('GOAL','BIZ_REQ','BA_REQ','IT_REQ') or s.origin = 'NEW'
                    or exists (select 1 from link l join item b on b.id = l.from_id
@@ -73,13 +88,14 @@ class ImpactRepository {
                 from flagged f join item i on i.id = f.id join src s on s.source = f.source
                 where not exists (select 1 from impact_flag x where x.item_id = f.id and x.source_id = f.source)),
             ins as (
-                insert into impact_flag (item_id, source_id, project_id, item_type, actor_id, at)
-                select f.id, f.source, ?, i.item_type, s.actor, s.at
+                insert into impact_flag (item_id, source_id, project_id, item_type, actor_id, at, summary)
+                select f.id, f.source, ?, i.item_type, s.actor, s.at, change_summary(null, s.summary)
                 from flagged f join item i on i.id = f.id join src s on s.source = f.source
                 order by f.id, f.source
                 on conflict (item_id, source_id) do update set
                   actor_id = case when excluded.at >= impact_flag.at then excluded.actor_id else impact_flag.actor_id end,
-                  at = greatest(excluded.at, impact_flag.at)
+                  at = greatest(excluded.at, impact_flag.at),
+                  summary = change_summary(impact_flag.summary, excluded.summary)
                 returning item_id, source_id, actor_id, at)
             select ins.item_id, ins.source_id, ins.actor_id, ins.at, i.item_type, i.parent_id, i.owner_id
             from ins join item i on i.id = ins.item_id
@@ -101,7 +117,8 @@ class ImpactRepository {
         Long[] ids = sources.stream().map(Source::sourceId).toArray(Long[]::new);
         Long[] actors = sources.stream().map(Source::actorId).toArray(Long[]::new);
         String[] ats = sources.stream().map(s -> s.at().toString()).toArray(String[]::new);
-        return jdbc.sql(PROPAGATE).param(ids).param(actors).param(ats).param(projectId).param(DOWNSTREAM).param(UPSTREAM).param(hops)
+        String[] said = sources.stream().map(s -> Summary.json(s.summary())).toArray(String[]::new);
+        return jdbc.sql(PROPAGATE).param(ids).param(actors).param(ats).param(said).param(projectId).param(DOWNSTREAM).param(UPSTREAM).param(hops)
                 .param(projectId)
                 .query((rs, n) -> new Flagged(rs.getLong("item_id"), ItemType.valueOf(rs.getString("item_type")),
                         rs.getObject("parent_id", Long.class), rs.getObject("owner_id", Long.class), rs.getLong("source_id"),
@@ -161,7 +178,8 @@ class ImpactRepository {
         Map<Long, List<ImpactView.Reason>> out = new LinkedHashMap<>();
         if (itemIds.isEmpty()) return out;
         jdbc.sql("""
-                select f.item_id, s.id, s.item_type, s.code, s.name, s.origin, s.status, s.biz_id, f.actor_id, u.display_name, f.at
+                select f.item_id, s.id, s.item_type, s.code, s.name, s.origin, s.status, s.biz_id, f.actor_id, u.display_name, f.at,
+                       f.summary::text as summary
                 from impact_flag f join item s on s.id = f.source_id join app_user u on u.id = f.actor_id
                 where f.item_id = any(?) order by f.item_id, f.at desc, f.source_id""")
                 .param(itemIds.toArray(Long[]::new))
@@ -169,7 +187,25 @@ class ImpactRepository {
                     out.computeIfAbsent(rs.getLong("item_id"), k -> new ArrayList<>()).add(new ImpactView.Reason(
                             new ItemRef(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),
                                     rs.getString("origin"), rs.getString("status"), rs.getObject("biz_id", Long.class)),
-                            new ImpactView.Person(rs.getLong("actor_id"), rs.getString("display_name")), instant(rs, "at")));
+                            new ImpactView.Person(rs.getLong("actor_id"), rs.getString("display_name")), instant(rs, "at"),
+                            text(rs.getString("summary"))));
+                });
+        return out;
+    }
+
+    /** A kept summary's sentence; null for none. */
+    static String text(String summaryJson) {
+        Summary s = Summary.parse(summaryJson);
+        return s == null || s.none() ? null : s.text();
+    }
+
+    /** The items by id, those that exist. */
+    Map<Long, End> ends(Collection<Long> ids) {
+        Map<Long, End> out = new HashMap<>();
+        if (ids.isEmpty()) return out;
+        jdbc.sql("select id, parent_id, code from item where id = any(?)").param(ids.toArray(Long[]::new))
+                .query(rs -> {
+                    out.put(rs.getLong(1), new End(rs.getLong(1), rs.getObject(2, Long.class), rs.getString(3)));
                 });
         return out;
     }
@@ -189,19 +225,25 @@ class ImpactRepository {
     /** One owner's open flags from one source. */
     record OwnerSource(long ownerId, long sourceId) {}
 
-    /** The open flags of each owner from each source, on live items whose parent (if any) is live; pairs with none left out. */
-    Map<OwnerSource, Integer> openOwned(Collection<Long> sourceIds, Collection<Long> ownerIds) {
-        Map<OwnerSource, Integer> out = new HashMap<>();
+    /**
+     * The open flags of each owner from each source, on live items whose parent (if any) is live, and the summary of the
+     * one that tells the most (the flag open longest has gathered the most changes); pairs with none left out.
+     */
+    Map<OwnerSource, Open> openOwned(Collection<Long> sourceIds, Collection<Long> ownerIds) {
+        Map<OwnerSource, Open> out = new HashMap<>();
         if (sourceIds.isEmpty() || ownerIds.isEmpty()) return out;
         jdbc.sql("""
-                select i.owner_id, f.source_id, count(*)::int from impact_flag f
+                select i.owner_id, f.source_id, count(*)::int,
+                  ((array_agg(f.summary order by coalesce(jsonb_array_length(f.summary->'lines'), 0)
+                    + coalesce((f.summary->>'more')::int, 0) desc nulls last))[1])::text
+                from impact_flag f
                   join item i on i.id = f.item_id
                   left join item p on p.id = i.parent_id
                 where f.source_id = any(?) and i.owner_id = any(?) and i.deleted_at is null and (p.id is null or p.deleted_at is null)
                 group by i.owner_id, f.source_id""")
                 .param(sourceIds.toArray(Long[]::new)).param(ownerIds.toArray(Long[]::new))
                 .query(rs -> {
-                    out.put(new OwnerSource(rs.getLong(1), rs.getLong(2)), rs.getInt(3));
+                    out.put(new OwnerSource(rs.getLong(1), rs.getLong(2)), new Open(rs.getInt(3), Summary.parse(rs.getString(4))));
                 });
         return out;
     }

@@ -364,11 +364,15 @@ export interface ImpactView {
   canAck: boolean
 }
 
-/** One flag: the item whose change raised it, and who changed it when. */
+/**
+ * One flag: the item whose change raised it, who changed it when, and what its changes did ("C0 길이: 없음 → 20"), null
+ * for a flag from before change summaries.
+ */
 export interface ImpactReason {
   source: ItemRef
   by: { id: number; name: string }
   at: string
+  summary: string | null
 }
 
 export interface FlowRound {
@@ -480,6 +484,8 @@ export interface NotificationView {
   opens: 'item' | 'history' | 'comments' | 'document' | 'recheck' | 'my-items'
   /** The thread of a MENTION, REPLY or COMMENT; with `opens` 'document', the one to show on the document. */
   thread: number | null
+  /** What a CHANGE or IMPACT note's change did, as 내 할 일, the banner and the 개발 명세 say it; null when it does not say. */
+  changes: string | null
 }
 
 /** GET /api/projects/{p}/notifications: newest first, 50 a page; `next` is the next page's `before`, null on the last. */
@@ -499,5 +505,5 @@ export interface Todo {
   /** 확인 대기: open rounds waiting for the user's answer, newest request first. */
   confirm: { item: ItemLabel; requestedBy: TodoPerson; requestedAt: string }[]
   /** 영향확인 대기: the user's flagged items by source, the newest flag first; `items` at most 50 of `count`. */
-  recheck: { source: ItemLabel; by: TodoPerson; at: string; count: number; items: ItemLabel[] }[]
+  recheck: { source: ItemLabel; by: TodoPerson; at: string; count: number; items: ItemLabel[]; summary: string | null }[]
 }

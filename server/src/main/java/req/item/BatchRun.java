@@ -29,6 +29,7 @@ import req.change.Cause;
 import req.change.Change;
 import req.change.ChangeLog;
 import req.change.Origin;
+import req.change.Summary;
 import req.item.FieldAddress.Core;
 import req.item.ItemRepository.HistoryRow;
 import req.mention.MentionIndex;
@@ -805,6 +806,8 @@ final class BatchRun {
     private List<Change> historyChanges(Set<Long> continued) {
         List<Change> out = new ArrayList<>();
         Set<Long> content = new HashSet<>();
+        // an import's changes raise no 영향확인 and tell no one (Lanes), so nothing reads what they did
+        Map<Long, Summary> said = writer.origin() == Origin.IMPORT ? Map.of() : Summaries.of(history, rows, cells::template);
         for (HistoryRow h : history) {
             ItemRow r = rows.get(h.itemId());
             switch (h.op()) {
@@ -812,14 +815,14 @@ final class BatchRun {
                 case "UPDATE" -> {
                     switch (FieldAddress.parse(h.field()).changeKind()) {
                         case CONTENT -> {
-                            if (content.add(r.id)) out.add(new Change.Content(r.id, r.type, r.parentId, continued.contains(r.id)));
+                            if (content.add(r.id)) out.add(new Change.Content(r.id, r.type, r.parentId, continued.contains(r.id), said.get(r.id)));
                         }
                         case STATUS -> out.add(new Change.Status(r.id, r.type, (String) h.oldValue(), (String) h.newValue()));
                         case OWNER -> assigned(out, r, h.newValue());
                         case PLACEMENT -> { }
                     }
                 }
-                case "DELETE" -> out.add(new Change.Deleted(r.id, r.type, r.parentId));
+                case "DELETE" -> out.add(new Change.Deleted(r.id, r.type, r.parentId, said.get(r.id)));
                 case "RESTORE" -> out.add(new Change.Restored(r.id, r.type));
                 default -> { }
             }

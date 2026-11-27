@@ -154,7 +154,8 @@ function ImpactLine({ impact, busy, onAck }: { impact: ImpactView; busy: boolean
       <ul className="flowrecips">
         {impact.reasons.map((r) => (
           <li key={r.source.id} className="recip" title={r.source.name ?? undefined}>
-            <Link to={`/items/${r.source.id}?tab=history`}>{r.source.code}</Link> · {r.by.name} · {seoulText(r.at).slice(5)}
+            <Link to={`/items/${r.source.id}?tab=history`}>{r.source.code}</Link>
+            {r.summary && <> <span className="impactchanges">{r.summary}</span></>} · {r.by.name} · {seoulText(r.at).slice(5)}
           </li>
         ))}
       </ul>

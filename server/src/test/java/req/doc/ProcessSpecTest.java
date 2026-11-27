@@ -169,6 +169,8 @@ class ProcessSpecTest extends IntegrationTest {
         write(process, "주문을 받아 재고를 확인한다");
         drain();
         assertThat(flags(program)).as("a changed document is a changed 프로세스명세서").isEqualTo(1);
+        assertThat(admin().get("/api/items/" + program + "/flow").json().path("impact").path("reasons").get(0).path("summary").asString())
+                .as("D1: what it did, by B1's comparison").isEqualTo("문서: 블록 1개 바뀜");
 
         clock.advance(Duration.ofSeconds(1));
         long newProgram = create(ItemType.PROGRAM, "신규 접수 프로그램", Map.of("origin", "NEW"));

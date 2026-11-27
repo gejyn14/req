@@ -12,6 +12,7 @@ import req.change.Change;
 import req.change.Lane;
 import req.change.LaneHandler;
 import req.change.Queued;
+import req.change.Summary;
 import req.inbox.Ask.Audience;
 
 /**
@@ -77,7 +78,8 @@ class NotifyReactor implements LaneHandler {
         Map<Long, Set<Long>> owners = recipients.ownerAndAuthor(ownedItems);
         Map<Long, Set<Long>> people = recipients.threadPeople(threads);
 
-        // Per event and (user, item): the note that outranks the others. Inbox#write coalesces events of a coalescing kind.
+        // Per event, (user, item) and family: the note that outranks the others. A thread's note and the item's are two
+        // families, so a comment arriving with an edit hides neither. Inbox#write coalesces events of a coalescing kind.
         Map<List<Object>, Note> best = new LinkedHashMap<>();
         for (Pending x : pending) {
             Ask a = x.ask();
@@ -88,8 +90,8 @@ class NotifyReactor implements LaneHandler {
                 case Audience.Users u -> u.ids();
             };
             for (long user : users) {
-                Note n = new Note(user, x.projectId(), a.kind(), a.itemId(), x.cause().actorId(), 1, x.cause().at(), a.detail());
-                best.merge(List.of(x.projectId(), x.cause(), user, a.itemId()), n, NotifyReactor::stronger);
+                Note n = new Note(user, x.projectId(), a.kind(), a.itemId(), x.cause().actorId(), 1, x.cause().at(), a.detail(), a.summary());
+                best.merge(List.of(x.projectId(), x.cause(), user, a.itemId(), a.kind().inThread()), n, NotifyReactor::stronger);
             }
         }
         inbox.write(best.values());
@@ -98,7 +100,8 @@ class NotifyReactor implements LaneHandler {
     private static Pending joinDetail(Pending a, Pending b) {
         Map<String, Object> d = new LinkedHashMap<>(a.ask().detail());
         d.putAll(b.ask().detail());
-        return new Pending(a.projectId(), a.cause(), new Ask(a.ask().kind(), a.ask().itemId(), a.ask().to(), d));
+        return new Pending(a.projectId(), a.cause(), new Ask(a.ask().kind(), a.ask().itemId(), a.ask().to(), d,
+                Summary.join(a.ask().summary(), b.ask().summary())));
     }
 
     /** The kind that outranks the other. Two of one kind in one event are counted once, their details joined. */
@@ -106,6 +109,6 @@ class NotifyReactor implements LaneHandler {
         if (a.kind() != b.kind()) return a.kind().outranks(b.kind()) ? a : b;
         Map<String, Object> detail = new LinkedHashMap<>(a.detail());
         detail.putAll(b.detail());
-        return new Note(a.userId(), a.projectId(), a.kind(), a.itemId(), a.actorId(), 1, a.at(), detail);
+        return new Note(a.userId(), a.projectId(), a.kind(), a.itemId(), a.actorId(), 1, a.at(), detail, Summary.join(a.summary(), b.summary()));
     }
 }

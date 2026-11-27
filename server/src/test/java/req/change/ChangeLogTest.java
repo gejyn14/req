@@ -80,7 +80,18 @@ class ChangeLogTest extends IntegrationTest {
     private Map<Lane, List<Change>> drained() {
         RecordingLanes lanes = new RecordingLanes(queue, changeLog, txManager, clock, false);
         lanes.reactor.drainNow();
-        return lanes.changesOf(p);
+        Map<Lane, List<Change>> out = new java.util.EnumMap<>(Lane.class);
+        lanes.changesOf(p).forEach((l, c) -> out.put(l, bare(c)));
+        return Map.copyOf(out);
+    }
+
+    /** The changes without what they did, which {@link req.impact.ChangeSummaryTest} reads. */
+    private static List<Change> bare(List<Change> changes) {
+        return changes.stream().map(c -> switch (c) {
+            case Change.Content x -> new Change.Content(x.itemId(), x.type(), x.parentId(), x.continued(), null);
+            case Change.Deleted x -> new Change.Deleted(x.itemId(), x.type(), x.parentId());
+            default -> c;
+        }).toList();
     }
 
     private Map<Lane, List<Queued>> drainedRows() {
@@ -107,11 +118,13 @@ class ChangeLogTest extends IntegrationTest {
         Change s = new Change.Content(screen, ItemType.SCREEN, null), i = new Change.Content(io, ItemType.SCREEN_IO, screen),
                 b = new Change.Content(ba, ItemType.BA_REQ, null);
         assertThat(rows.get(Lane.IMPACT)).singleElement().satisfies(q -> {
-            assertThat(q.changes()).as("one Content per item").containsExactly(s, i, b);
+            assertThat(bare(q.changes())).as("one Content per item").containsExactly(s, i, b);
+            assertThat(((Change.Content) q.changes().getFirst()).summary().text()).as("what it did")
+                    .isEqualTo("이름: 화면 → 새 화면, 메뉴 경로: 없음 → 메뉴>새");
             assertThat(q.cause()).isEqualTo(new Cause(admin.id(), Origin.USER, now));
         });
-        assertThat(rows.get(Lane.NOTIFY)).singleElement().satisfies(q -> assertThat(q.changes()).containsExactly(s, i, b));
-        assertThat(rows.get(Lane.FLOW)).singleElement().satisfies(q -> assertThat(q.changes()).containsExactly(b));
+        assertThat(rows.get(Lane.NOTIFY)).singleElement().satisfies(q -> assertThat(bare(q.changes())).containsExactly(s, i, b));
+        assertThat(rows.get(Lane.FLOW)).singleElement().satisfies(q -> assertThat(bare(q.changes())).containsExactly(b));
     }
 
     @Test
@@ -232,8 +245,8 @@ class ChangeLogTest extends IntegrationTest {
                 .isEqualTo(1);
         Change content = new Change.Content(screen, ItemType.SCREEN, null);
         Map<Lane, List<Queued>> rows = drainedRows();
-        assertThat(rows.get(Lane.IMPACT)).singleElement().satisfies(q -> assertThat(q.changes()).containsExactly(content));
-        assertThat(rows.get(Lane.NOTIFY)).singleElement().satisfies(q -> assertThat(q.changes()).containsExactly(content));
+        assertThat(rows.get(Lane.IMPACT)).singleElement().satisfies(q -> assertThat(bare(q.changes())).containsExactly(content));
+        assertThat(rows.get(Lane.NOTIFY)).singleElement().satisfies(q -> assertThat(bare(q.changes())).containsExactly(content));
         assertThat(rows.get(Lane.FLOW)).isEmpty();
     }
 
@@ -250,7 +263,11 @@ class ChangeLogTest extends IntegrationTest {
         LinkView uses = links.add(admin, LinkType.USES, program, table, Map.of("crud", "R"));
         links.updateAttrs(admin, uses.id(), Map.of("crud", "CRUD"));
         links.remove(admin, uses.id());
-        assertThat(drained()).isEqualTo(lanes(List.of(new Change.Linked(LinkType.REFINES, biz, ba, Change.LinkKind.ADDED)), List.of(), List.of()));
+        assertThat(drained()).as("D1: a USES link coming and going is a change of the 프로그램").isEqualTo(lanes(
+                List.of(new Change.Linked(LinkType.REFINES, biz, ba, Change.LinkKind.ADDED)),
+                List.of(new Change.Linked(LinkType.USES, program, table, Change.LinkKind.ADDED),
+                        new Change.Linked(LinkType.USES, program, table, Change.LinkKind.REMOVED)),
+                List.of()));
 
         links.remove(admin, refines.id());
         Map<Lane, List<Queued>> rows = drainedRows();

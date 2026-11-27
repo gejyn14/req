@@ -111,9 +111,12 @@ public class ImpactService {
 
     /** The owner's unread IMPACT notes of these sources take the owner's open flags from each now. */
     private void recount(long ownerId, long projectId, List<Long> sourceIds) {
-        Map<OwnerSource, Integer> open = repo.openOwned(sourceIds, List.of(ownerId));
+        Map<OwnerSource, ImpactRepository.Open> open = repo.openOwned(sourceIds, List.of(ownerId));
         Map<Long, Integer> bySource = new HashMap<>();
-        for (long id : sourceIds) bySource.put(id, open.getOrDefault(new OwnerSource(ownerId, id), 0));
+        for (long id : sourceIds) {
+            ImpactRepository.Open o = open.get(new OwnerSource(ownerId, id));
+            bySource.put(id, o == null ? 0 : o.count());
+        }
         inbox.recountImpact(ownerId, projectId, bySource);
     }
 

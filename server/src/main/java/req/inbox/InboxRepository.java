@@ -18,6 +18,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import req.change.Summary;
 import req.item.ItemLabel;
 import req.meta.ItemType;
 import tools.jackson.core.type.TypeReference;
@@ -35,7 +36,7 @@ class InboxRepository {
 
     /** A notification as the bell reads it, with the names its sentence needs. */
     record Row(long id, NoteKind kind, ItemLabel item, long actorId, String actorName, int count, Map<String, Object> detail, Instant at,
-            boolean read) {}
+            boolean read, Summary summary) {}
 
     private static final TypeReference<Map<String, Object>> DETAIL = new TypeReference<>() {};
 
@@ -52,22 +53,25 @@ class InboxRepository {
      * kinds; the newest note by time gives the item, the actor and the detail.
      */
     private static final String UPSERT = """
-            insert into notification (user_id, project_id, kind, item_id, actor_id, count, detail, created_at, updated_at)
-            select u.user_id, u.project_id, u.kind, u.item_id, u.actor_id, u.count, u.detail::jsonb, u.since, u.at
-            from unnest(?::bigint[], ?::bigint[], ?::text[], ?::bigint[], ?::bigint[], ?::int[], ?::text[], ?::timestamptz[], ?::timestamptz[])
-              with ordinality u(user_id, project_id, kind, item_id, actor_id, count, detail, since, at, n)
+            insert into notification (user_id, project_id, kind, item_id, actor_id, count, detail, created_at, updated_at, summary)
+            select u.user_id, u.project_id, u.kind, u.item_id, u.actor_id, u.count, u.detail::jsonb, u.since, u.at,
+              change_summary(null, u.summary::jsonb)
+            from unnest(?::bigint[], ?::bigint[], ?::text[], ?::bigint[], ?::bigint[], ?::int[], ?::text[], ?::timestamptz[], ?::timestamptz[],
+                ?::text[]) with ordinality u(user_id, project_id, kind, item_id, actor_id, count, detail, since, at, summary, n)
             order by u.n
             on conflict (user_id, kind, (%s)) where read_at is null and %s do update set
               count = case when excluded.kind = any(?::text[]) then excluded.count else notification.count + excluded.count end,
               item_id = case when excluded.updated_at >= notification.updated_at then excluded.item_id else notification.item_id end,
               actor_id = case when excluded.updated_at >= notification.updated_at then excluded.actor_id else notification.actor_id end,
               detail = case when excluded.updated_at >= notification.updated_at then excluded.detail else notification.detail end,
+              summary = case when excluded.kind = any(?::text[]) then excluded.summary
+                else change_summary(notification.summary, excluded.summary) end,
               updated_at = greatest(excluded.updated_at, notification.updated_at)
             returning user_id, project_id""".formatted(ABOUT, COALESCING);
 
     private static final String ROW_COLS = """
             n.id, n.kind, n.item_id, i.item_type, i.code, i.name, n.actor_id, u.display_name, n.count, n.detail, n.updated_at,
-            n.read_at is not null as read, ch.code as child_code, split_part(cm.body, E'\\n', 1) as comment_line""";
+            n.read_at is not null as read, ch.code as child_code, split_part(cm.body, E'\\n', 1) as comment_line, n.summary::text as summary""";
     /** The item, the actor, the child a CHANGE names (detail.childId), and the live comment a thread's note is about. */
     private static final String ROW_JOINS = " join item i on i.id = n.item_id join app_user u on u.id = n.actor_id"
             + " left join item ch on ch.id = (n.detail->>'childId')::bigint"
@@ -98,6 +102,8 @@ class InboxRepository {
                 .param(notes.stream().map(n -> json.writeValueAsString(n.detail())).toArray(String[]::new))
                 .param(writes.stream().map(w -> w.since().toString()).toArray(String[]::new))
                 .param(notes.stream().map(n -> n.at().toString()).toArray(String[]::new))
+                .param(notes.stream().map(n -> Summary.json(n.summary())).toArray(String[]::new))
+                .param(REPLACING)
                 .param(REPLACING)
                 .query((rs, n) -> new Touched(rs.getLong(1), rs.getLong(2)))
                 .list();
@@ -212,7 +218,8 @@ class InboxRepository {
             if (line != null) detail.put("line", line);
         }
         return new Row(rs.getLong("id"), NoteKind.valueOf(rs.getString("kind")), item, rs.getLong("actor_id"), rs.getString("display_name"),
-                rs.getInt("count"), detail, rs.getObject("updated_at", OffsetDateTime.class).toInstant(), rs.getBoolean("read"));
+                rs.getInt("count"), detail, rs.getObject("updated_at", OffsetDateTime.class).toInstant(), rs.getBoolean("read"),
+                Summary.parse(rs.getString("summary")));
     }
 
     private static OffsetDateTime utc(Instant at) {

@@ -110,6 +110,7 @@ export function InboxPanel({ projectId, initial = 'notes', onClose, onRead }: {
                 <li key={n.id} className={n.read ? undefined : 'unread'}>
                   <button type="button" className="note" onClick={() => openNote(n)}>
                     <span className="nsum">{n.summary}</span>
+                    {n.changes && <span className="nchanges">{n.changes}</span>}
                     <span className="nmeta">
                       <span className="tcode">{n.item.code}</span> {n.item.name} · {seoulText(n.at)}
                     </span>

@@ -3,13 +3,18 @@ package req.inbox;
 import java.util.List;
 import java.util.Map;
 import req.change.Change;
+import req.change.Summary;
 
 /**
  * What one change asks the bell to tell, before its audience is resolved to users: the routing table of P5, P5b and P3a,
  * one row per kind of change. Who is left out (the actor, deactivated users) is {@link Inbox#write}'s rule, for every
  * kind alike.
  */
-record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) {
+record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail, Summary summary) {
+
+    Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) {
+        this(kind, itemId, to, detail, null);
+    }
 
     /** Who a note goes to. */
     sealed interface Audience {
@@ -29,9 +34,10 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) 
         return switch (c) {
             // P5b: a child's change is its parent's, naming the child, and a delete is a change.
             case Change.Content x when x.continued() -> List.of();
-            case Change.Content x -> List.of(x.parentId() == null ? change(x.itemId(), Map.of()) : change(x.parentId(), Map.of("childId", x.itemId())));
-            case Change.Deleted x -> List.of(x.parentId() == null ? change(x.itemId(), Map.of("deleted", true))
-                    : change(x.parentId(), Map.of("childId", x.itemId())));
+            case Change.Content x -> List.of(x.parentId() == null ? change(x.itemId(), Map.of(), x.summary())
+                    : change(x.parentId(), Map.of("childId", x.itemId()), x.summary()));
+            case Change.Deleted x -> List.of(x.parentId() == null ? change(x.itemId(), Map.of("deleted", true), x.summary())
+                    : change(x.parentId(), Map.of("childId", x.itemId()), x.summary()));
             case Change.Status x -> List.of(new Ask(NoteKind.STATUS, x.itemId(), new Audience.Linked(x.itemId()),
                     Map.of("from", x.from() == null ? "" : x.from(), "to", x.to() == null ? "" : x.to())));
             case Change.Commented x -> commented(x);
@@ -52,8 +58,8 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) 
         };
     }
 
-    private static Ask change(long itemId, Map<String, Object> detail) {
-        return new Ask(NoteKind.CHANGE, itemId, new Audience.Linked(itemId), detail);
+    private static Ask change(long itemId, Map<String, Object> detail, Summary summary) {
+        return new Ask(NoteKind.CHANGE, itemId, new Audience.Linked(itemId), detail, summary);
     }
 
     /**

@@ -83,4 +83,9 @@ public enum NoteKind {
     public boolean outranks(NoteKind other) {
         return ordinal() < other.ordinal();
     }
+
+    /** A note about a thread (MENTION, REPLY, COMMENT), not about the item's own change: it outranks only its own kinds. */
+    public boolean inThread() {
+        return opens(1) == Opens.COMMENTS;
+    }
 }

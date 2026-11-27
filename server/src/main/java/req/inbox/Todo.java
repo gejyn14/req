@@ -17,7 +17,8 @@ public record Todo(List<ToConfirm> confirm, List<Recheck> recheck) {
 
     /**
      * The user's items one source flagged: {@code count} of them, the first {@link TodoService#ITEMS_PER_SOURCE} by code
-     * in {@code items}; {@code by} and {@code at} are the newest change of the source that flagged one.
+     * in {@code items}; {@code by} and {@code at} are the newest change of the source that flagged one; {@code summary}
+     * what the source's changes did, as the bell's 영향확인 note says it (the flag that tells the most), null when none says.
      */
-    public record Recheck(ItemLabel source, Person by, Instant at, int count, List<ItemLabel> items) {}
+    public record Recheck(ItemLabel source, Person by, Instant at, int count, List<ItemLabel> items, String summary) {}
 }

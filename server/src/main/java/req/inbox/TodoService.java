@@ -12,6 +12,7 @@ import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import req.auth.UserPrincipal;
+import req.change.Summary;
 import req.inbox.Todo.Person;
 import req.inbox.Todo.Recheck;
 import req.inbox.Todo.ToConfirm;
@@ -54,7 +55,7 @@ public class TodoService {
     }
 
     /** One flag of one of the user's items, with its source. */
-    private record Flag(ItemLabel item, ItemLabel source, Person by, Instant at) {}
+    private record Flag(ItemLabel item, ItemLabel source, Person by, Instant at, int said, String summary) {}
 
     /**
      * 영향확인 대기: the user's live items (whose parent, if any, is live) with open flags, grouped by source; the source
@@ -63,7 +64,8 @@ public class TodoService {
     List<Recheck> recheck(long userId, long projectId) {
         List<Flag> flags = jdbc.sql("""
                 select i.id, i.item_type, i.code, i.name, s.id as s_id, s.item_type as s_type, s.code as s_code, s.name as s_name,
-                       f.actor_id, a.display_name, f.at
+                       f.actor_id, a.display_name, f.at, f.summary::text as summary,
+                       coalesce(jsonb_array_length(f.summary->'lines'), 0) + coalesce((f.summary->>'more')::int, 0) as said
                 from item i
                   join impact_flag f on f.item_id = i.id
                   join item s on s.id = f.source_id
@@ -74,7 +76,8 @@ public class TodoService {
                 .param(userId).param(projectId)
                 .query((rs, n) -> new Flag(label(rs, "id"),
                         new ItemLabel(rs.getLong("s_id"), ItemType.valueOf(rs.getString("s_type")), rs.getString("s_code"), rs.getString("s_name")),
-                        new Person(rs.getLong("actor_id"), rs.getString("display_name")), instant(rs, "at")))
+                        new Person(rs.getLong("actor_id"), rs.getString("display_name")), instant(rs, "at"), rs.getInt("said"),
+                        rs.getString("summary")))
                 .list();
         Map<Long, List<Flag>> bySource = new LinkedHashMap<>();
         for (Flag f : flags) bySource.computeIfAbsent(f.source().id(), k -> new ArrayList<>()).add(f);
@@ -82,7 +85,9 @@ public class TodoService {
         for (List<Flag> group : bySource.values()) {
             Flag newest = group.stream().max(Comparator.comparing(Flag::at)).orElseThrow();
             List<ItemLabel> items = group.stream().limit(ITEMS_PER_SOURCE).map(Flag::item).toList();
-            out.add(new Recheck(newest.source(), newest.by(), newest.at(), group.size(), items));
+            Flag most = group.stream().max(Comparator.comparingInt(Flag::said)).orElseThrow();
+            Summary said = most.summary() == null ? null : Summary.parse(most.summary());
+            out.add(new Recheck(newest.source(), newest.by(), newest.at(), group.size(), items, said == null || said.none() ? null : said.text()));
         }
         out.sort(Comparator.comparing(Recheck::at).reversed().thenComparing(r -> r.source().code()));
         return out;

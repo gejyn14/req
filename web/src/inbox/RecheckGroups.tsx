@@ -21,6 +21,7 @@ export function RecheckGroups({ groups, onOpen, onAck }: {
         <span className="rcount">내 항목 {g.count}개</span>
         <button type="button" className="btn sm" onClick={() => onAck(g.source.id)}>확인</button>
       </div>
+      {g.summary && <p className="rchanges">{g.summary}</p>}
       <ul className="ritems">
         {g.items.map((i) => (
           <li key={i.id}>

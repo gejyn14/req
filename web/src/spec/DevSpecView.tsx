@@ -152,11 +152,7 @@ export function DevSpecView({ spec, meta, lookups, actions }: { spec: DevSpec; m
           <Facts item={root} m={m} />
           <span className="meta">수정 {seoulText(root.updatedAt)}</span>
         </div>
-        {m.impact(root.id).length > 0 && (
-          <ul className="specreasons" aria-label="영향확인 필요">
-            {m.impact(root.id).map((r) => <li key={r.source.id}>{reasonText(r)}</li>)}
-          </ul>
-        )}
+        <Reasons id={root.id} m={m} />
         <Fields item={root} m={m} />
         {!m.inDocument(root.id) && <Children parent={root} rows={spec.root.children} m={m} />}
       </section>
@@ -165,7 +161,24 @@ export function DevSpecView({ spec, meta, lookups, actions }: { spec: DevSpec; m
   )
 }
 
-const reasonText = (r: ImpactReason) => `${r.source.code} · ${r.by.name} · ${seoulText(r.at).slice(5)}`
+const reasonText = (r: ImpactReason) =>
+  `${r.source.code}${r.summary ? ` ${r.summary}` : ''} · ${r.by.name} · ${seoulText(r.at).slice(5)}`
+
+/** The item's open 영향확인 flags: what changed it, in the words the bell and 내 할 일 use, by whom and when. */
+function Reasons({ id, m }: { id: number; m: SpecModel }) {
+  const reasons = m.impact(id)
+  if (reasons.length === 0) return null
+  return (
+    <ul className="specreasons" aria-label="영향확인 필요">
+      {reasons.map((r) => (
+        <li key={r.source.id}>
+          <span className="tcode">{r.source.code}</span>
+          {r.summary && <> <span className="specchanges">{r.summary}</span></>} · {r.by.name} · {seoulText(r.at).slice(5)}
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 function Section({ s, m }: { s: SpecSection; m: SpecModel }) {
   const t = m.type(s.type)
@@ -205,6 +218,7 @@ function Card({ si, m }: { si: SpecItem; m: SpecModel }) {
   return (
     <div className="speccard">
       <Head si={si} m={m} />
+      <Reasons id={si.item.id} m={m} />
       <div className="specline"><Facts item={si.item} m={m} /></div>
       <Fields item={si.item} m={m} />
       {!m.inDocument(si.item.id) && <Children parent={si.item} rows={si.children} m={m} />}

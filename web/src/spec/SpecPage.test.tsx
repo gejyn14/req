@@ -48,7 +48,10 @@ const SPEC: DevSpec = {
     { bizId: MG, template: template('TABLE', [field('description', '설명', 'LONG_TEXT')]) },
     { bizId: MG, template: template('TABLE_COLUMN', [field('data_type', '데이터 타입', 'TEXT'), field('pk', 'PK', 'BOOLEAN')], []) },
   ],
-  impact: { 8: [{ source: { id: 1, type: 'BA_REQ', code: 'REQ-B-1', name: '한도 조회', origin: 'CURRENT', status: '작성중', bizId: MG }, by: { id: 40, name: '김민준' }, at: '2026-11-20T01:00:00Z' }] },
+  impact: {
+    8: [{ source: { id: 1, type: 'BA_REQ', code: 'REQ-B-1', name: '한도 조회', origin: 'CURRENT', status: '작성중', bizId: MG }, by: { id: 40, name: '김민준' },
+      at: '2026-11-20T01:00:00Z', summary: '한도 기준: 월 → 일' }],
+  },
   openComments: { 9: 2 },
   reqLinked: [7],
 }
@@ -124,7 +127,9 @@ describe('SpecPage', () => {
     const below = await screen.findByRole('region', { name: '테이블' })
     expect(below.textContent).toContain('사용 · CR')
     const flag = within(below).getByText('영향확인 1')
-    expect(flag.getAttribute('title')).toContain('REQ-B-1')
+    expect(flag.getAttribute('title')).toContain('REQ-B-1 한도 기준: 월 → 일')
+    expect(within(within(below).getByRole('list', { name: '영향확인 필요' })).getByRole('listitem').textContent, 'what changed it, on the card')
+      .toBe('REQ-B-1 한도 기준: 월 → 일 · 김민준 · 11-20 10:00')
 
     expect(within(below).getByRole('link', { name: 'TB_LIMIT ERD에서 보기' }).getAttribute('href')).toBe('/erd/physical?focus=8')
     const columns = within(below).getByRole('table', { name: 'TB_LIMIT 컬럼' })

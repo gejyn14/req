@@ -30,22 +30,32 @@ public sealed interface Change {
 
     /**
      * Code, name or a template field changed. {@code parentId}: a child's parent, else null. {@code continued}: the change
-     * only went on with the same person's edit of the field minutes ago, which was told already.
+     * only went on with the same person's edit of the field minutes ago, which was told already. {@code summary}: what
+     * changed, null for a row queued before D1.
      */
-    record Content(long itemId, ItemType type, Long parentId, Boolean continued) implements Change {
+    record Content(long itemId, ItemType type, Long parentId, Boolean continued, Summary summary) implements Change {
         public Content {
             continued = Boolean.TRUE.equals(continued); // a row queued before the field existed has none
         }
 
+        public Content(long itemId, ItemType type, Long parentId, Summary summary) {
+            this(itemId, type, parentId, false, summary);
+        }
+
         public Content(long itemId, ItemType type, Long parentId) {
-            this(itemId, type, parentId, false);
+            this(itemId, type, parentId, false, null);
         }
     }
 
     record Status(long itemId, ItemType type, String from, String to) implements Change {}
 
-    /** A live item was soft-deleted; children deleted with their parent come as their own Deleted. */
-    record Deleted(long itemId, ItemType type, Long parentId) implements Change {}
+    /** A live item was soft-deleted; children deleted with their parent come as their own Deleted. {@code summary} as Content's. */
+    record Deleted(long itemId, ItemType type, Long parentId, Summary summary) implements Change {
+
+        public Deleted(long itemId, ItemType type, Long parentId) {
+            this(itemId, type, parentId, null);
+        }
+    }
 
     record Restored(long itemId, ItemType type) implements Change {}
 

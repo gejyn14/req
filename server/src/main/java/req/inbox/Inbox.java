@@ -23,6 +23,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.UserPrincipal;
+import req.change.Summary;
 import req.common.ApiException;
 import req.inbox.InboxRepository.Cursor;
 import req.inbox.InboxRepository.Row;
@@ -96,10 +97,12 @@ public class Inbox {
     private static Note combine(Note a, Note b) {
         Note newer = b.at().isBefore(a.at()) ? a : b;
         Note older = newer == a ? b : a;
-        int count = a.kind().repeat() == NoteKind.Repeat.ADD_COUNT ? a.count() + b.count() : newer.count();
+        boolean adds = a.kind().repeat() == NoteKind.Repeat.ADD_COUNT;
+        int count = adds ? a.count() + b.count() : newer.count();
         Map<String, Object> detail = new LinkedHashMap<>(older.detail());
         detail.putAll(newer.detail());
-        return new Note(newer.userId(), newer.projectId(), newer.kind(), newer.itemId(), newer.actorId(), count, newer.at(), detail);
+        Summary summary = adds ? Summary.join(older.summary(), newer.summary()) : newer.summary();
+        return new Note(newer.userId(), newer.projectId(), newer.kind(), newer.itemId(), newer.actorId(), count, newer.at(), detail, summary);
     }
 
     /** Newest first, {@value #PAGE} a page; {@code before} is the previous page's {@code next}. 400 for any other text. */

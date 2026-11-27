@@ -30,7 +30,7 @@ class FakeSocket {
 function note(id: number, over: Partial<NotificationView> = {}): NotificationView {
   return {
     id, kind: 'CHANGE', item: { id: 100 + id, type: 'SCREEN', code: `SCR-${id}`, name: `화면 ${id}` },
-    summary: `김민준님이 SCR-${id} 내용을 바꿨습니다`, count: 1, at: '2026-11-25T01:00:00Z', read: false, opens: 'history', thread: null, ...over,
+    summary: `김민준님이 SCR-${id} 내용을 바꿨습니다`, count: 1, at: '2026-11-25T01:00:00Z', read: false, opens: 'history', thread: null, changes: null, ...over,
   }
 }
 
@@ -39,6 +39,7 @@ const TODO: Todo = {
   recheck: [{
     source: { id: 12, type: 'TABLE', code: 'TBL-0012', name: '고객' }, by: { id: 2, name: '김민준' }, at: '2026-11-25T03:00:00Z', count: 37,
     items: [{ id: 30, type: 'PROGRAM', code: 'PGM-30', name: '조회' }, { id: 31, type: 'PROGRAM', code: 'PGM-31', name: '저장' }],
+    summary: null,
   }],
 }
 
@@ -183,6 +184,17 @@ describe('Bell', () => {
     fireEvent.click(within(group).getByRole('button', { name: '확인' }))
     await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/api/impact/sources/12/ack'))
     await vi.waitFor(() => expect(get).toHaveBeenCalledWith(`/api/projects/${P}/todo`))
+  })
+
+  it('an IMPACT note and its 영향확인 대기 group say what the change did, in the same words', async () => {
+    const said = 'C0 길이: 없음 → 20, 관련 요구사항 추가: REQ-B-0001'
+    const impact = note(6, { kind: 'IMPACT', opens: 'recheck', item: TODO.recheck[0].source, summary: 'TBL-0012 변경: 내 항목 37개 영향확인 필요', changes: said })
+    mount({ [FIRST]: { items: [impact], next: null, unread: 1 } }, { todo: { ...TODO, recheck: [{ ...TODO.recheck[0], summary: said }] } })
+    const panel = await openPanel()
+    expect(await within(panel).findByText(said)).toBeTruthy()
+    fireEvent.click(within(panel).getByText('TBL-0012 변경: 내 항목 37개 영향확인 필요'))
+    const group = await within(panel).findByRole('group', { name: /TBL-0012/ })
+    expect(within(group).getByText(said)).toBeTruthy()
   })
 
   it('a link with ?inbox=recheck or ?inbox=confirm opens the panel on that list, and the address drops it', async () => {

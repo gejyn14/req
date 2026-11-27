@@ -11,19 +11,30 @@ import req.mention.MentionIndex;
  * {@code opens}: "item", "history" (CHANGE: its 변경 이력), "comments" (MENTION, REPLY, COMMENT), "document" (a TEXT_MENTION in the item's co-edited document, or a
  * MENTION or REPLY in a thread on its text: its 문서 tab), "recheck" (IMPACT: the bell's 영향확인 대기 list) or
  * "my-items" (an ASSIGNED note that counts several items: the home's 내 담당 항목). {@code thread}: the thread of a
- * MENTION or REPLY, else null.
+ * MENTION or REPLY, else null. {@code changes}: what a CHANGE or IMPACT note's change did ("C0 길이: 없음 → 20 외 2건"), the
+ * sentence the 영향확인 shows wherever it is; null when the note does not say.
  */
 public record NotificationView(long id, NoteKind kind, ItemLabel item, String summary, int count, Instant at, boolean read, String opens,
-        Long thread) {
+        Long thread, String changes) {
 
     /** A line of a comment as the bell shows it: its chips as their text, cut at {@value #LINE} characters. */
     static final int LINE = 60;
     private static final Pattern CHIP = Pattern.compile("([@#])\\[([^\\[\\]\\r\\n]*)]\\((?:user|item):\\d{1,18}\\)");
 
     static NotificationView of(InboxRepository.Row r) {
-        return new NotificationView(r.id(), r.kind(), r.item(), summary(r.kind(), r.actorName(), r.item().code(), r.count(), r.detail()), r.count(),
+        String changes = r.summary() == null || r.summary().none() ? null : r.summary().text();
+        Map<String, Object> d = changes == null ? r.detail() : without(r.detail(), "childCode");
+        return new NotificationView(r.id(), r.kind(), r.item(), summary(r.kind(), r.actorName(), r.item().code(), r.count(), d), r.count(),
                 r.at(), r.read(), inDocument(r.kind(), r.detail()) ? "document" : r.kind().opens(r.count()).wire,
-                r.detail().get("threadId") instanceof Number n ? n.longValue() : null);
+                r.detail().get("threadId") instanceof Number n ? n.longValue() : null, changes);
+    }
+
+    /** A note that names its changes names every child in them, so its sentence names none. */
+    private static Map<String, Object> without(Map<String, Object> d, String key) {
+        if (!d.containsKey(key)) return d;
+        Map<String, Object> out = new java.util.HashMap<>(d);
+        out.remove(key);
+        return out;
     }
 
     private static boolean inDocument(NoteKind kind, Map<String, Object> d) {

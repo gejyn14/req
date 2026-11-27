@@ -17,13 +17,21 @@ final class Lanes {
 
     private Lanes() {}
 
+    /**
+     * Links whose adding or removing is a change of the item that depends on them (D1, F11): a requirement now changes a
+     * 테이블, a 프로그램 now uses another 테이블. Links between requirements are the flow's (REFINES, GOAL_REQ), a TESTS
+     * link's dependent end is a 단위테스트 nothing depends on, and an ERD relation carries no 영향확인.
+     */
+    private static final Set<LinkType> FLAGGING = EnumSet.of(LinkType.REQ_ITEM, LinkType.USES, LinkType.MAPS, LinkType.DESCRIBES);
+
     static Set<Lane> of(Change c, Origin origin) {
         Set<Lane> lanes = switch (c) {
             case Change.Content x -> lanes(x.type() == ItemType.BA_REQ, Lane.IMPACT, Lane.NOTIFY);
             case Change.Deleted x -> lanes(x.type() == ItemType.BA_REQ, Lane.IMPACT, Lane.NOTIFY);
             case Change.Restored x -> lanes(x.type() == ItemType.BA_REQ);
             case Change.Status x -> lanes(settles(x), Lane.NOTIFY);
-            case Change.Linked x -> lanes(x.type() == LinkType.REFINES && x.kind() != LinkKind.ATTRS);
+            case Change.Linked x -> x.kind() != LinkKind.ATTRS && FLAGGING.contains(x.type())
+                    ? lanes(false, Lane.IMPACT) : lanes(x.type() == LinkType.REFINES && x.kind() != LinkKind.ATTRS);
             case Change.Commented x -> x.kind() == CommentKind.REPLY || x.kind() == CommentKind.THREAD || !x.mentioned().isEmpty()
                     ? lanes(false, Lane.NOTIFY) : lanes(false);
             case Change.Resolved x -> lanes(false);

@@ -23,6 +23,7 @@ import req.change.Cause;
 import req.change.Change;
 import req.change.ChangeLog;
 import req.change.Origin;
+import req.change.Summary;
 import req.common.ApiException;
 import req.doc.DocRepository.Facts;
 import req.doc.DocRepository.Logged;
@@ -195,8 +196,9 @@ public class DocService {
             }
             byActor.forEach((actor, named) ->
                     changes.append(projectId, new Cause(actor, Origin.USER, at), List.of(new Change.Mentioned(itemId, MentionIndex.DOCUMENT, named))));
+            Summary said = Summary.of(new Summary.Line(itemId + ":document", "문서", null, null, blocksChanged(before.json(), doc)));
             repo.facts(itemId).ifPresent(f -> changes.append(f.projectId(), new Cause(userId, Origin.USER, at),
-                    List.of(new Change.Content(itemId, f.type(), null))));
+                    List.of(new Change.Content(itemId, f.type(), null, said))));
         });
     }
 
@@ -227,6 +229,12 @@ public class DocService {
     /** The readable copy's text, empty when there is none: whether a document holds anything. */
     String readableText(long itemId) {
         return repo.text(itemId).orElse("");
+    }
+
+    /** How many blocks B1's comparison finds changed between two readable docs (JSON; the first may be null). */
+    static int blocksChanged(String beforeJson, String afterJson) {
+        Map<?, ?> was = beforeJson == null ? null : JSON.readValue(beforeJson, Map.class);
+        return BlockDiff.diff(BlockDiff.blocks(was), BlockDiff.blocks(JSON.readValue(afterJson, Map.class))).size();
     }
 
     /** A document with nothing in it: no block, or the one empty paragraph an editor shows. */

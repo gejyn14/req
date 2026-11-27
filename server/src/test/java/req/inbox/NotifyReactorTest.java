@@ -365,13 +365,16 @@ class NotifyReactorTest extends IntegrationTest {
         NotificationView v = inbox.page(dev, p, null).items().getFirst();
         String tableCode = jdbc.sql("select code from item where id = ?").param(table).query(String.class).single();
         String columnCode = jdbc.sql("select code from item where id = ?").param(column).query(String.class).single();
-        assertThat(v.summary()).isEqualTo(ba.displayName() + "님이 " + tableCode + " · " + columnCode + " 내용을 바꿨습니다");
+        assertThat(v.summary()).isEqualTo(ba.displayName() + "님이 " + tableCode + " 내용을 바꿨습니다");
+        assertThat(v.changes()).as("D1: what changed names the child").startsWith(columnCode + " 이름: 컬럼 → 고친 이름 ");
         assertThat(v.opens()).as("what changed is in its 변경 이력").isEqualTo("history");
 
         rename(admin, column);
         drain();
-        assertThat(inbox.page(dev, p, null).items().getFirst().summary())
-                .isEqualTo(admin.displayName() + "님이 " + tableCode + " 내용을 바꿨습니다 (2건, 마지막 " + columnCode + ")");
+        NotificationView twice = inbox.page(dev, p, null).items().getFirst();
+        assertThat(twice.summary()).isEqualTo(admin.displayName() + "님이 " + tableCode + " 내용을 바꿨습니다 (2건)");
+        assertThat(twice.changes()).as("one field twice: from the first value to the last").startsWith(columnCode + " 이름: 컬럼 → 고친 이름 ")
+                .doesNotContain(", ");
     }
 
     @Test
@@ -478,7 +481,18 @@ class NotifyReactorTest extends IntegrationTest {
         comments.create(admin, screen, null, mention(dev));
         drain();
         assertThat(notes(dev)).as("only its assignment, from before").extracting(N::kind).containsExactly("ASSIGNED");
-        assertThat(notes(ba)).as("the creator still hears of it; in one pass the new thread outranks the rename").extracting(N::kind)
-                .containsExactly("COMMENT");
+        assertThat(notes(ba)).as("the creator still hears of it").extracting(N::kind).containsExactlyInAnyOrder("COMMENT", "CHANGE");
+    }
+
+    /** W2a, D1: a thread's note and the item's change are two things to read; one in the same moment hides neither. */
+    @Test
+    void aCommentArrivingWithAnEditHidesNoChangeNote() {
+        long screen = create(ba, ItemType.SCREEN, "화면", Map.of("owner", dev.id()));
+        drain();
+
+        rename(admin, screen);
+        comments.create(admin, screen, null, "이름을 바꿨습니다");
+        drain();
+        assertThat(notes(dev)).extracting(N::kind).containsExactlyInAnyOrder("ASSIGNED", "COMMENT", "CHANGE");
     }
 }

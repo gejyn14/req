@@ -240,21 +240,21 @@ describe('FlowStrip', () => {
       itemId: 5, status: '작성중', actions: [], round: null,
       impact: {
         reasons: [
-          { source: table, by: { id: 3, name: '김민준' }, at: '2026-11-25T05:03:00Z' },
-          { source: screenRef, by: { id: 4, name: '이서연' }, at: '2026-11-24T23:30:00Z' },
+          { source: table, by: { id: 3, name: '김민준' }, at: '2026-11-25T05:03:00Z', summary: 'C0 길이: 없음 → 20' },
+          { source: screenRef, by: { id: 4, name: '이서연' }, at: '2026-11-24T23:30:00Z', summary: null },
         ],
         canAck: true,
       },
     }
     const program = gridItem(5, { type: 'PROGRAM', status: '작성중' })
 
-    it('shows why the item is flagged, for any type, and 확인 clears every reason', async () => {
+    it('shows why the item is flagged and what the change did, for any type, and 확인 clears every reason', async () => {
       vi.spyOn(api, 'get').mockResolvedValue(flagged)
       const post = vi.spyOn(api, 'post').mockResolvedValue({ reasons: [], canAck: true })
       render(<FlowStrip item={program} workflow={false} again="" />)
       const box = await screen.findByRole('group', { name: '영향확인 필요' })
       expect(within(box).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-        'TBL-0012 · 김민준 · 11-25 14:03', 'SCR-0003 · 이서연 · 11-25 08:30',
+        'TBL-0012 C0 길이: 없음 → 20 · 김민준 · 11-25 14:03', 'SCR-0003 · 이서연 · 11-25 08:30',
       ])
       expect(within(box).getByRole('link', { name: /TBL-0012/ }).getAttribute('href'), 'the cause, on its 변경 이력').toBe(`/items/${table.id}?tab=history`)
       expect(screen.queryByLabelText('상태')).toBeNull() // a type without a workflow shows its status in the header

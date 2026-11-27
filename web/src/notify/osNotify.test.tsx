@@ -10,7 +10,7 @@ import { noteLink, OsNotifyToggle, setOsNotifyOn, useOsNotify } from './osNotify
 const P = 1
 const NOTE: NotificationView = {
   id: 41, kind: 'MENTION', item: { id: 7, type: 'SCREEN', code: 'SCR-7', name: '주문' }, summary: '김민준님이 언급했습니다', count: 1,
-  at: '2026-11-25T01:00:00Z', read: false, opens: 'comments', thread: 12,
+  at: '2026-11-25T01:00:00Z', read: false, opens: 'comments', thread: 12, changes: null,
 }
 
 class FakeSocket {

@@ -54,7 +54,8 @@ const DEV: Home = {
   sections: [
     section('RECHECK', {
       count: 37,
-      recheck: [{ source: label(12, 'TABLE', 'TBL-0012', '고객'), by: KIM, at: AT, count: 37, items: [label(30, 'PROGRAM', 'PGM-30', '조회')] }],
+      recheck: [{ source: label(12, 'TABLE', 'TBL-0012', '고객'), by: KIM, at: AT, count: 37, items: [label(30, 'PROGRAM', 'PGM-30', '조회')],
+        summary: 'C0 길이: 없음 → 20' }],
     }),
     section('MY_ITEMS', {
       count: 4,
@@ -209,6 +210,7 @@ describe('HomeView', () => {
     expect(regions()).toEqual(['영향확인 대기', '내 담당 항목', '문서화 미완료', '최근 본 항목'])
     const group = within(recheck).getByRole('group', { name: 'TBL-0012 변경' })
     expect(group.textContent).toContain('내 항목 37개')
+    expect(within(group).getByText('C0 길이: 없음 → 20'), 'what the change did, as the bell says it').toBeTruthy()
 
     const post = vi.spyOn(api, 'post').mockResolvedValue(undefined)
     get.mockResolvedValue({ ...DEV, sections: [section('RECHECK'), ...DEV.sections.slice(1)] })
