@@ -341,7 +341,8 @@ public final class RichText {
         }
     }
 
-    private static String inline(Map<?, ?> block) {
+    /** A block's text: its text nodes, a line break for each hard break, and each chip as #label or @label. */
+    public static String inline(Map<?, ?> block) {
         StringBuilder sb = new StringBuilder();
         for (Object c : children(block)) {
             Map<?, ?> n = (Map<?, ?>) c;
