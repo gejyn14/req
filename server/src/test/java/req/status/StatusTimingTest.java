@@ -11,7 +11,9 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.dhatim.fastexcel.reader.ReadableWorkbook;
 import org.dhatim.fastexcel.reader.Sheet;
@@ -36,8 +38,9 @@ import tools.jackson.databind.JsonNode;
  * added once in that span, 500,000 other edits the reports skip, the 현업 and BA 요구사항 moved through their statuses,
  * 300 open 확인요청, 3,000 영향확인 raised of which 1,000 were cleared. GET /status p95 under 500 ms, GET /status/weekly
  * p95 under 1 s, the workbooks under 5 s. The night's record of the project takes seconds, and a one-cell write made
- * while it reads waits no longer than one made without it. Prints STATUS_TIMING lines with the load average. Only with
- * IMPORT_TIMING_50K=1.
+ * while it reads waits no longer than one made without it. Beside 지난주's record or a 기준선's (K4), GET /status stays
+ * under 500 ms and its workbook under 5 s; a 기준선 of 2 of the 10 업무 takes less time than one of all. Prints
+ * STATUS_TIMING lines with the load average. Only with IMPORT_TIMING_50K=1.
  */
 @EnabledIfEnvironmentVariable(named = "IMPORT_TIMING_50K", matches = "1")
 class StatusTimingTest extends IntegrationTest {
@@ -112,6 +115,7 @@ class StatusTimingTest extends IntegrationTest {
             assertThat(Arrays.stream(ms).max().orElseThrow()).as("ms for the 현황 workbook").isLessThan(5000);
 
             out.addAll(record(p, admin));
+            out.addAll(compare(p, s, base, bizId));
         } finally {
             out.forEach(System.out::println);
             jdbc.sql("delete from confirm_recipient c using confirm_round r where c.round_id = r.id and r.project_id = ?").param(p).update();
@@ -169,6 +173,55 @@ class StatusTimingTest extends IntegrationTest {
         long start = System.nanoTime();
         r.run();
         return (System.nanoTime() - start) / 1_000_000;
+    }
+
+    /**
+     * K4: the 현황 beside 지난주 (today's record kept again as that of 7 days ago) and beside a 기준선, against the same
+     * reads without; then a 기준선 of 2 업무 and one of all, taken in turn twice each and deleted again.
+     */
+    private List<String> compare(long p, TestSession s, String base, long bizId) {
+        List<String> out = new ArrayList<>();
+        LocalDate today = LocalDate.ofInstant(clock.instant(), SeoulWeek.SEOUL);
+        jdbc.sql("insert into status_record (project_id, day, taken_at, numbers) select project_id, ?, taken_at - interval '7 days', numbers "
+                + "from status_record where project_id = ? and day = ? and baseline_id is null").param(today.minusDays(7)).param(p).param(today).update();
+        out.add(time(s, "GET /status (again, no 비교 기준)", base, 500));
+        out.add(time(s, "GET /status?compare=week (every 업무)", base + "?compare=week", 500));
+        out.add(time(s, "GET /status?compare=week&biz (one 업무)", base + "?compare=week&biz=" + bizId, 500));
+        long[] ms = new long[3];
+        int bytes = 0;
+        for (int i = 0; i < ms.length; i++) {
+            long start = System.nanoTime();
+            TestResponse r = s.get(base + "/export?compare=week");
+            ms[i] = (System.nanoTime() - start) / 1_000_000;
+            assertThat(r.status()).isEqualTo(200);
+            bytes = r.body().length;
+        }
+        out.add("STATUS_TIMING export of the 현황 beside 지난주: %s ms, %d bytes, load %.2f".formatted(Arrays.toString(ms), bytes, load()));
+        assertThat(Arrays.stream(ms).max().orElseThrow()).as("ms for the 현황 workbook beside 지난주").isLessThan(5000);
+
+        List<Long> two = jdbc.sql("select id from biz where project_id = ? order by id limit 2").param(p).query(Long.class).list();
+        List<Long> scoped = new ArrayList<>();
+        List<Long> full = new ArrayList<>();
+        for (int run = 0; run < 2; run++) {
+            for (boolean some : new boolean[] {true, false}) {
+                Map<String, Object> body = new HashMap<>(Map.of("name", "시간 " + run + (some ? " 둘" : " 전체")));
+                if (some) body.put("bizIds", two);
+                double before = load();
+                long start = System.nanoTime();
+                TestResponse r = s.post("/api/projects/" + p + "/baselines", body);
+                long took = (System.nanoTime() - start) / 1_000_000;
+                assertThat(r.status()).as(r.json().toString()).isEqualTo(200);
+                JsonNode b = r.json();
+                (some ? scoped : full).add(took);
+                out.add("STATUS_TIMING 기준선 of %s: %d ms, %d items, %d links, %d documents, load %.2f to %.2f".formatted(some ? "2 업무" : "every 업무",
+                        took, b.path("itemCount").asInt(), b.path("linkCount").asInt(), b.path("documentCount").asInt(), before, load()));
+                if (run == 1 && some) out.add(time(s, "GET /status?compare=baseline (2 업무)", base + "?compare=baseline-" + b.path("id").asLong(), 500));
+                assertThat(s.delete("/api/projects/" + p + "/baselines/" + b.path("id").asLong(), null).status()).isEqualTo(204);
+            }
+        }
+        assertThat(scoped.stream().mapToLong(Long::longValue).sum()).as("ms of the 기준선 of 2 업무 against those of every 업무, " + scoped + " " + full)
+                .isLessThan(full.stream().mapToLong(Long::longValue).sum());
+        return out;
     }
 
     private static String spread(List<Long> ms) {
