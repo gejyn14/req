@@ -28,6 +28,13 @@ describe('help sections', () => {
     for (const w of ['BA와 개발자', '반영 항목', '원장 목표 하나', '작성중, 검토중, 확정', '그 업무의 BA나 관리자', '읽기만']) expect(it).toContain(w)
   })
 
+  it('현황 says how to set it beside 지난주, a day or a 기준선, and 기준선 says what one of some 업무 keeps and shows (K4)', () => {
+    const text = (id: string) => HELP.find((s) => s.id === id)!.items.map((i) => i.text).join(' ')
+    for (const w of ['비교 기준', '지난주', '날짜', '증감', '기록 없음']) expect(text('status'), w).toContain(w)
+    for (const w of ['담을 업무', '고른 업무만', '그 항목끼리의 연결', '업무로 거르기', '기준선 밖']) expect(text('baseline'), w).toContain(w)
+    expect(text('admin')).toContain('사용 현황의 지난 날은 그날 맡았던 업무로')
+  })
+
   it('every [shortcut] in a text names a keymap entry', () => {
     const named = HELP.flatMap((s) => [s.about, ...s.items.map((i) => i.text)]).flatMap((t) => [...t.matchAll(/\[(\w+)\]/g)].map((m) => m[1]))
     expect(named.length).toBeGreaterThan(0)
