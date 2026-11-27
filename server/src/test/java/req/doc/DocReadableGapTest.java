@@ -42,6 +42,7 @@ class DocReadableGapTest extends IntegrationTest {
 
     @Autowired ItemService items;
     @Autowired UserDirectory directory;
+    @Autowired DocRooms rooms;
     @Value("${req.doc.readable-gap}") Duration gap;
 
     private final List<TestDocWs> sockets = new ArrayList<>();
@@ -85,6 +86,27 @@ class DocReadableGapTest extends IntegrationTest {
         ws.send(YProtocol.readable(new Readable(1, readable(word + " 닫기 전"))));
         ws.close();
         assertThat(search(s, word + " 닫기 전")).as("stored once the gap passed, with nobody in the room").hasSize(1);
+    }
+
+    /** A server stopping stores the copies still waiting for the gap: a restart would lose them otherwise. */
+    @Test
+    void stoppingStoresTheCopiesThatWait() throws Exception {
+        var target = screen();
+        TestSession s = user(Role.BA, target.getValue());
+        TestDocWs ws = s.docWs(target.getKey());
+        sockets.add(ws);
+        ws.poll(Synced.class, WAIT);
+        ws.send(YProtocol.update(YUpdateTest.bytes(YUpdateTest.fixture().path("compaction").path("log").get(0))));
+        ws.poll(Ack.class, WAIT);
+        String word = "멈춤" + UUID.randomUUID().toString().substring(0, 6);
+        ws.send(YProtocol.readable(new Readable(1, readable(word + " 처음"))));
+        assertThat(search(s, word + " 처음")).hasSize(1);
+        ws.send(YProtocol.readable(new Readable(1, readable(word + " 멈추기 전"))));
+        ws.send(YProtocol.update(YUpdateTest.bytes(YUpdateTest.fixture().path("compaction").path("log").get(1))));
+        ws.poll(Ack.class, WAIT); // the socket's messages go in order: the copy came, and waits for the gap
+        rooms.storeWaiting();
+        assertThat(jdbc.sql("select text from doc where item_id = ?").param(target.getKey()).query(String.class).single())
+                .as("stored at once").contains(word + " 멈추기 전");
     }
 
     @Test

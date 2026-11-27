@@ -1,5 +1,6 @@
 package req.doc;
 
+import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -595,6 +596,27 @@ public class DocRooms {
     /** Whether the document has a room in memory. */
     boolean open(long itemId) {
         return rooms.containsKey(itemId);
+    }
+
+    /** On shutdown, the readable copies still waiting for the gap are stored: a restart would lose them. */
+    @PreDestroy
+    void storeWaiting() {
+        for (DocRoom room : rooms.values()) {
+            Copy copy;
+            room.lock.lock();
+            try {
+                copy = room.waitingCopy;
+                room.waitingCopy = null;
+            } finally {
+                room.lock.unlock();
+            }
+            if (copy == null) continue;
+            try {
+                store(room, copy);
+            } catch (RuntimeException e) {
+                log.error("Readable copy of document {} not stored", room.itemId, e);
+            }
+        }
     }
 
     /** A copy the sweep took, stored off its thread: the sweep goes on to the other rooms. */
