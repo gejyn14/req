@@ -528,3 +528,115 @@ test('probe 7: the 추적표 of the 50,050-item project: first rows under 2 s @p
   expect(Math.max(...runs)).toBeLessThan(2_000)
   await page.context().close()
 })
+
+/** Start to end of one call, in ms. */
+async function timed(f: () => Promise<unknown>): Promise<number> {
+  const t0 = performance.now()
+  await f()
+  return performance.now() - t0
+}
+
+/** From a click on the list's 기준선 비교 to the paint after its counts show: the marks and the two columns are drawn with them. */
+const compareOpened = () => new Promise<number>((resolve) => {
+  const t0 = performance.now()
+  ;([...document.querySelectorAll('button')].find((b) => b.textContent === '기준선 비교') as HTMLElement).click()
+  const check = () => (document.querySelector('[aria-label="비교 결과"]')
+    ? requestAnimationFrame(() => resolve(performance.now() - t0))
+    : requestAnimationFrame(check))
+  check()
+})
+
+/** Picks another point in the open compare and resolves with the ms until its counts are drawn. */
+const pointPicked = (id: string) => new Promise<number>((resolve) => {
+  const before = document.querySelector('[aria-label="비교 결과"]')?.textContent
+  const select = document.querySelector('select[aria-label="비교할 시점"]') as HTMLSelectElement
+  const t0 = performance.now()
+  select.value = id
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+  const check = () => {
+    const counts = document.querySelector('[aria-label="비교 결과"]')
+    return counts && counts.textContent !== before ? requestAnimationFrame(() => resolve(performance.now() - t0)) : requestAnimationFrame(check)
+  }
+  check()
+})
+
+test('probe 8: a 기준선 of the whole project mid-day, three times: the 20,000-row list, a document, the bell and an edit inside §6.14 while each is made; the 화면 list compared with it, and with the oldest, under 1 s @perf', async ({ browser }) => {
+  const admin = await apiAs(r1.admin, r1.password)
+  const viewer = await apiAs(r1.viewer, r1.password)
+  const p = r1.project
+  // The edits go to a 화면 of the probe's own, unlinked and unowned: no 영향확인 and no note reaches a bell LoadTest counts.
+  const created = (await admin.post(`/api/projects/${p}/batch`, { creates: [{ type: 'SCREEN', values: { name: `기준선 중 수정 ${Date.now()}`, biz: r1.biz[0] } }] })) as {
+    createdIds: number[]
+  }
+  const own = created.createdIds[0]
+  const reader = await person(browser, r1.viewer)
+  await reader.goto(`/items/${r1.hot[0]}?tab=document`)
+  await reader.waitForFunction((f) => new Function(`return (${f})()`)(), documentDrawn.toString(), { polling: 'raf', timeout: 30_000 })
+  const lists: number[] = []
+  const docs: number[] = []
+  const bells: number[] = []
+  const edits: number[] = []
+  const made: number[] = []
+  for (let n = 0; n < 3; n++) {
+    let done = false
+    const at = load()
+    const t0 = performance.now()
+    const making = admin.post(`/api/projects/${p}/baselines`, { name: `R1 기준선 ${n + 1} ${Date.now()}` }).finally(() => {
+      done = true
+    })
+    for (let i = 0; !done; i++) {
+      lists.push(await timed(() => viewer.get(`/api/projects/${p}/items?type=SCREEN`)))
+      bells.push(await timed(() => viewer.get(`/api/projects/${p}/notifications/unread`)))
+      edits.push(await timed(() => admin.post(`/api/projects/${p}/batch`, {
+        edits: [{ itemId: own, field: 'name', value: `기준선 중 수정 ${n}-${i}` }],
+      })))
+      await reader.getByRole('tab', { name: '정보' }).click()
+      await expect(reader.locator('.ProseMirror')).toHaveCount(0)
+      docs.push(await reader.evaluate((f) => new Promise<number>((resolve) => {
+        const s = performance.now()
+        ;([...document.querySelectorAll('[role=tab]')].find((t) => t.textContent!.startsWith('문서')) as HTMLElement).click()
+        const drawn = new Function(`return (${f})()`) as () => boolean
+        const check = () => (drawn() ? requestAnimationFrame(() => resolve(performance.now() - s)) : requestAnimationFrame(check))
+        check()
+      }), documentDrawn.toString()))
+    }
+    const b = (await making) as { id: number; itemCount: number; linkCount: number; documentCount: number }
+    made.push(performance.now() - t0)
+    console.log(`probe 8: 기준선 ${b.id} made in ${made.at(-1)!.toFixed(0)} ms (${b.itemCount} items, ${b.linkCount} links, ${b.documentCount} documents), load ${at}`)
+  }
+  console.log(`probe 8: while made: 화면 list GET ${fmt(lists)}; 문서 tab ${fmt(docs)}; bell ${fmt(bells)}; edit ${fmt(edits)}`)
+  await reader.context().close()
+
+  const all = (await admin.get(`/api/projects/${p}/baselines`)) as { id: number }[]
+  const newest = all[0].id
+  const oldest = all[all.length - 1].id
+  const apis: number[] = []
+  for (let i = 0; i < 3; i++) {
+    let rows = 0
+    apis.push(await timed(async () => {
+      rows = ((await admin.get(`/api/projects/${p}/baselines/changes?type=SCREEN&against=${newest}`)) as { rows: unknown[] }).rows.length
+    }))
+    console.log(`probe 8: changes GET ${apis.at(-1)!.toFixed(0)} ms (${rows} rows marked), load ${load()}`)
+  }
+  const page = await person(browser, r1.admin)
+  const opens: number[] = []
+  const picks: number[] = []
+  for (let i = 0; i < 3; i++) {
+    await page.goto('/lists/SCREEN')
+    await page.waitForFunction(() => performance.getEntriesByName('list:first-render').length > 0, null, { timeout: 30_000 })
+    const at = load()
+    opens.push(await page.evaluate(compareOpened))
+    console.log(`probe 8: 기준선 비교 opened in ${opens.at(-1)!.toFixed(0)} ms (${await page.getByLabel('비교 결과').textContent()}; ${await page.getByLabel('건수').textContent()}), load ${at}`)
+    // The heaviest compare: against the oldest baseline, whose rows the day has added to and changed most.
+    picks.push(await page.evaluate(pointPicked, String(oldest)))
+    console.log(`probe 8: the oldest 기준선 ${oldest} picked in ${picks.at(-1)!.toFixed(0)} ms (${await page.getByLabel('비교 결과').textContent()}), load ${load()}`)
+  }
+  await expect(page.getByRole('columnheader', { name: '비교', exact: true })).toBeVisible()
+  await page.context().close()
+  expect(pct(lists, 0.95)).toBeLessThan(1_000)
+  expect(pct(docs, 0.95)).toBeLessThan(1_000)
+  expect(pct(bells, 0.95)).toBeLessThan(500)
+  expect(pct(edits, 0.95)).toBeLessThan(300)
+  expect(Math.max(...opens)).toBeLessThan(1_000)
+  expect(Math.max(...picks)).toBeLessThan(1_000)
+})
