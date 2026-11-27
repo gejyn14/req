@@ -603,6 +603,22 @@ class StatusTest extends IntegrationTest {
                 .containsExactlyElementsOf(idsOf("program2"));
         assertThat(get(admin, "/api/projects/" + p + "/status/gaps/BIZ_WITHOUT_BA?type=SCREEN").path("ids")).isEmpty();
         assertThat(ChronoUnit.SECONDS.between(Instant.parse(untested.path("at").asString()), clock.instant())).isLessThan(5);
+        assertThat(untested.path("required")).as("only 문서화 미완료 names fields").isEmpty();
+    }
+
+    @Test
+    void the문서화미완료RowsComeWithTheFieldsEach업무MustFill() {
+        templates.setHidden(admin, p, ItemType.SCREEN, sb, Set.of("content"));
+        templates.addBizField(admin, p, ItemType.SCREEN, sa, "검토자", FieldType.TEXT, Map.of(), true);
+        JsonNode undocumented = get(admin, "/api/projects/" + p + "/status/gaps/UNDOCUMENTED?type=SCREEN");
+        assertThat(undocumented.path("ids").valueStream().map(JsonNode::asLong).toList()).as("screen1 lacks 현황 가's 검토자")
+                .containsExactlyInAnyOrderElementsOf(idsOf("screen1", "screen2", "screen3"));
+        Map<String, List<String>> keys = new TreeMap<>();
+        undocumented.path("required").forEach(r -> keys.put(bizName(r.path("bizId")), r.path("keys").valueStream().map(JsonNode::asString).toList()));
+        assertThat(keys.keySet()).containsExactly("-", "SA", "SB");
+        assertThat(keys.get("-")).containsExactly("screen_type", "content");
+        assertThat(keys.get("SA")).hasSize(3).startsWith("screen_type", "content");
+        assertThat(keys.get("SB")).containsExactly("screen_type");
     }
 
     private static List<String> keys(JsonNode object) {

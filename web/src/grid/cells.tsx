@@ -49,6 +49,11 @@ export interface CellContext {
   onChip?: (rowId: number, ref: ItemLabel) => void
   /** The list compared with another point (무엇이 바뀌었나): each row that differs. Null when it is not compared. */
   changes: ChangeIndex | null
+  /**
+   * A 문서화 미완료 list (a 현황 count): the columns each row must fill, by its 업무. Their empty cells are marked even where
+   * the user cannot edit, in place of the template's required flag. Absent elsewhere.
+   */
+  need?: (item: ItemDto) => ReadonlySet<string>
 }
 
 /** Attachments by item id; an item without any has no entry. */
@@ -108,6 +113,11 @@ export function withAttachments(ctx: CellContext, counts: AttachmentCounts): Cel
 /** The context with the list's 영향확인 counts, kept apart like the comment counts ({@link withComments}). */
 export function withImpact(ctx: CellContext, counts: ImpactCounts): CellContext {
   return ctx.impactCounts === counts ? ctx : { ...ctx, impactCounts: counts }
+}
+
+/** The context marking what each row must fill (a 문서화 미완료 list), or not (undefined). */
+export function withNeed(ctx: CellContext, need: ((item: ItemDto) => ReadonlySet<string>) | undefined): CellContext {
+  return ctx.need === need ? ctx : { ...ctx, need }
 }
 
 /** The context with a compare's changes (null: none). */

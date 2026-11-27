@@ -41,6 +41,13 @@ public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses
      */
     public record Week(LocalDate monday, int created, int submitted, int confirmed) {}
 
-    /** GET /api/projects/{p}/status/gaps/{gap}?type=: the ids of one gap list's items of the type, built at {@code at}. */
-    public record GapIds(Instant at, String label, List<Long> ids) {}
+    /**
+     * GET /api/projects/{p}/status/gaps/{gap}?type=: the ids of one gap list's items of the type, built at {@code at}. For
+     * 문서화 미완료, {@code required} names the fields each 업무's items must fill (bizId null: the items with none), so the
+     * list can show which cell made a row 미완료; empty for the other lists.
+     */
+    public record GapIds(Instant at, String label, List<Long> ids, List<BizKeys> required) {}
+
+    /** The keys of the required fields the items of one 업무 show. */
+    public record BizKeys(Long bizId, List<String> keys) {}
 }

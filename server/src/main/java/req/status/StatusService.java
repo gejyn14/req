@@ -180,7 +180,10 @@ public class StatusService {
     public GapIds gapIds(long projectId, Gap gap, ItemType type) {
         projects.biz(projectId); // 404 for no such project
         GapFacts f = gapFacts(projectId);
-        return new GapIds(f.at(), gap.label(), f.items().stream().filter(g -> g.gap() == gap && g.type() == type).map(GapItem::id).toList());
+        List<StatusView.BizKeys> required = gap != Gap.UNDOCUMENTED ? List.of()
+                : templates.required(projectId).stream().filter(r -> r.type() == type).map(r -> new StatusView.BizKeys(r.bizId(), r.keys())).toList();
+        return new GapIds(f.at(), gap.label(), f.items().stream().filter(g -> g.gap() == gap && g.type() == type).map(GapItem::id).toList(),
+                required);
     }
 
     /** The week the day is in, or the last full week before today's (Asia/Seoul) for none. */

@@ -9,7 +9,7 @@ import type { AttachmentView } from '../attachments/types'
 import { platform } from '../platform'
 import type { Meta } from '../meta'
 import { forgetCopy } from './actions'
-import { makeCellContext } from './cells'
+import { makeCellContext, withNeed } from './cells'
 import type { CommentCounts } from './commentMarks'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { Grid, type GridHandle, type GridProps } from './Grid'
@@ -119,6 +119,19 @@ describe('Grid', () => {
     fireEvent.input(sink, { target: { value: 'N-1' } })
     key('Enter')
     expect(store.applied[1]).toEqual({ edits: [{ itemId: 50, field: 'code', value: 'N-1', local: 'N-1' }] })
+  })
+
+  it("a 문서화 미완료 list marks each row's empty cells to fill, by its 업무, also where the user cannot edit", () => {
+    sizeGrids(1200, 400)
+    const need = (item: ItemDto) => new Set(item.bizId === 3 ? ['fields.menu_path', 'fields.functions'] : ['fields.menu_path'])
+    const viewer: ListRights = { cell: () => false, create: () => false, remove: () => false, restore: () => false }
+    const rows = [gridItem(1, { bizId: 3 }), gridItem(2, { bizId: 4, fields: { menu_path: '/한도' } }), gridItem(3, { bizId: 4 })]
+    const { grid } = renderWith(rows, { rights: viewer, ctx: withNeed(gridContext(), need) })
+    const marked = (r: number) => GRID_COLS.map((c) => c.key).filter((k) => grid.querySelector(`[data-r="${r}"][data-col="${k}"]`)?.classList.contains('missing'))
+    expect(marked(0)).toEqual(['fields.menu_path', 'fields.functions'])
+    expect(marked(1)).toEqual([])
+    expect(marked(2)).toEqual(['fields.menu_path'])
+    expect(grid.querySelector('[data-r="0"][data-col="fields.menu_path"]')?.classList.contains('ro')).toBe(true)
   })
 
   describe('what the user may do', () => {

@@ -5,7 +5,7 @@ import type { CommentCounts } from './commentMarks'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { GRID_COLS, gridContext, gridItem } from './testing'
 import {
-  applyView, computeRows, createRowsMemo, DEFAULT_VIEW, moveColumn, normalizeView, resizeColumn, setFilter, setHidden, splitRows,
+  applyView, computeRows, createRowsMemo, DEFAULT_VIEW, moveColumn, normalizeView, requiredFirst, resizeColumn, setFilter, setHidden, splitRows,
   toggleSort, type Filter, type Row, type ViewState,
 } from './viewModel'
 
@@ -309,6 +309,18 @@ describe('view state', () => {
     const pushed = [...BASE.slice(0, 9), extra('fields.new', 'TEXT'), ...BASE.slice(9)]
     expect(applyView(pushed, v).columns.map((c) => c.key).slice(-3)).toEqual(['fields.menu_path', 'fields.new', 'fields.functions'])
     expect(applyView(BASE, setHidden(v, BASE, 'system', false)).columns.map((c) => c.key)).toContain('system')
+  })
+
+  it('a 문서화 미완료 list shows the cells to fill right after the frozen columns, hidden or not, and leaves the view alone', () => {
+    const v = setHidden(moveColumn(DEFAULT_VIEW, BASE, 'status', 'code'), BASE, 'fields.functions', true)
+    const keys = new Set(['fields.menu_path', 'fields.functions'])
+    const shown = requiredFirst(BASE, v, keys)
+    // status and code are the two frozen columns.
+    expect(applyView(BASE, shown).columns.map((c) => c.key)).toEqual(
+      [ROW_NUM, 'status', 'code', 'fields.menu_path', 'fields.functions', 'name', 'biz', 'system', 'originLabel', 'owner'])
+    expect(applyView(BASE, shown).frozen).toBe(2)
+    expect(applyView(BASE, v).columns.map((c) => c.key)).not.toContain('fields.functions')
+    expect(requiredFirst(BASE, v, new Set(['fields.gone']))).toBe(v)
   })
 
   it('a header click sorts, a second reverses, a third clears; Shift adds a key', () => {

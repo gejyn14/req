@@ -100,6 +100,8 @@ export interface GapIds {
   at: string
   label: string
   ids: number[]
+  /** 문서화 미완료 only: the keys of the required fields each 업무's items must fill (bizId null: the items with none). */
+  required: { bizId: number | null; keys: string[] }[]
 }
 
 const params = (entries: [string, string | number | null | undefined][]) => {

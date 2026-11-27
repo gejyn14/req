@@ -7,7 +7,7 @@ import { useBiz } from '../biz/BizContext'
 import { WriteButton } from '../compose/WriteButton'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
 import { CompareBar, CompareToggle, useCompared, useListCompare } from '../baseline/ListCompare'
-import { makeCellContext, refIds, withAttachments, withChanges, withComments, withImpact } from '../grid/cells'
+import { makeCellContext, refIds, withAttachments, withChanges, withComments, withImpact, withNeed } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
 import { buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
@@ -21,7 +21,7 @@ import { ScopeButtons, useListScope } from '../grid/ListScope'
 import { useListView } from '../grid/useListView'
 import { ViewPicker } from '../grid/ViewPicker'
 import {
-  createRowsMemo, moveColumn, resizeColumn, setFilter, splitRows, toggleRowLines, toggleSort, type Filter, type ViewState,
+  createRowsMemo, moveColumn, requiredFirst, resizeColumn, setFilter, splitRows, toggleRowLines, toggleSort, type Filter, type ViewState,
 } from '../grid/viewModel'
 import { loadMeta, type Meta } from '../meta'
 import { CommentsPanel } from '../panels/CommentsPanel'
@@ -184,6 +184,8 @@ function TypeList({ type }: { type: string }) {
   // The list's 댓글 panel; a thread picked there selects its cell and opens the item on 댓글.
   const [comments, setComments] = useState(false)
 
+  const gapRows = useGapRows(projectId, scope.gap, typeMeta?.code)
+  const needOf = gapRows?.required?.of
   // The cells' lookups and link index; comment, attachment and 영향확인 counts join them apart (withComments, withAttachments,
   // withImpact), so a counts change neither rebuilds the index nor plans the view again (createRowsMemo, unless the view
   // sorts, filters or groups on that count), and the grid redraws only the rows whose counts changed.
@@ -194,8 +196,10 @@ function TypeList({ type }: { type: string }) {
     [meta, typeMeta, snap.links, bizList, users, systems, refs, onChip],
   )
   const ctx = useMemo(
-    () => (cells ? withImpact(withAttachments(withComments(cells, snap.commentCounts), snap.attachmentCounts), snap.impactCounts) : null),
-    [cells, snap.commentCounts, snap.attachmentCounts, snap.impactCounts],
+    () => (cells
+      ? withNeed(withImpact(withAttachments(withComments(cells, snap.commentCounts), snap.attachmentCounts), snap.impactCounts), needOf)
+      : null),
+    [cells, snap.commentCounts, snap.attachmentCounts, snap.impactCounts, needOf],
   )
   // Rows created here: after the active row, under the selected 업무 (a child list's rows take their parent's), and under
   // the parent the address names.
@@ -217,12 +221,14 @@ function TypeList({ type }: { type: string }) {
   const lv = useListView(type)
   const { view: ownedView, setView } = lv
   const view = useMemo(() => scopedView(ownedView, scope), [ownedView, scope])
-  const gapRows = useGapRows(projectId, scope.gap, typeMeta?.code)
   const mine = scope.mine && user ? user.id : null
   // 기준선 비교: the list against a baseline, its rows marked and the rows deleted since shown beside them (read only).
   const compare = useListCompare(projectId, typeMeta?.code, null, snap.loaded ? snap.items : null)
   const childLabel = meta?.itemTypes.find((t) => t.parent === typeMeta?.code)?.label ?? null
-  const cmp = useCompared(compare, { columns, view, items: snap.items, cells, rights, childLabel })
+  // A 문서화 미완료 list puts the cells to fill right after the frozen columns, and marks the empty ones.
+  const need = gapRows?.required ?? null
+  const shownView = useMemo(() => (need && columns ? requiredFirst(columns, view, need.keys) : view), [need, columns, view])
+  const cmp = useCompared(compare, { columns, view: shownView, items: snap.items, cells, rights, childLabel })
   const shown = cmp.shown
   const impactOnly = view.filters.some((f) => f.key === IMPACT && f.op === 'gt' && f.value === 0)
   // 바뀐 행만 is a filter too: turning it on or off lets the pins go, as any other filter does.

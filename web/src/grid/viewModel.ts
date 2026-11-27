@@ -166,6 +166,25 @@ export function applyView(base: ColumnDef[], view: ViewState): { columns: Column
   return { columns, frozen: Math.max(0, Math.min(view.frozen, columns.length - lead.length)) }
 }
 
+/**
+ * The view with the `keys` columns shown and moved to right after the frozen ones (a 문서화 미완료 list: the cells to fill
+ * come first). The rest keeps its order; the view itself is left alone.
+ */
+export function requiredFirst(base: ColumnDef[], view: ViewState, keys: ReadonlySet<string>): ViewState {
+  const states = materialize(view.columns, dataColumns(base))
+  if (!states.some((s) => keys.has(s.key))) return view
+  let frozen = 0
+  let at = 0
+  while (at < states.length && frozen < view.frozen) {
+    if (!states[at].hidden && !keys.has(states[at].key)) frozen++
+    at++
+  }
+  const head = states.slice(0, at).filter((s) => !keys.has(s.key))
+  const moved = states.filter((s) => keys.has(s.key)).map((s) => (s.hidden ? { ...s, hidden: false } : s))
+  const rest = states.slice(at).filter((s) => !keys.has(s.key))
+  return { ...view, columns: [...head, ...moved, ...rest] }
+}
+
 /** The data columns the view hides, those it has not shown yet of the ones hidden by default too. */
 export function hiddenColumns(base: ColumnDef[], view: ViewState): ColumnDef[] {
   const data = dataColumns(base)
