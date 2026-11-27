@@ -594,10 +594,10 @@ class StatusTest extends IntegrationTest {
                     StatusRules.ORIGIN);
 
             List<Row> gaps = sheets.get(3);
-            assertThat(cells(gaps.get(2))).containsExactly("", "현업 요구사항", "합계", "BA 요구사항", "합계", "테이블", "합계", "화면", "테이블", "합계",
-                    "현업 요구사항", "BA 요구사항", "화면", "프로그램", "합계", "프로그램", "합계");
-            assertThat(cells(gaps.get(3))).containsExactly("현황 가", "2", "2", "3", "3", "1", "1", "1", "1", "2", "2", "3", "2", "1", "8", "1", "1");
-            assertThat(cells(gaps.get(4))).containsExactly("현황 나", "1", "1", "0", "0", "0", "0", "0", "0", "0", "1", "0", "0", "1", "2", "0", "0");
+            assertThat(cells(gaps.get(2))).containsExactly("", "현업 요구사항", "합계", "BA 요구사항", "합계", "테이블", "합계", "해당 없음", "화면", "테이블",
+                    "합계", "현업 요구사항", "BA 요구사항", "화면", "프로그램", "합계", "프로그램", "합계");
+            assertThat(cells(gaps.get(3))).containsExactly("현황 가", "2", "2", "3", "3", "1", "1", "0", "1", "1", "2", "2", "3", "2", "1", "8", "1", "1");
+            assertThat(cells(gaps.get(4))).containsExactly("현황 나", "1", "1", "0", "0", "0", "0", "0", "0", "0", "0", "1", "0", "0", "1", "2", "0", "0");
             assertThat(gaps.stream().map(row -> cells(row).get(0))).contains("문서화 미완료: " + Gap.UNDOCUMENTED.rule());
 
             List<Row> trend = sheets.get(4);
@@ -612,6 +612,39 @@ class StatusTest extends IntegrationTest {
             assertThat(first).hasSize(2 + 2 + 1);
         }
         assertThat(session(viewer).get("/api/projects/" + p + "/status/export?biz=999999").status()).isEqualTo(400);
+    }
+
+    @Test
+    void bothWorkbooksCountEach업무s해당없음Beside요구사항없는신규항목_outsideIts합계() throws IOException {
+        assertThat(gapActions.setAside(ba, p, List.of(ids.get("t1")), "기술 테이블").changed()).isEqualTo(1);
+        String rule = "해당 없음: 요구사항이 필요 없다고 사유와 함께 정해 누락에서 뺀 신규 항목입니다. 합계에 넣지 않고 따로 셉니다.";
+
+        TestResponse r = session(viewer).get("/api/projects/" + p + "/status/export");
+        assertThat(r.status()).isEqualTo(200);
+        try (ReadableWorkbook wb = new ReadableWorkbook(new ByteArrayInputStream(r.body()))) {
+            List<Row> gaps = wb.getSheets().skip(3).findFirst().orElseThrow().read();
+            int at = cells(gaps.get(1)).indexOf("요구사항 없는 신규 항목");
+            assertThat(cells(gaps.get(2)).subList(at, at + 2)).as("t1 was its only 누락: no type column is left").containsExactly("합계", "해당 없음");
+            assertThat(cells(gaps.get(3)).getFirst()).isEqualTo("현황 가");
+            assertThat(cells(gaps.get(3)).subList(at, at + 2)).containsExactly("0", "1");
+            assertThat(gaps.get(3).getCell(at + 1).getType()).as("a count is a number").isEqualTo(CellType.NUMBER);
+            assertThat(cells(gaps.get(4)).subList(at, at + 2)).as("현황 나").containsExactly("0", "0");
+            assertThat(cells(gaps.get(5)).subList(at, at + 2)).as("합계").containsExactly("0", "1");
+            assertThat(gaps.stream().map(row -> cells(row).get(0))).contains(rule);
+        }
+
+        TestResponse weekly = session(viewer).get("/api/projects/" + p + "/status/weekly/export?week=" + monday);
+        assertThat(weekly.status()).isEqualTo(200);
+        try (ReadableWorkbook wb = new ReadableWorkbook(new ByteArrayInputStream(weekly.body()))) {
+            List<Row> summary = wb.getSheets().findFirst().orElseThrow().read();
+            List<String> firsts = summary.stream().map(row -> cells(row).get(0)).toList();
+            int title = firsts.indexOf("누락 점검");
+            int at = cells(summary.get(title + 1)).indexOf("요구사항 없는 신규 항목");
+            assertThat(cells(summary.get(title + 2)).subList(at, at + 2)).containsExactly("합계", "해당 없음");
+            assertThat(cells(summary.get(title + 3)).getFirst()).isEqualTo("현황 가");
+            assertThat(cells(summary.get(title + 3)).subList(at, at + 2)).containsExactly("0", "1");
+            assertThat(firsts).contains(rule);
+        }
     }
 
     private static double rate(Row row, int c) {

@@ -296,6 +296,7 @@ public class StatusExporter {
         List<Group> groups = per.stream().map(c -> {
             List<String> cols = new ArrayList<>(c.types().stream().map(ItemType::label).toList());
             cols.add("합계");
+            if (c.gap() == Gap.NEW_WITHOUT_REQ) cols.add("해당 없음");
             return new Group(v.gapLabels().get(c.gap()), cols);
         }).toList();
         List<Line> lines = new ArrayList<>();
@@ -310,11 +311,15 @@ public class StatusExporter {
                     total += n;
                 }
                 values.add(total);
+                if (c.gap() == Gap.NEW_WITHOUT_REQ) {
+                    values.add(v.notApplicable().stream().filter(x -> here.test(x.bizId())).mapToInt(x -> x.count()).sum());
+                }
             }
             lines.add(new Line(name(row), values, row == null));
         }
         List<String> notes = new ArrayList<>();
         for (Gap g : v.gapLabels().keySet()) notes.add(v.gapLabels().get(g) + ": " + v.gapRules().get(g));
+        notes.add(StatusRules.NOT_APPLICABLE);
         notes.add("요구사항추적표의 누락 점검과 같은 기준입니다.");
         return new Table("누락 점검", "업무", groups, lines, notes);
     }
