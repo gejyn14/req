@@ -517,20 +517,20 @@ public class DocRooms {
                             room.closed = true;
                             rooms.remove(room.itemId, room);
                         }
-                        continue;
-                    }
-                    long idle = now - room.lastAppendNanos;
-                    if (room.head > room.readableAsked && (idle >= readableIdleNanos || now - room.unaskedSinceNanos >= readableBusyNanos)
-                            && writer(room) != null) {
-                        askReadable(room);
-                    }
-                    if (room.grant != null && now - room.grant.atNanos() >= grantTimeoutNanos) {
-                        room.grant = null;
-                        room.nextGrantNanos = now + retryNanos;
-                    }
-                    if (room.grant == null && room.sinceCount > 0 && now >= room.nextGrantNanos && idle >= compactIdleNanos) {
-                        Member w = writer(room);
-                        if (w != null) grant(room, w, now);
+                    } else {
+                        long idle = now - room.lastAppendNanos;
+                        if (room.head > room.readableAsked && (idle >= readableIdleNanos || now - room.unaskedSinceNanos >= readableBusyNanos)
+                                && writer(room) != null) {
+                            askReadable(room);
+                        }
+                        if (room.grant != null && now - room.grant.atNanos() >= grantTimeoutNanos) {
+                            room.grant = null;
+                            room.nextGrantNanos = now + retryNanos;
+                        }
+                        if (room.grant == null && room.sinceCount > 0 && now >= room.nextGrantNanos && idle >= compactIdleNanos) {
+                            Member w = writer(room);
+                            if (w != null) grant(room, w, now);
+                        }
                     }
                 } finally {
                     room.lock.unlock();

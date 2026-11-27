@@ -52,8 +52,8 @@ class DocReadableGapTest extends IntegrationTest {
         sockets.forEach(TestDocWs::close);
     }
 
-    @Test
-    void copiesFromThreeWritersWithinTheGapAreStoredOnceTheNewest() throws Exception {
+    /** A 화면 of a new 업무 of the first project, and the 업무's code. */
+    private Map.Entry<Long, String> screen() {
         p = jdbc.sql("select min(id) from project").query(Long.class).single();
         String biz = "G" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         jdbc.sql("""
@@ -65,7 +65,33 @@ class DocReadableGapTest extends IntegrationTest {
         var admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
         BatchResult r = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.SCREEN, null, null, values)), List.of(), List.of(), List.of(), List.of()));
         assertThat(r.rejected()).isEmpty();
-        long item = r.createdIds().getFirst();
+        return Map.entry(r.createdIds().getFirst(), biz);
+    }
+
+    /** A writer who closes the tab right after a copy (the page's last one, sent as it goes) leaves it to be stored. */
+    @Test
+    void aCopyWaitingWhenItsWriterLeavesIsStored() throws Exception {
+        var target = screen();
+        TestSession s = user(Role.BA, target.getValue());
+        TestDocWs ws = s.docWs(target.getKey());
+        sockets.add(ws);
+        ws.poll(Synced.class, WAIT);
+        JsonNode log = YUpdateTest.fixture().path("compaction").path("log");
+        ws.send(YProtocol.update(YUpdateTest.bytes(log.get(0))));
+        ws.poll(Ack.class, WAIT);
+        String word = "닫힘" + UUID.randomUUID().toString().substring(0, 6);
+        ws.send(YProtocol.readable(new Readable(1, readable(word + " 처음"))));
+        assertThat(search(s, word + " 처음")).hasSize(1);
+        ws.send(YProtocol.readable(new Readable(1, readable(word + " 닫기 전"))));
+        ws.close();
+        assertThat(search(s, word + " 닫기 전")).as("stored once the gap passed, with nobody in the room").hasSize(1);
+    }
+
+    @Test
+    void copiesFromThreeWritersWithinTheGapAreStoredOnceTheNewest() throws Exception {
+        var target = screen();
+        long item = target.getKey();
+        String biz = target.getValue();
 
         List<TestDocWs> ws = new ArrayList<>();
         TestSession s = null;
