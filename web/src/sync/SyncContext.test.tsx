@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { platform } from '../platform'
-import { NotifyProvider, ReloadBar, useNotify } from './SyncContext'
+import { NotifyProvider, ReloadBar, useNotify, type Notify } from './SyncContext'
 import type { SocketStatus } from './SyncSocket'
 
 describe('notify', () => {
@@ -18,6 +18,26 @@ describe('notify', () => {
     act(() => notify('다른 사람이 바꾼 2칸은 되돌리지 않았습니다'))
     expect(screen.getByRole('status').textContent).toBe('다른 사람이 바꾼 2칸은 되돌리지 않았습니다')
     act(() => vi.advanceTimersByTime(5000))
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('a toast with a button stays 10 seconds, and while its button has the focus; the button runs once and the toast goes', () => {
+    vi.useFakeTimers()
+    let notify: Notify = () => {}
+    function Probe() {
+      notify = useNotify()
+      return null
+    }
+    const run = vi.fn()
+    render(<NotifyProvider><Probe /></NotifyProvider>)
+    act(() => notify('연결 삭제 1: REQ-H-00947', { label: '되돌리기', run }))
+    act(() => vi.advanceTimersByTime(5000))
+    expect(screen.getByRole('status').textContent).toBe('연결 삭제 1: REQ-H-00947되돌리기')
+    screen.getByRole('button', { name: '되돌리기' }).focus()
+    act(() => vi.advanceTimersByTime(8000))
+    expect(screen.getByRole('status')).toBeTruthy() // the focus is on its button
+    fireEvent.click(screen.getByRole('button', { name: '되돌리기' }))
+    expect(run).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('status')).toBeNull()
   })
 })

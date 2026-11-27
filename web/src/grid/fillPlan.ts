@@ -87,8 +87,9 @@ function textSeries(values: unknown[], n: number): string[] | null {
   return Array.from({ length: n }, (_, i) => prefix + String(Math.abs(last + d * (i + 1))).padStart(lastDigits.length, '0'))
 }
 
+/** A link cell's codes repeat: REQ-B-0001 filled down links every row to it, never to REQ-B-0002. */
 function seriesType(col: ColumnDef): FieldType | undefined {
-  return REPEATING_CORE.has(col.key) ? 'SELECT' : col.fieldType
+  return REPEATING_CORE.has(col.key) || col.kind === 'link' ? 'SELECT' : col.fieldType
 }
 
 type Direction = 'down' | 'up' | 'right' | 'left'
@@ -138,8 +139,11 @@ export function planFill(source: Range, target: Range, cols: ColumnDef[], rows: 
   const lastRow = rows.length - 1
   const lastCol = cols.length - 1
   const edits: FieldEdit[] = []
+  const show = opts.text ?? storedText
+  // A link cell has no stored value: its codes are what it holds.
+  const valueOf = (item: ItemDto, col: ColumnDef) => (col.kind === 'link' ? show(item, col) : fieldValue(item, col.key))
   const put = (item: ItemDto, col: ColumnDef, v: unknown) => {
-    if (!col.readOnly && !sameValue(fieldValue(item, col.key), v)) edits.push({ itemId: item.id, field: col.key, value: v === undefined ? null : v })
+    if (!col.readOnly && !sameValue(valueOf(item, col), v)) edits.push({ itemId: item.id, field: col.key, value: v === undefined ? null : v })
   }
   const series = (values: unknown[], type: FieldType | undefined, n: number) =>
     opts.copyOnly ? nextInSeries(values, 'SELECT', n) : nextInSeries(values, type, n)
@@ -152,7 +156,7 @@ export function planFill(source: Range, target: Range, cols: ColumnDef[], rows: 
     for (let c = source.c1; c <= Math.min(source.c2, lastCol); c++) {
       const col = cols[c]
       if (col.readOnly) continue
-      const next = series(from.map((r) => fieldValue(rows[r], col.key)), seriesType(col), to.length)
+      const next = series(from.map((r) => valueOf(rows[r], col)), seriesType(col), to.length)
       to.forEach((r, k) => put(rows[r], col, next[k]))
     }
     return edits
@@ -166,10 +170,9 @@ export function planFill(source: Range, target: Range, cols: ColumnDef[], rows: 
   const type = types.size === 1 ? [...types][0] : undefined
   const domains = new Set(from.map((c) => domainOf(cols[c])))
   const domain = domains.size === 1 ? [...domains][0] : undefined // undefined: the source mixes kinds
-  const show = opts.text ?? storedText
   for (let r = source.r1; r <= Math.min(source.r2, lastRow); r++) {
     const row = rows[r]
-    const stored = domain === undefined ? [] : series(from.map((c) => fieldValue(row, cols[c].key)), type, to.length)
+    const stored = domain === undefined ? [] : series(from.map((c) => valueOf(row, cols[c])), type, to.length)
     let shown: unknown[] | null = null
     to.forEach((c, k) => {
       if (domainOf(cols[c]) === domain) return put(row, cols[c], stored[k])

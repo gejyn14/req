@@ -1,11 +1,12 @@
-import type { ItemDto } from '../api/types'
+import type { ItemDto, ItemLabel, LinkCellEdit, LinkCellRestore, LinkCellsAnswer } from '../api/types'
 import { keymap, matches } from '../keymap'
 import type { ListRights } from '../permissions'
 import { fieldValue, isBlank, sameValue } from '../sync/fields'
 import type { CellEdit, ListSnapshot, LocalBatch, LocalNewItem } from '../sync/ListStore'
+import type { NoticeAction } from '../sync/SyncContext'
 import type { SelAnchor } from './anchor'
-import { cellText, type CellContext } from './cells'
-import { LINK_RULE, ORIGIN_RULE, type ColumnDef } from './columns'
+import { cellText, isLinkKey, linkText, type CellContext } from './cells'
+import { ORIGIN_RULE, type ColumnDef } from './columns'
 import { autoFillEnd, planFill } from './fillPlan'
 import { domainOf, MAX_CELLS, PasteTooLarge, planPaste, type RawCell } from './pastePlan'
 import type { CreatedRow } from './pins'
@@ -24,6 +25,10 @@ export interface GridStore {
   onTempMapped(cb: (temp: number, real: number | null) => void): () => void
   /** `rejectedCells`: how many of the op's cells the server refused; `codes`: why, one code per refused cell. */
   onSettled(cb: (op: string, rejectedCells: number, codes: readonly string[]) => void): () => void
+  /** Link cells (F22), all in one request: the answer, or null when the request failed whole (the store said why). */
+  applyLinkCells(cells: LinkCellEdit[]): Promise<LinkCellsAnswer | null>
+  /** 되돌리기 of removed links: linked again by id, in one request. */
+  restoreLinks(cells: LinkCellRestore[]): Promise<LinkCellsAnswer | null>
 }
 
 /** The list a grid shows, for the rows it creates. */
@@ -54,7 +59,7 @@ export interface GridActionsDeps {
   store: GridStore
   list: () => GridList
   view: () => GridView
-  notify: (text: string) => void
+  notify: (text: string, action?: NoticeAction) => void
   /** Puts the selection on cells by row id; a created row's temp id is fine. */
   setAnchor: (s: SelAnchor) => void
   /** Rows this grid just created (행 추가, a paste past the end), by temp id: the list pins them (see pins.ts). */
@@ -77,9 +82,26 @@ const REFUSED_WHY: Record<string, string> = { INVALID_CHOICE: '선택지에 없�
 /** Why nothing can be put in the column, for the columns whose reason a person would not guess. */
 export function whyReadOnly(col: ColumnDef): string | null {
   if (col.key === 'originLabel') return ORIGIN_RULE
-  if (col.kind === 'link') return LINK_RULE
   return null
 }
+
+/** The codes of a link cell's text, each once (req.link.LinkCells.parse). */
+const codesOf = (text: string) => new Set(text.split(/[,;\s，、；]+/).filter((c) => c !== ''))
+
+/** Two link cell texts that name the same codes, whatever the separators and order. */
+function sameCodes(a: string, b: string): boolean {
+  const x = codesOf(a)
+  const y = codesOf(b)
+  return x.size === y.size && [...x].every((c) => y.has(c))
+}
+
+/** Why a pasted row past the end took no links. */
+export const NEW_ROW_LINKS = '새 행의 연결은 행이 저장된 뒤에 넣습니다.'
+
+/** How many codes a link notice names before 외 n건. */
+const NAMED = 5
+const namedCodes = (labels: ItemLabel[]) =>
+  labels.slice(0, NAMED).map((l) => l.code).join(', ') + (labels.length > NAMED ? ` 외 ${count(labels.length - NAMED)}건` : '')
 
 /** Of `total` cells put in, `left` went nowhere, for the reasons `why` (a paragraph, or empty). */
 function notEntered(total: number, left: number, why: string): string {
@@ -108,8 +130,9 @@ function isEmptyBatch(b: LocalBatch): boolean {
   return !b.creates?.length && !b.edits?.length && !b.deletes?.length && !b.restores?.length && !b.moves?.length
 }
 
-/** A pasted value that would not change the cell: the same text it shows, or blank onto blank. */
+/** A pasted value that would not change the cell: the same text it shows (a link cell: the same codes), or blank onto blank. */
 function unchanged(item: ItemDto, col: ColumnDef, value: unknown, ctx: CellContext): boolean {
+  if (col.kind === 'link') return sameCodes(String(value ?? ''), cellText(col, item, ctx))
   const now = fieldValue(item, col.key)
   if (typeof value !== 'string') return sameValue(now, value)
   const t = value.replace(/\r\n?/g, '\n').trim()
@@ -127,6 +150,8 @@ export class GridActions {
   private readonly replacing = new Map<string, { sent: number; skipped: number }>()
   /** The cells each paste and fill still waiting for its answer sent. */
   private readonly entering = new Map<string, number>()
+  /** Names the undo groups of link cells, which no batch op names. */
+  private linkOps = 0
 
   constructor(private readonly d: GridActionsDeps) {}
 
@@ -151,10 +176,65 @@ export class GridActions {
     return () => offs.forEach((off) => off())
   }
 
-  /** What a cell shows now, pending edits included: undo compares against it. */
+  /** What a cell shows now, pending edits included (a link cell: its codes): undo compares against it. */
   private readonly current = (itemId: number, field: string): unknown => {
     const it = this.d.store.getSnapshot().byId.get(itemId)
-    return it ? fieldValue(it, field) : undefined
+    if (!it) return undefined
+    return isLinkKey(field) ? linkText(field, it, this.d.view().ctx) : fieldValue(it, field)
+  }
+
+  /**
+   * Sends the link cells among `edits` as one link request and one undo group of their own, and gives back the rest.
+   * A link cell has no stored value: it holds codes, and the server makes the item's links follow them.
+   */
+  private takeLinks(edits: CellEdit[]): CellEdit[] {
+    const links = edits.filter((e) => isLinkKey(e.field))
+    if (!links.length) return edits
+    const group = links.map((e) => ({ itemId: e.itemId, field: e.field, before: this.current(e.itemId, e.field) ?? '', after: String(e.value ?? '') }))
+    const op = `links:${++this.linkOps}`
+    this.undoStack.push({ edits: group, createdIds: [], deletedIds: [], op })
+    void this.sendLinks(group.map((e) => ({ itemId: e.itemId, column: e.field, text: e.after })), op)
+    return edits.filter((e) => !isLinkKey(e.field))
+  }
+
+  /** One link request; once answered, the undo group `op` settles to what the cells hold, and a toast says what changed. */
+  private async sendLinks(cells: LinkCellEdit[], op: string): Promise<void> {
+    const answer = await this.d.store.applyLinkCells(cells)
+    if (!answer) return
+    const held = new Map(answer.cells.map((c) => [`${c.itemId}|${c.column}`, c.codes.map((l) => l.code).join(', ')]))
+    this.undoStack.settle(op, (id, f) => held.get(`${id}|${f}`) ?? this.current(id, f))
+    this.sayLinks(answer, cells.length)
+  }
+
+  /**
+   * "연결 추가 3 · 연결 삭제 2: REQ-H-00947, REQ-H-00951", with 되돌리기 that links the removed ones again (the adds
+   * stay), and the cells refused with the reason. Nothing when nothing changed.
+   */
+  private sayLinks(answer: LinkCellsAnswer, sent: number): void {
+    const added = answer.cells.reduce((n, c) => n + c.added.length, 0)
+    const removed = answer.cells.flatMap((c) => c.removed)
+    const refused = answer.cells.filter((c) => c.error)
+    const said: string[] = []
+    if (added) said.push(`연결 추가 ${count(added)}`)
+    if (removed.length) said.push(`연결 삭제 ${count(removed.length)}: ${namedCodes(removed)}`)
+    if (refused.length) {
+      const why = new Set(refused.map((c) => c.error!.message))
+      said.push(`${count(sent)}칸 중 ${count(refused.length)}칸은 넣지 않았습니다. ${why.size === 1 ? [...why][0] : '빨간 칸에 마우스를 올리면 까닭이 보입니다.'}`)
+    }
+    if (!said.length) return
+    const back: LinkCellRestore[] = answer.cells.filter((c) => c.removed.length)
+      .map((c) => ({ itemId: c.itemId, column: c.column, ids: c.removed.map((l) => l.id) }))
+    this.d.notify(said.join(' · '), back.length ? { label: '되돌리기', run: () => void this.restoreLinks(back, removed.length) } : undefined)
+  }
+
+  /** 되돌리기 of a link toast: the removed links again, in one request. */
+  private async restoreLinks(cells: LinkCellRestore[], n: number): Promise<void> {
+    const answer = await this.d.store.restoreLinks(cells)
+    if (!answer) return
+    const back = answer.cells.reduce((k, c) => k + c.added.length, 0)
+    const refused = answer.cells.find((c) => c.error)
+    this.d.notify(refused ? `연결 ${count(n)}건 중 ${count(n - back)}건은 다시 걸지 못했습니다. ${refused.error!.message}`
+      : `연결 ${count(back)}건을 다시 걸었습니다`)
   }
 
   private apply(batch: LocalBatch, group: Omit<UndoGroup, 'createdIds'>): string | null {
@@ -187,7 +267,7 @@ export class GridActions {
   /** Edits of cells the user may change, the others left out and counted in a notice. */
   private applyAllowed(edits: CellEdit[]): void {
     const { edits: ok, skipped } = this.allowed(edits)
-    this.applyEdits(ok)
+    this.applyEdits(this.takeLinks(ok))
     if (skipped) this.d.notify(NO_RIGHT_CELLS(skipped))
   }
 
@@ -200,7 +280,7 @@ export class GridActions {
 
   /** An editor commit. */
   commit(edits: CellEdit[]): void {
-    this.applyEdits(edits)
+    this.applyEdits(this.takeLinks(edits))
   }
 
   /** The selection as Excel text (what the cells show); remembered so pasting it back keeps ids exact. */
@@ -263,13 +343,14 @@ export class GridActions {
     if (said.some(Boolean)) this.d.notify(said.filter(Boolean).join(' · '))
     const left = plan.readOnly.filter((x) => x.itemId === null || !unchanged(byId.get(x.itemId)!, x.col, x.text, ctx))
     if (left.length) {
-      const why = [...new Set(left.map((x) => whyReadOnly(x.col)).filter((w) => w !== null))].join(' ')
+      const why = [...new Set(left.map((x) => (x.col.kind === 'link' && !x.col.readOnly ? NEW_ROW_LINKS : whyReadOnly(x.col))).filter((w) => w !== null))].join(' ')
       this.d.notify(notEntered(plan.cells, left.length, why))
     }
-    const op = this.applyEdits(edits, creates.length ? { creates } : {})
-    if (op === null) return
-    this.entering.set(op, edits.length + creates.reduce((n, c) => n + Object.keys(c.values ?? {}).length, 0))
-    const temps = this.d.store.tempIdsOf(op)
+    const fields = this.takeLinks(edits)
+    const op = this.applyEdits(fields, creates.length ? { creates } : {})
+    if (op === null && fields.length === edits.length) return
+    if (op !== null) this.entering.set(op, fields.length + creates.reduce((n, c) => n + Object.keys(c.values ?? {}).length, 0))
+    const temps = op === null ? [] : this.d.store.tempIdsOf(op)
     if (temps.length) this.d.created?.(creates.map((c, k) => ({ id: temps[k], afterId: c.afterId ?? null })))
     const fill = clip.length === 1 && clip[0].length === 1
     const width = clip.reduce((m, r) => Math.max(m, r.length), 0)
@@ -297,7 +378,8 @@ export class GridActions {
       this.d.notify(TOO_MANY)
       return
     }
-    const { edits: ok, skipped } = this.allowed(edits)
+    const { edits: allowed, skipped } = this.allowed(edits)
+    const ok = this.takeLinks(allowed)
     const op = this.applyEdits(ok)
     if (skipped) this.d.notify(NO_RIGHT_CELLS(skipped))
     if (op !== null) this.entering.set(op, ok.length)
@@ -338,13 +420,14 @@ export class GridActions {
 
   /** Delete / Backspace: every editable cell of the selection but the code goes blank. */
   clear(): void {
-    const { rows, cols, sel } = this.d.view()
+    const { rows, cols, sel, ctx } = this.d.view()
     const g = range(sel)
     const edits: CellEdit[] = []
     for (let r = g.r1; r <= Math.min(g.r2, rows.length - 1); r++) {
       for (let c = g.c1; c <= Math.min(g.c2, cols.length - 1); c++) {
         const col = cols[c]
-        if (col.readOnly || col.key === 'code' || isBlank(fieldValue(rows[r], col.key))) continue
+        if (col.readOnly || col.key === 'code') continue
+        if (col.kind === 'link' ? linkText(col.key, rows[r], ctx) === '' : isBlank(fieldValue(rows[r], col.key))) continue
         edits.push({ itemId: rows[r].id, field: col.key, value: null })
       }
     }
@@ -435,8 +518,15 @@ export class GridActions {
 
   private step(r: UndoResult | null): void {
     if (!r) return
-    const op = isEmptyBatch(r.batch) ? null : this.d.store.applyBatch(r.batch)
-    if (op !== null) this.undoStack.tag(op)
+    const links = (r.batch.edits ?? []).filter((e) => isLinkKey(e.field))
+    if (links.length) { // a link cells' group: back as one link request
+      const op = `links:${++this.linkOps}`
+      this.undoStack.tag(op)
+      void this.sendLinks(links.map((e) => ({ itemId: e.itemId, column: e.field, text: String(e.value ?? '') })), op)
+    } else {
+      const op = isEmptyBatch(r.batch) ? null : this.d.store.applyBatch(r.batch)
+      if (op !== null) this.undoStack.tag(op)
+    }
     if (r.skipped) this.d.notify(skippedText(r.skipped))
   }
 }

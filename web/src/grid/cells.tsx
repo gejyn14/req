@@ -156,11 +156,19 @@ export function isEmpty(v: unknown): boolean {
   return v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0)
 }
 
+/** Whether a field address is a link column's (`link:<TYPE>:out|in`): its cell holds codes, sent as link cells. */
+export const isLinkKey = (key: string) => key.startsWith('link:')
+
 /** The other ends shown in a link column; a lateral type's one column lists both directions. */
-export function linkEnds(col: ColumnDef, item: ItemDto, ctx: CellContext): ItemLabel[] {
+export function linkEnds(col: Pick<ColumnDef, 'key'>, item: ItemDto, ctx: CellContext): ItemLabel[] {
   const [, type, dir] = col.key.split(':')
   const ends = ctx.links.ends(type, dir as 'out' | 'in', item.id)
   return ctx.lateral.has(type) ? [...ends, ...ctx.links.ends(type, 'in', item.id)] : ends
+}
+
+/** A link cell as text: its codes joined as the cell shows them, what copy gives and an edit starts from. */
+export function linkText(key: string, item: ItemDto, ctx: CellContext): string {
+  return linkEnds({ key }, item, ctx).map((r) => r.code).join(', ')
 }
 
 function lookup(v: unknown, names: Map<number, string>): string {
@@ -172,7 +180,7 @@ function lookup(v: unknown, names: Map<number, string>): string {
 export function cellText(col: ColumnDef, item: ItemDto, ctx: CellContext): string {
   switch (col.kind) {
     case 'link':
-      return linkEnds(col, item, ctx).map((r) => r.code).join(', ')
+      return linkText(col.key, item, ctx)
     case 'count': {
       const n = col.key === 'count:attachments' ? ctx.attachmentCounts.get(item.id)
         : col.key === 'count:impact' ? ctx.impactCounts.get(item.id)

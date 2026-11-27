@@ -66,16 +66,17 @@ function choicesOf(options: Record<string, unknown>): string[] | undefined {
 }
 
 const SYSTEM_HINT = '이 항목이 지금 있는 현행 시스템입니다. 관리자가 정한 목록에서 고릅니다.'
-/** Why a 구분 or a link cell takes nothing typed or pasted: its header says it, and so does a notice when one does. */
+/** Why a 구분 cell takes nothing typed or pasted: its header says it, and so does a notice when one does. */
 export const ORIGIN_RULE = '구분은 BA 요구사항과 이으면 변경이 됩니다. 신규는 엑셀 가져오기에서 정합니다.'
-export const LINK_RULE = '연결은 연결 탭에서 넣습니다.'
+/** How a link cell works (F22): its header says it. */
+export const LINK_RULE = '코드를 쉼표나 줄바꿈으로 나눠 적습니다. 칸에서 지운 코드는 연결이 끊깁니다.'
 const ORIGIN_HINT = `현행, 변경, 신규입니다. ${ORIGIN_RULE}`
 
 /**
  * The columns of a list, in order: row number; code and name; a child's parent code; 업무, 현행 시스템 (unless `system` is
  * false: see lookups.systemsShown), 구분, 담당자, 상태 (read-only for a type with a workflow: its 진행 actions move it); the
- * template fields visible under the selected 업무 (null = 전체: project-wide fields only); one read-only column per link
- * direction the type takes part in; the 첨부, 댓글 and 영향 counts.
+ * template fields visible under the selected 업무 (null = 전체: project-wide fields only); one column per link direction
+ * the type takes part in, whose cell is the other ends' codes (LinkCells on the server); the 첨부, 댓글 and 영향 counts.
  */
 export function buildColumns(
   meta: Meta, template: ResolvedTemplate, type: string, bizSelected: number | null, { system = true }: { system?: boolean } = {},
@@ -120,7 +121,7 @@ export function buildColumns(
     const out = lt.pairs.some(([from]) => from === type)
     const into = lt.pairs.some(([, to]) => to === type)
     const link = (dir: 'out' | 'in', label: string): ColumnDef =>
-      ({ key: `link:${lt.code}:${dir}`, label, kind: 'link', readOnly: true, required: false, width: 160, hint: `${label}입니다. ${LINK_RULE}` })
+      ({ key: `link:${lt.code}:${dir}`, label, kind: 'link', readOnly: false, required: false, width: 160, hint: `${label}입니다. ${LINK_RULE}` })
     if (lt.lateral && out && into) {
       cols.push(link('out', lt.forwardLabel)) // undirected: one column shows both directions
       continue

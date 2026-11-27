@@ -1,6 +1,6 @@
 import { ApiError } from '../api/http'
 import { resolveLinks, type ResolvedLink } from '../api/links'
-import type { Batch, FieldEdit, ItemDto, LinkSet, ListPayload, Move, NewItem } from '../api/types'
+import type { Batch, FieldEdit, ItemDto, ItemLabel, LinkCellEdit, LinkCellRestore, LinkCellsAnswer, LinkSet, LinkView, ListPayload, Move, NewItem } from '../api/types'
 import { fieldValue, withField } from './fields'
 import {
   BATCH_TOO_LARGE, BATCH_TOO_LARGE_MESSAGE, BUSY, BUSY_RETRY_MS, overBatchBudget, type ListKeyMsg, type MsgOf, type OutboxEntry, type ServerMsg,
@@ -77,6 +77,7 @@ export interface LocalBatch {
 
 export interface ListApi {
   get<T>(path: string): Promise<T>
+  post<T>(path: string, body?: unknown): Promise<T>
 }
 
 export interface ListStoreOptions {
@@ -186,6 +187,8 @@ export class ListStore {
   private linksDirty = false
   private readonly batches = new Map<string, PendingBatch>()
   private readonly rejected = new Map<CellKey, CellError>()
+  /** Link cells sent and not yet answered: the text typed, shown until the answer. */
+  private readonly linkPending = new Map<CellKey, string>()
   private readonly rejectTimers = new Map<CellKey, ReturnType<typeof setTimeout>>()
   private readonly tempToReal = new Map<number, number>()
   /** Temp ids whose create the server refused. */
@@ -294,6 +297,7 @@ export class ListStore {
       for (const id of b.deletes) hidden.add(id)
       moves.push(...b.moves)
     }
+    for (const [k, text] of this.linkPending) pending.set(k, text)
     const items: ItemDto[] = []
     const byId = new Map<number, ItemDto>()
     for (const id of this.order) {
@@ -320,6 +324,46 @@ export class ListStore {
   subscribe = (cb: () => void): (() => void) => {
     this.listeners.add(cb)
     return () => void this.listeners.delete(cb)
+  }
+
+  /**
+   * Link cells (F22) in one request (POST link-cells): each cell's codes become the item's links of its column. Each
+   * cell shows its text as pending until the answer, whose links apply at once (the socket's echo is the same); a
+   * refused cell is marked with its reason. Null when the request failed whole: every cell marked, the notice says why.
+   */
+  applyLinkCells(cells: LinkCellEdit[]): Promise<LinkCellsAnswer | null> {
+    return this.sendLinkCells('link-cells', cells, cells)
+  }
+
+  /** 되돌리기 of removed links: the other ends by id, linked again in one request (POST link-cells/restore). */
+  restoreLinks(cells: LinkCellRestore[]): Promise<LinkCellsAnswer | null> {
+    return this.sendLinkCells('link-cells/restore', cells, [])
+  }
+
+  private async sendLinkCells(path: string, cells: object[], shown: LinkCellEdit[]): Promise<LinkCellsAnswer | null> {
+    for (const c of shown) {
+      const k = cellKey(c.itemId, c.column)
+      this.clearRejected(k)
+      this.linkPending.set(k, c.text)
+    }
+    if (shown.length) this.changed()
+    try {
+      const answer = await this.api.post<LinkCellsAnswer>(`/api/projects/${this.project}/${path}`, { cells })
+      this.applyLinks(answer.links.added, answer.links.removed, answer.links.ends)
+      for (const c of answer.cells) if (c.error) this.markRejected(cellKey(c.itemId, c.column), c.error)
+      return answer
+    } catch (e) {
+      const why: CellError = e instanceof ApiError ? { code: e.code, message: e.message } : { code: 'NETWORK', message: '연결을 저장하지 못했습니다.' }
+      for (const c of shown) this.markRejected(cellKey(c.itemId, c.column), why)
+      this.setNotice(why)
+      return null
+    } finally {
+      for (const c of shown) {
+        const k = cellKey(c.itemId, c.column)
+        if (this.linkPending.get(k) === c.text) this.linkPending.delete(k)
+      }
+      if (!this.disposed) this.changed()
+    }
   }
 
   /**
@@ -752,9 +796,7 @@ export class ListStore {
         for (const id of m.deleted) if (this.itemId === null || id === this.itemId) this.removeItem(id)
         break
       case 'links':
-        for (const l of resolveLinks(m.added, m.ends)) if (this.touches(l)) this.links.set(l.id, l)
-        for (const id of m.removed) this.links.delete(id)
-        this.linksDirty = true
+        this.applyLinks(m.added, m.removed, m.ends)
         break
       case 'template':
         this.templateVersion = m.version
@@ -1046,6 +1088,13 @@ export class ListStore {
       if (isEmpty(b)) this.forget(op)
     }
     this.tempListeners.forEach((cb) => cb(temp, null))
+  }
+
+  /** Links written: the socket's `links` message, or a link-cells answer (the same links, applied by id). */
+  private applyLinks(added: LinkView[], removed: number[], ends: ItemLabel[]): void {
+    for (const l of resolveLinks(added, ends)) if (this.touches(l)) this.links.set(l.id, l)
+    for (const id of removed) this.links.delete(id)
+    this.linksDirty = true
   }
 
   private markRejected(key: CellKey, e: CellError): void {

@@ -96,7 +96,8 @@ export const Row = memo(function Row(p: RowProps) {
     const content = col.key === COMMENT_COUNT ? (open || '')
       : col.key === ATTACHMENT_COUNT ? (p.attachments || '')
         : col.key === IMPACT_COUNT ? (p.impact || '')
-          : <CellContent col={col} item={p.item} ctx={p.ctx} />
+          : col.kind === 'link' && p.pending.has(k) ? String(p.pending.get(k)) // the codes typed, until the answer
+            : <CellContent col={col} item={p.item} ctx={p.ctx} />
     return (
       <div key={col.key} role="gridcell" aria-colindex={i + 1} aria-selected={c === p.curC || undefined} aria-readonly={readOnly || undefined}
         data-r={p.r} data-c={c} data-col={col.key} data-cmt={cmt || undefined} title={rej?.message ?? (cmt ? `열린 댓글 ${cmt}개` : undefined)}

@@ -169,10 +169,18 @@ main {
   border-radius: var(--r);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
 }
+.toast.withaction {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+.toast .btn.ghost,
 .reloadbar .btn.ghost {
   color: var(--bg);
   text-decoration: underline;
 }
+.toast .btn.ghost:hover,
 .reloadbar .btn.ghost:hover {
   background: transparent;
 }

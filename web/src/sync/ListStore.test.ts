@@ -123,6 +123,15 @@ class FakeApi {
     }
     return snapshot as T
   }
+
+  /** Every POST, path and body. */
+  posts: { path: string; body: unknown }[] = []
+  /** What a POST answers, or throws. */
+  postAnswer: (path: string, body: unknown) => unknown = () => ({})
+  post = async <T,>(path: string, body?: unknown): Promise<T> => {
+    this.posts.push({ path, body: structuredClone(body) })
+    return this.postAnswer(path, body) as T
+  }
 }
 
 function item(over: Partial<ItemDto> & { id: number }): ItemDto {
@@ -1042,6 +1051,7 @@ describe('ListStore for one item (the item page, a detail panel outside its list
         if (v === undefined) throw new ApiError(404, 'NOT_FOUND', '항목을 찾을 수 없습니다.')
         return structuredClone(v) as T
       },
+      post: async <T,>(): Promise<T> => ({}) as T,
     }
   }
 
@@ -1130,6 +1140,57 @@ function linksMsg(added: LinkSet[], removed: number[] = []): ServerMsg {
   const s = linkSet(...added)
   return { t: 'links', added: s.links, removed, ends: s.ends }
 }
+
+describe('ListStore: link cells (F22)', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('sends every cell in one POST, shows the typed text as pending, then applies the links and marks a refused cell', async () => {
+    const { api, store } = await setup([item({ id: 1 }), item({ id: 2 })], { links: link(10, 'REQ_ITEM', 7, 1) })
+    let answer!: () => void
+    const answered = new Promise<void>((r) => (answer = r))
+    api.postAnswer = () => answered.then(() => ({
+      cells: [
+        { itemId: 1, column: 'link:REQ_ITEM:in', codes: [{ id: 8, type: 'BA_REQ', code: 'C8', name: null }],
+          added: [{ id: 8, type: 'BA_REQ', code: 'C8', name: null }], removed: [{ id: 7, type: 'BA_REQ', code: 'C7', name: null }], error: null },
+        { itemId: 2, column: 'link:REQ_ITEM:in', codes: [], added: [], removed: [],
+          error: { code: 'UNKNOWN_CODE', message: 'X는 이 프로젝트에 없습니다.' } },
+      ],
+      links: { added: [{ id: 11, type: 'REQ_ITEM', fromId: 8, toId: 1, attrs: {} }], removed: [10],
+        ends: [{ id: 8, type: 'BA_REQ', code: 'C8', name: null }, { id: 1, type: 'SCREEN', code: 'C1', name: null }] },
+    }))
+    const cells = [{ itemId: 1, column: 'link:REQ_ITEM:in', text: 'C8' }, { itemId: 2, column: 'link:REQ_ITEM:in', text: 'X' }]
+    const done = store.applyLinkCells(cells)
+    expect(api.posts).toEqual([{ path: `/api/projects/${P}/link-cells`, body: { cells } }])
+    expect(store.getSnapshot().pending.get('1|link:REQ_ITEM:in')).toBe('C8')
+    answer()
+    const a = await done
+    expect(a?.cells).toHaveLength(2)
+    const s = store.getSnapshot()
+    expect(s.pending.size).toBe(0)
+    expect(s.links.map((l) => [l.id, l.from.id, l.to.id])).toEqual([[11, 8, 1]])
+    expect(s.rejected.get('2|link:REQ_ITEM:in')?.message).toBe('X는 이 프로젝트에 없습니다.')
+    expect(s.rejected.has('1|link:REQ_ITEM:in')).toBe(false)
+  })
+
+  it('a request that fails whole marks every cell and says why; nothing was linked', async () => {
+    const { api, store } = await setup([item({ id: 1 })])
+    api.postAnswer = () => Promise.reject(new ApiError(400, 'INVALID_COLUMN', '연결 열이 아닙니다.'))
+    expect(await store.applyLinkCells([{ itemId: 1, column: 'link:REQ_ITEM:in', text: 'C8' }])).toBeNull()
+    const s = store.getSnapshot()
+    expect(s.rejected.get('1|link:REQ_ITEM:in')?.message).toBe('연결 열이 아닙니다.')
+    expect(s.notice?.message).toBe('연결 열이 아닙니다.')
+    expect(s.pending.size).toBe(0)
+  })
+
+  it('되돌리기 posts the removed ends by id to restore, showing nothing as pending', async () => {
+    const { api, store } = await setup([item({ id: 1 })])
+    api.postAnswer = () => ({ cells: [], links: { added: [], removed: [], ends: [] } })
+    const done = store.restoreLinks([{ itemId: 1, column: 'link:REQ_ITEM:in', ids: [7] }])
+    expect(store.getSnapshot().pending.size).toBe(0)
+    await done
+    expect(api.posts).toEqual([{ path: `/api/projects/${P}/link-cells/restore`, body: { cells: [{ itemId: 1, column: 'link:REQ_ITEM:in', ids: [7] }] } }])
+  })
+})
 
 describe('ListStore: BUSY', () => {
   afterEach(() => vi.useRealTimers())

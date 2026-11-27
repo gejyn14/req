@@ -60,7 +60,8 @@ export function lookupText(col: ColumnDef, item: ItemDto, ctx: CellContext): str
   return cellText(col, item, ctx)
 }
 
-const usesLookupText = (col: ColumnDef) => col.key === 'owner' || col.key === 'system' || col.fieldType === 'USER' || col.fieldType === 'ITEM_REF'
+const usesLookupText = (col: ColumnDef) =>
+  col.key === 'owner' || col.key === 'system' || col.fieldType === 'USER' || col.fieldType === 'ITEM_REF' || col.kind === 'link'
 
 export function initialText(col: ColumnDef, item: ItemDto, ctx: CellContext): string {
   return usesLookupText(col) ? lookupText(col, item, ctx) : editText(col, item)

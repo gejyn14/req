@@ -11,7 +11,7 @@ import type { FrozenNames } from './api'
 
 const noop = () => () => {}
 
-/** GridStore over a baseline list: every write refused (applyBatch returns null), nothing pending. */
+/** GridStore over a baseline list: every write refused (applyBatch and the link requests return null), nothing pending. */
 export function frozenStore(items: ItemDto[]): GridStore {
   const snapshot = { byId: new Map(items.map((i) => [i.id, i])) }
   return {
@@ -25,6 +25,8 @@ export function frozenStore(items: ItemDto[]): GridStore {
     },
     onTempMapped: noop,
     onSettled: noop,
+    applyLinkCells: () => Promise.resolve(null),
+    restoreLinks: () => Promise.resolve(null),
   }
 }
 

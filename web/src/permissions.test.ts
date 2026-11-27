@@ -151,4 +151,13 @@ describe('listRights', () => {
     expect(rights.remove(item('BIZ_REQ', false, { id: -100, bizId: null, createdBy: 0 }))).toBe(true)
     expect(listRights(user('VIEWER'), 'BIZ_REQ').restore(item('BIZ_REQ', true))).toBe(false)
   })
+  it('a link cell is the 연결 탭’s: open to one who may edit the item, once it is saved', () => {
+    const ba = listRights(user('BA'), 'BIZ_REQ')
+    expect(ba.cell(item('BIZ_REQ', false), 'link:REFINES:in')).toBe(true) // a BA links a 현업 요구사항 it may not reword
+    expect(ba.cell(item('BIZ_REQ', true, { id: -100 }), 'link:REFINES:in')).toBe(false)
+    const biz = listRights(user('BUSINESS'), 'BIZ_REQ')
+    expect(biz.cell(item('BIZ_REQ', true), 'link:REFINES:in')).toBe(true)
+    expect(biz.cell(item('BIZ_REQ', false), 'link:REFINES:in')).toBe(false)
+    expect(listRights(user('VIEWER'), 'SCREEN').cell(item('SCREEN', true), 'link:REQ_ITEM:in')).toBe(false)
+  })
 })

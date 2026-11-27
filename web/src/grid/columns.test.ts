@@ -57,7 +57,7 @@ describe('buildColumns', () => {
       ['link:USES:out', '사용'],
       ['link:TESTS:out', '단위테스트'],
     ])
-    expect(links.every((c) => c.readOnly)).toBe(true)
+    expect(links.every((c) => !c.readOnly)).toBe(true) // a link cell takes codes (F22)
   })
 
   it('puts the columns in the documented order', () => {
@@ -96,7 +96,8 @@ describe('buildColumns', () => {
     expect(byKey.get('status')).toMatchObject({ kind: 'core', fieldType: 'SELECT', choices: ['작성중', '검토중', '작성완료'] })
     expect(byKey.get('originLabel')).toMatchObject({ label: '구분', readOnly: true,
       hint: '현행, 변경, 신규입니다. 구분은 BA 요구사항과 이으면 변경이 됩니다. 신규는 엑셀 가져오기에서 정합니다.' })
-    expect(byKey.get('link:REQ_ITEM:in')).toMatchObject({ readOnly: true, hint: '관련 요구사항입니다. 연결은 연결 탭에서 넣습니다.' })
+    expect(byKey.get('link:REQ_ITEM:in')).toMatchObject({ readOnly: false,
+      hint: '관련 요구사항입니다. 코드를 쉼표나 줄바꿈으로 나눠 적습니다. 칸에서 지운 코드는 연결이 끊깁니다.' })
     expect(byKey.get('count:attachments')).toMatchObject({ kind: 'count', label: '첨부', readOnly: true })
     expect(byKey.get('count:impact')).toMatchObject({ kind: 'count', label: '영향', readOnly: true })
     expect(byKey.get('name')).toMatchObject({ label: '화면명', readOnly: false })

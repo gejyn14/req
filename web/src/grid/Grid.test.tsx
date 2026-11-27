@@ -562,22 +562,22 @@ describe('Grid', () => {
     })
   })
 
-  it('a key typed on 구분 or a link column enters nothing and says why', () => {
-    const link: ColumnDef = { key: 'link:REFINES:in', label: '현업 요구사항', kind: 'link', readOnly: true, required: false, width: 160 }
+  it('a key typed on 구분 enters nothing and says why; on a link column it starts the codes, sent as one link request', () => {
+    const link: ColumnDef = { key: 'link:REFINES:in', label: '현업 요구사항', kind: 'link', readOnly: false, required: false, width: 160 }
     const notify = vi.fn()
-    renderWith([gridItem(1)], { columns: [...COLUMNS, link], notify })
+    const { store, key } = renderWith([gridItem(1)], { columns: [...COLUMNS, link], notify })
     const sink = screen.getByLabelText('셀 입력') as HTMLTextAreaElement
     for (let i = 0; i < 4; i++) fireEvent.keyDown(sink, { key: 'ArrowRight' })
     fireEvent.input(sink, { target: { value: '신' } })
     expect(sink.value).toBe('')
     expect(notify).toHaveBeenLastCalledWith('구분은 BA 요구사항과 이으면 변경이 됩니다. 신규는 엑셀 가져오기에서 정합니다.')
     for (let i = 0; i < GRID_COLS.length - 4; i++) fireEvent.keyDown(sink, { key: 'ArrowRight' })
-    fireEvent.input(sink, { target: { value: 'R' } })
-    expect(notify).toHaveBeenLastCalledWith('연결은 연결 탭에서 넣습니다.')
-    for (let i = 0; i < GRID_COLS.length - 1; i++) fireEvent.keyDown(sink, { key: 'ArrowLeft' })
-    fireEvent.input(sink, { target: { value: '조' } })
+    fireEvent.input(sink, { target: { value: 'REQ-H-1, REQ-H-2' } })
     expect(sink.className).toContain('on')
-    expect(notify).toHaveBeenCalledTimes(2)
+    key('Enter')
+    expect(store.linkCalls).toEqual([[{ itemId: 1, column: 'link:REFINES:in', text: 'REQ-H-1, REQ-H-2' }]])
+    expect(store.applied).toEqual([])
+    expect(notify).toHaveBeenCalledTimes(1)
   })
 
   describe('a rich text body', () => {

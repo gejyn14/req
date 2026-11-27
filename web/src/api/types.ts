@@ -85,6 +85,37 @@ export interface LinkSet {
   ends: ItemLabel[]
 }
 
+/** One link cell as typed or pasted (req.link.LinkCells): its codes are the item's whole set of the column's links. */
+export interface LinkCellEdit {
+  itemId: number
+  /** `link:<TYPE>:out|in`, the column's key. */
+  column: string
+  text: string
+}
+
+/** 되돌리기 of removed links: the other ends by id, linked again, nothing removed. */
+export interface LinkCellRestore {
+  itemId: number
+  column: string
+  ids: number[]
+}
+
+/** One cell of POST /api/projects/{p}/link-cells: what it holds now, what it added and removed, or why it changed nothing. */
+export interface LinkCellAnswer {
+  itemId: number
+  column: string
+  codes: ItemLabel[]
+  added: ItemLabel[]
+  removed: ItemLabel[]
+  error: { code: string; message: string } | null
+}
+
+/** The cells, and the links written as the socket's `links` message carries them. */
+export interface LinkCellsAnswer {
+  cells: LinkCellAnswer[]
+  links: { added: LinkView[]; removed: number[]; ends: ItemLabel[] }
+}
+
 /**
  * GET /api/projects/{p}/items (req.item.ListPayload). `links`: those with an end in the list; `ends`: the label of every
  * item at their ends, each once. Map keys are item ids as JSON strings; `commentCounts` holds each item's open comment

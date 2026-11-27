@@ -150,17 +150,17 @@ test('the first keys typed on a 요구 내용 cell are its text', async ({ brows
   await b.context().close()
 })
 
-test('a paste onto a link column says why it went nowhere, and a BA field reads as text to a 현업', async ({ browser }) => {
+test('a paste of an unknown code onto a link column changes nothing and says why, and a BA field reads as text to a 현업', async ({ browser }) => {
   const name = `연결 붙여넣기 ${t}`
   await topRequirement(name)
   const b = await signedIn(browser, 'biz1')
   await (await gridCell(b, name, 'BA 요구사항')).click()
   await b.getByRole('textbox', { name: '셀 입력' }).evaluate((el) => {
     const data = new DataTransfer()
-    data.setData('text/plain', 'REQ-B-0001')
+    data.setData('text/plain', 'REQ-B-99999')
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
   })
-  await expect(b.getByText('연결은 연결 탭에서 넣습니다.').first()).toBeVisible()
+  await expect(b.getByText('1칸 중 1칸은 넣지 않았습니다. REQ-B-99999는 이 프로젝트에 없습니다.')).toBeVisible()
   await shot(b, 'after-f04-paste-link')
 
   const ba = await made(ba1, 'BA_REQ', { name: `BA 칸 ${t}`, 'fields.content': 'BA가 쓴 내용' })

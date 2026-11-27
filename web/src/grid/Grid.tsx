@@ -6,6 +6,7 @@ import type { ListRights } from '../permissions'
 import { platform } from '../platform'
 import { projectText, richValue, type RichNode } from '../richtext/value'
 import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
+import type { Notify } from '../sync/SyncContext'
 import { GridActions, whyReadOnly, type GridList, type GridStore } from './actions'
 import { anchorSel, followIds, gridIndex, rowIndexOf, sameAnchor, toSel, type SelAnchor } from './anchor'
 import { withAttachments, withComments, withImpact, type AttachmentCounts, type CellContext, type ImpactCounts } from './cells'
@@ -55,7 +56,7 @@ export interface GridProps {
   /** The view is sorted or grouped: rows have no position to drag to, so row-number drag is off. */
   sorted?: boolean
   /** Short messages: cells undo left alone, a paste too large, what 모두 바꾸기 changed. */
-  notify?: (text: string) => void
+  notify?: Notify
   /** 줄 높이: 1 line (32px) or up to 3 (72px). */
   rowLines?: 1 | 3
   /** Sort, filter, resize, reorder and the column menu; without it the header is plain. */
@@ -269,7 +270,7 @@ export function Grid({
       rows: latest.current.rows, cols: latest.current.dataCols, ctx: latest.current.ctx, sel: getSel(), sorted: latest.current.sorted,
       rights: latest.current.rights,
     }),
-    notify: (text) => latest.current.notify?.(text),
+    notify: (text, action) => (action ? latest.current.notify?.(text, action) : latest.current.notify?.(text)),
     setAnchor: (s) => {
       setPos(s)
       ensureVisibleRef.current({ r: s.focus.r, c: s.focus.c })

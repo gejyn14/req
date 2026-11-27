@@ -6,11 +6,14 @@ import type { SelAnchor } from './anchor'
 import type { CreatedRow } from './pins'
 import type { ColumnDef } from './columns'
 import { single, type Sel } from './selection'
-import { FakeGridStore, GRID_COLS, gridContext, gridItem, testUser } from './testing'
+import { makeCellContext } from './cells'
+import { baLabel, FakeGridStore, GRID_COLS, gridContext, gridItem, testUser } from './testing'
+import type { NoticeAction } from '../sync/SyncContext'
 
 function setup(items: ItemDto[], o: { sel?: Sel; sorted?: boolean; list?: Partial<GridList>; rights?: ListRights } = {}) {
   const store = new FakeGridStore(items)
   const notices: string[] = []
+  const noticeActions: NoticeAction[] = []
   const anchors: SelAnchor[] = []
   const created: CreatedRow[][] = []
   const view = { rows: items, cols: GRID_COLS, ctx: gridContext(), sel: o.sel ?? single(0, 0), sorted: o.sorted ?? false, rights: o.rights }
@@ -18,12 +21,15 @@ function setup(items: ItemDto[], o: { sel?: Sel; sorted?: boolean; list?: Partia
     store,
     list: () => ({ type: 'SCREEN', parent: null, child: false, bizId: 3, ...o.list }),
     view: () => view,
-    notify: (t) => notices.push(t),
+    notify: (t, a) => {
+      notices.push(t)
+      if (a) noticeActions.push(a)
+    },
     setAnchor: (s) => anchors.push(s),
     created: (rows) => created.push(rows),
   })
   actions.attach()
-  return { store, actions, notices, anchors, view, created }
+  return { store, actions, notices, noticeActions, anchors, view, created }
 }
 
 const rows = (r1: number, r2: number, c1: number, c2: number): Sel => ({ anchor: { r: r1, c: c1 }, focus: { r: r2, c: c2 } })
@@ -341,12 +347,12 @@ describe('GridActions', () => {
       expect(notices).toEqual([ORIGIN])
     })
 
-    it('a paste over names, 구분 and a link column enters the names, and counts what it left out', () => {
+    it('a paste over names, 구분 and a read-only link column enters the names, and counts what it left out', () => {
       const { store, actions, notices, view } = setup([gridItem(1), gridItem(2)], { sel: rows(0, 0, 1, 1) })
       view.cols = [...GRID_COLS.slice(0, 2), GRID_COLS[4], LINK]
       actions.paste('가\t신규\tREQ-H-1\r\n나\t현행\t\r\n')
       expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: '가' }, { itemId: 2, field: 'name', value: '나' }] }])
-      expect(notices).toEqual([`6칸 중 2칸은 넣지 않았습니다. ${ORIGIN} 연결은 연결 탭에서 넣습니다.`])
+      expect(notices).toEqual([`6칸 중 2칸은 넣지 않았습니다. ${ORIGIN}`])
     })
 
     it('a 구분 pasted as it already reads is no refusal', () => {
@@ -373,6 +379,107 @@ describe('GridActions', () => {
       actions.fill({ r1: 0, r2: 0, c1: 1, c2: 1 }, { r1: 1, r2: 2, c1: 1, c2: 1 }, true)
       store.settle('op2', 0, [])
       expect(notices).toHaveLength(1)
+    })
+  })
+
+  describe('link cells (F22)', () => {
+    const LINK: ColumnDef = { key: 'link:REQ_ITEM:in', label: '관련 요구사항', kind: 'link', readOnly: false, required: false, width: 160 }
+    const flush = () => new Promise((r) => setTimeout(r, 0))
+    /** The cells' context with BA 요구사항 `ba` linked to row `row`. */
+    const linkedCtx = (pairs: [number, number][]) => makeCellContext({
+      kind: 'DELIVERABLE', meta: { itemTypes: [], linkTypes: [], roles: [], fieldTypes: [], build: 'dev' }, bizList: [],
+      links: pairs.map(([ba, row], i) => ({ id: i + 1, type: 'REQ_ITEM', attrs: {}, from: baLabel(ba, `REQ-B-000${ba}`),
+        to: { id: row, type: 'SCREEN', code: `C${row}`, name: null } })),
+    })
+
+    it('a paste puts every link cell in one link request and the other cells in the batch', () => {
+      const { store, actions, view } = setup([gridItem(1), gridItem(2)], { sel: rows(0, 0, 1, 1) })
+      view.cols = [...GRID_COLS.slice(0, 2), LINK]
+      actions.paste('가\tREQ-B-1, REQ-B-2\r\n나\tREQ-B-3\r\n')
+      expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: '가' }, { itemId: 2, field: 'name', value: '나' }] }])
+      expect(store.linkCalls).toEqual([[
+        { itemId: 1, column: LINK.key, text: 'REQ-B-1, REQ-B-2' }, { itemId: 2, column: LINK.key, text: 'REQ-B-3' },
+      ]])
+    })
+
+    it('200 code lists pasted from Excel are one request', () => {
+      const items = Array.from({ length: 200 }, (_, i) => gridItem(i + 1))
+      const { store, actions, view } = setup(items, { sel: rows(0, 0, 2, 2) })
+      view.cols = [...GRID_COLS.slice(0, 2), LINK]
+      actions.paste(items.map((_, i) => `"REQ-B-${i}\nREQ-B-${i + 1}"`).join('\r\n'))
+      expect(store.applied).toEqual([])
+      expect(store.linkCalls).toHaveLength(1)
+      expect(store.linkCalls[0]).toHaveLength(200)
+      expect(store.linkCalls[0][199]).toEqual({ itemId: 200, column: LINK.key, text: 'REQ-B-199\nREQ-B-200' })
+    })
+
+    it('the answer names the links it removed, and 되돌리기 links them again in one request', async () => {
+      const { store, actions, view, notices, noticeActions } = setup([gridItem(1)], { sel: rows(0, 0, 2, 2) })
+      view.cols = [...GRID_COLS.slice(0, 2), LINK]
+      store.answer = (cells) => ({
+        cells: [{ ...cells[0], codes: [baLabel(3)], added: [baLabel(3)], removed: [baLabel(947, 'REQ-H-00947'), baLabel(951, 'REQ-H-00951')], error: null }],
+        links: { added: [], removed: [], ends: [] },
+      })
+      actions.paste('REQ-B-3')
+      await flush()
+      expect(notices).toEqual(['연결 추가 1 · 연결 삭제 2: REQ-H-00947, REQ-H-00951'])
+      expect(noticeActions.map((a) => a.label)).toEqual(['되돌리기'])
+      noticeActions[0].run()
+      expect(store.restoreCalls).toEqual([[{ itemId: 1, column: LINK.key, ids: [947, 951] }]])
+    })
+
+    it('a refused cell says why, and nothing is said of a paste that changed nothing', async () => {
+      const { store, actions, view, notices } = setup([gridItem(1), gridItem(2)], { sel: rows(0, 0, 2, 2) })
+      view.cols = [...GRID_COLS.slice(0, 2), LINK]
+      store.answer = (cells) => ({
+        cells: cells.map((c, i) => ({ ...c, codes: [], added: [], removed: [],
+          error: i === 0 ? { code: 'UNKNOWN_CODE', message: 'REQ-H-09999는 이 프로젝트에 없습니다.' } : null })),
+        links: { added: [], removed: [], ends: [] },
+      })
+      actions.paste('REQ-H-09999\r\nREQ-B-1\r\n')
+      await flush()
+      expect(notices).toEqual(['2칸 중 1칸은 넣지 않았습니다. REQ-H-09999는 이 프로젝트에 없습니다.'])
+      store.answer = (cells) => ({ cells: cells.map((c) => ({ ...c, codes: [], added: [], removed: [], error: null })), links: { added: [], removed: [], ends: [] } })
+      actions.paste('REQ-B-1')
+      await flush()
+      expect(notices).toHaveLength(1)
+    })
+
+    it('a paste past the end creates the rows but leaves their link cells, and says so', () => {
+      const { store, actions, view, notices } = setup([gridItem(1)], { sel: rows(0, 0, 1, 1) })
+      view.cols = [...GRID_COLS.slice(0, 2), LINK]
+      actions.paste('가\tREQ-B-1\r\n나\tREQ-B-2\r\n')
+      expect(store.linkCalls).toEqual([[{ itemId: 1, column: LINK.key, text: 'REQ-B-1' }]])
+      expect(store.applied).toHaveLength(1)
+      expect(store.applied[0].creates).toHaveLength(1)
+      expect(store.applied[0].creates![0].values).not.toHaveProperty(LINK.key)
+      expect(notices).toEqual(['4칸 중 1칸은 넣지 않았습니다. 새 행의 연결은 행이 저장된 뒤에 넣습니다.'])
+    })
+
+    it('a fill down copies the codes, never counting them up', () => {
+      const { store, actions, view } = setup([gridItem(1), gridItem(2), gridItem(3)])
+      view.cols = [...GRID_COLS.slice(0, 2), LINK]
+      view.ctx = linkedCtx([[7, 1]])
+      actions.fill({ r1: 0, r2: 0, c1: 2, c2: 2 }, { r1: 1, r2: 2, c1: 2, c2: 2 }, false)
+      expect(store.linkCalls).toEqual([[{ itemId: 2, column: LINK.key, text: 'REQ-B-0007' }, { itemId: 3, column: LINK.key, text: 'REQ-B-0007' }]])
+      expect(store.applied).toEqual([])
+    })
+
+    it('typing sends the text as the cell’s new set; Delete empties it; undo puts the codes back in one link request', async () => {
+      const { store, actions, view } = setup([gridItem(1), gridItem(2)], { sel: rows(0, 1, 2, 2) })
+      view.cols = [...GRID_COLS.slice(0, 2), LINK]
+      view.ctx = linkedCtx([[7, 1], [8, 2]])
+      actions.commit([{ itemId: 1, field: LINK.key, value: 'REQ-B-0009' }])
+      expect(store.linkCalls.at(-1)).toEqual([{ itemId: 1, column: LINK.key, text: 'REQ-B-0009' }])
+      store.answer = (cells) => ({ cells: cells.map((c) => ({ ...c, codes: [], added: [], removed: [baLabel(9)], error: null })),
+        links: { added: [], removed: [], ends: [] } })
+      actions.clear()
+      await flush()
+      expect(store.linkCalls.at(-1)).toEqual([{ itemId: 1, column: LINK.key, text: '' }, { itemId: 2, column: LINK.key, text: '' }])
+      view.ctx = linkedCtx([])
+      actions.undo()
+      expect(store.linkCalls.at(-1)).toEqual([{ itemId: 1, column: LINK.key, text: 'REQ-B-0007' }, { itemId: 2, column: LINK.key, text: 'REQ-B-0008' }])
+      expect(store.applied).toEqual([])
     })
   })
 })

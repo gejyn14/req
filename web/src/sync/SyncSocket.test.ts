@@ -53,6 +53,7 @@ const ITEM: ItemDto = {
 }
 const listApi = {
   get: async <T,>(): Promise<T> => ({ templateVersion: 1, items: [ITEM], links: [], ends: [], commentCounts: {}, attachmentCounts: {}, impactCounts: {} }) satisfies ListPayload as T,
+  post: async <T,>(): Promise<T> => ({}) as T,
 }
 
 /** An open, greeted socket and a loaded store on it. */

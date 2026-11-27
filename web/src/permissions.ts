@@ -76,9 +76,17 @@ export interface ListRights {
   restore(item: ItemDto): boolean
 }
 
+/**
+ * A list's link cell (`link:...`), as the 연결 탭 offers its links: to one who may edit the item, once it is saved. The
+ * server takes a link from one who may edit either end, and refuses a 현업 the removal of a link someone else made.
+ */
+function canEditLinkCell(user: SessionUser, item: ItemDto): boolean {
+  return item.id >= 0 && canEdit(user, item.type, item.bizId, item.createdBy)
+}
+
 export function listRights(user: SessionUser, type: string): ListRights {
   return {
-    cell: (item, field) => canEditCell(user, item, field),
+    cell: (item, field) => (field.startsWith('link:') ? canEditLinkCell(user, item) : canEditCell(user, item, field)),
     create: (bizId) => canCreate(user, type, bizId),
     remove: (item) => item.id < 0 ? canCreate(user, item.type, item.bizId) : canRewrite(user, item.type, item.bizId, item.createdBy),
     restore: (item) => canEdit(user, item.type, item.bizId, item.createdBy),

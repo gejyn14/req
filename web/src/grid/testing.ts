@@ -1,4 +1,4 @@
-import type { ItemDto, Role, SessionUser } from '../api/types'
+import type { ItemDto, ItemLabel, LinkCellEdit, LinkCellRestore, LinkCellsAnswer, Role, SessionUser } from '../api/types'
 import type { Meta } from '../meta'
 import { fieldValue, withField, type LocalBatch } from '../sync/ListStore'
 import type { GridStore } from './actions'
@@ -26,9 +26,25 @@ export class FakeGridStore implements GridStore {
   private readonly settleCbs = new Set<(op: string, rejectedCells: number, codes: readonly string[]) => void>()
   private readonly listeners = new Set<() => void>()
 
+  /** Every link request, cells as sent. */
+  linkCalls: LinkCellEdit[][] = []
+  restoreCalls: LinkCellRestore[][] = []
+  /** What a link request answers; by default every cell as it was, nothing added or removed. */
+  answer: (cells: LinkCellEdit[]) => LinkCellsAnswer | null = quietAnswer
+
   constructor(items: ItemDto[]) {
     this.items = items
     this.server = items
+  }
+
+  applyLinkCells(cells: LinkCellEdit[]): Promise<LinkCellsAnswer | null> {
+    this.linkCalls.push(structuredClone(cells))
+    return Promise.resolve(this.answer(cells))
+  }
+
+  restoreLinks(cells: LinkCellRestore[]): Promise<LinkCellsAnswer | null> {
+    this.restoreCalls.push(structuredClone(cells))
+    return Promise.resolve({ cells: [], links: { added: [], removed: [], ends: [] } })
   }
 
   applyBatch(b: LocalBatch): string | null {
@@ -116,6 +132,19 @@ export class FakeGridStore implements GridStore {
     this.server = put(this.server)
     this.emit()
   }
+}
+
+/** A link request's answer that changes nothing. */
+export function quietAnswer(cells: LinkCellEdit[]): LinkCellsAnswer {
+  return {
+    cells: cells.map((c) => ({ itemId: c.itemId, column: c.column, codes: [], added: [], removed: [], error: null })),
+    links: { added: [], removed: [], ends: [] },
+  }
+}
+
+/** A BA 요구사항's label by code, as an answer names it. */
+export function baLabel(id: number, code = `REQ-B-${id}`): ItemLabel {
+  return { id, type: 'BA_REQ', code, name: null }
 }
 
 export function gridItem(id: number, over: Partial<ItemDto> = {}): ItemDto {

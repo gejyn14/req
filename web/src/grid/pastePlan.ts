@@ -58,7 +58,7 @@ export interface PastePlan {
 
 /**
  * Excel's paste. A 1×1 clip fills the whole selection; a larger clip goes at the selection's top-left at its own size.
- * Read-only columns are skipped and columns past the last are dropped; a clip row shorter than the others leaves the
+ * Read-only columns (and link columns on rows past the end) are skipped and columns past the last are dropped; a clip row shorter than the others leaves the
  * cells it does not reach as they are. Rows past the end become creates, all after the last row so they land in clip
  * order (blank cells left out, blank rows not created; a create without 업무 gets the selected one). Values are the
  * raw text: the server coerces them per field type and refuses cell by cell. Throws {@link PasteTooLarge} above
@@ -85,7 +85,8 @@ export function planPaste(sel: Range, clip: string[][], cols: ColumnDef[], rowId
       const text = clip[ci]?.[cj]
       if (text === undefined) continue // a short row: Excel leaves the cells it does not reach alone
       cells++
-      if (col.readOnly) {
+      // A new row's links wait for its id: the server links saved items only.
+      if (col.readOnly || (col.kind === 'link' && r >= rowIds.length)) {
         if (text.trim() !== '') readOnly.push({ col, itemId: r < rowIds.length ? rowIds[r] : null, text })
         continue
       }
