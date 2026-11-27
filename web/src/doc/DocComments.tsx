@@ -248,7 +248,7 @@ export function DocComments({
       {draft && (
         <section className="cnew" aria-label="새 문서 댓글">
           <p className="cquote">{draft.anchor.quote}</p>
-          <Composer key={draft.key} label="새 댓글" submitLabel="등록" placeholder="댓글을 입력하세요" autoFocus attachments
+          <Composer key={draft.key} label="새 댓글" submitLabel="등록" placeholder="댓글을 입력하세요" autoFocus attachments itemId={item.id}
             onCancel={() => onDraftDone(null)}
             onSubmit={async (body) => {
               const t = await commentApi.createOnRange(item.id, draft.anchor, body)

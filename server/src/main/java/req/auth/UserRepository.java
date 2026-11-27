@@ -68,11 +68,27 @@ public class UserRepository {
 
     /** Active users whose login or display name contains {@code q}, ignoring case. */
     public List<UserRef> searchActive(String q, int limit) {
+        return searchActive(q, null, limit);
+    }
+
+    /**
+     * Active users matching login or name. With {@code itemId}, the people who wrote on that item come first (its author
+     * and owner, who changed it, who commented on it), then those assigned its 업무, then the rest; by name within each.
+     */
+    public List<UserRef> searchActive(String q, Long itemId, int limit) {
         return jdbc.sql("""
-                select id, login, display_name, department, active from app_user
-                where active and (strpos(lower(login), lower(:q)) > 0 or strpos(lower(display_name), lower(:q)) > 0)
-                order by display_name, id limit :limit""")
-                .param("q", q).param("limit", limit).query(UserRepository::ref).list();
+                select u.id, u.login, u.display_name, u.department, u.active from app_user u
+                  left join item i on i.id = :item
+                where u.active and (strpos(lower(u.login), lower(:q)) > 0 or strpos(lower(u.display_name), lower(:q)) > 0)
+                order by case
+                  when u.id in (i.created_by, i.owner_id)
+                    or exists (select 1 from item_history h where h.item_id = i.id and h.changed_by = u.id)
+                    or exists (select 1 from comment_thread t join comment c on c.thread_id = t.id
+                      where t.item_id = i.id and c.author_id = u.id and c.deleted_at is null) then 0
+                  when exists (select 1 from user_biz b where b.user_id = u.id and b.biz_id = i.biz_id) then 1
+                  else 2 end, u.display_name, u.id
+                limit :limit""")
+                .param("q", q).param("item", itemId, java.sql.Types.BIGINT).param("limit", limit).query(UserRepository::ref).list();
     }
 
     public Set<String> existingLogins(Set<String> logins) {

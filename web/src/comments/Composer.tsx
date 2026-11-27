@@ -10,7 +10,7 @@ import { useProjectId } from '../biz/BizContext'
 import { searchUsers, type UserRef } from '../lookups'
 import { searchProject, type ItemHit } from '../search/api'
 import { hitCode } from '../search/hits'
-import { insertMention, itemToken, mentionQuery, mentionToken, type MentionQuery } from './mentions'
+import { insertMention, itemToken, mentionQuery, mentionToken, shownOf, toBody, toShown, type MentionQuery, type Shown } from './mentions'
 
 const SEARCH_MS = 200
 export const MAX_BODY = 10_000
@@ -39,7 +39,9 @@ export interface ComposerProps {
   onSaved?: () => void
   /** keymap.commentCancel; without it Esc goes on to the drawer. */
   onCancel?: () => void
-  searchUsers?: (q: string) => Promise<UserRef[]>
+  searchUsers?: (q: string, itemId?: number) => Promise<UserRef[]>
+  /** The item the comment is on: who wrote on it, then its 업무's people, come first for `@`. */
+  itemId?: number
   /** Items for `#`; without it, the app's current project by code or name. */
   searchItems?: (q: string) => Promise<ItemHit[]>
 }
@@ -56,19 +58,29 @@ const tokenOf = (hit: UserRef | ItemHit) => ('item' in hit
   ? itemToken(hit.item.id, `${hit.item.code} ${hit.item.name ?? ''}`.trim())
   : mentionToken(hit.id, hit.displayName))
 
+/** How a picked mention reads in the box: its name, with the login when another pick already reads the same. */
+function shownFor(hit: UserRef | ItemHit, token: string, picks: readonly Shown[]): string {
+  const shown = shownOf(token)
+  const taken = picks.find((p) => p.shown === shown)
+  return taken && taken.token !== token && !('item' in hit) ? `${shown}(${hit.login})` : shown
+}
+
 /**
  * A comment textarea. keymap.commentSubmit sends, keymap.commentCancel closes. Typing `@` and a name offers users after a
- * pause, `#` and a code or name items (↑/↓ choose, Enter or Tab inserts the token, Esc closes the list); while an IME
- * composition is open (Korean), no key picks or sends.
+ * pause, `#` and a code or name items (↑/↓ choose, Enter or Tab inserts it, Esc closes the list); while an IME
+ * composition is open (Korean), no key picks or sends. The box shows a mention as `@이름`; the token behind it goes in the
+ * body that is sent.
  */
 export function Composer({
   label, submitLabel, placeholder, initial = '', autoFocus, onSubmit, onCancel, searchUsers: search = searchUsers, searchItems, attachments = false,
-  onSaved,
+  onSaved, itemId,
 }: ComposerProps) {
   const projectId = useProjectId()
   const items = searchItems ?? ((q: string) => (projectId === null ? Promise.resolve([])
     : searchProject(projectId, q, { comments: false, limit: ITEM_LIMIT }).then((r) => r.items)))
-  const [text, setText] = useState(initial)
+  const [start] = useState(() => toShown(initial))
+  const [text, setText] = useState(start.text)
+  const picks = useRef<Shown[]>(start.picks)
   const files = useUploads(useAttachmentLimit())
   const fileInput = useRef<HTMLInputElement>(null)
   /** The comment saved while some of its files are not: they go to it, and the text cannot be sent again. */
@@ -112,7 +124,8 @@ export function Composer({
     const n = asked.current
     timer.current = setTimeout(() => {
       timer.current = null
-      const found: Promise<UserRef[] | ItemHit[]> = q.char === '#' ? items(q.query) : search(q.query)
+      const found: Promise<UserRef[] | ItemHit[]> = q.char === '#' ? items(q.query)
+        : itemId === undefined ? search(q.query) : search(q.query, itemId)
       found.then((hits) => {
         if (n !== asked.current) return // typed on meanwhile
         setPicker(hits.length ? { q, caret, hits, hi: 0 } : null)
@@ -121,7 +134,10 @@ export function Composer({
   }
 
   const pick = (p: Picker, hit: UserRef | ItemHit) => {
-    const next = insertMention(text, p.q, p.caret, tokenOf(hit))
+    const token = tokenOf(hit)
+    const shown = shownFor(hit, token, picks.current)
+    if (!picks.current.some((x) => x.shown === shown)) picks.current = [...picks.current, { shown, token }]
+    const next = insertMention(text, p.q, p.caret, shown)
     caretAfter.current = next.caret
     setText(next.text)
     closePicker()
@@ -130,7 +146,7 @@ export function Composer({
 
   const toComment = (id: number) => (f: File) => attachmentApi.toComment(id, f)
   const submit = async () => {
-    const body = text.trim()
+    const body = toBody(text.trim(), picks.current)
     if (!body || busy || savedId !== null) return
     setBusy(true)
     setError(null)
@@ -138,6 +154,7 @@ export function Composer({
     try {
       id = await onSubmit(body)
       setText('')
+      picks.current = []
       closePicker()
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '댓글을 저장하지 못했습니다.')

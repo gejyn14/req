@@ -82,7 +82,7 @@ export function CommentsTab({ item, columns, watch, projectId, me, compose }: Co
               {anchorOptions(columns, draft.field).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </label>
-          <Composer key={draft.key} label="새 댓글" submitLabel="등록" placeholder="댓글을 입력하세요" autoFocus attachments
+          <Composer key={draft.key} label="새 댓글" submitLabel="등록" placeholder="댓글을 입력하세요" autoFocus attachments itemId={item.id}
             onCancel={() => setDraft(null)}
             onSubmit={async (body) => (await commentApi.create(item.id, draft.field, body)).comments[0]?.id}
             onSaved={() => {

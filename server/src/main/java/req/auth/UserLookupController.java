@@ -17,10 +17,13 @@ public class UserLookupController {
         this.users = users;
     }
 
-    /** Without {@code q}: every user, inactive ones too. With it: up to 20 active users matching login or name. */
+    /**
+     * Without {@code q}: every user, inactive ones too. With it: up to 20 active users matching login or name; with
+     * {@code item} too, who wrote on the item first, then the people of its 업무 (the @ picker of a comment on it).
+     */
     @GetMapping("/api/users")
-    List<UserRepository.UserRef> users(@RequestParam(required = false) String q) {
+    List<UserRepository.UserRef> users(@RequestParam(required = false) String q, @RequestParam(required = false) Long item) {
         if (q == null || q.isBlank()) return users.refs();
-        return users.searchActive(q.trim(), SEARCH_LIMIT);
+        return users.searchActive(q.trim(), item, SEARCH_LIMIT);
     }
 }

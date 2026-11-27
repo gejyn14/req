@@ -4,12 +4,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import req.item.Batch;
+import req.item.ItemService;
+import req.item.NewItem;
+import req.meta.ItemType;
+import req.project.ProjectService;
 import req.support.IntegrationTest;
 import req.support.TestResponse;
 import tools.jackson.databind.JsonNode;
 
 class UserLookupTest extends IntegrationTest {
+
+    @Autowired ProjectService projects;
+    @Autowired ItemService items;
+    @Autowired UserDirectory directory;
 
     /** A user straight in the table: names and the active flag under the test's control. */
     private long insertUser(String login, String displayName, boolean active) {
@@ -63,6 +76,37 @@ class UserLookupTest extends IntegrationTest {
         assertThat(byId(r.json(), byName)).isNotNull();
         assertThat(byId(r.json(), gone)).isNull();
         for (JsonNode u : r.json()) assertThat(u.path("active").asBoolean()).isTrue();
+    }
+
+    @Test
+    void forAnItemWhoWroteOnItComesFirst_thenThePeopleOfItsBiz_thenTheRestByName() {
+        String tok = uniqueLogin().substring(1, 9);
+        long p = projects.createProject("U" + UUID.randomUUID().toString().substring(0, 8), "사람 찾기", null);
+        long ul = projects.createBiz(p, "UL", "찾기").id();
+        long um = projects.createBiz(p, "UM", "다른 업무").id();
+        long rest = insertUser("a" + tok, "가 " + tok, true);
+        long sameBiz = insertUser("b" + tok, "나 " + tok, true);
+        long wrote = insertUser("c" + tok, "다 " + tok, true);
+        long otherBiz = insertUser("d" + tok, "라 " + tok, true);
+        projects.assignBiz(sameBiz, Set.of(ul));
+        projects.assignBiz(otherBiz, Set.of(um));
+        long admin = jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single();
+        long item = items.apply(directory.principal(admin), p, new Batch(List.of(new NewItem(ItemType.SCREEN, null, null,
+                Map.of("name", "화면", "biz", "UL"))), List.of(), List.of(), List.of(), List.of())).createdIds().getFirst();
+        long thread = jdbc.sql("insert into comment_thread (project_id, item_id, created_by) values (?, ?, ?) returning id")
+                .param(p).param(item).param(wrote).query(Long.class).single();
+        jdbc.sql("insert into comment (thread_id, author_id, body) values (?, ?, '봐 주세요')").param(thread).param(wrote).update();
+
+        TestResponse ranked = user(Role.VIEWER).get("/api/users?q=" + tok + "&item=" + item);
+        assertThat(ranked.status()).isEqualTo(200);
+        assertThat(ids(ranked.json())).containsExactly(wrote, sameBiz, rest, otherBiz);
+        assertThat(ids(user(Role.VIEWER).get("/api/users?q=" + tok).json())).as("without an item, by name").containsExactly(rest, sameBiz, wrote, otherBiz);
+    }
+
+    private static List<Long> ids(JsonNode list) {
+        List<Long> out = new ArrayList<>();
+        list.forEach(u -> out.add(u.path("id").asLong()));
+        return out;
     }
 
     @Test

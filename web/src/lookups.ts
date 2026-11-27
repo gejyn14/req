@@ -30,8 +30,12 @@ export function loadUsers(): Promise<UserRef[]> {
   return users
 }
 
-/** GET /api/users?q=: up to 20 active users matching login or name. */
-export const searchUsers = (q: string) => api.get<UserRef[]>(`/api/users?q=${encodeURIComponent(q)}`)
+/**
+ * GET /api/users?q=: up to 20 active users matching login or name. With `itemId`, who wrote on that item comes first,
+ * then the people of its 업무.
+ */
+export const searchUsers = (q: string, itemId?: number) =>
+  api.get<UserRef[]>(`/api/users?q=${encodeURIComponent(q)}${itemId === undefined ? '' : `&item=${itemId}`}`)
 
 /**
  * Whether 현행 시스템 tells a project's items apart: only with two or more. Below that the lists, 정보, the 추적표 and

@@ -61,12 +61,12 @@ export function ThreadCard({ thread, anchor, gone = false, meId, mayResolve, use
       ) : <p className="cquote">{thread.anchor.quote}</p>)}
       <ol className="ccomments">
         {thread.comments.map((c) => (
-          <CommentRow key={c.id} comment={c} own={c.authorId === meId} users={users} onChanged={onChanged} />
+          <CommentRow key={c.id} comment={c} own={c.authorId === meId} users={users} itemId={thread.item.id} onChanged={onChanged} />
         ))}
       </ol>
       {error && <p className="error" role="alert">{error}</p>}
       {!resolved && (replying ? (
-        <Composer label="답글 입력" submitLabel="답글" autoFocus attachments onCancel={() => setReplying(false)}
+        <Composer label="답글 입력" submitLabel="답글" autoFocus attachments itemId={thread.item.id} onCancel={() => setReplying(false)}
           onSubmit={async (body) => (await commentApi.reply(thread.id, body)).id}
           onSaved={() => {
             setReplying(false)
@@ -79,8 +79,8 @@ export function ThreadCard({ thread, anchor, gone = false, meId, mayResolve, use
   )
 }
 
-function CommentRow({ comment: c, own, users, onChanged }: {
-  comment: CommentView; own: boolean; users: ReadonlyMap<number, string>; onChanged: () => void
+function CommentRow({ comment: c, own, users, itemId, onChanged }: {
+  comment: CommentView; own: boolean; users: ReadonlyMap<number, string>; itemId: number; onChanged: () => void
 }) {
   const [editing, setEditing] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -118,7 +118,7 @@ function CommentRow({ comment: c, own, users, onChanged }: {
       {c.deleted || c.body === null ? (
         <p className="cbody deleted">삭제된 댓글입니다</p>
       ) : editing ? (
-        <Composer label="댓글 수정" submitLabel="저장" initial={c.body} autoFocus onCancel={() => setEditing(false)} onSubmit={async (body) => {
+        <Composer label="댓글 수정" submitLabel="저장" initial={c.body} autoFocus itemId={itemId} onCancel={() => setEditing(false)} onSubmit={async (body) => {
           await commentApi.edit(c.id, body)
           setEditing(false)
           onChanged()

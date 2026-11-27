@@ -70,22 +70,36 @@ describe('Composer', () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
-  it('@ offers users from /api/users?q= after a pause; arrows move, Enter inserts the token', async () => {
+  it('@ offers users from /api/users?q= after a pause; arrows move, Enter puts the name in the box and the token in what is sent', async () => {
     vi.useFakeTimers()
-    const { box, type, search } = setup()
+    const { box, type, search, onSubmit } = setup({ itemId: 7 })
     type('검토 @김')
     type('검토 @김') // typing goes on: one search after the pause
     expect(search).not.toHaveBeenCalled()
     await settle()
     expect(search).toHaveBeenCalledTimes(1)
-    expect(search).toHaveBeenCalledWith('김')
+    expect(search).toHaveBeenCalledWith('김', 7)
     const list = screen.getByRole('listbox', { name: '사용자 선택' })
     expect([...list.querySelectorAll('[role=option]')].map((o) => o.getAttribute('aria-selected'))).toEqual(['true', 'false'])
     fireEvent.keyDown(box, { key: 'ArrowDown' })
     expect(screen.getAllByRole('option')[1].getAttribute('aria-selected')).toBe('true')
     fireEvent.keyDown(box, { key: 'Enter' })
-    expect(box.value).toBe('검토 @[김서윤](user:4) ')
+    expect(box.value).toBe('검토 @김서윤 ')
     expect(screen.queryByRole('listbox')).toBeNull()
+    type('검토 @김서윤 님 봐 주세요')
+    await act(async () => {
+      fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true })
+    })
+    expect(onSubmit).toHaveBeenCalledWith('검토 @[김서윤](user:4) 님 봐 주세요')
+  })
+
+  it('a comment edited shows its mentions as names, and sends them back as they were', async () => {
+    const { box, onSubmit } = setup({ initial: '@[김민준](user:3) 봐 주세요 #[SCR-21 로그인 화면](item:21)' })
+    expect(box.value).toBe('@김민준 봐 주세요 #SCR-21 로그인 화면')
+    await act(async () => {
+      fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true })
+    })
+    expect(onSubmit).toHaveBeenCalledWith('@[김민준](user:3) 봐 주세요 #[SCR-21 로그인 화면](item:21)')
   })
 
   it('# offers items by code or name the same way, and Enter inserts the item token', async () => {
@@ -99,7 +113,7 @@ describe('Composer', () => {
     expect(option.textContent).toContain('SCR-21')
     expect(option.textContent).toContain('작성중')
     fireEvent.keyDown(box, { key: 'Enter' })
-    expect(box.value).toBe('화면 #[SCR-21 로그인 화면](item:21) ')
+    expect(box.value).toBe('화면 #SCR-21 로그인 화면 ')
   })
 
   it('an Enter that ends a Korean composition picks nothing; Esc closes the picker before the composer', async () => {

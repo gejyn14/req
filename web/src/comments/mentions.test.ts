@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { insertMention, itemToken, mentionQuery, mentionToken, segments } from './mentions'
+import { insertMention, itemToken, mentionQuery, mentionToken, segments, toBody, toShown } from './mentions'
 
 describe('mentions', () => {
   it('splits a body into text and mention segments, by user id only', () => {
@@ -46,5 +46,13 @@ describe('mentions', () => {
     expect(insertMention('#로', { start: 0, query: '로', char: '#' }, 2, itemToken(9, 'SCR-9 로그인'))).toEqual({
       text: '#[SCR-9 로그인](item:9) ', caret: 21,
     })
+  })
+
+  it('a box shows each token as it reads and gives the tokens back, a longer name never cut by a shorter one', () => {
+    const body = `${mentionToken(3, '김민')}과 ${mentionToken(4, '김민준')} 확인 ${itemToken(9, 'SCR-9 로그인')} [메모](user:x)`
+    const { text, picks } = toShown(body)
+    expect(text).toBe('@김민과 @김민준 확인 #SCR-9 로그인 [메모](user:x)')
+    expect(toBody(text, picks)).toBe(body)
+    expect(toBody('그대로', [])).toBe('그대로')
   })
 })

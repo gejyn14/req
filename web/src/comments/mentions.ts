@@ -57,6 +57,40 @@ export function mentionQuery(text: string, caret: number): MentionQuery | null {
   return { start: at, query, char: before[at] as '@' | '#' }
 }
 
+/** A mention as the box shows it (`@이름`, `#코드 이름`), and the token it stands for in the body. */
+export interface Shown {
+  shown: string
+  token: string
+}
+
+/** What a token reads as in a box. */
+export function shownOf(token: string): string {
+  const m = /^([@#])\[([^[\]\r\n]*)\]/.exec(token)
+  return m ? m[1] + m[2] : token
+}
+
+/** The body with each token as it reads, and the tokens behind them. */
+export function toShown(body: string): { text: string; picks: Shown[] } {
+  const picks: Shown[] = []
+  const text = body.replace(TOKEN, (token, char: string, _label, kind: string) => {
+    if ((char === '@') !== (kind === 'user')) return token
+    const shown = shownOf(token)
+    if (!picks.some((p) => p.shown === shown)) picks.push({ shown, token })
+    return shown
+  })
+  return { text, picks }
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** The box's text with each mention picked back as its token; the longest first, so `@김민` never takes `@김민준`'s place. */
+export function toBody(text: string, picks: readonly Shown[]): string {
+  if (!picks.length) return text
+  const by = new Map(picks.map((p) => [p.shown, p.token]))
+  const any = new RegExp([...by.keys()].sort((a, b) => b.length - a.length).map(escape).join('|'), 'g')
+  return text.replace(any, (s) => by.get(s) ?? s)
+}
+
 /** The text with the @word or #word replaced by `token` and a space; the caret goes after them. */
 export function insertMention(text: string, q: MentionQuery, caret: number, token: string): { text: string; caret: number } {
   const put = `${token} `
