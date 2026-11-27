@@ -37,6 +37,10 @@ export function loadUsers(): Promise<UserRef[]> {
 export const searchUsers = (q: string, itemId?: number) =>
   api.get<UserRef[]>(`/api/users?q=${encodeURIComponent(q)}${itemId === undefined ? '' : `&item=${itemId}`}`)
 
+/** {@link searchUsers} for a 확인요청 on the item: only whom it may ask, so not a 조회 user (req.flow.WorkflowService). */
+export const searchAskable = (q: string, itemId: number) =>
+  api.get<UserRef[]>(`/api/users?q=${encodeURIComponent(q)}&item=${itemId}&ask=true`)
+
 /**
  * Whether 현행 시스템 tells a project's items apart: only with two or more. Below that the lists, 정보, the 추적표 and
  * 현황 filters and the export leave it out (req.excel.TraceMatrixExporter keeps the same rule).

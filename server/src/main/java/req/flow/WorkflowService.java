@@ -106,7 +106,7 @@ public class WorkflowService {
 
     /**
      * {@code recipients}: for 확인요청, whom it asks instead of the writers of what the item refines (any active user but
-     * the actor; 400 INVALID_RECIPIENT otherwise); {@code text} is then its 한마디, which may be empty.
+     * the actor and a 조회 user; 400 INVALID_RECIPIENT otherwise); {@code text} is then its 한마디, which may be empty.
      */
     public FlowView act(UserPrincipal u, long itemId, Action action, String text, String seenStatus, Long seenVersion, List<Long> recipients) {
         String body = text == null ? "" : text.strip();
@@ -117,8 +117,8 @@ public class WorkflowService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "TEXT_TOO_LONG", "한마디는 " + NOTE_MAX + "자까지 씁니다.");
         }
         List<Long> chosen = action == Action.REQUEST_CONFIRM && recipients != null ? recipients.stream().distinct().toList() : null;
-        if (chosen != null && (chosen.isEmpty() || chosen.contains(u.id()) || !repo.active(chosen).containsAll(chosen))) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RECIPIENT", "받는 사람을 다시 고르세요. 나를 뺀 활성 사용자만 받습니다.");
+        if (chosen != null && (chosen.isEmpty() || chosen.contains(u.id()) || !repo.askable(chosen).containsAll(chosen))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RECIPIENT", "받는 사람을 다시 고르세요. 나, 조회 사용자, 비활성 사용자는 받을 수 없습니다.");
         }
         items.withLockRetry(status -> {
             FlowItem it = repo.lock(List.of(itemId)).stream().findFirst().orElseThrow(WorkflowService::notFound);

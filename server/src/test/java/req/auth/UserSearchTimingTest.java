@@ -55,11 +55,11 @@ class UserSearchTimingTest extends IntegrationTest {
         jdbc.sql("vacuum (analyze) doc_update").update();
         jdbc.sql("vacuum (analyze) app_user").update();
 
-        for (int i = 0; i < 12; i++) users.searchActive(tok, item, 20);
+        for (int i = 0; i < 12; i++) users.searchActive(tok, item, false, 20);
         long[] us = new long[RUNS];
         for (int i = 0; i < RUNS; i++) {
             long t0 = System.nanoTime();
-            assertThat(users.searchActive(tok, item, 20).getFirst().id()).isEqualTo(writer);
+            assertThat(users.searchActive(tok, item, false, 20).getFirst().id()).isEqualTo(writer);
             us[i] = (System.nanoTime() - t0) / 1_000;
         }
         Arrays.sort(us);

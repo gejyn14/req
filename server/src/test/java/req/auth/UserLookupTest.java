@@ -138,6 +138,17 @@ class UserLookupTest extends IntegrationTest {
     }
 
     @Test
+    void askLeavesOutWhoOnlyReads_theAtPickerStillFindsThem() {
+        String tok = uniqueLogin().substring(1, 9);
+        long writer = insertUser("w" + tok, "가 " + tok, true);
+        long reader = insertUser("r" + tok, "나 " + tok, true);
+        jdbc.sql("update app_user set role = 'VIEWER' where id = ?").param(reader).update();
+
+        assertThat(ids(user(Role.BA).get("/api/users?q=" + tok + "&ask=true").json())).as("whom a 확인요청 may ask").containsExactly(writer);
+        assertThat(ids(user(Role.BA).get("/api/users?q=" + tok).json())).as("whom a comment may name").containsExactly(writer, reader);
+    }
+
+    @Test
     void qReturnsAtMostTwenty() {
         String tok = uniqueLogin().substring(1, 9);
         for (int i = 0; i < 25; i++) insertUser("m" + i + "x" + tok, "다수 " + tok + " " + i, true);

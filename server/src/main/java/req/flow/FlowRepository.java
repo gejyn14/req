@@ -70,15 +70,16 @@ class FlowRepository {
     }
 
     /**
-     * Who a 확인요청 of the BA 요구사항 asks (P3, O5): the distinct authors of the live 현업 요구사항 that it refines, active
-     * users only, without the actor, by id.
+     * Who a 확인요청 of the BA 요구사항 asks (P3, O5): the distinct authors of the live 현업 요구사항 that it refines, those
+     * it may ask only ({@link #askable}), without the actor, by id.
      */
     List<Long> recipients(long baReqId, long actorId) {
         return jdbc.sql("""
                 select distinct b.created_by from link l
                   join item b on b.id = l.from_id
                   join app_user u on u.id = b.created_by
-                where l.link_type = 'REFINES' and l.to_id = ? and b.deleted_at is null and u.active and b.created_by <> ?
+                where l.link_type = 'REFINES' and l.to_id = ? and b.deleted_at is null and u.active and u.role <> 'VIEWER'
+                  and b.created_by <> ?
                 order by 1""")
                 .param(baReqId).param(actorId).query(Long.class).list();
     }
@@ -172,11 +173,11 @@ class FlowRepository {
                 .query((rs, n) -> new FlowView.UserRef(rs.getLong(1), rs.getString(2))).list();
     }
 
-    /** Which of these users are active. */
-    Set<Long> active(Collection<Long> userIds) {
+    /** Which of these users a 확인요청 may ask: the active ones who may write (a 조회 user only reads, so never answers). */
+    Set<Long> askable(Collection<Long> userIds) {
         if (userIds.isEmpty()) return Set.of();
-        return new HashSet<>(jdbc.sql("select id from app_user where id = any(?) and active").param(userIds.toArray(Long[]::new))
-                .query(Long.class).list());
+        return new HashSet<>(jdbc.sql("select id from app_user where id = any(?) and active and role <> 'VIEWER'")
+                .param(userIds.toArray(Long[]::new)).query(Long.class).list());
     }
 
     /** The name and stored-field addresses of the item that an edit changed after its first 확인요청; empty before one. */

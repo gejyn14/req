@@ -243,6 +243,37 @@ class WorkflowServiceTest extends IntegrationTest {
     }
 
     @Test
+    void aViewerIsNeverAsked_chosenTheRequestIsRefused_asAWriterOfWhatItRefinesItIsLeftOut_andItNeverAnswers() {
+        UserPrincipal viewer = person(Role.VIEWER);
+        long h1 = create(biz1, ItemType.BIZ_REQ, "하나"), h2 = create(biz2, ItemType.BIZ_REQ, "둘");
+        long req = create(ba, ItemType.BA_REQ, "BA 요구사항");
+        refines(h1, req);
+        refines(h2, req);
+
+        refused(() -> workflow.act(ba, req, Action.REQUEST_CONFIRM, null, status(req), null, List.of(viewer.id())), "INVALID_RECIPIENT", null);
+        refused(() -> workflow.act(ba, req, Action.REQUEST_CONFIRM, null, status(req), null, List.of(biz1.id(), viewer.id())), "INVALID_RECIPIENT",
+                null);
+        assertThat(status(req)).as("nothing was asked").isEqualTo("작성중");
+        assertThat(queued("NOTIFY", "RoundOpened")).isEmpty();
+
+        jdbc.sql("update app_user set role = 'VIEWER' where id = ?").param(biz2.id()).update();
+        directory.invalidate(biz2.id());
+        UserPrincipal nowViewer = directory.principal(biz2.id());
+        assertThat(workflow.view(ba, req).ask().recipients()).extracting(FlowView.UserRef::id).as("a writer who now only reads")
+                .containsExactly(biz1.id());
+        FlowView asked = act(ba, req, Action.REQUEST_CONFIRM);
+        assertThat(asked.round().recipients()).extracting(r -> r.user().id()).containsExactly(biz1.id());
+
+        for (UserPrincipal reader : List.of(viewer, nowViewer)) {
+            assertThat(workflow.view(reader, req).actions()).extracting(FlowView.ActionView::action)
+                    .doesNotContain(Action.CONFIRM, Action.ASK_REVISION);
+            refused(() -> act(reader, req, Action.CONFIRM), "REFUSED", null);
+            refused(() -> act(reader, req, Action.ASK_REVISION, "고쳐 주세요"), "REFUSED", null);
+        }
+        assertThat(status(req)).isEqualTo("확인요청");
+    }
+
+    @Test
     void everyRecipientConfirmsAndTheBaReqIsConfirmed() {
         long h1 = create(biz1, ItemType.BIZ_REQ, "하나"), h2 = create(biz2, ItemType.BIZ_REQ, "둘"), mine = create(ba, ItemType.BIZ_REQ, "BA 가 씀");
         long req = create(ba, ItemType.BA_REQ, "BA 요구사항");

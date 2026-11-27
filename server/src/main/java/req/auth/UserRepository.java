@@ -68,16 +68,16 @@ public class UserRepository {
 
     /** Active users whose login or display name contains {@code q}, ignoring case. */
     public List<UserRef> searchActive(String q, int limit) {
-        return searchActive(q, null, limit);
+        return searchActive(q, null, false, limit);
     }
 
     /**
      * Active users matching login or name. With {@code itemId}, the people who wrote on that item come first (its owner,
      * who wrote or changed it in the app, who wrote in its document, who commented on it), then those assigned its 업무,
      * then the rest; by name within each. An Excel import writes nothing on the importer's part. The writers are read once,
-     * not per person: a document holds up to 10,000 updates.
+     * not per person: a document holds up to 10,000 updates. {@code askable}: only those a 확인요청 may ask, not a 조회 user.
      */
-    public List<UserRef> searchActive(String q, Long itemId, int limit) {
+    public List<UserRef> searchActive(String q, Long itemId, boolean askable, int limit) {
         return jdbc.sql("""
                 with wrote as materialized (
                   select owner_id as id from item where id = :item
@@ -89,13 +89,15 @@ public class UserRepository {
                     where t.item_id = :item and c.deleted_at is null)
                 select u.id, u.login, u.display_name, u.department, u.active from app_user u
                   left join item i on i.id = :item
-                where u.active and (strpos(lower(u.login), lower(:q)) > 0 or strpos(lower(u.display_name), lower(:q)) > 0)
+                where u.active and (not :askable or u.role <> 'VIEWER')
+                  and (strpos(lower(u.login), lower(:q)) > 0 or strpos(lower(u.display_name), lower(:q)) > 0)
                 order by case
                   when u.id in (select id from wrote) then 0
                   when exists (select 1 from user_biz b where b.user_id = u.id and b.biz_id = i.biz_id) then 1
                   else 2 end, u.display_name, u.id
                 limit :limit""")
-                .param("q", q).param("item", itemId, java.sql.Types.BIGINT).param("limit", limit).query(UserRepository::ref).list();
+                .param("q", q).param("item", itemId, java.sql.Types.BIGINT).param("askable", askable).param("limit", limit)
+                .query(UserRepository::ref).list();
     }
 
     public Set<String> existingLogins(Set<String> logins) {

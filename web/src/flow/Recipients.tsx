@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { searchUsers, type UserRef } from '../lookups'
+import { searchAskable, type UserRef } from '../lookups'
 
 export interface Person {
   id: number
@@ -8,7 +8,7 @@ export interface Person {
 
 /**
  * Whom a 확인요청 asks: the people chosen, each with a button to leave them out, and a search to add another active user
- * (who wrote on the item first). Enter picks the first found instead of sending the dialog.
+ * who is not a 조회 user (who wrote on the item first). Enter picks the first found instead of sending the dialog.
  */
 export function Recipients({ itemId, value, onChange }: { itemId: number; value: Person[]; onChange: (people: Person[]) => void }) {
   const [q, setQ] = useState('')
@@ -21,7 +21,7 @@ export function Recipients({ itemId, value, onChange }: { itemId: number; value:
     }
     let live = true
     const t = setTimeout(() => {
-      searchUsers(text, itemId).then((r) => live && setFound(r), () => live && setFound([]))
+      searchAskable(text, itemId).then((r) => live && setFound(r), () => live && setFound([]))
     }, 250)
     return () => {
       live = false

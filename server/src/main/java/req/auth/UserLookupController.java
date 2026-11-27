@@ -19,11 +19,13 @@ public class UserLookupController {
 
     /**
      * Without {@code q}: every user, inactive ones too. With it: up to 20 active users matching login or name; with
-     * {@code item} too, who wrote on the item first, then the people of its 업무 (the @ picker of a comment on it).
+     * {@code item} too, who wrote on the item first, then the people of its 업무 (the @ picker of a comment on it). With
+     * {@code ask}: only those a 확인요청 may ask (its dialog's picker), so not a 조회 user.
      */
     @GetMapping("/api/users")
-    List<UserRepository.UserRef> users(@RequestParam(required = false) String q, @RequestParam(required = false) Long item) {
+    List<UserRepository.UserRef> users(@RequestParam(required = false) String q, @RequestParam(required = false) Long item,
+            @RequestParam(defaultValue = "false") boolean ask) {
         if (q == null || q.isBlank()) return users.refs();
-        return users.searchActive(q.trim(), item, SEARCH_LIMIT);
+        return users.searchActive(q.trim(), item, ask, SEARCH_LIMIT);
     }
 }

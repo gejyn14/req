@@ -103,7 +103,8 @@ describe('FlowStrip', () => {
     }
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/api/items/1/flow') return asking
-      if (path.startsWith('/api/users?q=')) return [{ id: 9, login: 'biz9', displayName: '최현업', department: '', active: true }]
+      // the picker asks the server for whom a 확인요청 may ask, which leaves out a 조회 user
+      if (path === `/api/users?q=${encodeURIComponent('최현')}&item=1&ask=true`) return [{ id: 9, login: 'biz9', displayName: '최현업', department: '', active: true }]
       throw new Error(`not needed here: ${path}`)
     })
     const post = vi.spyOn(api, 'post').mockResolvedValue(requested)
