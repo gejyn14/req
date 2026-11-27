@@ -1,11 +1,15 @@
-import { useEffect, useMemo, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router'
 import { erdLink } from '../erd/erdLink'
 import type { DevSpec, ImpactReason, ItemDto, ItemLabel, SpecItem, SpecSection, SpecVia } from '../api/types'
 import { StoredDrawing } from '../drawing/Stage'
 import type { Element as DrawingElement } from '../drawing/model'
 import type { BizItem } from '../biz/BizContext'
+import { commentApi } from '../comments/api'
+import { Composer } from '../comments/Composer'
 import { cellText, isEmpty, makeCellContext, rawValue, type CellContext } from '../grid/cells'
+import { commentField } from '../grid/commentMarks'
 import { buildColumns, originLabel, tableColumns, type ColumnDef } from '../grid/columns'
 import type { ItemTypeMeta, Meta } from '../meta'
 import { attrText, OriginPill } from '../panels/TraceTree'
@@ -126,8 +130,17 @@ const [, , , OWNER] = FACTS
  * shows its 구분, status, open 영향확인 (reasons on hover) and open comments. Read-only: a code opens that item's 명세,
  * 열기 the item itself.
  */
-export function DevSpecView({ spec, meta, lookups, actions }: { spec: DevSpec; meta: Meta; lookups: SpecLookups; actions?: ReactNode }) {
+export function DevSpecView({ spec, meta, lookups, actions, onAsked }: {
+  spec: DevSpec
+  meta: Meta
+  lookups: SpecLookups
+  actions?: ReactNode
+  /** After a 질문 is saved: the page reads the spec again, its comment counts with it. */
+  onAsked?: () => void
+}) {
   const m = useMemo(() => specModel(spec, meta, lookups), [spec, meta, lookups])
+  const [asking, setAsking] = useState<AskTarget | null>(null)
+  const [asked, setAsked] = useState<AskTarget | null>(null)
   useEffect(() => {
     if (performance.getEntriesByName('spec:first-section').length === 0) {
       requestAnimationFrame(() => setTimeout(() => performance.mark('spec:first-section'), 0))
@@ -136,31 +149,117 @@ export function DevSpecView({ spec, meta, lookups, actions }: { spec: DevSpec; m
   const root = spec.root.item
   const above = spec.sections.filter((s) => s.part === 'ABOVE')
   const rest = spec.sections.filter((s) => s.part !== 'ABOVE')
+  const parts = [
+    ...above.map((s) => ({ id: sectionId(s), label: sectionLabel(s, m), count: s.items.length })),
+    { id: ROOT_ID, label: root.code, count: null },
+    ...rest.map((s) => ({ id: sectionId(s), label: sectionLabel(s, m), count: s.items.length })),
+  ]
   return (
     <article className="page specpage" aria-label="개발 명세">
       <div className="specbar">
         <span className="meta">개발 명세</span>
-        <div className="grow" />
+        <nav className="spectoc" aria-label="목차">
+          <ol>
+            {parts.map((p) => (
+              <li key={p.id}>
+                <a href={`#${p.id}`} onClick={(e) => {
+                  e.preventDefault()
+                  document.getElementById(p.id)?.scrollIntoView({ block: 'start' })
+                }}>
+                  {p.label}{p.count !== null && <> <span className="count">{p.count.toLocaleString('ko-KR')}</span></>}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
         {actions}
         <Link className="btn ghost sm" to={`/items/${root.id}/trace`}>연결 보기</Link>
         <Link className="btn ghost sm" to={`/items/${root.id}`}>열기</Link>
         <button type="button" className="btn sm" onClick={() => platform.print()}>인쇄</button>
       </div>
-      {above.map((s) => <Section key={`${s.part}:${s.type}`} s={s} m={m} />)}
-      <section className="specroot" aria-label={`${root.code} ${root.name ?? ''}`.trim()}>
-        <p className="meta">{m.type(root.type)?.label ?? root.type}</p>
-        <h2><span className="tcode">{root.code}</span> {root.name}</h2>
-        <div className="specline">
-          <Badges item={root} m={m} />
-          <Facts item={root} m={m} />
-          <span className="meta">수정 {seoulText(root.updatedAt)}</span>
-        </div>
-        <Reasons id={root.id} m={m} />
-        <Fields item={root} m={m} />
-        {!m.inDocument(root.id) && <Children parent={root} rows={spec.root.children} m={m} />}
-      </section>
-      {rest.map((s) => <Section key={`${s.part}:${s.type}`} s={s} m={m} />)}
+      {asked && (
+        <p className="specasked" role="status">
+          {asked.code}{asked.label ? ` ${asked.label}` : ''}에 질문을 남겼습니다.{' '}
+          <Link to={`/items/${asked.itemId}?tab=comments`}>댓글 보기</Link>
+        </p>
+      )}
+      <AskContext.Provider value={setAsking}>
+        {above.map((s) => <Section key={`${s.part}:${s.type}`} s={s} m={m} />)}
+        <section id={ROOT_ID} className="specroot" aria-label={`${root.code} ${root.name ?? ''}`.trim()}>
+          <div className="specline">
+            <p className="meta">{m.type(root.type)?.label ?? root.type}</p>
+            <div className="grow" />
+            <Ask target={{ itemId: root.id, code: root.code, field: null, label: null }} />
+          </div>
+          <h2><span className="tcode">{root.code}</span> {root.name}</h2>
+          <div className="specline">
+            <Badges item={root} m={m} />
+            <Facts item={root} m={m} />
+            <span className="meta">수정 {seoulText(root.updatedAt)}</span>
+          </div>
+          <Reasons id={root.id} m={m} />
+          <Fields item={root} m={m} />
+          {!m.inDocument(root.id) && <Children parent={root} rows={spec.root.children} m={m} />}
+        </section>
+        {rest.map((s) => <Section key={`${s.part}:${s.type}`} s={s} m={m} />)}
+      </AskContext.Provider>
+      {asking && (
+        <AskDialog target={asking} onClose={() => setAsking(null)} onAsked={() => {
+          setAsked(asking)
+          setAsking(null)
+          onAsked?.()
+        }} />
+      )}
     </article>
+  )
+}
+
+const ROOT_ID = 'spec-root'
+const sectionId = (s: SpecSection) => `spec-${s.part.toLowerCase()}-${s.type.toLowerCase()}`
+
+function sectionLabel(s: SpecSection, m: SpecModel): string {
+  const t = m.type(s.type)
+  return s.part === 'USED_BY' ? `${t?.label ?? s.type} · 사용처` : t?.label ?? s.type
+}
+
+/** What a 질문 is on: an item, or one of its fields. */
+interface AskTarget {
+  itemId: number
+  code: string
+  /** The comment's field (a cell's address), or null for the item. */
+  field: string | null
+  /** The field's label, for the title; null for the item. */
+  label: string | null
+}
+
+const AskContext = createContext<((t: AskTarget) => void) | null>(null)
+
+const askName = (t: AskTarget) => `${t.code}${t.label ? ` ${t.label}` : ''} 질문`
+
+/** 질문: starts a comment thread on the item or the field, from the page (F27). */
+function Ask({ target }: { target: AskTarget }) {
+  const ask = useContext(AskContext)
+  if (!ask) return null
+  return <button type="button" className="btn ghost sm specask" aria-label={askName(target)} onClick={() => ask(target)}>질문</button>
+}
+
+/** The question as a new comment thread: the item's owner and creator hear of it, as of any new thread. */
+function AskDialog({ target, onClose, onAsked }: { target: AskTarget; onClose: () => void; onAsked: () => void }) {
+  const titleId = useId()
+  return createPortal(
+    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dialog card" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <h3 id={titleId}>{askName(target)}</h3>
+        <p className="meta">이 {target.field ? '칸' : '항목'}의 댓글로 남습니다. 항목을 만든 사람과 담당자에게 알림이 갑니다.</p>
+        <Composer label="질문" submitLabel="질문 남기기" placeholder="무엇이 궁금한지 적습니다" autoFocus itemId={target.itemId}
+          onCancel={onClose}
+          onSubmit={async (body) => {
+            await commentApi.create(target.itemId, target.field, body)
+          }}
+          onSaved={onAsked} />
+      </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -185,9 +284,9 @@ function Reasons({ id, m }: { id: number; m: SpecModel }) {
 
 function Section({ s, m }: { s: SpecSection; m: SpecModel }) {
   const t = m.type(s.type)
-  const label = s.part === 'USED_BY' ? `${t?.label ?? s.type} · 사용처` : t?.label ?? s.type
+  const label = sectionLabel(s, m)
   return (
-    <section className={`specsec ${s.part.toLowerCase()}`} aria-label={label}>
+    <section id={sectionId(s)} className={`specsec ${s.part.toLowerCase()}`} aria-label={label}>
       <h3>{label} <span className="count">{s.items.length.toLocaleString('ko-KR')}</span></h3>
       {s.part === 'USED_BY'
         ? <UsedBy items={s.items} m={m} />
@@ -217,28 +316,72 @@ function Requirement({ si, m }: { si: SpecItem; m: SpecModel }) {
   )
 }
 
+/** Types whose card folds to its head line until opened: a 프로그램 uses a dozen 테이블 of many 컬럼 (F28). */
+const FOLDED = new Set(['TABLE'])
+
+/** hidden="until-found" (Chromium, Edge): a folded card's text is still found by Find in page, which opens it. */
+const foldsFindably = () => typeof HTMLElement !== 'undefined' && 'onbeforematch' in HTMLElement.prototype
+
+interface Fold {
+  open: boolean
+  toggle: () => void
+  controls: string
+}
+
 function Card({ si, m }: { si: SpecItem; m: SpecModel }) {
+  const folds = FOLDED.has(si.item.type) && foldsFindably()
+  const [open, setOpen] = useState(!folds)
+  const body = useRef<HTMLDivElement>(null)
+  const bodyId = useId()
+  // React writes any truthy hidden as hidden="", so until-found is set here, before the card paints
+  useLayoutEffect(() => {
+    const el = body.current
+    if (!el || !folds) return
+    if (open) el.removeAttribute('hidden')
+    else el.setAttribute('hidden', 'until-found')
+  }, [folds, open])
+  useEffect(() => {
+    const el = body.current
+    if (!el || !folds) return
+    const found = () => setOpen(true)
+    el.addEventListener('beforematch', found)
+    return () => el.removeEventListener('beforematch', found)
+  }, [folds])
+  const fold = folds ? { open, toggle: () => setOpen((o) => !o), controls: bodyId } : null
   return (
-    <div className="speccard">
-      <Head si={si} m={m} />
+    <div className={folds ? 'speccard folds' : 'speccard'}>
+      <Head si={si} m={m} fold={fold} />
       <Reasons id={si.item.id} m={m} />
-      <div className="specline"><Facts item={si.item} m={m} /></div>
-      <Fields item={si.item} m={m} />
-      {!m.inDocument(si.item.id) && <Children parent={si.item} rows={si.children} m={m} />}
+      <div id={bodyId} ref={body} className="specfolded">
+        <div className="specbody">
+          <div className="specline"><Facts item={si.item} m={m} /></div>
+          <Fields item={si.item} m={m} />
+          {!m.inDocument(si.item.id) && <Children parent={si.item} rows={si.children} m={m} />}
+        </div>
+      </div>
     </div>
   )
 }
 
-function Head({ si, m }: { si: SpecItem; m: SpecModel }) {
+function Head({ si, m, fold }: { si: SpecItem; m: SpecModel; fold?: Fold | null }) {
   const { item } = si
   const erd = erdLink(item)
+  const childType = si.children.length ? m.type(si.children[0].type)?.label ?? si.children[0].type : null
   return (
     <div className="spechead">
+      {fold && (
+        <button type="button" className="btn ghost sm specfold" aria-expanded={fold.open} aria-controls={fold.controls}
+          aria-label={`${item.code} ${fold.open ? '접기' : '펼치기'}`} onClick={fold.toggle}>
+          {fold.open ? '접기' : '펼치기'}
+        </button>
+      )}
       <Link className="tcode" to={`/items/${item.id}/spec`}>{item.code}</Link>
       {item.name && <span className="specname">{item.name}</span>}
       <Badges item={item} m={m} />
       {si.via.length > 0 && <span className="specvia">{si.via.map((v) => m.via(v)).join(', ')}</span>}
+      {fold && !fold.open && childType && <span className="meta">{childType} {si.children.length.toLocaleString('ko-KR')}</span>}
       <div className="grow" />
+      <Ask target={{ itemId: item.id, code: item.code, field: null, label: null }} />
       {erd && <Link className="btn ghost sm" to={erd} aria-label={`${item.code} ERD에서 보기`}>ERD에서 보기</Link>}
       <Link className="btn ghost sm" to={`/items/${item.id}`} aria-label={`${item.code} 열기`}>열기</Link>
     </div>
@@ -284,7 +427,10 @@ function Fields({ item, m }: { item: ItemDto; m: SpecModel }) {
     <dl className="specfields">
       {cols.map((c) => (
         <div key={c.key} className={wide(c) ? 'wide' : undefined}>
-          <dt>{c.label}</dt>
+          <dt>
+            {c.label}
+            {commentField(c) !== null && <Ask target={{ itemId: item.id, code: item.code, field: commentField(c), label: c.label }} />}
+          </dt>
           <dd><Value col={c} item={item} m={m} blank="—" /></dd>
         </div>
       ))}

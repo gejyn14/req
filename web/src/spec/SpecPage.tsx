@@ -23,6 +23,7 @@ function SpecBody({ itemId }: { itemId: number }) {
   const [meta, setMeta] = useState<Meta | null>(null)
   const [spec, setSpec] = useState<DevSpec | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [read, setRead] = useState(0)
   useEffect(() => {
     loadMeta().then(setMeta, () => setError('메타 정보를 불러오지 못했습니다.'))
   }, [])
@@ -39,7 +40,7 @@ function SpecBody({ itemId }: { itemId: number }) {
     return () => {
       live = false
     }
-  }, [itemId])
+  }, [itemId, read])
   const projectId = project?.id
   const { users, systems } = useNames(projectId)
   const ids = useMemo(() => (spec ? specRefIds(spec) : []), [spec])
@@ -52,5 +53,5 @@ function SpecBody({ itemId }: { itemId: number }) {
   const make = quick && projectId !== undefined
     ? <QuickMake projectId={projectId} item={spec.root.item} quick={quick} onMade={(made) => navigate(`/items/${made.id}`)} />
     : null
-  return <DevSpecView spec={spec} meta={meta} lookups={lookups} actions={make} />
+  return <DevSpecView spec={spec} meta={meta} lookups={lookups} actions={make} onAsked={() => setRead((n) => n + 1)} />
 }

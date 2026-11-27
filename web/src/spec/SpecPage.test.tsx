@@ -162,11 +162,58 @@ describe('SpecPage', () => {
       .toBe('REQ-B-1 한도 기준: 월 → 일 · 김민준 · 11-20 10:00')
 
     expect(within(below).getByRole('link', { name: 'TB_LIMIT ERD에서 보기' }).getAttribute('href')).toBe('/erd/physical?focus=8')
+    fireEvent.click(within(below).getByRole('button', { name: 'TB_LIMIT 펼치기' }))
     const columns = within(below).getByRole('table', { name: 'TB_LIMIT 컬럼' })
     expect(within(columns).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['컬럼 물리명', '컬럼 논리명', '구분', '데이터 타입', 'PK', '상태'])
     const [g, a] = within(columns).getAllByRole('row').slice(1)
     expect(within(g).getAllByRole('cell').map((c) => c.textContent)).toEqual(['GRADE', '등급', '현행', 'VARCHAR2', '예', '댓글 2'])
     expect(within(a).getAllByRole('cell').map((c) => c.textContent)).toEqual(['AMOUNT', '한도액', '신규', 'NUMBER', '', ''])
+  })
+
+  it('a 목차 kept in view counts each part and goes to it; a 테이블 card folds to one line until opened', async () => {
+    const went: (string | null)[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      went.push(this.getAttribute('aria-label'))
+    }
+    open()
+    const toc = await screen.findByRole('navigation', { name: '목차' })
+    expect(within(toc).getAllByRole('link').map((a) => a.textContent)).toEqual(['BA 요구사항 1', 'PGM-1', '테이블 1', '화면 · 사용처 1'])
+    fireEvent.click(within(toc).getByRole('link', { name: '테이블 1' }))
+    expect(went).toEqual(['테이블'])
+
+    const below = screen.getByRole('region', { name: '테이블' })
+    const fold = within(below).getByRole('button', { name: 'TB_LIMIT 펼치기' })
+    expect(fold.getAttribute('aria-expanded')).toBe('false')
+    expect(within(below).getByText('컬럼 2'), 'what the fold holds').toBeTruthy()
+    const body = document.getElementById(fold.getAttribute('aria-controls') ?? '')!
+    expect(body.getAttribute('hidden'), 'Find in page still reaches it').toBe('until-found')
+    body.dispatchEvent(new Event('beforematch', { bubbles: true }))
+    await vi.waitFor(() => expect(within(below).getByRole('button', { name: 'TB_LIMIT 접기' }).getAttribute('aria-expanded')).toBe('true'))
+    expect(body.hasAttribute('hidden')).toBe(false)
+    fireEvent.click(within(below).getByRole('button', { name: 'TB_LIMIT 접기' }))
+    expect(body.getAttribute('hidden')).toBe('until-found')
+  })
+
+  it('질문 on a card or a field line starts a thread on that item, or that field, from the page', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ id: 70, comments: [{ id: 71 }] })
+    open()
+    const below = await screen.findByRole('region', { name: '테이블' })
+    fireEvent.click(within(below).getByRole('button', { name: 'TB_LIMIT 질문' }))
+    let dialog = await screen.findByRole('dialog', { name: 'TB_LIMIT 질문' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '질문' }), { target: { value: '한도액 단위가 원인가요?' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '질문 남기기' }))
+    await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/api/items/8/comments', { field: null, body: '한도액 단위가 원인가요?' }))
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const said = screen.getByRole('status')
+    expect(said.textContent).toContain('TB_LIMIT에 질문을 남겼습니다')
+    expect(within(said).getByRole('link', { name: '댓글 보기' }).getAttribute('href')).toBe('/items/8?tab=comments')
+
+    const root = screen.getByRole('region', { name: 'PGM-1 한도 조회 프로그램' })
+    fireEvent.click(within(root).getByRole('button', { name: 'PGM-1 소스 위치 질문' }))
+    dialog = await screen.findByRole('dialog', { name: 'PGM-1 소스 위치 질문' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: '질문' }), { target: { value: '경로가 바뀌나요?' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '질문 남기기' }))
+    await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/api/items/7/comments', { field: 'fields.source_path', body: '경로가 바뀌나요?' }))
   })
 
   it('lists who uses the item without their fields, with the owner and the link', async () => {
