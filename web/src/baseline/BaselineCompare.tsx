@@ -33,6 +33,7 @@ const STATE_NOTE: Record<BaselineDiff['state'], string> = {
   CHANGED: '',
   ADDED_SINCE: '기준선 이후 추가',
   REMOVED_SINCE: '기준선 이후 삭제',
+  OUTSIDE: '기준선 밖: 이 기준선은 이 항목의 업무를 담지 않았습니다.',
 }
 
 const changeKey = (c: ColumnDef) => (c.key === 'originLabel' ? 'origin' : c.key)
@@ -122,6 +123,7 @@ export function BaselineCompareView({ diff, meta, live }: BaselineCompareViewPro
       <p className="bstate" role="status">
         {diff.state === 'ADDED_SINCE' && <span className="pill new">{note}</span>}
         {diff.state === 'REMOVED_SINCE' && <span className="pill gone">{note}</span>}
+        {diff.state === 'OUTSIDE' && <span className="pill out">{note}</span>}
         {(diff.state === 'SAME' || diff.state === 'CHANGED') && note}
       </p>
       <table className="tbl bdiff" aria-label="기준선 비교">

@@ -16,7 +16,7 @@ import { exportList } from '../pages/exportList'
 import { platform } from '../platform'
 import { useNotify } from '../sync/SyncContext'
 import { seoulText } from '../time'
-import { baselineDocumentPage, baselineItemsPath, baselineTemplatePath, type BaselineList } from './api'
+import { baselineBiz, baselineDocumentPage, baselineItemsPath, baselineTemplatePath, type BaselineList } from './api'
 import { BaselineCompare } from './BaselineCompare'
 import { FROZEN_RIGHTS, frozenColumns, frozenContext, frozenStore } from './FrozenStore'
 import { CompareBar, CompareToggle, useCompared, useListCompare } from './ListCompare'
@@ -122,6 +122,7 @@ export function BaselineListPage() {
       <header className="listhead frozenbar">
         <h2>{typeMeta.label}</h2>
         {baseline && <span className="pill" title={`${baseline.createdBy.name} · ${seoulText(baseline.createdAt)}`}>기준선 · {baseline.name}</span>}
+        {baseline?.biz && <span className="meta" aria-label="담은 업무">업무 {baselineBiz(baseline)}만 담았습니다</span>}
         {split && data && (
           <span className="meta" aria-label="건수">
             {split.items.length !== (cmp.rows ?? data.items).length ? `${split.items.length.toLocaleString('ko-KR')} / ` : ''}

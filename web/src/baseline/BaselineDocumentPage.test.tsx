@@ -26,7 +26,7 @@ const SCREEN: ItemDto = {
 }
 const IO: ItemDto = { ...SCREEN, id: 11, type: 'SCREEN_IO', code: 'SIO-11', name: '주문번호', status: null, parentId: 5, sortKey: 'b', fields: { io: '입력' } }
 const BASELINE = {
-  id: 7, name: '현행 기준선', stage: { id: 1, name: '현행 확정' }, createdBy: { id: 1, name: '관리자' }, createdAt: '2026-11-25T00:00:00Z',
+  id: 7, name: '현행 기준선', stage: { id: 1, name: '현행 확정' }, biz: null, createdBy: { id: 1, name: '관리자' }, createdAt: '2026-11-25T00:00:00Z',
   itemCount: 2, linkCount: 0, documentCount: 1,
 }
 const NAMES = { biz: { 3: '증거금' }, systems: {}, users: {} }

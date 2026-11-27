@@ -15,8 +15,8 @@ const ADMIN: SessionUser = {
 }
 const BA: SessionUser = { ...ADMIN, id: 2, login: 'ba', displayName: 'BA', role: 'BA', roleLabel: 'BA', capabilities: [] }
 
-const baseline = (id: number, name: string, stage: { id: number; name: string }): BaselineView => ({
-  id, name, stage, createdBy: { id: 1, name: '관리자' }, createdAt: '2026-11-25T00:00:00Z', itemCount: 120, linkCount: 300, documentCount: 40,
+const baseline = (id: number, name: string, stage: { id: number; name: string }, biz: BaselineView['biz'] = null): BaselineView => ({
+  id, name, stage, biz, createdBy: { id: 1, name: '관리자' }, createdAt: '2026-11-25T00:00:00Z', itemCount: 120, linkCount: 300, documentCount: 40,
 })
 
 let stages: BaselineStage[]
@@ -27,7 +27,7 @@ function open(me: SessionUser) {
   vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
     if (path === '/api/auth/me') return structuredClone(me)
     if (path === '/api/projects') return [{ id: 7, code: 'P', name: '프로젝트' }]
-    if (path === '/api/projects/7/biz') return []
+    if (path === '/api/projects/7/biz') return [{ id: 3, code: 'B3', name: '업무 3', active: true }, { id: 5, code: 'B5', name: '업무 5', active: true }]
     if (path === '/api/projects/7/baselines') return structuredClone(baselines)
     if (path === '/api/projects/7/baseline-stages') return structuredClone(stages)
     throw new Error(`unexpected GET ${path}`)
@@ -99,5 +99,38 @@ describe('BaselinesPage', () => {
     await screen.findByRole('row', { name: '현행 기준선' })
     expect(screen.queryByRole('combobox', { name: '단계' })).toBeNull()
     expect(screen.queryByRole('list', { name: '단계 목록' })).toBeNull()
+  })
+
+  it('takes a 기준선 of the 업무 picked, every 업무 unless some are', async () => {
+    open(ADMIN)
+    await screen.findByRole('row', { name: '현행 기준선' })
+    const scope = screen.getByRole('group', { name: '담을 업무' })
+    expect(within(scope).getByRole('radio', { name: '모든 업무' })).toHaveProperty('checked', true)
+    expect(within(scope).queryByRole('checkbox', { name: '업무 3' })).toBeNull()
+
+    fireEvent.click(within(scope).getByRole('radio', { name: '고른 업무만' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '새 기준선 이름' }), { target: { value: '업무 3 현행 확정' } })
+    expect(screen.getByRole('button', { name: '기준선 만들기' })).toHaveProperty('disabled', true)
+    fireEvent.click(await within(scope).findByRole('checkbox', { name: '업무 3' }))
+    fireEvent.click(screen.getByRole('button', { name: '기준선 만들기' }))
+    await waitFor(() => expect(posted).toContainEqual({ path: '/api/projects/7/baselines', body: { name: '업무 3 현행 확정', stageId: 11, bizIds: [3] } }))
+  })
+
+  it('says which 업무 each 기준선 keeps, and lists one 업무\'s 확정 history', async () => {
+    baselines = [
+      baseline(8, '업무 5 현행 확정', { id: 11, name: '현행 확정' }, [{ id: 5, name: '업무 5' }]),
+      baseline(7, '업무 3 현행 확정', { id: 11, name: '현행 확정' }, [{ id: 3, name: '업무 3' }]),
+      baseline(5, '현행 기준선', { id: 11, name: '현행 확정' }),
+    ]
+    open(BA)
+    const three = await screen.findByRole('row', { name: '업무 3 현행 확정' })
+    expect(within(three).getAllByRole('cell').map((c) => c.textContent).slice(0, 3)).toEqual(['업무 3 현행 확정', '현행 확정', '업무 3'])
+    expect(within(screen.getByRole('row', { name: '현행 기준선' })).getAllByRole('cell')[2].textContent).toBe('모든 업무')
+
+    const filter = screen.getByRole('combobox', { name: '업무로 거르기' })
+    await waitFor(() => expect([...filter.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['모든 기준선', '업무 3', '업무 5']))
+    fireEvent.change(filter, { target: { value: '3' } })
+    const rows = within(screen.getByRole('table', { name: '기준선 목록' })).getAllByRole('row').slice(1)
+    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual(['업무 3 현행 확정', '현행 기준선'])
   })
 })

@@ -30,7 +30,7 @@ describe('BaselineCompareView', () => {
   afterEach(cleanup)
 
   it('the fixture holds one diff of each state', () => {
-    expect(fixture.states).toEqual(['SAME', 'CHANGED', 'ADDED_SINCE', 'REMOVED_SINCE'])
+    expect(fixture.states).toEqual(['SAME', 'CHANGED', 'ADDED_SINCE', 'REMOVED_SINCE', 'OUTSIDE'])
     expect(DIFFS.map((d) => d.state)).toEqual(fixture.states)
   })
 
@@ -103,6 +103,12 @@ describe('BaselineCompareView', () => {
     show(diffOf('REMOVED_SINCE'))
     expect(screen.getByRole('status').textContent).toBe('기준선 이후 삭제')
     expect(cells('화면명')).toEqual(['계좌조회', ''])
+  })
+
+  it('OUTSIDE: 기준선 밖, as the 기준선 never kept the item\'s 업무, and only the current side', () => {
+    show(diffOf('OUTSIDE'))
+    expect(screen.getByRole('status').textContent).toBe('기준선 밖: 이 기준선은 이 항목의 업무를 담지 않았습니다.')
+    expect(cells('화면명')).toEqual(['', '계좌조회'])
   })
 
   it('labels come from the baseline\'s template; a field added since shows only once it holds a changed value', () => {

@@ -5,7 +5,7 @@ import { withChanges, type CellContext } from '../grid/cells'
 import type { ColumnDef } from '../grid/columns'
 import { applyView, type ViewState } from '../grid/viewModel'
 import type { ListRights } from '../permissions'
-import { baselineChangesPath, baselineOption, baselinesPath, type BaselineView, type ListChanges } from './api'
+import { baselineChangesPath, baselineOption, baselinesPath, type BaselineView, type ChangeMark, type ListChanges } from './api'
 import { CHANGE_COLUMNS, CHANGED_ONLY, changeIndex, compareRights, withChangeColumns } from './changes'
 import './baseline.css'
 
@@ -162,6 +162,7 @@ export function CompareBar({ compare, at }: { compare: ListCompare; at: number |
       {counts && (
         <span className="meta" aria-label="비교 결과">
           변경 {counts.CHANGED.toLocaleString('ko-KR')} · 추가 {counts.ADDED.toLocaleString('ko-KR')} · 삭제 {counts.REMOVED.toLocaleString('ko-KR')}
+          {counts.OUTSIDE > 0 && ` · 기준선 밖 ${counts.OUTSIDE.toLocaleString('ko-KR')}`}
         </span>
       )}
       {!counts && !error && !none && <span className="meta">비교하는 중…</span>}
@@ -172,8 +173,8 @@ export function CompareBar({ compare, at }: { compare: ListCompare; at: number |
   )
 }
 
-function count(c: ListChanges): Record<'ADDED' | 'REMOVED' | 'CHANGED', number> {
-  const out = { ADDED: 0, REMOVED: 0, CHANGED: 0 }
+function count(c: ListChanges): Record<ChangeMark, number> {
+  const out = { ADDED: 0, REMOVED: 0, CHANGED: 0, OUTSIDE: 0 }
   for (const r of c.rows) out[r.mark]++
   return out
 }

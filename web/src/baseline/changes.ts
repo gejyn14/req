@@ -5,7 +5,7 @@ import type { ListRights } from '../permissions'
 import type { BlockKind, ChangeMark, ListChanges } from './api'
 
 /** What a list compared with another point marks a row with (req.excel.ExportColumns.addChanges labels them alike). */
-export const MARK_LABELS: Record<ChangeMark, string> = { ADDED: '추가', REMOVED: '삭제', CHANGED: '변경' }
+export const MARK_LABELS: Record<ChangeMark, string> = { ADDED: '추가', REMOVED: '삭제', CHANGED: '변경', OUTSIDE: '기준선 밖' }
 
 /** A document block's kind as 기준선 비교 names it; a heading adds its level. */
 export const BLOCK_KIND_LABELS: Record<BlockKind, string> = {

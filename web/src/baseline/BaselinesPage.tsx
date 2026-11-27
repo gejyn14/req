@@ -7,19 +7,19 @@ import { useBiz } from '../biz/BizContext'
 import { loadMeta, type Meta } from '../meta'
 import { can } from '../permissions'
 import { seoulText } from '../time'
-import { baselinesPath, baselineStagesPath, FIRST_BASELINE_NAME, type BaselineStage, type BaselineView } from './api'
+import { baselineBiz, baselinesPath, baselineStagesPath, FIRST_BASELINE_NAME, type BaselineStage, type BaselineView } from './api'
 import './baseline.css'
 
 const errorText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback)
 
 /**
- * /baselines — the project's baselines, newest first, each list of each opening as it was. TAKE_BASELINE takes one at a
- * 단계 (the first named 현행 기준선 unless they say otherwise); DELETE_BASELINE deletes one after naming it in a
- * confirmation; PROJECT_SETTINGS keeps the list of 단계.
+ * /baselines — the project's baselines, newest first, each list of each opening as it was, filtered to those that keep
+ * one 업무. TAKE_BASELINE takes one at a 단계 (the first named 현행 기준선 unless they say otherwise) of every 업무 or of
+ * those picked (F47); DELETE_BASELINE deletes one after naming it in a confirmation; PROJECT_SETTINGS keeps the list of 단계.
  */
 export function BaselinesPage() {
   const { user } = useAuth()
-  const { project } = useBiz()
+  const { project, bizList } = useBiz()
   const projectId = project?.id
   const take = can(user, 'TAKE_BASELINE')
   const deletes = can(user, 'DELETE_BASELINE')
@@ -33,6 +33,9 @@ export function BaselinesPage() {
   const [error, setError] = useState('')
   const [name, setName] = useState('')
   const [stageId, setStageId] = useState<number | null>(null)
+  /** null: every 업무; else the ids picked. */
+  const [picked, setPicked] = useState<number[] | null>(null)
+  const [only, setOnly] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState<BaselineView | null>(null)
 
@@ -58,14 +61,20 @@ export function BaselinesPage() {
     if (take || keepsStages) void loadStages(projectId)
   }, [projectId, take, keepsStages, load, loadStages])
   const stage = stages?.some((s) => s.id === stageId) ? stageId : stages?.[0]?.id ?? null
+  const bizIds = picked?.filter((id) => bizList.some((b) => b.id === id)) ?? null
+  const shown = only === null ? rows : rows?.filter((b) => b.biz === null || b.biz.some((z) => z.id === only)) ?? null
 
   const create = async (e: FormEvent) => {
     e.preventDefault()
-    if (projectId === undefined || name.trim() === '') return
+    if (projectId === undefined || name.trim() === '' || bizIds?.length === 0) return
     setBusy(true)
     setError('')
     try {
-      await api.post(baselinesPath(projectId), stage === null ? { name: name.trim() } : { name: name.trim(), stageId: stage })
+      await api.post(baselinesPath(projectId), {
+        name: name.trim(),
+        ...(stage === null ? {} : { stageId: stage }),
+        ...(bizIds === null ? {} : { bizIds }),
+      })
       setName('')
       await Promise.all([load(projectId), loadStages(projectId)])
     } catch (err) {
@@ -90,7 +99,8 @@ export function BaselinesPage() {
     <section className="page baselines">
       <h2>기준선</h2>
       <p className="meta">
-        기준선을 만든 시점의 모든 항목, 연결, 문서와 그림을 그대로 보관합니다. 이후에 이름이 바뀌어도 기준선에서는 그때의 이름으로 보입니다.
+        기준선을 만든 시점의 항목, 연결, 문서와 그림을 그대로 보관합니다. 업무를 골라 만들면 그 업무의 항목과 그 항목끼리의 연결, 문서만 담습니다.
+        이후에 이름이 바뀌어도 기준선에서는 그때의 이름으로 보입니다.
       </p>
       {take && (
         <form className="bnew" onSubmit={(e) => void create(e)}>
@@ -104,21 +114,49 @@ export function BaselinesPage() {
               {stages?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </label>
-          <button type="submit" className="btn primary" disabled={busy || name.trim() === ''}>{busy ? '만드는 중…' : '기준선 만들기'}</button>
+          <fieldset className="bscope">
+            <legend>담을 업무</legend>
+            <label><input type="radio" name="bscope" checked={picked === null} onChange={() => setPicked(null)} />모든 업무</label>
+            <label><input type="radio" name="bscope" checked={picked !== null} onChange={() => setPicked([])} />고른 업무만</label>
+            {picked !== null && (
+              <span className="bscopebiz">
+                {bizList.map((b) => (
+                  <label key={b.id}>
+                    <input type="checkbox" checked={picked.includes(b.id)}
+                      onChange={(e) => setPicked(e.target.checked ? [...picked, b.id] : picked.filter((id) => id !== b.id))} />
+                    {b.name}
+                  </label>
+                ))}
+              </span>
+            )}
+          </fieldset>
+          <button type="submit" className="btn primary" disabled={busy || name.trim() === '' || bizIds?.length === 0}>
+            {busy ? '만드는 중…' : '기준선 만들기'}
+          </button>
         </form>
+      )}
+      {rows !== null && rows.length > 0 && bizList.length > 0 && (
+        <label className="field bfilter">
+          <span>업무</span>
+          <select className="inp" aria-label="업무로 거르기" value={only ?? ''} onChange={(e) => setOnly(e.target.value === '' ? null : Number(e.target.value))}>
+            <option value="">모든 기준선</option>
+            {bizList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </label>
       )}
       {error && <p className="error" role="alert">{error}</p>}
       {rows !== null && rows.length === 0 && <p className="meta">아직 기준선이 없습니다.</p>}
-      {rows !== null && rows.length > 0 && (
+      {shown !== null && shown.length > 0 && (
         <table className="tbl" aria-label="기준선 목록">
           <thead>
-            <tr><th>이름</th><th>단계</th><th>만든 사람</th><th>만든 시각</th><th>항목</th><th>연결</th><th>문서</th><th>목록</th>{deletes && <th />}</tr>
+            <tr><th>이름</th><th>단계</th><th>업무</th><th>만든 사람</th><th>만든 시각</th><th>항목</th><th>연결</th><th>문서</th><th>목록</th>{deletes && <th />}</tr>
           </thead>
           <tbody>
-            {rows.map((b) => (
+            {shown.map((b) => (
               <tr key={b.id} aria-label={b.name}>
                 <td className="nowrap">{b.name}</td>
                 <td className="nowrap">{b.stage.name}</td>
+                <td>{baselineBiz(b)}</td>
                 <td className="nowrap">{b.createdBy.name}</td>
                 <td className="nowrap">{seoulText(b.createdAt)}</td>
                 <td className="num">{b.itemCount.toLocaleString('ko-KR')}</td>

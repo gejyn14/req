@@ -1,11 +1,15 @@
 import type { ItemDto, ItemLabel, LinkView, ResolvedTemplate } from '../api/types'
 import { seoulText } from '../time'
 
-/** One 기준선 (req.baseline.BaselineView). `stage`: the 단계 it stands for. */
+/**
+ * One 기준선 (req.baseline.BaselineView). `stage`: the 단계 it stands for; `biz`: the 업무 it keeps, by their names then
+ * (null: every 업무).
+ */
 export interface BaselineView {
   id: number
   name: string
   stage: { id: number; name: string }
+  biz: { id: number; name: string }[] | null
   createdBy: { id: number; name: string }
   createdAt: string
   itemCount: number
@@ -13,8 +17,12 @@ export interface BaselineView {
   documentCount: number
 }
 
-/** A baseline as a picker offers it: its name, 단계 and when it was taken. */
-export const baselineOption = (b: BaselineView) => `${b.name} · ${b.stage.name} · ${seoulText(b.createdAt)}`
+/** The 업무 a baseline keeps, as lists say it. */
+export const baselineBiz = (b: BaselineView) => (b.biz === null ? '모든 업무' : b.biz.map((z) => z.name).join(', '))
+
+/** A baseline as a picker offers it: its name, 단계, when it was taken and, when it keeps only some, its 업무. */
+export const baselineOption = (b: BaselineView) =>
+  `${b.name} · ${b.stage.name} · ${seoulText(b.createdAt)}${b.biz === null ? '' : ` · 업무 ${baselineBiz(b)}`}`
 
 /** One 단계 a 기준선 may stand for (req.baseline.BaselineStage): the project's list, in order, and how many stand for it. */
 export interface BaselineStage {
@@ -43,7 +51,7 @@ export interface BaselineList {
   names: FrozenNames
 }
 
-export type DiffState = 'SAME' | 'CHANGED' | 'ADDED_SINCE' | 'REMOVED_SINCE'
+export type DiffState = 'SAME' | 'CHANGED' | 'ADDED_SINCE' | 'REMOVED_SINCE' | 'OUTSIDE'
 
 /** req.doc.BlockDiff.Kind: what one block of a document is. */
 export type BlockKind = 'PARAGRAPH' | 'HEADING' | 'LIST_ITEM' | 'TABLE_ROW' | 'CODE' | 'IMAGE' | 'IO' | 'DRAWING' | 'RULE'
@@ -91,13 +99,19 @@ export interface BaselineDiff {
   links: LinkChange[]
 }
 
-/** req.baseline.ListChanges.Mark: a row of a list compared with another point. */
-export type ChangeMark = 'ADDED' | 'REMOVED' | 'CHANGED'
+/** What happened to a row, a child row or a link between two points that both hold its 업무. */
+export type EditMark = 'ADDED' | 'REMOVED' | 'CHANGED'
+
+/**
+ * req.baseline.ListChanges.Mark: a row of a list compared with another point; OUTSIDE (기준선 밖) when it is at one point
+ * only, of an 업무 the other point's 기준선 did not keep.
+ */
+export type ChangeMark = EditMark | 'OUTSIDE'
 
 /** A child row between the two points (req.baseline.BaselineDiff.ChildChange): `cells` as BaselineDiff.changed. */
 export interface ChildChange {
   id: number
-  change: ChangeMark
+  change: EditMark
   before: ItemDto | null
   after: ItemDto | null
   cells: string[]
@@ -106,7 +120,7 @@ export interface ChildChange {
 /** A link one point holds and the other not (req.baseline.BaselineDiff.LinkChange): `other` as that point names it. */
 export interface LinkChange {
   id: number
-  change: ChangeMark
+  change: EditMark
   type: string
   /** The item is the link's from end. */
   outgoing: boolean

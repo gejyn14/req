@@ -10,6 +10,10 @@
   color: var(--bad);
   background: var(--bad-weak);
 }
+.pill.out {
+  color: var(--muted);
+  background: var(--grey-weak);
+}
 .tbl.bdiff {
   table-layout: fixed;
 }
@@ -123,6 +127,10 @@
   font-weight: 600;
   background: var(--bad-weak);
 }
+.gcell.mk-outside {
+  color: var(--muted);
+  background: var(--grey-weak);
+}
 
 /* 기준선 비교 of a document: each block edit, the old words struck through, the new underlined. */
 .bdoc,
@@ -182,4 +190,38 @@
   flex-direction: column;
   gap: 2px;
   overflow-wrap: anywhere;
+}
+.baselines .bnew {
+  flex-wrap: wrap;
+}
+.baselines .bscope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 4px 10px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.baselines .bscope legend {
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.baselines .bscope label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.baselines .bscopebiz {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+.baselines .bfilter {
+  display: inline-flex;
+  margin-top: 16px;
 }
