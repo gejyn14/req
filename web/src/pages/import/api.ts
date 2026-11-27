@@ -46,7 +46,10 @@ export interface RowError {
   message: string
 }
 
-/** One row of a preview; `changes` maps a target to [old, new] as display text. */
+/**
+ * One row of a preview; `changes` maps a target to [old, new] as display text. `linksAdded`, `linksRemoved`: the links its
+ * link cells make and remove (a link cell is the item's whole set of its column's links).
+ */
 export interface PreviewRow {
   sheet: number
   rowNum: number
@@ -55,6 +58,8 @@ export interface PreviewRow {
   changes: Record<string, [string | null, string | null]>
   errors: RowError[]
   note: string | null
+  linksAdded?: number
+  linksRemoved?: number
 }
 
 export interface Summary {
@@ -62,6 +67,8 @@ export interface Summary {
   update: number
   skip: number
   error: number
+  linksAdded?: number
+  linksRemoved?: number
 }
 
 export interface ImportPreview {

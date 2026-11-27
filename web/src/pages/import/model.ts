@@ -88,18 +88,22 @@ export function usableDefaults(
   return { request: { ...r, defaults }, notices }
 }
 
-/** What a column can fill. `mark`: one choice of a multi-select, set by a check mark in the cell. */
+/**
+ * What a column can fill. `mark`: one choice of a multi-select, set by a check mark in the cell. `link`: a link column,
+ * whose cell is the item's whole set of the column's links by code (blank: left as it is).
+ */
 export interface ImportTarget {
   target: string
   label: string
   required?: boolean
   mark?: boolean
+  link?: boolean
 }
 
 /**
  * The targets of the list, with its column labels (grid/columns.ts): code, name, a child's parent, 업무 (not for a
- * child), 현행 시스템, 구분, 담당자, 상태, the template fields visible under `bizId`, and after each multi-select one mark
- * target per choice.
+ * child), 현행 시스템, 구분, 담당자, 상태, the template fields visible under `bizId`, after each multi-select one mark
+ * target per choice, and the link columns.
  */
 export function importTargets(meta: Meta, template: ResolvedTemplate, type: string, bizId: number | null): ImportTarget[] {
   const out: ImportTarget[] = []
@@ -112,6 +116,8 @@ export function importTargets(meta: Meta, template: ResolvedTemplate, type: stri
       if (c.fieldType === 'MULTI_SELECT') {
         for (const choice of c.choices ?? []) out.push({ target: `${c.key}=${choice}`, label: `${c.label}: ${choice} (표시)`, mark: true })
       }
+    } else if (c.kind === 'link') {
+      out.push({ target: c.key, label: c.label, link: true })
     }
   }
   return out
@@ -157,11 +163,18 @@ export function rowPlace(row: PreviewRow, sheets: readonly SheetInfo[], multiShe
 
 /** "화면명: 전표입력 → 전표 입력" for an update, "화면명: 전표입력" for a new row. */
 export function changeLines(row: PreviewRow, labels: ReadonlyMap<string, string>): string[] {
-  return Object.entries(row.changes).map(([target, [old, next]]) => {
+  const links = linkCounts(row.linksAdded ?? 0, row.linksRemoved ?? 0, ', ')
+  return [...(links ? [links] : []), ...Object.entries(row.changes).map(([target, [old, next]]) => {
     const label = labels.get(target) ?? target
     if (row.action === 'CREATE') return `${label}: ${next ?? ''}`
     return `${label}: ${old ?? '(빈 값)'} → ${next ?? '(빈 값)'}`
-  })
+  })]
+}
+
+/** "연결 추가 3, 연결 삭제 1", leaving out a zero; '' for none. */
+export function linkCounts(added: number, removed: number, sep: string): string {
+  return [added ? `연결 추가 ${added.toLocaleString('ko-KR')}` : '', removed ? `연결 삭제 ${removed.toLocaleString('ko-KR')}` : '']
+    .filter(Boolean).join(sep)
 }
 
 /** The header cells of the request's sheet (the first one when it reads every sheet), by column. */

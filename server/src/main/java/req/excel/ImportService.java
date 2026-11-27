@@ -29,6 +29,8 @@ import req.item.BatchResult;
 import req.item.ItemDto;
 import req.item.ItemService;
 import req.item.Rejection;
+import req.link.LinkCells;
+import req.link.LinkColumn;
 import req.meta.ItemType;
 import req.project.Permissions;
 import req.project.ProjectService;
@@ -45,7 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>Rows are written through {@link ItemService#applyImport} with the importer's own rights: one batch in one
  * transaction (planning included), so a failure anywhere leaves nothing behind, and the list's viewers hear of it as of
- * any batch (above 500 items, a {@code reload}). It is not bound by the client batch limit, but by
+ * any batch (above 500 items, a {@code reload}). Link columns are written after the batch, in the same transaction,
+ * through {@link LinkCells} (the list's rule, its history and notices). It is not bound by the client batch limit, but by
  * {@value #MAX_ROWS} data rows per import. A row the importer may not create or change is ERROR FORBIDDEN in the preview
  * and left out, with every other ERROR row, while the rest commit. An upload belongs to its uploader (404 to anyone
  * else) and is gone once committed. There is no undo: each change is in its item's history under the batch.
@@ -78,10 +81,12 @@ public class ImportService {
     private final JsonMapper json;
     private final Clock clock;
     private final TransactionTemplate tx;
+    private final LinkCells linkCells;
 
     public ImportService(ImportSession sessions, ImportMappingRepository repo, ItemService items, TemplateService templates,
             TemplateContexts lookups, Permissions permissions, ProjectService projects, UserDirectory directory, JsonMapper json, Clock clock,
-            PlatformTransactionManager txManager) {
+            PlatformTransactionManager txManager, LinkCells linkCells) {
+        this.linkCells = linkCells;
         this.sessions = sessions;
         this.repo = repo;
         this.items = items;
@@ -152,8 +157,9 @@ public class ImportService {
         Map<String, String> targets = new LinkedHashMap<>(); // header key -> target
         ExportColumns.available(type, t.fields(), !t.statuses().isEmpty()).forEach((key, col) -> {
             String target = key.equals("originLabel") ? "origin" : key;
-            boolean importable = target.equals("parent") || target.startsWith("fields.") || Set.of("code", "name", "system", "origin", "owner",
-                    "status").contains(target) || (target.equals("biz") && type.kind() != ItemType.Kind.CHILD);
+            boolean importable = target.equals("parent") || target.startsWith("fields.") || target.startsWith(LinkColumn.PREFIX)
+                    || Set.of("code", "name", "system", "origin", "owner", "status").contains(target)
+                    || (target.equals("biz") && type.kind() != ItemType.Kind.CHILD);
             if (importable) targets.putIfAbsent(CellText.headerKey(col.label()), target);
         });
         List<ColumnMap> best = List.of();
@@ -211,9 +217,12 @@ public class ImportService {
             ImportResult res = nothingToWrite(draft) ? result(draft, draft.rows(), null) : tx.execute(status -> {
                 Plan plan = planner(u, s, r).plan(rows);
                 if (nothingToWrite(plan)) return result(plan, plan.rows(), null);
+                if (plan.batch().creates().isEmpty() && plan.batch().edits().isEmpty()) {
+                    return result(plan, writeLinks(u, s.projectId(), plan, null, plan.rows()), null);
+                }
                 BatchResult done = items.applyImport(u, s.projectId(), plan.batch());
                 repo.recordBatch(done.batchId(), s.projectId(), u.id(), clock.instant());
-                return result(plan, merge(plan, done), done.batchId());
+                return result(plan, writeLinks(u, s.projectId(), plan, done, merge(plan, done)), done.batchId());
             });
             return res.errors().isEmpty() ? res : new ImportResult(res.summary(), res.batchId(), res.errors(), errorFile(u, s, r, rows, res.errors()));
         });
@@ -236,7 +245,51 @@ public class ImportService {
     }
 
     private static boolean nothingToWrite(Plan plan) {
-        return plan.batch().creates().isEmpty() && plan.batch().edits().isEmpty();
+        return plan.batch().creates().isEmpty() && plan.batch().edits().isEmpty() && plan.links().isEmpty();
+    }
+
+    /**
+     * The plan's link cells, of the rows the batch did not refuse (a create by the id it got), in one {@link LinkCells}
+     * call: each row's link counts are what was written, and a cell refused now (the links changed since planning) makes
+     * its row ERROR, as a refused batch cell does.
+     */
+    private List<ImportPreview.Row> writeLinks(UserPrincipal u, long projectId, Plan plan, BatchResult done, List<ImportPreview.Row> rows) {
+        List<LinkCells.Cell> cells = new ArrayList<>();
+        List<ImportPlanner.LinkWrite> sent = new ArrayList<>();
+        for (ImportPlanner.LinkWrite w : plan.links()) {
+            if (rows.get(w.row()).action().equals(ImportPlanner.ERROR)) continue;
+            Long id = w.itemId() != null ? w.itemId() : done.createdIds().get(w.create());
+            if (id == null) continue;
+            cells.add(new LinkCells.Cell(id, null, w.column(), w.text()));
+            sent.add(w);
+        }
+        if (cells.isEmpty()) return rows;
+        List<LinkCells.Diff> diffs = linkCells.apply(u, projectId, cells).cells();
+        Map<Integer, int[]> counts = new LinkedHashMap<>();
+        Map<Integer, List<ImportPreview.Error>> refused = new LinkedHashMap<>();
+        for (int i = 0; i < diffs.size(); i++) {
+            LinkCells.Diff d = diffs.get(i);
+            int at = sent.get(i).row();
+            if (d.refusal() != null) {
+                refused.computeIfAbsent(at, k -> new ArrayList<>()).add(new ImportPreview.Error(d.column(), d.refusal().code(), d.refusal().message()));
+            }
+            int[] n = counts.computeIfAbsent(at, k -> new int[2]);
+            n[0] += d.added().size();
+            n[1] += d.removed().size();
+        }
+        List<ImportPreview.Row> out = new ArrayList<>(rows);
+        counts.forEach((at, n) -> {
+            ImportPreview.Row row = out.get(at);
+            List<ImportPreview.Error> no = refused.get(at);
+            if (no == null) {
+                out.set(at, new ImportPreview.Row(row.sheet(), row.rowNum(), row.action(), row.code(), row.changes(), row.errors(), row.note(), n[0], n[1]));
+                return;
+            }
+            List<ImportPreview.Error> all = new ArrayList<>(row.errors());
+            all.addAll(no);
+            out.set(at, new ImportPreview.Row(row.sheet(), row.rowNum(), ImportPlanner.ERROR, row.code(), Map.of(), all, row.note(), n[0], n[1]));
+        });
+        return out;
     }
 
     private static ImportResult result(Plan plan, List<ImportPreview.Row> rows, UUID batchId) {
@@ -265,7 +318,7 @@ public class ImportService {
             List<ImportPreview.Error> all = new ArrayList<>(row.errors());
             all.addAll(errors);
             rows.set(at, new ImportPreview.Row(row.sheet(), row.rowNum(), failed ? ImportPlanner.ERROR : row.action(), row.code(),
-                    failed ? Map.of() : row.changes(), all, row.note()));
+                    failed ? Map.of() : row.changes(), all, row.note(), failed ? 0 : row.linksAdded(), failed ? 0 : row.linksRemoved()));
         });
         return rows;
     }
@@ -464,6 +517,11 @@ public class ImportService {
         @Override
         public List<ItemDto> existing() {
             return items.list(projectId, type, null);
+        }
+
+        @Override
+        public List<LinkCells.Diff> links(List<LinkCells.Cell> cells) {
+            return linkCells.plan(u, projectId, cells);
         }
 
         @Override

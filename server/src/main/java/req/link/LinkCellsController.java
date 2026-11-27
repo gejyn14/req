@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
 import req.item.ItemLabel;
+import req.item.ItemService;
 
 /** The list's link cells over REST: a paste, a fill, a clear or a typed edit of link columns is one request. */
 @RestController
@@ -40,6 +41,7 @@ class LinkCellsController {
     @PostMapping("/api/projects/{p}/link-cells")
     Answer apply(UserPrincipal u, @PathVariable long p, @RequestBody CellsBody b) {
         if (b == null || b.cells() == null) throw invalid();
+        checkSize(b.cells().size());
         List<LinkCells.Cell> in = b.cells().stream().map(c -> {
             if (c == null || c.itemId() == null) throw invalid();
             return new LinkCells.Cell(c.itemId(), null, c.column(), c.text());
@@ -51,6 +53,7 @@ class LinkCellsController {
     @PostMapping("/api/projects/{p}/link-cells/restore")
     Answer restore(UserPrincipal u, @PathVariable long p, @RequestBody RestoreBody b) {
         if (b == null || b.cells() == null) throw invalid();
+        checkSize(b.cells().size());
         List<LinkCells.IdCell> in = b.cells().stream().map(c -> {
             if (c == null || c.itemId() == null || c.ids() == null) throw invalid();
             return new LinkCells.IdCell(c.itemId(), c.column(), c.ids());
@@ -62,6 +65,13 @@ class LinkCellsController {
         List<CellAnswer> out = a.cells().stream()
                 .map(d -> new CellAnswer(d.itemId(), d.column(), d.now(), d.added(), d.removed(), d.refusal())).toList();
         return new Answer(out, new Changed(a.added(), a.removed().stream().map(LinkView::id).toList(), a.ends()));
+    }
+
+    /** A request holds as many cells as a client batch may (an import, bound by its rows, calls LinkCells itself). */
+    private static void checkSize(int n) {
+        if (n > ItemService.MAX_CELLS) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "한 번에 " + ItemService.MAX_CELLS + "칸까지 바꿀 수 있습니다.");
+        }
     }
 
     private static ApiException invalid() {

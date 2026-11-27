@@ -20,7 +20,6 @@ import req.auth.UserPrincipal;
 import req.common.ApiException;
 import req.common.Josa;
 import req.item.ItemLabel;
-import req.item.ItemService;
 import req.link.LinkRepository.Endpoint;
 import req.link.LinkRepository.Held;
 import req.link.LinkRepository.Named;
@@ -55,10 +54,11 @@ public class LinkCells {
     public record Refusal(String code, String message) {}
 
     /**
-     * What one cell changes. {@code now}: the other ends the cell holds after it (as before, when refused); a refused cell
-     * adds and removes nothing.
+     * What one cell changes. {@code before} and {@code now}: the other ends the cell holds before and after it (the same,
+     * when refused); a refused cell adds and removes nothing.
      */
-    public record Diff(Long itemId, String column, List<ItemLabel> now, List<ItemLabel> added, List<ItemLabel> removed, Refusal refusal) {}
+    public record Diff(Long itemId, String column, List<ItemLabel> before, List<ItemLabel> now, List<ItemLabel> added, List<ItemLabel> removed,
+            Refusal refusal) {}
 
     /** What {@link #apply} did: each cell, and the links written with their ends' labels (the list event's). */
     public record Applied(List<Diff> cells, List<LinkView> added, List<LinkView> removed, List<ItemLabel> ends) {}
@@ -95,7 +95,6 @@ public class LinkCells {
 
     /** Links each cell's item to the ids again, as a cell edit would (rules, rights), never removing one. */
     public Applied restore(UserPrincipal u, long projectId, List<IdCell> cells) {
-        checkSize(cells.size());
         List<Want> wants = new ArrayList<>();
         for (IdCell c : cells) wants.add(new Want(c.itemId(), null, column(c.column()), List.of(), List.copyOf(new LinkedHashSet<>(c.ids())), true));
         return tx.execute(s -> run(u, projectId, wants, true));
@@ -111,19 +110,12 @@ public class LinkCells {
     }
 
     private static List<Want> wants(List<Cell> cells) {
-        checkSize(cells.size());
         List<Want> out = new ArrayList<>();
         for (Cell c : cells) {
             if (c.itemId() == null && c.type() == null) throw new IllegalArgumentException("a cell of a new item needs its type");
             out.add(new Want(c.itemId(), c.type(), column(c.column()), parse(c.text()), List.of(), false));
         }
         return out;
-    }
-
-    private static void checkSize(int n) {
-        if (n > ItemService.MAX_CELLS) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "한 번에 " + ItemService.MAX_CELLS + "칸까지 바꿀 수 있습니다.");
-        }
     }
 
     private static LinkColumn column(String key) {
@@ -263,7 +255,7 @@ public class LinkCells {
         Named self = item == null ? new Named(key, type, null, null) : new Named(item.id(), item.type(), item.code(), null);
         for (Named n : adds) state.add(col.out() || col.type().lateral() ? new Lnk(state.temp(), col.type(), self, n, u.id())
                 : new Lnk(state.temp(), col.type(), n, self, u.id()));
-        return new Diff(w.itemId(), w.key(), want.values().stream().map(Named::label).toList(), adds.stream().map(Named::label).toList(),
+        return new Diff(w.itemId(), w.key(), before, want.values().stream().map(Named::label).toList(), adds.stream().map(Named::label).toList(),
                 removes.stream().map(l -> l.other(key).label()).toList(), null);
     }
 
@@ -278,7 +270,7 @@ public class LinkCells {
     }
 
     private static Diff refused(Want w, List<ItemLabel> now, String code, String message) {
-        return new Diff(w.itemId(), w.key(), now, List.of(), List.of(), new Refusal(code, message));
+        return new Diff(w.itemId(), w.key(), now, now, List.of(), List.of(), new Refusal(code, message));
     }
 
     // ---- the running state of the links a request reads

@@ -1,7 +1,7 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useMemo, useRef, useState } from 'react'
 import type { ImportPreview, PreviewRow, SheetInfo } from './api'
-import { ACTION_LABELS, changeLines, orderRows, rowPlace, type PreviewFilter } from './model'
+import { ACTION_LABELS, changeLines, linkCounts, orderRows, rowPlace, type PreviewFilter } from './model'
 
 /** One line per row (app.css keeps it so): only the rows in view are drawn, so 50,000 rows preview at once. */
 const ROW_HEIGHT = 34
@@ -67,6 +67,9 @@ export function PreviewStep({ preview, sheets, multiSheet, labels, busy, onBack,
         ))}
       </fieldset>
       {s.error > 0 && <p className="meta">오류 행은 반영하지 않고, 나머지 행만 반영합니다.</p>}
+      {(s.linksAdded || s.linksRemoved) ? (
+        <p className="meta">{linkCounts(s.linksAdded ?? 0, s.linksRemoved ?? 0, ' · ')} (빈 연결 칸은 그대로 둡니다)</p>
+      ) : null}
       {preview.notListed > 0 && (filter === 'ALL' || filter === 'SKIP') && (
         <p className="meta">목록에 없는 행 {num(preview.notListed)}개 건너뜀 (화면ID가 목록의 화면이 아닌 행)</p>
       )}

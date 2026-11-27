@@ -76,4 +76,20 @@ describe('PreviewStep', () => {
     fireEvent.click(screen.getByRole('radio', { name: /건너뜀/ }))
     expect(screen.getByText(/목록에 없는 행 51,000개 건너뜀/)).toBeTruthy()
   })
+  it('counts the links each row adds and removes, and the whole file\'s', () => {
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+      return this.classList.contains('ipreview') ? 400 : 0
+    })
+    const row: PreviewRow = { sheet: 0, rowNum: 2, action: 'UPDATE', code: 'KL0110', note: null, errors: [], linksAdded: 3, linksRemoved: 1,
+      changes: { 'link:REQ_ITEM:in': ['REQ-B-1', 'REQ-B-2, REQ-B-3, REQ-B-4'] } }
+    const preview: ImportPreview = { rows: [row], notListed: 0,
+      summary: { create: 0, update: 1, skip: 0, error: 0, linksAdded: 3, linksRemoved: 1 } }
+    render(<PreviewStep preview={preview} sheets={sheets} multiSheet={false} labels={new Map([['link:REQ_ITEM:in', '관련 요구사항']])}
+      busy={false} onBack={() => {}} onCommit={() => {}} />)
+    expect(screen.getByText('연결 추가 3 · 연결 삭제 1 (빈 연결 칸은 그대로 둡니다)')).toBeTruthy()
+    const table = screen.getByRole('table', { name: '미리보기' })
+    const drawn = [...table.querySelectorAll('tbody tr')].filter((r) => r.textContent)
+    expect(drawn[0].textContent).toContain('연결 추가 3, 연결 삭제 1')
+    expect(drawn[0].textContent).toContain('관련 요구사항: REQ-B-1 → REQ-B-2, REQ-B-3, REQ-B-4')
+  })
 })

@@ -101,8 +101,9 @@ describe('importTargets', () => {
     const t = importTargets(meta, screenTemplate, 'SCREEN', null)
     expect(t.map((x) => x.target)).toEqual([
       'code', 'name', 'biz', 'system', 'origin', 'owner', 'status', 'fields.screen_type', 'fields.functions',
-      'fields.functions=조회', 'fields.functions=출력',
+      'fields.functions=조회', 'fields.functions=출력', 'link:USES:out',
     ])
+    expect(t.find((x) => x.target === 'link:USES:out')).toMatchObject({ label: '사용 프로그램', link: true })
     expect(t.find((x) => x.target === 'code')?.label).toBe('화면ID')
     expect(t.find((x) => x.target === 'origin')?.label).toBe('구분')
     expect(t.find((x) => x.target === 'fields.functions=출력')).toMatchObject({ label: '기능 구분: 출력 (표시)', mark: true })

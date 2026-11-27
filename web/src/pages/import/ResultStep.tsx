@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import { platform } from '../../platform'
 import type { ImportResult, PreviewRow } from './api'
-import { ACTION_LABELS } from './model'
+import { ACTION_LABELS, linkCounts } from './model'
 
 const num = (n: number) => n.toLocaleString('ko-KR')
 
@@ -25,6 +25,7 @@ export function ResultStep({ result, fileName, typeCode, typeLabel, labels, plac
     <div className="istep">
       <p className="notice" role="status" aria-label="반영 결과">
         {num(s.create)}건 추가 · {num(s.update)}건 갱신 · {num(s.skip)}건 건너뜀 · 오류 {num(s.error)}건
+        {(s.linksAdded || s.linksRemoved) ? ` · ${linkCounts(s.linksAdded ?? 0, s.linksRemoved ?? 0, ' · ')}` : ''}
       </p>
       <p className="meta">
         바뀐 내용은 각 항목의 이력에서 볼 수 있습니다. 가져오기는 한 번에 되돌릴 수 없습니다. 잘못 들어간 행은 목록에서 고치거나 삭제하세요.

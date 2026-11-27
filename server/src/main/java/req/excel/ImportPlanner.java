@@ -22,8 +22,11 @@ import req.excel.SheetReader.GridRow;
 import req.item.Batch;
 import req.item.FieldEdit;
 import req.item.ItemDto;
+import req.item.ItemLabel;
 import req.item.ItemService;
 import req.item.NewItem;
+import req.link.LinkCells;
+import req.link.LinkColumn;
 import req.meta.FieldType;
 import req.meta.ItemType;
 import req.project.Permissions;
@@ -47,6 +50,10 @@ import req.template.RichText;
  *       {@code createMissing}. Without {@code matchOnCode} a code already in the list is ERROR DUPLICATE_CODE.
  *   <li>Every value goes through {@link FieldCoercer}; one that does not fit, or a row the importer may not create or
  *       change (FORBIDDEN), makes the row ERROR, and an ERROR row changes nothing.
+ *   <li>A link column ({@code link:<TYPE>:out|in}) is the item's whole set of that column's links, by the list's rule
+ *       ({@link LinkCells}, asked once for every row): codes added are linked, codes gone unlinked, a blank cell is no
+ *       change. A cell it refuses (an unknown code, a link the importer may not remove) makes the row ERROR. A row whose
+ *       only change is its links is UPDATE.
  * </ul>
  */
 final class ImportPlanner {
@@ -94,17 +101,27 @@ final class ImportPlanner {
         boolean canEditCell(ItemDto item, String field);
 
         String name(Ref ref, long id);
+
+        /** What the link cells would change, by the list's rule ({@link LinkCells#plan}); one call for the whole file. */
+        List<LinkCells.Diff> links(List<LinkCells.Cell> cells);
     }
 
     /** The request's defaults, resolved and checked. */
     record Defaults(Long biz, Long system, String origin) {}
 
-    /** The rows as the preview shows them and the batch that does the CREATE and UPDATE rows. */
     /**
-     * The rows as the preview shows them and the batch that does the CREATE and UPDATE rows; {@code notListed}: the rows
-     * left out while reading ({@link #keep()}), each a SKIP 목록에 없는 항목 counted in the summary but not listed.
+     * One link cell to write once the batch has run: of an item ({@code itemId}), or of the batch's create at
+     * {@code create}; {@code row} is its preview row.
      */
-    record Plan(List<ImportPreview.Row> rows, int notListed, Batch batch, Map<Integer, Integer> rowOfCreate, Map<Long, Integer> rowOfItem) {
+    record LinkWrite(int row, Long itemId, Integer create, String column, String text) {}
+
+    /**
+     * The rows as the preview shows them, the batch that does the CREATE and UPDATE rows and the link cells that change
+     * links; {@code notListed}: the rows left out while reading ({@link #keep()}), each a SKIP 목록에 없는 항목 counted in the
+     * summary but not listed.
+     */
+    record Plan(List<ImportPreview.Row> rows, int notListed, Batch batch, Map<Integer, Integer> rowOfCreate, Map<Long, Integer> rowOfItem,
+            List<LinkWrite> links) {
 
         ImportPreview preview() {
             return new ImportPreview(rows, summary(), notListed);
@@ -165,6 +182,8 @@ final class ImportPlanner {
             } else if (CORE.contains(address)) {
                 if (child && address.equals("biz")) throw invalidMapping("하위 항목의 업무는 상위 항목을 따릅니다.");
                 if (child && address.equals("status")) throw invalidMapping("하위 항목에는 상태가 없습니다.");
+            } else if (LinkColumn.parse(address) != null) {
+                if (!LinkColumn.parse(address).fits(type)) throw invalidMapping("이 목록에 없는 연결 열입니다: " + address);
             } else if (address.startsWith(FIELDS) && address.length() > FIELDS.length()) {
                 FieldDef def = fields.get(address.substring(FIELDS.length()));
                 if (def == null) throw unknownField("템플릿에 없는 필드입니다: " + address);
@@ -203,35 +222,97 @@ final class ImportPlanner {
     }
 
     Plan plan(SheetReader.Rows read) {
-        List<Grid> sheets = read.grids();
+        Map<String, String> seen = new HashMap<>();
+        List<RowPlan> plans = new ArrayList<>();
+        for (Grid g : read.grids()) for (GridRow row : g.rows()) plans.add(planRow(g, row, seen));
+        planLinks(plans);
         List<ImportPreview.Row> rows = new ArrayList<>();
         List<NewItem> creates = new ArrayList<>();
         List<FieldEdit> edits = new ArrayList<>();
         Map<Integer, Integer> rowOfCreate = new HashMap<>();
         Map<Long, Integer> rowOfItem = new HashMap<>();
-        Map<String, String> seen = new HashMap<>();
-        for (Grid g : sheets) {
-            for (GridRow row : g.rows()) {
-                RowPlan p = planRow(g, row, seen);
-                int at = rows.size();
-                rows.add(p.row);
-                if (p.create != null) {
-                    rowOfCreate.put(creates.size(), at);
-                    creates.add(p.create);
-                }
-                if (!p.edits.isEmpty()) {
-                    rowOfItem.put(p.edits.get(0).itemId(), at);
-                    edits.addAll(p.edits);
-                }
+        List<LinkWrite> links = new ArrayList<>();
+        for (RowPlan p : plans) {
+            int at = rows.size();
+            rows.add(p.row);
+            Integer create = null;
+            if (p.create != null) {
+                create = creates.size();
+                rowOfCreate.put(create, at);
+                creates.add(p.create);
             }
+            if (!p.edits.isEmpty()) edits.addAll(p.edits);
+            if (p.item != null && (!p.edits.isEmpty() || !p.linkWrites.isEmpty())) rowOfItem.put(p.item.id(), at);
+            for (var e : p.linkWrites.entrySet()) links.add(new LinkWrite(at, p.item == null ? null : p.item.id(), create, e.getKey(), e.getValue()));
         }
-        return new Plan(rows, read.dropped(), new Batch(creates, edits, List.of(), List.of(), List.of()), rowOfCreate, rowOfItem);
+        return new Plan(rows, read.dropped(), new Batch(creates, edits, List.of(), List.of(), List.of()), rowOfCreate, rowOfItem, links);
     }
 
     private static final class RowPlan {
         ImportPreview.Row row;
         NewItem create;
         List<FieldEdit> edits = List.of();
+        /** The item an UPDATE row (or one with nothing to change but its links) matched. */
+        ItemDto item;
+        /** Its link cells that are not blank, by column. */
+        Map<String, String> linkCells = new LinkedHashMap<>();
+        /** The link cells that change links, by column, once planned. */
+        Map<String, String> linkWrites = new LinkedHashMap<>();
+    }
+
+    /**
+     * The link cells of every row that writes (CREATE, UPDATE, and SKIP 변경 없음 of a matched item), planned in one call:
+     * a refused cell makes its row ERROR; a cell that changes links adds its old and new codes to the row's changes and
+     * counts them, and makes a 변경 없음 row UPDATE.
+     */
+    private void planLinks(List<RowPlan> plans) {
+        List<LinkCells.Cell> cells = new ArrayList<>();
+        List<RowPlan> owners = new ArrayList<>();
+        for (RowPlan p : plans) {
+            if (p.linkCells.isEmpty() || (p.create == null && p.item == null)) continue;
+            for (var e : p.linkCells.entrySet()) {
+                cells.add(new LinkCells.Cell(p.item == null ? null : p.item.id(), type, e.getKey(), e.getValue()));
+                owners.add(p);
+            }
+        }
+        if (cells.isEmpty()) return;
+        List<LinkCells.Diff> diffs = ctx.links(cells);
+        Map<RowPlan, List<ImportPreview.Error>> refused = new LinkedHashMap<>();
+        Map<RowPlan, int[]> counts = new LinkedHashMap<>();
+        Map<RowPlan, Map<String, List<String>>> changes = new HashMap<>();
+        for (int i = 0; i < diffs.size(); i++) {
+            LinkCells.Diff d = diffs.get(i);
+            RowPlan p = owners.get(i);
+            if (d.refusal() != null) {
+                refused.computeIfAbsent(p, k -> new ArrayList<>()).add(error(d.column(), d.refusal().code(), d.refusal().message()));
+                continue;
+            }
+            if (d.added().isEmpty() && d.removed().isEmpty()) continue;
+            int[] n = counts.computeIfAbsent(p, k -> new int[2]);
+            n[0] += d.added().size();
+            n[1] += d.removed().size();
+            changes.computeIfAbsent(p, k -> new LinkedHashMap<>()).put(d.column(), pair(p.create != null ? null : codes(d.before()), codes(d.now())));
+            p.linkWrites.put(d.column(), p.linkCells.get(d.column()));
+        }
+        refused.forEach((p, errors) -> {
+            p.linkWrites.clear();
+            p.item = null;
+            ImportPreview.Row r = p.row;
+            error(p, r.sheet(), r.rowNum(), r.code(), errors);
+        });
+        counts.forEach((p, n) -> {
+            if (refused.containsKey(p)) return;
+            ImportPreview.Row r = p.row;
+            Map<String, List<String>> all = new LinkedHashMap<>(r.changes());
+            all.putAll(changes.get(p));
+            String action = r.action().equals(SKIP) ? UPDATE : r.action();
+            p.row = new ImportPreview.Row(r.sheet(), r.rowNum(), action, r.code(), all, r.errors(), action.equals(r.action()) ? r.note() : null,
+                    n[0], n[1]);
+        });
+    }
+
+    private static String codes(List<ItemLabel> labels) {
+        return labels.isEmpty() ? null : String.join(", ", labels.stream().map(ItemLabel::code).toList());
     }
 
     private RowPlan planRow(Grid g, GridRow row, Map<String, String> seen) {
@@ -307,7 +388,7 @@ final class ImportPlanner {
         }
         ResolvedTemplate t = template(biz);
         for (String address : columns.keySet()) {
-            if (address.equals("code") || address.equals("biz") || address.equals(PARENT)) continue;
+            if (address.equals("code") || address.equals("biz") || address.equals(PARENT) || linkCell(p, row, address)) continue;
             FieldDef def = def(t, address, errors);
             if (address.startsWith(FIELDS) && def == null) continue;
             Object v = value(row, address, def, errors);
@@ -348,7 +429,7 @@ final class ImportPlanner {
         ResolvedTemplate t = template(biz);
         Map<String, FieldDef> defs = new HashMap<>();
         for (String address : columns.keySet()) {
-            if (address.equals("code") || address.equals("biz") || address.equals(PARENT)) continue;
+            if (address.equals("code") || address.equals("biz") || address.equals(PARENT) || linkCell(p, row, address)) continue;
             FieldDef def = def(t, address, errors);
             if (address.startsWith(FIELDS) && def == null) continue;
             Object v = value(row, address, def, errors);
@@ -366,7 +447,11 @@ final class ImportPlanner {
             changes.put(e.getKey(), pair(display(e.getKey(), def, old), display(e.getKey(), def, e.getValue())));
             edits.add(new FieldEdit(item.id(), e.getKey(), e.getValue()));
         }
-        if (edits.isEmpty()) return skip(p, g, row, item.code(), UNCHANGED);
+        if (edits.isEmpty()) {
+            skip(p, g, row, item.code(), UNCHANGED);
+            p.item = item; // its link cells may still change links
+            return p;
+        }
         boolean moves = changes.containsKey("biz");
         if (!ctx.canEdit(item, item.bizId()) || (moves && !ctx.canEdit(item, biz))) {
             errors.add(error(moves && ctx.canEdit(item, item.bizId()) ? "biz" : null, "FORBIDDEN", "이 항목을 바꿀 권한이 없습니다."));
@@ -378,8 +463,17 @@ final class ImportPlanner {
         }
         if (!errors.isEmpty()) return error(p, g, row, item.code(), errors);
         p.edits = edits;
+        p.item = item;
         p.row = new ImportPreview.Row(g.index(), row.rowNum(), UPDATE, item.code(), changes, List.of(), null);
         return p;
+    }
+
+    /** Whether the address is a link column; its cell, when not blank, is kept for {@link #planLinks}. */
+    private boolean linkCell(RowPlan p, GridRow row, String address) {
+        if (!address.startsWith(LinkColumn.PREFIX)) return false;
+        String t = text(row, address);
+        if (t != null) p.linkCells.put(address, t);
+        return true;
     }
 
     // ---- values
@@ -548,9 +642,14 @@ final class ImportPlanner {
     }
 
     private static RowPlan error(RowPlan p, Grid g, GridRow row, String code, List<ImportPreview.Error> errors) {
+        return error(p, g.index(), row.rowNum(), code, errors);
+    }
+
+    private static RowPlan error(RowPlan p, int sheet, int rowNum, String code, List<ImportPreview.Error> errors) {
         p.create = null;
         p.edits = List.of();
-        p.row = new ImportPreview.Row(g.index(), row.rowNum(), ERROR, code, Map.of(), List.copyOf(errors), null);
+        p.linkCells.clear();
+        p.row = new ImportPreview.Row(sheet, rowNum, ERROR, code, Map.of(), List.copyOf(errors), null);
         return p;
     }
 
@@ -576,6 +675,8 @@ final class ImportPlanner {
         int u = 0;
         int s = notListed;
         int e = 0;
+        int added = 0;
+        int removed = 0;
         for (ImportPreview.Row row : rows) {
             switch (row.action()) {
                 case CREATE -> c++;
@@ -583,8 +684,10 @@ final class ImportPlanner {
                 case SKIP -> s++;
                 default -> e++;
             }
+            added += row.linksAdded();
+            removed += row.linksRemoved();
         }
-        return new ImportPreview.Summary(c, u, s, e);
+        return new ImportPreview.Summary(c, u, s, e, added, removed);
     }
 
     private static ApiException invalidMapping(String message) {

@@ -12,7 +12,7 @@ import req.meta.LinkType;
  */
 public record LinkColumn(LinkType type, boolean out) {
 
-    private static final String PREFIX = "link:";
+    public static final String PREFIX = "link:";
 
     /** The column of a key, or null when the key names no link column. */
     public static LinkColumn parse(String key) {
