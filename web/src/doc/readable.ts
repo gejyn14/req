@@ -20,7 +20,7 @@ export interface ReadableCopy {
 let schema: Schema | null = null
 
 /** The schema a 문서 editor binds the fragment with (DocEditor's extensions); node views and hooks add nothing to it. */
-function documentSchema(): Schema {
+export function documentSchema(): Schema {
   return (schema ??= getSchema(richExtensions({ shared: true, document: true })))
 }
 

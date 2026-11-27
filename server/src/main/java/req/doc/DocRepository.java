@@ -224,11 +224,12 @@ class DocRepository {
                 .param(itemId).param(afterSeq).param(upToSeq).query(Long.class).list();
     }
 
-    void insertHistory(long itemId, long userId, Instant at, String oldValue, String newValue) {
-        jdbc.sql("insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value) "
-                        + "values (?, ?, ?, ?, 'UPDATE', 'document', ?::jsonb, ?::jsonb)")
+    void insertHistory(long itemId, long userId, Instant at, String oldValue, String newValue, String cause) {
+        jdbc.sql("insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value, cause) "
+                        + "values (?, ?, ?, ?, 'UPDATE', 'document', ?::jsonb, ?::jsonb, ?)")
                 .param(itemId).param(UUID.randomUUID()).param(userId).param(utc(at))
-                .param(new SqlParameterValue(Types.VARCHAR, oldValue)).param(new SqlParameterValue(Types.VARCHAR, newValue)).update();
+                .param(new SqlParameterValue(Types.VARCHAR, oldValue)).param(new SqlParameterValue(Types.VARCHAR, newValue))
+                .param(new SqlParameterValue(Types.VARCHAR, cause)).update();
     }
 
     record Copy(String json, String text) {}

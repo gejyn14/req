@@ -1,0 +1,432 @@
+{
+ "generatedBy": "web/src/analysis/ydocFixtures.test.ts",
+ "docs": [
+  {
+   "name": "heading and marks",
+   "markdown": "# 사용자 조회\n\n이 화면은 **사용자**를 _이름_과 `ID`로 찾습니다. [도움말](https://example.com/help \"도움\")을 봅니다.\n",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 1
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "사용자 조회"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "이 화면은 "
+       },
+       {
+        "type": "text",
+        "marks": [
+         {
+          "type": "bold"
+         }
+        ],
+        "text": "사용자"
+       },
+       {
+        "type": "text",
+        "text": "를 _이름_과 "
+       },
+       {
+        "type": "text",
+        "marks": [
+         {
+          "type": "code"
+         }
+        ],
+        "text": "ID"
+       },
+       {
+        "type": "text",
+        "text": "로 찾습니다. "
+       },
+       {
+        "type": "text",
+        "marks": [
+         {
+          "type": "link",
+          "attrs": {
+           "href": "https://example.com/help",
+           "target": "_blank",
+           "rel": "noopener noreferrer nofollow",
+           "class": null,
+           "title": "도움"
+          }
+         }
+        ],
+        "text": "도움말"
+       },
+       {
+        "type": "text",
+        "text": "을 봅니다."
+       }
+      ]
+     }
+    ]
+   },
+   "refs": []
+  },
+  {
+   "name": "lists, table and code",
+   "markdown": "## 처리 순서\n\n1. 조건을 넣습니다.\n2. 조회를 누릅니다.\n   - 결과가 없으면 알림을 띄웁니다.\n\n| 항목 | 설명 |\n| --- | :-: |\n| 사용자ID | 8자리 |\n| 이름 | **필수** |\n\n```sql\nselect * from users where id = ?\n```\n\n> 참고: 권한이 있어야 합니다.\n\n---\n",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "처리 순서"
+       }
+      ]
+     },
+     {
+      "type": "orderedList",
+      "attrs": {
+       "start": 1,
+       "type": null
+      },
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "조건을 넣습니다."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "조회를 누릅니다."
+           }
+          ]
+         },
+         {
+          "type": "bulletList",
+          "content": [
+           {
+            "type": "listItem",
+            "content": [
+             {
+              "type": "paragraph",
+              "content": [
+               {
+                "type": "text",
+                "text": "결과가 없으면 알림을 띄웁니다."
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "table",
+      "content": [
+       {
+        "type": "tableRow",
+        "content": [
+         {
+          "type": "tableHeader",
+          "attrs": {
+           "colspan": 1,
+           "rowspan": 1,
+           "colwidth": null,
+           "align": null
+          },
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "항목"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "tableHeader",
+          "attrs": {
+           "colspan": 1,
+           "rowspan": 1,
+           "colwidth": null,
+           "align": "center"
+          },
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "설명"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableRow",
+        "content": [
+         {
+          "type": "tableCell",
+          "attrs": {
+           "colspan": 1,
+           "rowspan": 1,
+           "colwidth": null,
+           "align": null
+          },
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "사용자ID"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "tableCell",
+          "attrs": {
+           "colspan": 1,
+           "rowspan": 1,
+           "colwidth": null,
+           "align": "center"
+          },
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "8자리"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableRow",
+        "content": [
+         {
+          "type": "tableCell",
+          "attrs": {
+           "colspan": 1,
+           "rowspan": 1,
+           "colwidth": null,
+           "align": null
+          },
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "이름"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "tableCell",
+          "attrs": {
+           "colspan": 1,
+           "rowspan": 1,
+           "colwidth": null,
+           "align": "center"
+          },
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "marks": [
+               {
+                "type": "bold"
+               }
+              ],
+              "text": "필수"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "codeBlock",
+      "attrs": {
+       "language": "sql"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "select * from users where id = ?"
+       }
+      ]
+     },
+     {
+      "type": "blockquote",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "참고: 권한이 있어야 합니다."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "horizontalRule"
+     }
+    ]
+   },
+   "refs": []
+  },
+  {
+   "name": "item links and emoji",
+   "markdown": "연결: [SCR-0002](item:화면/SCR-0002)와 [PGM-0001](item:PROGRAM/PGM-0001), 그리고 😀 하나.\n\n- [ ] 확인 전\n- [x] 확인함\n",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "연결: "
+       },
+       {
+        "type": "itemMention",
+        "attrs": {
+         "id": -1,
+         "label": "SCR-0002"
+        }
+       },
+       {
+        "type": "text",
+        "text": "와 "
+       },
+       {
+        "type": "itemMention",
+        "attrs": {
+         "id": -2,
+         "label": "PGM-0001"
+        }
+       },
+       {
+        "type": "text",
+        "text": ", 그리고 😀 하나."
+       }
+      ]
+     },
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "[ ] 확인 전"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "[x] 확인함"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "refs": [
+    {
+     "id": -1,
+     "type": "화면",
+     "code": "SCR-0002"
+    },
+    {
+     "id": -2,
+     "type": "PROGRAM",
+     "code": "PGM-0001"
+    }
+   ]
+  },
+  {
+   "name": "empty",
+   "markdown": "",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph"
+     }
+    ]
+   },
+   "refs": []
+  }
+ ]
+}

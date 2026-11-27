@@ -254,6 +254,48 @@ public class DocRooms {
         }
     }
 
+    /**
+     * Stores an update the server made (a 현행 분석 import), through the room so its order is the order every member gets:
+     * {@code make} gets the stored state's structs (client to clock ranges) and a client id none of them has, and gives
+     * the update. Opens the room for the write when none is open, and closes it again when nobody is in it. The readable
+     * copy of the update is the caller's to store, so no member is asked for one. Returns the update's seq.
+     */
+    long writeServer(Facts facts, long userId, java.util.function.BiFunction<Map<Long, Ranges>, Long, byte[]> make) {
+        while (true) {
+            DocRoom room = rooms.computeIfAbsent(facts.itemId(), id -> new DocRoom(id, facts, new Rate(docRate, docBurst)));
+            room.lock.lock();
+            try {
+                if (room.closed) continue;
+                if (!room.loaded) load(room);
+                long client;
+                do {
+                    client = java.util.concurrent.ThreadLocalRandom.current().nextLong(1, 1L << 32);
+                } while (room.coverage.structs().containsKey(client) || room.coverage.deletes().containsKey(client));
+                byte[] update = make.apply(room.coverage.structs(), client);
+                Coverage cov = YUpdate.read(update);
+                long seq = room.head + 1;
+                docs.append(room.itemId, seq, update, userId, clock.instant());
+                long now = System.nanoTime();
+                room.head = seq;
+                room.coverage.add(cov);
+                room.sinceBytes += update.length;
+                room.sinceCount++;
+                room.lastAppendNanos = now;
+                room.readableAsked = seq;
+                room.readableStored = seq;
+                room.unaskedSinceNanos = now;
+                relay(room, null, YProtocol.update(update));
+                if (room.members.isEmpty()) {
+                    room.closed = true;
+                    rooms.remove(room.itemId, room);
+                }
+                return seq;
+            } finally {
+                room.lock.unlock();
+            }
+        }
+    }
+
     private static void sleep(long nanos) {
         try {
             Thread.sleep(Duration.ofNanos(nanos));

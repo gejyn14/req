@@ -183,7 +183,7 @@ public class DocService {
             if (same) return;
             List<Long> people = repo.authors(itemId, before.seq(), seq);
             String old = before.json() == null ? null : JSON.writeValueAsString(Map.of("chars", before.text().length()));
-            repo.insertHistory(itemId, userId, at, old, JSON.writeValueAsString(Map.of("chars", text.length(), "people", people)));
+            repo.insertHistory(itemId, userId, at, old, JSON.writeValueAsString(Map.of("chars", text.length(), "people", people)), null);
             RichText.Mentioned was = RichText.mentions(before.json() == null ? null : Map.of("doc", JSON.readValue(before.json(), Map.class)));
             RichText.Mentioned now = RichText.mentions(value);
             if (!was.items().isEmpty() || !now.items().isEmpty()) mentions.replace(itemId, MentionIndex.DOCUMENT, now.items());
@@ -198,6 +198,35 @@ public class DocService {
             repo.facts(itemId).ifPresent(f -> changes.append(f.projectId(), new Cause(userId, Origin.USER, at),
                     List.of(new Change.Content(itemId, f.type(), null))));
         });
+    }
+
+    /**
+     * The readable copy of an update the server stored itself (a 현행 분석 import): {@code value} is RichText.document's,
+     * its markdown as the import read it, no drawing. One history row with {@code cause}, the document's #chips in
+     * {@code item_mention}, and a content change told as an import's (no 영향확인, no bell). In one transaction.
+     */
+    void saveImported(long itemId, long projectId, long seq, Map<String, Object> value, String markdown, long userId, String cause, Instant at) {
+        tx.executeWithoutResult(s -> saveImportedNow(itemId, projectId, seq, value, markdown, userId, cause, at));
+    }
+
+    private void saveImportedNow(long itemId, long projectId, long seq, Map<String, Object> value, String markdown, long userId, String cause,
+            Instant at) {
+        String doc = JSON.writeValueAsString(value.get("doc"));
+        String text = (String) value.get("text");
+        ReadableRow before = repo.lockReadable(itemId).orElse(null);
+        if (before == null || seq < before.seq()) return;
+        repo.saveReadable(itemId, seq, doc, text, text.toLowerCase(Locale.ROOT), markdown(markdown), "[]", userId, at);
+        String old = before.json() == null ? null : JSON.writeValueAsString(Map.of("chars", before.text().length()));
+        repo.insertHistory(itemId, userId, at, old, JSON.writeValueAsString(Map.of("chars", text.length(), "people", List.of(userId))), cause);
+        RichText.Mentioned was = RichText.mentions(before.json() == null ? null : Map.of("doc", JSON.readValue(before.json(), Map.class)));
+        RichText.Mentioned now = RichText.mentions(value);
+        if (!was.items().isEmpty() || !now.items().isEmpty()) mentions.replace(itemId, MentionIndex.DOCUMENT, now.items());
+        changes.append(projectId, new Cause(userId, Origin.IMPORT, at), List.of(new Change.Content(itemId, repo.facts(itemId).orElseThrow().type(), null)));
+    }
+
+    /** The readable copy's text, empty when there is none: whether a document holds anything. */
+    String readableText(long itemId) {
+        return repo.text(itemId).orElse("");
     }
 
     /** A document with nothing in it: no block, or the one empty paragraph an editor shows. */
