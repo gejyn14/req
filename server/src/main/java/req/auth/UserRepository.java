@@ -74,21 +74,24 @@ public class UserRepository {
     /**
      * Active users matching login or name. With {@code itemId}, the people who wrote on that item come first (its owner,
      * who wrote or changed it in the app, who wrote in its document, who commented on it), then those assigned its 업무,
-     * then the rest; by name within each. An Excel import writes nothing on the importer's part.
+     * then the rest; by name within each. An Excel import writes nothing on the importer's part. The writers are read once,
+     * not per person: a document holds up to 10,000 updates.
      */
     public List<UserRef> searchActive(String q, Long itemId, int limit) {
         return jdbc.sql("""
+                with wrote as materialized (
+                  select owner_id as id from item where id = :item
+                  union select h.changed_by from item_history h where h.item_id = :item
+                    and not exists (select 1 from import_batch b where b.batch_id = h.batch_id)
+                  union select d.user_id from doc_update d where d.item_id = :item
+                  union select unnest(s.people) from doc_snapshot s where s.item_id = :item
+                  union select c.author_id from comment_thread t join comment c on c.thread_id = t.id
+                    where t.item_id = :item and c.deleted_at is null)
                 select u.id, u.login, u.display_name, u.department, u.active from app_user u
                   left join item i on i.id = :item
                 where u.active and (strpos(lower(u.login), lower(:q)) > 0 or strpos(lower(u.display_name), lower(:q)) > 0)
                 order by case
-                  when u.id = i.owner_id
-                    or exists (select 1 from item_history h where h.item_id = i.id and h.changed_by = u.id
-                      and not exists (select 1 from import_batch b where b.batch_id = h.batch_id))
-                    or exists (select 1 from doc_update d where d.item_id = i.id and d.user_id = u.id)
-                    or exists (select 1 from doc_snapshot s where s.item_id = i.id and u.id = any(s.people))
-                    or exists (select 1 from comment_thread t join comment c on c.thread_id = t.id
-                      where t.item_id = i.id and c.author_id = u.id and c.deleted_at is null) then 0
+                  when u.id in (select id from wrote) then 0
                   when exists (select 1 from user_biz b where b.user_id = u.id and b.biz_id = i.biz_id) then 1
                   else 2 end, u.display_name, u.id
                 limit :limit""")
