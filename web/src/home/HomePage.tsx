@@ -105,6 +105,10 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
   }
   const typeLabel = (type: string) => meta?.itemTypes.find((t) => t.code === type)?.label ?? type
 
+  // An admin's day starts at 현황; the sections with nothing to do are one line, not seven.
+  const folds = home?.role === 'ADMIN'
+  const shown = home?.sections.filter((s) => !folds || s.count > 0 || s.key === 'FEEDBACK') ?? []
+  const empty = home?.sections.filter((s) => folds && s.count === 0 && s.key !== 'FEEDBACK') ?? []
   return (
     <div className="home">
       <div className="homehead">
@@ -117,10 +121,15 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
       {home?.guide && !guideClosed && <GuideCard role={home.role} onClose={() => setGuideClosed(true)} />}
       {home === null ? <p className="meta">불러오는 중…</p> : (
         <div className="hsections">
-          {home.sections.map((s) => (
+          {shown.map((s) => (
             <Section key={s.key} s={s} role={home.role} typeLabel={typeLabel} onOpen={(i, tab) => navigate(`/items/${i.id}${tab ? `?tab=${tab}` : ''}`)}
               onAck={ack} />
           ))}
+          {empty.length > 0 && (
+            <section className="hsec hline" aria-label="할 일 없는 칸">
+              <p className="meta">지금 할 일 없음: {empty.map((s) => SECTIONS[s.key].title).join(', ')}</p>
+            </section>
+          )}
         </div>
       )}
     </div>
@@ -138,7 +147,10 @@ function Section({ s, role, typeLabel, onOpen, onAck }: {
   if (s.key === 'FEEDBACK') {
     return (
       <section id={sectionAnchor(s.key)} className="hsec hline" aria-label={spec.title}>
-        <p>새 의견 <b>{s.count}</b>건 · <Link to="/admin/feedback">의견</Link> · <Link to="/admin/usage">사용 현황</Link></p>
+        <p>
+          <Link to="/status">현황</Link> · <Link to="/status/weekly">주간 보고</Link> · 새 의견 <b>{s.count}</b>건 · <Link to="/admin/feedback">의견</Link>
+          {' · '}<Link to="/admin/usage">사용 현황</Link>
+        </p>
       </section>
     )
   }

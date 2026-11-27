@@ -73,6 +73,21 @@ a {
   color: var(--accent);
   font-weight: 600;
 }
+.sidemore {
+  margin-top: 14px;
+}
+.sidemore > summary {
+  cursor: pointer;
+  padding: 3px 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.sidemore > summary:hover {
+  color: var(--fg);
+}
+.sidemore > section {
+  margin-top: 10px;
+}
 main {
   flex: 1;
   min-width: 0;

@@ -28,9 +28,12 @@ public record Home(Role role, boolean guide, List<Section> sections) {
         FEEDBACK, CONFIRM, TO_ANSWER, REJECTED, MY_REQS, TO_ANALYZE, REVISION, MY_REQUESTS, RECHECK, MY_ITEMS, UNDOCUMENTED, RECENT, REQ_TOTALS
     }
 
-    /** Each role's sections, in the order its home shows them. ADMIN reads the new 의견, then what a BA reads. */
+    /**
+     * Each role's sections, in the order its home shows them. ADMIN reads the new 의견, then what a BA reads. A 현업 has no
+     * 영향확인 to do.
+     */
     static final Map<Role, List<Key>> LAYOUT = new EnumMap<>(Map.of(
-            Role.BUSINESS, List.of(Key.CONFIRM, Key.TO_ANSWER, Key.REJECTED, Key.MY_REQS, Key.RECHECK, Key.RECENT),
+            Role.BUSINESS, List.of(Key.CONFIRM, Key.TO_ANSWER, Key.REJECTED, Key.MY_REQS, Key.RECENT),
             Role.BA, List.of(Key.TO_ANALYZE, Key.REVISION, Key.TO_ANSWER, Key.MY_REQUESTS, Key.RECHECK, Key.MY_ITEMS, Key.UNDOCUMENTED, Key.RECENT),
             Role.DEV, List.of(Key.RECHECK, Key.TO_ANSWER, Key.MY_ITEMS, Key.UNDOCUMENTED, Key.RECENT),
             Role.ADMIN, List.of(Key.FEEDBACK, Key.TO_ANALYZE, Key.REVISION, Key.TO_ANSWER, Key.MY_REQUESTS, Key.RECHECK, Key.MY_ITEMS,

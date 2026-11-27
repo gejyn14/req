@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
+import type { Role } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { BizProvider, useBiz } from '../biz/BizContext'
 import { FeedbackButton } from '../feedback/FeedbackButton'
@@ -36,19 +37,46 @@ const LIST_GROUPS: { title: string; kind: ItemKind }[] = [
   { title: '하위 목록', kind: 'CHILD' },
 ]
 
-/** The lists by group, labelled from /api/meta, then 관리 for admins. */
-export function SideNav({ admin }: { admin: boolean }) {
+/** The lists a role works in every day, under 내 할 일; the rest fold under 더 보기. A role not here sees them all. */
+const DAILY: Partial<Record<Role, string[]>> = { BUSINESS: ['BIZ_REQ', 'BA_REQ'] }
+
+/** The lists by group, labelled from /api/meta, then 관리 for admins; a 현업's few lists first and the rest folded. */
+export function SideNav({ role }: { role: Role }) {
   const [meta, setMeta] = useState<Meta | null>(null)
+  const { pathname } = useLocation()
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
   }, [])
+  const daily = DAILY[role]
+  const lists = <ListGroups meta={meta} skip={daily ?? []} admin={role === 'ADMIN'} />
+  if (!daily) return <nav className="side" aria-label="목록">{lists}</nav>
+  const inFolded = /^\/(lists|trace-matrix|erd|status|baselines|admin)\b/.test(pathname) && !daily.some((c) => pathname === `/lists/${c}`)
   return (
     <nav className="side" aria-label="목록">
+      <section>
+        <ul>
+          <li><NavLink to="/" end>내 할 일</NavLink></li>
+          {daily.map((code) => (
+            <li key={code}><NavLink to={`/lists/${code}`}>{meta?.itemTypes.find((t) => t.code === code)?.label ?? ''}</NavLink></li>
+          ))}
+        </ul>
+      </section>
+      <details className="sidemore" open={inFolded}>
+        <summary>더 보기</summary>
+        {lists}
+      </details>
+    </nav>
+  )
+}
+
+function ListGroups({ meta, skip, admin }: { meta: Meta | null; skip: string[]; admin: boolean }) {
+  return (
+    <>
       {LIST_GROUPS.map((g) => (
         <section key={g.kind}>
           <h3>{g.title}</h3>
           <ul>
-            {meta?.itemTypes.filter((t) => t.kind === g.kind).map((t) => (
+            {meta?.itemTypes.filter((t) => t.kind === g.kind && !skip.includes(t.code)).map((t) => (
               <li key={t.code}><NavLink to={`/lists/${t.code}`}>{t.label}</NavLink></li>
             ))}
             {g.kind === 'REQUIREMENT' && <li><NavLink to="/trace-matrix">요구사항추적표</NavLink></li>}
@@ -86,7 +114,7 @@ export function SideNav({ admin }: { admin: boolean }) {
           </ul>
         </section>
       )}
-    </nav>
+    </>
   )
 }
 
@@ -121,7 +149,7 @@ function Shell() {
         </div>
       </header>
       <div className="appbody">
-        <SideNav admin={user.role === 'ADMIN'} />
+        <SideNav role={user.role} />
         <main>
           <Outlet />
         </main>

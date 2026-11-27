@@ -31,7 +31,6 @@ const BUSINESS: Home = {
       count: 3, groups: [{ type: 'BIZ_REQ', status: '작성중', count: 2 }, { type: 'BIZ_REQ', status: '반려', count: 1 }],
       rows: [row(label(40, 'BIZ_REQ', 'REQ-H-40', '한도 알림'), { status: '작성중', at: AT })],
     }),
-    section('RECHECK'),
     section('RECENT', { rows: [row(label(9, 'SCREEN', 'SCR-9', '주문'), { mark: 'PINNED', status: '작성중' }), row(label(10, 'SCREEN', 'SCR-10', '체결'))] }),
   ],
 }
@@ -118,10 +117,10 @@ describe('HomeView', () => {
     vi.restoreAllMocks()
   })
 
-  it('a 현업 reads 확인 대기, 답할 댓글, 반려, 내 요구사항 진행, 영향확인 대기 and 최근 본 항목 in order, an empty one as one line', async () => {
+  it('a 현업 reads 확인 대기, 답할 댓글, 반려, 내 요구사항 진행 and 최근 본 항목 in order, an empty one as one line', async () => {
     mount(BUSINESS)
     await screen.findByRole('region', { name: '확인 대기' })
-    expect(regions()).toEqual(['확인 대기', '답할 댓글', '반려된 내 요구사항', '내 요구사항 진행', '영향확인 대기', '최근 본 항목'])
+    expect(regions()).toEqual(['확인 대기', '답할 댓글', '반려된 내 요구사항', '내 요구사항 진행', '최근 본 항목'])
 
     const answer = region('답할 댓글')
     expect(within(answer).getByRole('link', { name: /REQ-H-41/ }).getAttribute('href')).toBe('/items/41?tab=comments')
@@ -130,7 +129,6 @@ describe('HomeView', () => {
 
     expect(region('반려된 내 요구사항').textContent).toBe('반려된 요구사항 없음')
     expect(within(region('반려된 내 요구사항')).queryByRole('heading')).toBeNull()
-    expect(region('영향확인 대기').textContent).toBe('영향확인 대기 없음')
 
     const confirm = region('확인 대기')
     expect(within(confirm).getByRole('heading', { name: /확인 대기/ }).textContent).toContain('12')
@@ -218,14 +216,17 @@ describe('HomeView', () => {
     await vi.waitFor(() => expect(scrolled).toEqual([mine]))
   })
 
-  it('an admin reads the new 의견 count with links to 의견 and 사용 현황 above the BA sections', async () => {
+  it('an admin reads 현황 and the new 의견 first, then the BA sections with the empty ones folded into one line', async () => {
     mount(ADMIN)
     const line = await screen.findByRole('region', { name: '새 의견' })
     expect(regions()[0]).toBe('새 의견')
     expect(line.textContent).toContain('새 의견 2건')
+    expect(within(line).getByRole('link', { name: '현황' }).getAttribute('href')).toBe('/status')
+    expect(within(line).getByRole('link', { name: '주간 보고' }).getAttribute('href')).toBe('/status/weekly')
     expect(within(line).getByRole('link', { name: '의견' }).getAttribute('href')).toBe('/admin/feedback')
     expect(within(line).getByRole('link', { name: '사용 현황' }).getAttribute('href')).toBe('/admin/usage')
-    expect(regions().slice(1)).toEqual(['분석 대기', '보완요청 받음', '내 확인요청', '영향확인 대기', '문서화 미완료', '최근 본 항목'])
+    expect(regions().slice(1)).toEqual(['분석 대기', '보완요청 받음', '내 확인요청', '문서화 미완료', '할 일 없는 칸'])
+    expect(region('할 일 없는 칸').textContent).toBe('지금 할 일 없음: 영향확인 대기, 최근 본 항목')
   })
 
   it('a viewer reads 최근 본 항목 and the requirements by type and status', async () => {

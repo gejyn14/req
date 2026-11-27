@@ -171,7 +171,7 @@ class HomeTest extends IntegrationTest {
 
     @Test
     void everyRoleReadsItsOwnSectionsInItsOwnOrder_andANewProjectsSectionsAreEmpty() {
-        assertThat(keys(home(biz))).containsExactly("CONFIRM", "TO_ANSWER", "REJECTED", "MY_REQS", "RECHECK", "RECENT");
+        assertThat(keys(home(biz))).as("a 현업 has no 영향확인 to do").containsExactly("CONFIRM", "TO_ANSWER", "REJECTED", "MY_REQS", "RECENT");
         assertThat(keys(home(ba))).containsExactly("TO_ANALYZE", "REVISION", "TO_ANSWER", "MY_REQUESTS", "RECHECK", "MY_ITEMS", "UNDOCUMENTED",
                 "RECENT");
         assertThat(keys(home(dev))).containsExactly("RECHECK", "TO_ANSWER", "MY_ITEMS", "UNDOCUMENTED", "RECENT");
