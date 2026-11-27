@@ -89,7 +89,7 @@ public class UserService {
         requireOver(actor, u.role(), role);
         boolean active = patch.active() == null ? u.active() : patch.active();
         if (actor.id() == id && (!active || role != u.role())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SELF_CHANGE", "자기 자신의 역할이나 사용 여부는 바꿀 수 없습니다.");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SELF_CHANGE", "자기 자신의 역할이나 사용 여부는 바꿀 수 없습니다. 다른 관리자에게 부탁하세요.");
         }
         String name = patch.displayName() == null || patch.displayName().isBlank() ? u.displayName() : patch.displayName().trim();
         String dept = patch.department() == null ? u.department() : patch.department().trim();

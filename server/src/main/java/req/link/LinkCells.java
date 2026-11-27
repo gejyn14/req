@@ -241,13 +241,13 @@ public class LinkCells {
         boolean itemEditable = item == null || links.mayEdit(u, item);
         for (Named n : adds) {
             Endpoint other = ends.get(n.id());
-            if (!itemEditable && (other == null || !links.mayEdit(u, other))) return refused(w, before, "FORBIDDEN", "권한이 없습니다.");
+            if (!itemEditable && (other == null || !links.mayEdit(u, other))) return refused(w, before, "FORBIDDEN", LinkService.NO_RIGHT);
         }
         for (Lnk l : removes) {
             Endpoint other = ends.get(l.other(key).id());
-            if (!itemEditable && (other == null || !links.mayEdit(u, other))) return refused(w, before, "FORBIDDEN", "권한이 없습니다.");
+            if (!itemEditable && (other == null || !links.mayEdit(u, other))) return refused(w, before, "FORBIDDEN", LinkService.NO_RIGHT);
             if (!LinkService.mayRemove(u, l.createdBy)) {
-                return refused(w, before, "FORBIDDEN", l.other(key).code() + " 연결은 다른 사람이 만들어 지울 수 없습니다.");
+                return refused(w, before, "FORBIDDEN", l.other(key).code() + " 연결은 다른 사람이 만들어 지울 수 없습니다. 이 업무의 BA에게 부탁하세요.");
             }
         }
         Integer max = col.type().maxIncomingPerTarget();

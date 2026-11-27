@@ -52,7 +52,7 @@ public class AuthService {
         if (users.reserveAttempt(u.id(), maxFailures, now, now.plus(lockFor)).isEmpty()) {
             Instant until = users.findById(u.id()).map(UserRepository.Row::lockedUntil).orElse(now.plus(lockFor));
             audit.record(u.id(), u.login(), "LOGIN_LOCKED", Map.of(), ip);
-            throw new ApiException(HttpStatus.LOCKED, "LOCKED", "로그인 시도가 너무 많아 잠겼습니다. 잠시 후 다시 시도하세요.",
+            throw new ApiException(HttpStatus.LOCKED, "LOCKED", "로그인 시도가 너무 많아 잠겼습니다. 잠시 뒤 다시 해 보세요.",
                     Map.of("until", String.valueOf(until)));
         }
         if (!u.active() || !encoder.matches(password, u.passwordHash())) {

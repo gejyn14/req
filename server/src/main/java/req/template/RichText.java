@@ -136,7 +136,7 @@ public final class RichText {
         if (!(rawDoc instanceof Map<?, ?> doc)) throw invalid("문서는 {doc} 형식이어야 합니다.");
         Map<String, Object> clean = node(doc, null, true);
         if (JSON.writeValueAsBytes(clean).length > DOCUMENT_MAX_BYTES) {
-            throw new FieldValueException("RICH_TEXT_TOO_LARGE", "문서가 너무 깁니다 (최대 " + DOCUMENT_MAX_BYTES / 1024 / 1024 + "MB).");
+            throw new FieldValueException("RICH_TEXT_TOO_LARGE", "문서가 너무 깁니다. " + DOCUMENT_MAX_BYTES / 1024 / 1024 + "MB까지 쓸 수 있습니다.");
         }
         Map<String, Object> v = new LinkedHashMap<>();
         v.put("doc", clean);
@@ -177,7 +177,7 @@ public final class RichText {
 
     private static Map<String, Object> value(Map<String, Object> doc) {
         if (JSON.writeValueAsBytes(doc).length > MAX_BYTES) {
-            throw new FieldValueException("RICH_TEXT_TOO_LARGE", "본문이 너무 깁니다 (최대 " + MAX_BYTES / 1024 + "KB).");
+            throw new FieldValueException("RICH_TEXT_TOO_LARGE", "본문이 너무 깁니다. " + MAX_BYTES / 1024 + "KB까지 쓸 수 있습니다.");
         }
         Map<String, Object> v = new LinkedHashMap<>();
         v.put("doc", doc);

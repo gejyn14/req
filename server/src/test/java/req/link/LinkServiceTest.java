@@ -329,7 +329,7 @@ class LinkServiceTest extends LinkTestSupport {
         assertThat(biz.get("/api/items/" + req + "/links/mine").json().path("ids").toString()).isEqualTo("[" + mine + "]");
         TestResponse refused = biz.delete("/api/links/" + theirs, null);
         assertThat(refused.status()).isEqualTo(403);
-        assertThat(refused.json().path("message").asString()).isEqualTo("다른 사람이 만든 연결은 지울 수 없습니다.");
+        assertThat(refused.json().path("message").asString()).isEqualTo("다른 사람이 만든 연결은 지울 수 없습니다. 이 업무의 BA에게 부탁하세요.");
         assertThat(repository.find(theirs)).isPresent();
         assertThat(biz.delete("/api/links/" + mine, null).status()).isEqualTo(200);
 

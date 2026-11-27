@@ -171,7 +171,7 @@ class LinkCellsTest extends LinkTestSupport {
 
         JsonNode c = paste(biz, cell(req, "link:REFINES:out", code(mine))).json().path("cells").get(0);
 
-        assertThat(c.path("error").path("message").asString()).isEqualTo(code(theirs) + " 연결은 다른 사람이 만들어 지울 수 없습니다.");
+        assertThat(c.path("error").path("message").asString()).isEqualTo(code(theirs) + " 연결은 다른 사람이 만들어 지울 수 없습니다. 이 업무의 BA에게 부탁하세요.");
         assertThat(repository.find(link)).isPresent();
         assertThat(jdbc.sql("select count(*) from link where from_id = ?").param(req).query(Long.class).single()).isEqualTo(1);
 

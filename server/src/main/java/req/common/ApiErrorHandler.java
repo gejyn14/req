@@ -32,9 +32,9 @@ public class ApiErrorHandler {
         this.maxUpload = maxUpload;
     }
 
-    /** 413 FILE_TOO_LARGE naming the limit, e.g. "파일이 너무 큽니다 (최대 200MB)."; {@code maxSize} carries it in bytes. */
+    /** 413 FILE_TOO_LARGE naming the limit, e.g. "파일이 너무 큽니다. 200MB까지 올릴 수 있습니다."; {@code maxSize} carries it in bytes. */
     public static ApiException fileTooLarge(DataSize max) {
-        return new ApiException(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "파일이 너무 큽니다 (최대 " + sizeText(max.toBytes()) + ").",
+        return new ApiException(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "파일이 너무 큽니다. " + sizeText(max.toBytes()) + "까지 올릴 수 있습니다.",
                 Map.of("maxSize", max.toBytes()));
     }
 
@@ -73,13 +73,13 @@ public class ApiErrorHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<Map<String, Object>> unreadable(HttpMessageNotReadableException e) {
         log.warn("Unreadable request body: {}", e.getMessage());
-        return json(HttpStatus.BAD_REQUEST, body("INVALID_REQUEST", "요청 형식이 올바르지 않습니다.", Map.of()));
+        return json(HttpStatus.BAD_REQUEST, body("INVALID_REQUEST", "요청 형식이 올바르지 않습니다. 새로 고쳐 보세요.", Map.of()));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     ResponseEntity<Map<String, Object>> mismatch(MethodArgumentTypeMismatchException e) {
         log.warn("Bad value for parameter '{}': {}", e.getName(), e.getValue());
-        return json(HttpStatus.BAD_REQUEST, body("INVALID_REQUEST", "요청 형식이 올바르지 않습니다.", Map.of()));
+        return json(HttpStatus.BAD_REQUEST, body("INVALID_REQUEST", "요청 형식이 올바르지 않습니다. 새로 고쳐 보세요.", Map.of()));
     }
 
     /** Over the multipart limits: Tomcat's size exceptions arrive wrapped in this one. */
@@ -105,10 +105,10 @@ public class ApiErrorHandler {
         if (e instanceof ErrorResponse er) {
             HttpStatus status = HttpStatus.resolve(er.getStatusCode().value());
             String code = status == null ? "ERROR" : status.name();
-            String message = status == HttpStatus.NOT_FOUND ? "찾을 수 없습니다." : "요청을 처리할 수 없습니다.";
+            String message = status == HttpStatus.NOT_FOUND ? "찾을 수 없습니다." : "요청을 처리할 수 없습니다. 새로 고쳐 보세요.";
             return json(status == null ? HttpStatus.INTERNAL_SERVER_ERROR : status, body(code, message, Map.of()));
         }
         log.error("Unhandled error", e);
-        return json(HttpStatus.INTERNAL_SERVER_ERROR, body("INTERNAL", "서버 오류가 발생했습니다.", Map.of()));
+        return json(HttpStatus.INTERNAL_SERVER_ERROR, body("INTERNAL", "서버 오류가 났습니다. 잠시 뒤 다시 해 보세요.", Map.of()));
     }
 }

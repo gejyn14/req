@@ -47,7 +47,7 @@ import tools.jackson.databind.JsonNode;
 class LockWaitTest extends IntegrationTest {
 
     private static final Duration WAIT = Duration.ofSeconds(10);
-    private static final String BUSY_MESSAGE = "다른 작업이 끝나기를 기다리는 중입니다. 잠시 후 다시 시도하세요.";
+    private static final String BUSY_MESSAGE = "다른 작업이 끝나기를 기다리는 중입니다. 잠시 뒤 다시 해 보세요.";
 
     @Autowired ItemService items;
     @Autowired WorkflowService workflow;

@@ -23,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.DisconnectedClientHelper;
 import req.common.ApiException;
+import req.common.Josa;
 import req.status.Kind;
 import req.status.SeoulWeek;
 import req.status.StatusService;
@@ -139,7 +140,7 @@ public class WeeklyExporter {
         row += 2;
         List<String> notes = new ArrayList<>();
         for (WeeklyReport.Unrecorded u : r.unrecorded()) {
-            notes.add(u.kind().label() + "은 " + AT.format(u.since()) + "부터 기록합니다. 그 전에 생긴 것은 세지 못합니다.");
+            notes.add(Josa.topic(u.kind().label()) + " " + AT.format(u.since()) + "부터 셉니다.");
         }
         notes.add("연결은 양쪽 끝의 업무에 각각 셉니다. 합계에는 한 번만 셉니다.");
         notes.add("항목은 지금 속한 업무로 셉니다.");

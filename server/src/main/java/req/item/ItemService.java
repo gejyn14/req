@@ -164,7 +164,7 @@ public class ItemService {
     static final long MAX_PAUSE_MS = 1_600;
 
     private static ApiException busy() {
-        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, BUSY, "다른 작업이 끝나기를 기다리는 중입니다. 잠시 후 다시 시도하세요.");
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, BUSY, "다른 작업이 끝나기를 기다리는 중입니다. 잠시 뒤 다시 해 보세요.");
     }
 
     /** PostgreSQL's lock_not_available (55P03): a lock wait ran past {@code lock_timeout}. */

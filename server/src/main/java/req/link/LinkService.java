@@ -126,7 +126,7 @@ public class LinkService {
                     throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH", "다른 프로젝트의 항목과는 연결할 수 없습니다.");
                 }
                 if (!fromEditable && !permissions.canEdit(u, to.type(), to.bizId(), to.createdBy())) {
-                    throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다.");
+                    throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", NO_RIGHT);
                 }
                 if (!type.allows(from.type(), to.type())) {
                     throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH",
@@ -161,7 +161,7 @@ public class LinkService {
             LinkView view = repo.view(linkId).orElseThrow(LinkService::notFound); // gone meanwhile
             Endpoint from = ends.get(first.fromId()), to = ends.get(first.toId());
             requireEdit(u, from, to);
-            if (!mayRemove(u, first.createdBy())) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "다른 사람이 만든 연결은 지울 수 없습니다.");
+            if (!mayRemove(u, first.createdBy())) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "다른 사람이 만든 연결은 지울 수 없습니다. 이 업무의 BA에게 부탁하세요.");
             repo.delete(linkId);
             Instant now = clock.instant();
             repo.insertHistory(UUID.randomUUID(), u.id(), now, first.type(), from, to, false);
@@ -221,7 +221,7 @@ public class LinkService {
     }
 
     private void requireEdit(UserPrincipal u, Endpoint from, Endpoint to) {
-        if (!mayEdit(u, from) && !mayEdit(u, to)) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다.");
+        if (!mayEdit(u, from) && !mayEdit(u, to)) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", NO_RIGHT);
     }
 
     /** Whether the user may add or remove a link with this end: one who may edit either end may. */
@@ -366,6 +366,8 @@ public class LinkService {
     private static ApiException duplicate() {
         return new ApiException(HttpStatus.CONFLICT, "DUPLICATE_LINK", "이미 연결되어 있습니다.");
     }
+
+    static final String NO_RIGHT = "이 연결을 바꿀 권한이 없습니다. 이어진 두 항목 가운데 하나를 고칠 수 있는 사람이 바꿉니다.";
 
     private static ApiException notFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "항목을 찾을 수 없습니다.");

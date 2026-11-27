@@ -373,7 +373,7 @@ class ItemServiceTest extends IntegrationTest {
         assertThat(items.get(create(business, p, ItemType.BIZ_REQ, Map.of())).bizId()).isNull();
         UserPrincipal viewer = directory.principal(idOf(user(Role.VIEWER)));
         assertThat(items.apply(viewer, p, creates(item(ItemType.SCREEN, Map.of()))).rejected())
-                .singleElement().satisfies(x -> assertThat(x.message()).isEqualTo("권한이 없습니다."));
+                .singleElement().satisfies(x -> assertThat(x.message()).isEqualTo("권한이 없습니다. 이 업무를 맡은 사람이나 관리자에게 부탁하세요."));
     }
 
     // ---- 업무 and children

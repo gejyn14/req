@@ -145,7 +145,7 @@ public class TraceMatrixExporter {
     void write(OutputStream out, Plan plan) throws IOException {
         try {
             Workbook wb = new Workbook(out, "req", null);
-            sheet(wb, "추적표", plan.matrixLine(), matrixColumns(plan.view()), plan.rows());
+            sheet(wb, TITLE, plan.matrixLine(), matrixColumns(plan.view()), plan.rows());
             List<Col<Item>> gapCols = gapColumns(plan.view().items(), plan.bizNames());
             for (var list : plan.view().gaps()) {
                 sheet(wb, list.label(), list.label() + " · " + plan.gapLine(), gapCols, plan.gaps().get(list.gap()));

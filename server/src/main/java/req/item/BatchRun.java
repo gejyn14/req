@@ -99,7 +99,7 @@ final class BatchRun {
 
     private static final Logger log = LoggerFactory.getLogger(BatchRun.class);
     static final String NOT_FOUND = "항목을 찾을 수 없습니다.";
-    private static final String FORBIDDEN = "권한이 없습니다.";
+    private static final String FORBIDDEN = "권한이 없습니다. 이 업무를 맡은 사람이나 관리자에게 부탁하세요.";
     private static final Set<ItemType> PARENT_TYPES = parentTypes();
 
     private final ItemRepository repo;

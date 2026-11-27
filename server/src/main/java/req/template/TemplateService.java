@@ -197,7 +197,7 @@ public class TemplateService {
     private FieldDef insertField(long projectId, ItemType type, String label, FieldType ft, Map<String, Object> options,
             boolean required, Long bizId) {
         String l = requireLabel(label);
-        if (ft == null) throw invalid("필드 유형을 선택하세요.");
+        if (ft == null) throw invalid("칸 유형을 고르세요.");
         Map<String, Object> opts = normalizeOptions(ft, options);
         if (bizId != null && !repo.bizInProject(projectId, bizId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_BIZ", "알 수 없는 업무입니다.");
@@ -245,12 +245,12 @@ public class TemplateService {
      */
     @Transactional
     public FieldDef changeType(UserPrincipal u, long projectId, ItemType type, String key, FieldType ft, Map<String, Object> options) {
-        if (ft == null) throw invalid("필드 유형을 선택하세요.");
+        if (ft == null) throw invalid("칸 유형을 고르세요.");
         TemplateRow t = require(projectId, type, true);
         FieldRow f = field(t, key);
         requireScope(u, f.bizId());
         if (repo.fieldInUse(projectId, type, key)) {
-            throw new ApiException(HttpStatus.CONFLICT, "FIELD_IN_USE", "값이 입력된 필드는 유형을 바꿀 수 없습니다.");
+            throw new ApiException(HttpStatus.CONFLICT, "FIELD_IN_USE", "값이 들어 있는 칸은 유형을 바꿀 수 없습니다. 새 칸을 만들어 쓰세요.");
         }
         Map<String, Object> opts = normalizeOptions(ft, options == null ? f.options() : options);
         repo.setFieldType(f.id(), ft, opts);
@@ -287,7 +287,7 @@ public class TemplateService {
         TemplateRow t = require(projectId, type, true);
         Set<String> projectWide = new LinkedHashSet<>();
         repo.liveFields(t.id()).stream().filter(f -> f.bizId() == null).forEach(f -> projectWide.add(f.key()));
-        for (String k : keys) if (!projectWide.contains(k)) throw invalid("숨길 수 없는 필드입니다: " + k);
+        for (String k : keys) if (!projectWide.contains(k)) throw invalid("숨길 수 없는 칸입니다: " + k);
         repo.replaceHidden(t.id(), bizId, keys);
         changed(projectId, type, t);
     }
@@ -323,7 +323,7 @@ public class TemplateService {
         List<FieldRow> ordered = new ArrayList<>();
         for (String k : new LinkedHashSet<>(keys)) {
             FieldRow f = live.remove(k);
-            if (f == null) throw invalid("알 수 없는 필드입니다: " + k);
+            if (f == null) throw invalid("알 수 없는 칸입니다: " + k);
             ordered.add(f);
         }
         ordered.addAll(live.values());
@@ -363,7 +363,7 @@ public class TemplateService {
     }
 
     private FieldRow field(TemplateRow t, String key) {
-        return repo.liveField(t.id(), key).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "필드를 찾을 수 없습니다."));
+        return repo.liveField(t.id(), key).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "칸을 찾을 수 없습니다."));
     }
 
     static String sortKey(int n) {
@@ -371,7 +371,7 @@ public class TemplateService {
     }
 
     private static String requireLabel(String label) {
-        if (label == null || label.isBlank()) throw invalid("필드 이름을 입력하세요.");
+        if (label == null || label.isBlank()) throw invalid("칸 이름을 입력하세요.");
         return label.trim();
     }
 
@@ -394,7 +394,7 @@ public class TemplateService {
                 try {
                     return Map.of("refType", ItemType.valueOf(String.valueOf(in.get("refType"))).name());
                 } catch (IllegalArgumentException e) {
-                    throw invalid("참조할 항목 유형을 선택하세요.");
+                    throw invalid("참조할 항목 유형을 고르세요.");
                 }
             }
             default -> {

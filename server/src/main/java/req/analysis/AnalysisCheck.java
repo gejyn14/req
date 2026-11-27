@@ -271,7 +271,7 @@ class AnalysisCheck {
             given.forEach((k, raw) -> {
                 FieldDef f = byName.get(k == null ? "" : k.trim());
                 if (f == null) {
-                    problem(h, prefix + k, "템플릿에 없는 필드입니다: " + k + ".");
+                    problem(h, prefix + k, "템플릿에 없는 칸입니다: " + k + ".");
                     return;
                 }
                 if (raw == null || raw instanceof String s && s.isBlank()) return;
@@ -288,7 +288,7 @@ class AnalysisCheck {
             });
             if (!isNew) return;
             for (FieldDef f : t.fields()) {
-                if (f.required() && !set.contains(f.key())) problem(h, prefix + f.key(), "필수 필드입니다: " + f.label() + ".");
+                if (f.required() && !set.contains(f.key())) problem(h, prefix + f.key(), "필수 칸이 비어 있습니다: " + f.label() + ".");
             }
         }
 

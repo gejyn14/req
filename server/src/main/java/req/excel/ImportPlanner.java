@@ -192,7 +192,7 @@ final class ImportPlanner {
                 if (!LinkColumn.parse(address).fits(type)) throw invalidMapping("이 목록에 없는 연결 열입니다: " + address);
             } else if (address.startsWith(FIELDS) && address.length() > FIELDS.length()) {
                 FieldDef def = fields.get(address.substring(FIELDS.length()));
-                if (def == null) throw unknownField("템플릿에 없는 필드입니다: " + address);
+                if (def == null) throw unknownField("템플릿에 없는 칸입니다: " + address);
                 if (choice != null && (def.type() != FieldType.MULTI_SELECT || !choices(def).contains(choice))) {
                     throw unknownField(def.label() + "에 없는 선택지입니다: " + choice);
                 }
@@ -407,7 +407,7 @@ final class ImportPlanner {
         if (!(values.get("name") instanceof String n) || n.isBlank()) errors.add(error("name", NAME_REQUIRED, "이름이 비어 있습니다. 새 행에는 이름이 있어야 합니다."));
         if (!errors.isEmpty()) return error(p, g, row, code, errors);
         if (!ctx.canCreate(biz)) {
-            errors.add(error(null, "FORBIDDEN", biz == null ? "담당 업무가 없어 추가할 수 없습니다." : "이 업무에 추가할 권한이 없습니다."));
+            errors.add(error(null, "FORBIDDEN", biz == null ? "업무가 비어 있어 추가할 수 없습니다. 업무 열을 매핑하거나 기본 업무를 고르세요." : "이 업무에 추가할 권한이 없습니다. 이 업무를 맡은 사람이나 관리자가 추가합니다."));
             return error(p, g, row, code, errors);
         }
         // P1 and I1's 확정: created at 작성중 all the same, as the batch does
@@ -464,7 +464,7 @@ final class ImportPlanner {
         }
         boolean moves = changes.containsKey("biz");
         if (!ctx.canEdit(item, item.bizId()) || (moves && !ctx.canEdit(item, biz))) {
-            errors.add(error(moves && ctx.canEdit(item, item.bizId()) ? "biz" : null, "FORBIDDEN", "이 항목을 바꿀 권한이 없습니다."));
+            errors.add(error(moves && ctx.canEdit(item, item.bizId()) ? "biz" : null, "FORBIDDEN", "이 항목을 고칠 권한이 없습니다. 이 업무를 맡은 사람이나 관리자가 고칩니다."));
             return error(p, g, row, item.code(), errors);
         }
         for (String field : changes.keySet()) {
@@ -502,7 +502,7 @@ final class ImportPlanner {
         if (!address.startsWith(FIELDS)) return null;
         String k = address.substring(FIELDS.length());
         for (FieldDef f : t.fields()) if (f.key().equals(k)) return f;
-        errors.add(error(address, "UNKNOWN_FIELD", "이 업무의 템플릿에 없는 필드입니다: " + address));
+        errors.add(error(address, "UNKNOWN_FIELD", "이 업무의 템플릿에 없는 칸입니다: " + address));
         return null;
     }
 

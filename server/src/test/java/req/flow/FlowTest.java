@@ -165,9 +165,9 @@ class FlowTest {
         assertThat(Flow.blanks(ItemType.BA_REQ, null, fields, Set.of("content", "basis"))).as("a BA 요구사항 may lack 업무").isEmpty();
 
         Facts draft = new Facts(ItemType.BIZ_REQ, "작성중", true, false, true, false, true, false, null, 0, blank);
-        assertThat(Flow.refusal(Action.SUBMIT, draft)).contains(new Flow.Refusal("필수 항목이 비어 있습니다: 업무, 요구 내용, 요청 근거", blank));
+        assertThat(Flow.refusal(Action.SUBMIT, draft)).contains(new Flow.Refusal("필수 칸이 비어 있습니다: 업무, 요구 내용, 요청 근거", blank));
         Facts rejected = new Facts(ItemType.BIZ_REQ, "반려", true, false, true, false, true, false, null, 0, blank);
-        assertThat(reason(Action.RESUBMIT, rejected)).contains("필수 항목이 비어 있습니다: 업무, 요구 내용, 요청 근거");
+        assertThat(reason(Action.RESUBMIT, rejected)).contains("필수 칸이 비어 있습니다: 업무, 요구 내용, 요청 근거");
         Facts submitted = new Facts(ItemType.BIZ_REQ, "제출", true, false, true, false, true, false, null, 0, blank);
         assertThat(reason(Action.WITHDRAW, submitted)).isEmpty();
         Facts stranger = new Facts(ItemType.BIZ_REQ, "작성중", true, false, false, false, false, false, null, 0, blank);
@@ -175,7 +175,7 @@ class FlowTest {
 
         List<Flow.Blank> body = List.of(new Flow.Blank("fields.content", "요구사항"));
         Facts ba = new Facts(ItemType.BA_REQ, "작성중", true, false, false, true, true, false, null, 0, body);
-        assertThat(reason(Action.REQUEST_CONFIRM, ba)).as("the text before whom to ask").contains("필수 항목이 비어 있습니다: 요구사항");
+        assertThat(reason(Action.REQUEST_CONFIRM, ba)).as("the text before whom to ask").contains("필수 칸이 비어 있습니다: 요구사항");
         Facts asked = new Facts(ItemType.BA_REQ, "확인요청", true, false, false, true, true, true, null, 0, body);
         assertThat(reason(Action.CANCEL_REQUEST, asked)).isEmpty();
     }

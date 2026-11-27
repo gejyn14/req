@@ -196,11 +196,11 @@ class AnalysisImportTest extends IntegrationTest {
                 + " | " + n.get("message").asString()));
         assertThat(problems).anySatisfy(s -> assertThat(s).startsWith("screens.json | " + k + "-SCR-9 | fields.화면유형 | 화면유형: "))
                 .anySatisfy(s -> assertThat(s).startsWith("screens.json | " + k + "-SCR-9 | links.사용 | 사용의 코드를 찾을 수 없습니다: NO-SUCH"))
-                .anySatisfy(s -> assertThat(s).isEqualTo("screens.json | " + k + "-SCR-9 | children[0] A fields.없는필드 | 템플릿에 없는 필드입니다: 없는필드."))
+                .anySatisfy(s -> assertThat(s).isEqualTo("screens.json | " + k + "-SCR-9 | children[0] A fields.없는필드 | 템플릿에 없는 칸입니다: 없는필드."))
                 .anySatisfy(s -> assertThat(s).isEqualTo("screens.json | items[4] | code | code가 없습니다."))
                 .anySatisfy(s -> assertThat(s).startsWith("screens.json | " + k + "-SCR-8 | biz | 이 업무의 항목을 가져올 권한이 없습니다"))
                 .anySatisfy(s -> assertThat(s).startsWith("screens.json | " + k + "-X | type | 가져올 수 없는 유형입니다: BA_REQ."))
-                .anySatisfy(s -> assertThat(s).isEqualTo("screens.json | " + k + "-SCR-7 | fields.content | 필수 필드입니다: 화면 내용."));
+                .anySatisfy(s -> assertThat(s).isEqualTo("screens.json | " + k + "-SCR-7 | fields.content | 필수 칸이 비어 있습니다: 화면 내용."));
         assertThat(jdbc.sql("select count(*) from item where code like ?").param(k + "-%").query(Integer.class).single()).isZero();
 
         TestResponse xlsx = ba.get("/api/analysis/" + run.get("id").asLong() + "/errors");

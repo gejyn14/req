@@ -105,7 +105,7 @@ public class AnalysisService {
         try {
             up = JSON.readValue(unpack(body), AnalysisUpload.class);
         } catch (RuntimeException e) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FILE", "파일을 읽지 못했습니다.");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FILE", "파일을 읽지 못했습니다. 현행 분석이 만든 파일인지 확인해 주세요.");
         }
         String fileName = up.fileName() == null || up.fileName().isBlank() ? "현행 분석" : up.fileName();
         AnalysisCheck.Result r = check.check(u, projectId, up);
@@ -152,7 +152,7 @@ public class AnalysisService {
         try {
             Workbook wb = new Workbook(out, "req", null);
             Worksheet ws = wb.newWorksheet("오류");
-            String[] header = {"파일", "항목", "필드", "오류"};
+            String[] header = {"파일", "항목", "칸", "오류"};
             for (int c = 0; c < header.length; c++) {
                 ws.value(0, c, header[c]);
                 ws.style(0, c).bold().set();
@@ -392,7 +392,7 @@ public class AnalysisService {
             }
             return out.toByteArray();
         } catch (IOException e) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FILE", "파일을 읽지 못했습니다.");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FILE", "파일을 읽지 못했습니다. 다시 올려 주세요.");
         }
     }
 

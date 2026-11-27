@@ -255,7 +255,7 @@ class AttachmentServiceTest extends IntegrationTest {
         TestResponse r = ba.upload("/api/items/" + id + "/attachments", "file", "큰 파일.bin", new byte[2048]);
         assertThat(r.status()).isEqualTo(413);
         assertThat(r.json().path("code").asString()).isEqualTo("FILE_TOO_LARGE");
-        assertThat(r.json().path("message").asString()).isEqualTo("파일이 너무 큽니다 (최대 1KB).");
+        assertThat(r.json().path("message").asString()).isEqualTo("파일이 너무 큽니다. 1KB까지 올릴 수 있습니다.");
         assertThat(r.json().path("maxSize").asLong()).isEqualTo(1024);
         assertThat(list(ba, id).size()).isZero();
     }

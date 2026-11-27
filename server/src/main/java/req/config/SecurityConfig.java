@@ -74,7 +74,7 @@ public class SecurityConfig {
                         .authenticationEntryPoint((req, res, ex) -> write(res, json, HttpStatus.UNAUTHORIZED,
                                 "UNAUTHENTICATED", "로그인이 필요합니다."))
                         .accessDeniedHandler((req, res, ex) -> write(res, json, HttpStatus.FORBIDDEN, "FORBIDDEN",
-                                "권한이 없거나 요청이 거부되었습니다.")))
+                                "이 일을 할 권한이 없습니다. 새로 고쳐도 같으면 관리자에게 물어보세요.")))
                 .addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
                 .addFilterBefore(new SessionUserFilter(directory, json), AuthorizationFilter.class);
         return http.build();

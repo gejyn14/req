@@ -120,7 +120,7 @@ public class WorkflowService {
         }
         List<Long> chosen = action == Action.REQUEST_CONFIRM && recipients != null ? recipients.stream().distinct().toList() : null;
         if (chosen != null && (chosen.isEmpty() || chosen.contains(u.id()) || !repo.askable(chosen).containsAll(chosen))) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RECIPIENT", "받는 사람을 다시 고르세요. 나, 조회 사용자, 비활성 사용자는 받을 수 없습니다.");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RECIPIENT", "받는 사람을 다시 고르세요. 나, 조회나 PM 사용자, 비활성 사용자는 받을 수 없습니다.");
         }
         items.withLockRetry(status -> {
             FlowItem it = repo.lock(List.of(itemId)).stream().findFirst().orElseThrow(WorkflowService::notFound);

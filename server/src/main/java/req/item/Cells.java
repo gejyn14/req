@@ -148,7 +148,7 @@ final class Cells {
     }
 
     private static FieldValueException unknownField(String field) {
-        return new FieldValueException("UNKNOWN_FIELD", "알 수 없는 필드입니다: " + field);
+        return new FieldValueException("UNKNOWN_FIELD", "알 수 없는 칸입니다: " + field);
     }
 
     /** The project's lookups with one type's statuses; name lookups are remembered for the batch (failures too). */

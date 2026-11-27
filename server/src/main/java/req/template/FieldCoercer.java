@@ -65,7 +65,7 @@ public final class FieldCoercer {
             // 변경 is how a 현행 item with a BA 요구사항 linked reads (OriginLabel): an exported sheet brings it back.
             case "현행", "변경", "CURRENT" -> "CURRENT";
             case "신규", "NEW" -> "NEW";
-            default -> throw new FieldValueException("INVALID_ORIGIN", "구분은 현행, 변경, 신규 가운데 하나여야 합니다: " + s);
+            default -> throw new FieldValueException("INVALID_ORIGIN", "넣을 수 없는 구분입니다: " + s + ". 현행, 변경, 신규 가운데 하나를 넣으세요.");
         };
     }
 

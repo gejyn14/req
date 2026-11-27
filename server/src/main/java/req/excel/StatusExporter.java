@@ -375,7 +375,7 @@ public class StatusExporter {
             notes.add(t.label() + ": " + StatusRules.required(rule));
             if (rule == null) continue;
             for (BizFields b : rule.biz()) {
-                if (names.containsKey(b.bizId())) notes.add(t.label() + " 필수 칸 다름 — " + StatusRules.biz(names.get(b.bizId()), b));
+                if (names.containsKey(b.bizId())) notes.add(t.label() + " 필수 칸 다름. " + StatusRules.biz(names.get(b.bizId()), b));
             }
         }
         notes.add(StatusRules.ORIGIN);
@@ -419,7 +419,7 @@ public class StatusExporter {
         List<String> notes = new ArrayList<>();
         for (Gap g : v.gapLabels().keySet()) notes.add(v.gapLabels().get(g) + ": " + v.gapRules().get(g));
         notes.add(StatusRules.NOT_APPLICABLE);
-        notes.add("요구사항추적표의 누락 점검과 같은 기준입니다.");
+        notes.add("요구사항추적표의 누락 점검도 위와 같은 기준으로 셉니다.");
         return table(v, now, "누락 점검", groups, values, notes);
     }
 

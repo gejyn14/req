@@ -27,7 +27,7 @@ import req.common.ApiException;
 public class AdminUserController {
 
     public record CreateRequest(@NotBlank(message = "아이디를 입력하세요.") String login, String displayName,
-            String department, @NotBlank(message = "역할을 선택하세요.") String role) {}
+            String department, @NotBlank(message = "역할을 고르세요.") String role) {}
 
     private final UserService service;
     private final UserImportService importer;

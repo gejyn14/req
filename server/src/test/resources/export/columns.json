@@ -90,7 +90,7 @@
     "pairs" : [ [ "BIZ_REQ", "BA_REQ" ] ]
   }, {
     "code" : "REQ_ITEM",
-    "forwardLabel" : "반영 항목",
+    "forwardLabel" : "산출물",
     "reverseLabel" : "관련 요구사항",
     "lateral" : false,
     "pairs" : [ [ "BA_REQ", "ENTITY" ], [ "BA_REQ", "ENTITY_ATTR" ], [ "BA_REQ", "SCREEN" ], [ "BA_REQ", "SCREEN_IO" ], [ "BA_REQ", "PROCESS" ], [ "BA_REQ", "PROGRAM" ], [ "BA_REQ", "PROGRAM_IO" ], [ "BA_REQ", "INTERFACE" ], [ "BA_REQ", "TABLE" ], [ "BA_REQ", "TABLE_COLUMN" ], [ "BA_REQ", "UNIT_TEST" ], [ "IT_REQ", "ENTITY" ], [ "IT_REQ", "ENTITY_ATTR" ], [ "IT_REQ", "SCREEN" ], [ "IT_REQ", "SCREEN_IO" ], [ "IT_REQ", "PROCESS" ], [ "IT_REQ", "PROGRAM" ], [ "IT_REQ", "PROGRAM_IO" ], [ "IT_REQ", "INTERFACE" ], [ "IT_REQ", "TABLE" ], [ "IT_REQ", "TABLE_COLUMN" ], [ "IT_REQ", "UNIT_TEST" ] ]
@@ -783,7 +783,7 @@
       "label" : "현업 요구사항"
     }, {
       "key" : "link:REQ_ITEM:out",
-      "label" : "반영 항목"
+      "label" : "산출물"
     }, {
       "key" : "link:IT_BA:in",
       "label" : "관련 IT 요건"
@@ -840,7 +840,7 @@
       "label" : "내용"
     }, {
       "key" : "link:REQ_ITEM:out",
-      "label" : "반영 항목"
+      "label" : "산출물"
     }, {
       "key" : "link:GOAL_IT:in",
       "label" : "원장 목표"

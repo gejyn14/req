@@ -161,7 +161,7 @@ public class SyncHandler extends TextWebSocketHandler {
             c.out.send(messages.error(null, e.code(), e.getMessage()));
         } catch (RuntimeException e) {
             log.error("WebSocket message of user {} failed", u.id(), e);
-            c.out.send(messages.error(null, "INTERNAL", "서버 오류가 발생했습니다."));
+            c.out.send(messages.error(null, "INTERNAL", "서버 오류가 났습니다. 잠시 뒤 다시 해 보세요."));
         }
     }
 
@@ -256,7 +256,7 @@ public class SyncHandler extends TextWebSocketHandler {
             return messages.error(op, e.code(), e.getMessage());
         } catch (RuntimeException e) {
             log.error("Batch {} of user {} failed", op, u.id(), e);
-            return messages.error(op, "INTERNAL", "서버 오류가 발생했습니다.");
+            return messages.error(op, "INTERNAL", "서버 오류가 났습니다. 잠시 뒤 다시 해 보세요.");
         }
     }
 

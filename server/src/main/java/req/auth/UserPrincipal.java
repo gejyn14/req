@@ -10,6 +10,6 @@ public record UserPrincipal(long id, String login, String displayName, Role role
 
     /** 403 unless the role holds the power ({@link Role}'s table). */
     public void require(Capability c) {
-        if (!role.can(c)) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다.");
+        if (!role.can(c)) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다. 관리자에게 부탁하세요.");
     }
 }

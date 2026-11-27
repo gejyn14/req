@@ -231,7 +231,7 @@ class StatusTest extends IntegrationTest {
         assertThat(v.path("biz").findValuesAsString("name")).containsExactly("현황 가", "현황 나");
         assertThat(keys(v.path("gapLabels"))).containsExactly(
                 "BIZ_WITHOUT_BA", "BA_WITHOUT_DELIVERABLE", "IT_WITHOUT_DELIVERABLE", "NEW_WITHOUT_REQ", "UNTESTED", "UNDOCUMENTED", "IMPACT");
-        assertThat(v.path("gapLabels").path("UNDOCUMENTED").asString()).isEqualTo("문서화 미완료");
+        assertThat(v.path("gapLabels").path("UNDOCUMENTED").asString()).isEqualTo("필수 칸 빈 항목");
         assertThat(v.path("gapRules").path("NEW_WITHOUT_REQ").asString()).isEqualTo(
                 "어느 요구사항에도 이어지지 않은 신규 산출물입니다. 하위 항목은 상위 항목이 이어져 있으면 빠집니다. 해당 없음으로 정한 항목도 빠집니다. 상위 항목의 해당 없음은 하위 항목을 빼지 않습니다.");
         assertThat(statuses(v)).containsExactly(
@@ -784,7 +784,7 @@ class StatusTest extends IntegrationTest {
                     "1", "1");
             assertThat(cells(gaps.get(4))).containsExactly("현황 나", "1", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "1", "0", "0", "1", "2",
                     "0", "0");
-            assertThat(gaps.stream().map(row -> cells(row).get(0))).contains("문서화 미완료: " + Gap.UNDOCUMENTED.rule());
+            assertThat(gaps.stream().map(row -> cells(row).get(0))).contains("필수 칸 빈 항목: " + Gap.UNDOCUMENTED.rule());
 
             List<Row> trend = sheets.get(5);
             assertThat(cells(trend.get(1))).containsExactly("주 (월요일)", "생성", "제출", "확인완료");

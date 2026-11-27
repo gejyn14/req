@@ -187,7 +187,7 @@ class AnalysisRepository {
 
     /** Runs this server was writing when it stopped: they stopped part way, and go on when someone resumes them. */
     int failRunning(Instant at) {
-        return jdbc.sql("update analysis_run set state = 'FAILED', error = '서버가 다시 시작되어 멈췄습니다.', finished_at = ? where state in ('RUNNING', 'QUEUED')")
+        return jdbc.sql("update analysis_run set state = 'FAILED', error = '서버가 다시 시작되어 멈췄습니다. 이어서 하기를 누르세요.', finished_at = ? where state in ('RUNNING', 'QUEUED')")
                 .param(utc(at)).update();
     }
 

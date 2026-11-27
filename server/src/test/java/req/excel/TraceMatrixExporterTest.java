@@ -88,8 +88,8 @@ class TraceMatrixExporterTest extends ExportFixture {
     void theWorkbookIsTheMatrixThenOneSheetPerGapKindInThePagesOrder() {
         byte[] x = export(new Request(List.of(), Map.of(), null, List.of()));
 
-        assertThat(sheetNames(x)).containsExactly("추적표", "BA 요구사항 없는 현업 요구사항", "산출물 없는 BA 요구사항", "산출물 없는 IT 요건",
-                "해당 없음 (IT 요건)", "요구사항 없는 신규 항목", "해당 없음", "단위테스트 없는 변경·신규 항목", "문서화 미완료", "영향확인 필요");
+        assertThat(sheetNames(x)).containsExactly("요구사항추적표", "BA 요구사항 없는 현업 요구사항", "산출물 없는 BA 요구사항", "산출물 없는 IT 요건",
+                "해당 없음 (IT 요건)", "요구사항 없는 신규 항목", "해당 없음", "단위테스트 없는 변경·신규 항목", "필수 칸 빈 항목", "영향확인 필요");
         var matrix = read(x, 0);
         assertThat(texts(matrix, 1)).isEqualTo(MATRIX_GROUPS);
         assertThat(texts(matrix, 2)).isEqualTo(MATRIX_LABELS);
@@ -162,7 +162,7 @@ class TraceMatrixExporterTest extends ExportFixture {
         byte[] all = export(new Request(List.of(), Map.of(), null, List.of()));
 
         assertThat(texts(read(filtered, 0), 0).get(0)).isEqualTo("요구사항추적표 · 2026-11-25 10:02 기준 · 업무: 증거금 · 현행 시스템: WINGS+ · 구분: 신규");
-        assertThat(texts(read(filtered, 8), 0).get(0)).isEqualTo("문서화 미완료 · 2026-11-25 10:02 기준 · 업무: 증거금 · 현행 시스템: WINGS+");
+        assertThat(texts(read(filtered, 8), 0).get(0)).isEqualTo("필수 칸 빈 항목 · 2026-11-25 10:02 기준 · 업무: 증거금 · 현행 시스템: WINGS+");
         assertThat(texts(read(all, 0), 0).get(0)).isEqualTo("요구사항추적표 · 2026-11-25 10:02 기준 · 업무: 전체 · 구분: 전체");
     }
 
@@ -177,7 +177,7 @@ class TraceMatrixExporterTest extends ExportFixture {
         byte[] two = export(new Request(List.of(), Map.of(), null, List.of()));
 
         assertThat(texts(read(two, 0), 0).get(0)).isEqualTo("요구사항추적표 · 2026-11-25 10:02 기준 · 업무: 전체 · 현행 시스템: 전체 · 구분: 전체");
-        assertThat(texts(read(two, 8), 0).get(0)).isEqualTo("문서화 미완료 · 2026-11-25 10:02 기준 · 업무: 전체 · 현행 시스템: 전체");
+        assertThat(texts(read(two, 8), 0).get(0)).isEqualTo("필수 칸 빈 항목 · 2026-11-25 10:02 기준 · 업무: 전체 · 현행 시스템: 전체");
     }
 
     @Test

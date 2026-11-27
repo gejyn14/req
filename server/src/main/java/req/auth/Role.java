@@ -12,7 +12,7 @@ public enum Role {
     ADMIN("관리자", true, EnumSet.allOf(Capability.class)),
     PM("PM", false, EnumSet.of(Capability.USAGE, Capability.TAKE_BASELINE, Capability.REGISTER_TEAM)),
     BA("BA", true, EnumSet.noneOf(Capability.class)),
-    DEV("설계/개발", true, EnumSet.noneOf(Capability.class)),
+    DEV("개발자", true, EnumSet.noneOf(Capability.class)),
     BUSINESS("현업", true, EnumSet.noneOf(Capability.class)),
     VIEWER("조회", false, EnumSet.noneOf(Capability.class));
 
@@ -53,10 +53,14 @@ public enum Role {
         return Arrays.stream(values()).filter(r -> !r.writes).map(Enum::name).toArray(String[]::new);
     }
 
-    /** Accepts the Korean label or the enum name (case-insensitive); null when neither matches. */
+    /** DEV's label before F49: user sheets written then still say it. */
+    static final String DEV_FORMER_LABEL = "설계/개발";
+
+    /** Accepts the Korean label, DEV's former label, or the enum name (case-insensitive); null when none matches. */
     public static Role parse(String text) {
         if (text == null) return null;
         String t = text.trim();
+        if (t.equals(DEV_FORMER_LABEL)) return DEV;
         for (Role r : values()) {
             if (r.label.equals(t) || r.name().equalsIgnoreCase(t)) return r;
         }

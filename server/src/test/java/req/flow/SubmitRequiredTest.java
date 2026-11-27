@@ -103,11 +103,11 @@ class SubmitRequiredTest extends IntegrationTest {
         long id = create(writer, ItemType.BIZ_REQ, Map.of("name", "미수금 알림 발송", "biz", biz));
         TestSession s = session(writer);
 
-        assertThat(refusalOf(s.get("/api/items/" + id + "/flow"), Action.SUBMIT)).isEqualTo("필수 항목이 비어 있습니다: 요구 내용");
+        assertThat(refusalOf(s.get("/api/items/" + id + "/flow"), Action.SUBMIT)).isEqualTo("필수 칸이 비어 있습니다: 요구 내용");
         TestResponse r = act(s, id, Action.SUBMIT);
         assertThat(r.status()).isEqualTo(409);
         assertThat(r.json().path("code").asString()).isEqualTo("REFUSED");
-        assertThat(r.json().path("message").asString()).isEqualTo("필수 항목이 비어 있습니다: 요구 내용");
+        assertThat(r.json().path("message").asString()).isEqualTo("필수 칸이 비어 있습니다: 요구 내용");
         assertThat(missing(r)).containsExactly("fields.content");
         assertThat(items.get(id).status()).isEqualTo("작성중");
 
@@ -122,7 +122,7 @@ class SubmitRequiredTest extends IntegrationTest {
         long id = create(writer, ItemType.BIZ_REQ, Map.of("name", "업무 없는 요구사항", "fields.content", "어느 업무인지 적지 않았습니다."));
         TestResponse r = act(session(writer), id, Action.SUBMIT);
         assertThat(r.status()).isEqualTo(409);
-        assertThat(r.json().path("message").asString()).isEqualTo("필수 항목이 비어 있습니다: 업무");
+        assertThat(r.json().path("message").asString()).isEqualTo("필수 칸이 비어 있습니다: 업무");
         assertThat(missing(r)).containsExactly("biz");
     }
 
@@ -135,7 +135,7 @@ class SubmitRequiredTest extends IntegrationTest {
         long hidden = create(writer, ItemType.BIZ_REQ, Map.of("name", "내용을 숨긴 업무의 요구사항", "biz", other));
 
         TestResponse r = act(session(writer), both, Action.SUBMIT);
-        assertThat(r.json().path("message").asString()).isEqualTo("필수 항목이 비어 있습니다: 요구 내용, 요청 근거");
+        assertThat(r.json().path("message").asString()).isEqualTo("필수 칸이 비어 있습니다: 요구 내용, 요청 근거");
         assertThat(missing(r)).hasSize(2).first().isEqualTo("fields.content");
         assertThat(act(session(writer), hidden, Action.SUBMIT).status()).isEqualTo(200);
 
@@ -155,7 +155,7 @@ class SubmitRequiredTest extends IntegrationTest {
 
         TestResponse r = act(s, id, Action.RESUBMIT);
         assertThat(r.status()).isEqualTo(409);
-        assertThat(r.json().path("message").asString()).isEqualTo("필수 항목이 비어 있습니다: 요구 내용");
+        assertThat(r.json().path("message").asString()).isEqualTo("필수 칸이 비어 있습니다: 요구 내용");
         assertThat(items.get(id).status()).isEqualTo("반려");
     }
 
@@ -166,7 +166,7 @@ class SubmitRequiredTest extends IntegrationTest {
         links.add(admin, LinkType.REFINES, bizReq, baReq, Map.of());
         TestSession s = session(ba);
 
-        assertThat(refusalOf(s.get("/api/items/" + baReq + "/flow"), Action.REQUEST_CONFIRM)).isEqualTo("필수 항목이 비어 있습니다: 요구사항");
+        assertThat(refusalOf(s.get("/api/items/" + baReq + "/flow"), Action.REQUEST_CONFIRM)).isEqualTo("필수 칸이 비어 있습니다: 요구사항");
         TestResponse r = act(s, baReq, Action.REQUEST_CONFIRM);
         assertThat(r.status()).isEqualTo(409);
         assertThat(missing(r)).containsExactly("fields.content");
