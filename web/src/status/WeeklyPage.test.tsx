@@ -90,7 +90,7 @@ describe('WeeklyPage', () => {
     expect(within(counts).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', ...Object.values(KINDS)])
     expect(within(counts).getByRole('link', { name: '현황 가 연결 추가 2' }).getAttribute('href')).toBe('#w-1-LINKED')
     expect(within(within(counts).getByRole('row', { name: /합계/ })).getByLabelText('합계 연결 추가').textContent).toBe('2')
-    expect(screen.getByText(/영향확인 발생은 2026-11-20 10:00부터 기록합니다/)).toBeTruthy()
+    expect(screen.getByText('영향확인 발생은 11월 20일 10:00부터 셉니다.')).toBeTruthy()
 
     const ga = screen.getByRole('region', { name: '현황 가 변경' })
     const linked = within(ga).getByRole('table', { name: '현황 가 연결 추가' })
@@ -100,6 +100,13 @@ describe('WeeklyPage', () => {
     expect(within(linked).getByText(/삭제됨/)).toBeTruthy()
     expect(within(ga).getByRole('link', { name: 'REQ-H-3' }).getAttribute('href')).toBe('/items/13')
     expect(within(screen.getByRole('region', { name: '현황 나 변경' })).queryByRole('table', { name: '현황 나 반려' })).toBeNull()
+  })
+
+  it('says nothing of the record in a week the server finds counted in full', async () => {
+    read.mockResolvedValue({ ...REPORT, unrecorded: [] })
+    open()
+    await screen.findByRole('table', { name: '주간 변경' })
+    expect(screen.queryByText(/부터 셉니다/)).toBeNull()
   })
 
   it('names the 업무 without changes in one line', async () => {

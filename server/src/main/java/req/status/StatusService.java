@@ -291,7 +291,7 @@ public class StatusService {
         Map<Kind, Integer> totals = new EnumMap<>(Kind.class);
         for (Kind k : Kind.values()) totals.put(k, keys.getOrDefault(k, Set.of()).size());
 
-        List<Unrecorded> unrecorded = repo.recordedSince("impact_raise").filter(since -> since.isAfter(week.from()))
+        List<Unrecorded> unrecorded = repo.recordedSince("impact_raise").filter(since -> since.isAfter(week.from()) && since.isBefore(week.to()))
                 .map(since -> List.of(new Unrecorded(Kind.IMPACT_RAISED, since))).orElse(List.of());
         Waits confirm = repo.confirmWaiting(projectId, scope.bizIds(), waitingShown);
         Waits impacted = repo.impactWaiting(projectId, scope.bizIds(), waitingShown);

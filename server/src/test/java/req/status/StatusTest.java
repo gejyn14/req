@@ -667,10 +667,13 @@ class StatusTest extends IntegrationTest {
     }
 
     @Test
-    void aWeekBeforeTheRaiseRecordBeganSaysSo_andTheDefaultIsTheLastFullWeek() {
-        LocalDate long_ago = LocalDate.ofInstant(before, SEOUL).minusWeeks(2);
-        JsonNode r = get(admin, "/api/projects/" + p + "/status/weekly?week=" + long_ago);
-        assertThat(r.path("unrecorded").findValuesAsString("kind")).containsExactly("IMPACT_RAISED");
+    void onlyTheWeekTheRaiseRecordBeganInSaysSo_andTheDefaultIsTheLastFullWeek() {
+        LocalDate start = LocalDate.ofInstant(jdbc.sql("select since from recorded_since where what = 'impact_raise'")
+                .query(java.time.OffsetDateTime.class).single().toInstant(), SEOUL);
+        JsonNode began = get(admin, "/api/projects/" + p + "/status/weekly?week=" + start);
+        assertThat(began.path("unrecorded").findValuesAsString("kind")).containsExactly("IMPACT_RAISED");
+        JsonNode r = get(admin, "/api/projects/" + p + "/status/weekly?week=" + start.minusWeeks(2));
+        assertThat(r.path("unrecorded")).isEmpty();
 
         JsonNode byDefault = get(admin, "/api/projects/" + p + "/status/weekly");
         assertThat(byDefault.path("week").asString()).isEqualTo(monday.minusWeeks(1).toString());

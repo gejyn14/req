@@ -85,6 +85,13 @@ export function WeeklyPage() {
   )
 }
 
+/** `11월 27일 10:04` in Asia/Seoul. */
+const monthDayTime = (iso: string) => {
+  const [day, time] = seoulText(iso).split(' ')
+  const [, m, d] = day.split('-')
+  return `${Number(m)}월 ${Number(d)}일 ${time}`
+}
+
 const sunday = (monday: string) => {
   const d = new Date(`${monday}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + 6)
@@ -106,11 +113,6 @@ function Report({ report, biz }: { report: WeeklyReport; biz: number[] }) {
   return (
     <div className="sbody">
       <ul className="wnotes">
-        {report.unrecorded.map((u) => (
-          <li key={u.kind} className="wwarn">
-            {report.kinds[u.kind]}은 {seoulText(u.since)}부터 기록합니다. 그 전에 생긴 것은 세지 못합니다.
-          </li>
-        ))}
         <li>연결은 양쪽 끝의 업무에 각각 셉니다. 합계에는 한 번만 셉니다.</li>
         <li>항목은 지금 속한 업무로 셉니다. 삭제된 항목도 셉니다.</li>
       </ul>
@@ -141,6 +143,9 @@ function Report({ report, biz }: { report: WeeklyReport; biz: number[] }) {
           </tr>
         </tbody>
       </table>
+      {report.unrecorded.map((u) => (
+        <p key={u.kind} className="meta">{report.kinds[u.kind]}은 {monthDayTime(u.since)}부터 셉니다.</p>
+      ))}
 
       <h3>확인요청 대기</h3>
       <WaitingHead what="확인요청" shown={report.confirmWaiting.length} total={report.confirmWaitingCount}
