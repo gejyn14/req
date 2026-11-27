@@ -4,7 +4,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 import * as Y from 'yjs'
 import { encode } from '../src/doc/protocol'
 import { Drawing, FREE_KINDS, newElement, type BoundKind, type Draft } from '../src/drawing/model'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, listTotal, loginAs, type ApiClient } from './support'
 
 /**
  * The launch rehearsal's browser probes (docs/perf/phase4.md 리허설 (R1)): a real Chromium on the rehearsal server while
@@ -97,7 +97,7 @@ test('probe 1: the 20,000-row 화면 list: first screen under 1 s, sort and filt
     firsts.push(await page.evaluate(() => performance.getEntriesByName('list:first-render')[0].startTime))
     const count = await page.getByLabel('건수').textContent()
     console.log(`probe 1: list:first-render ${firsts.at(-1)!.toFixed(0)} ms (${count}), load ${at}`)
-    expect(Number((count ?? '').replace(/[^\d/]/g, '').split('/').at(-1))).toBeGreaterThanOrEqual(20_000)
+    expect(listTotal(count)).toBeGreaterThanOrEqual(20_000)
   }
   const views: number[] = []
   const header = page.getByRole('columnheader', { name: '화면명', exact: true })

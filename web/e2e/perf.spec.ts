@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { apiAs, loginAs } from './support'
+import { apiAs, listTotal, loginAs } from './support'
 
 /** The 50,050-item project's 추적표 as the server answered it (TraceMatrixTimingTest writes it, docs/perf/phase2.md). */
 const MATRIX_50K = process.env.MATRIX_JSON ?? '../server/build/trace-matrix-50k.json'
@@ -38,7 +38,7 @@ test('a 20,000-row list draws its first rows in under 1s and filters in under 20
   await page.waitForFunction(() => performance.getEntriesByName('list:first-render').length > 0, null, { timeout: 30_000 })
   const firstRender = await page.evaluate(() => performance.getEntriesByName('list:first-render')[0].startTime)
   const count = await page.getByLabel('건수').textContent()
-  const total = Number((count ?? '').replace(/[^\d/]/g, '').split('/').at(-1))
+  const total = listTotal(count)
   console.log(`list:first-render ${firstRender.toFixed(0)} ms (${count})`)
   expect(total, 'rows in the list').toBeGreaterThanOrEqual(20_000)
   expect(firstRender).toBeLessThan(1_000)
@@ -67,7 +67,7 @@ test('a 20,000-row list draws its first rows in under 1s and filters in under 20
   })
   await value.press('Enter')
   const filter = await page.evaluate(() => (window as unknown as { filterMs: Promise<number> }).filterMs)
-  await expect(page.getByLabel('건수')).toContainText(/^[\d,]+ \/ /)
+  await expect(page.getByLabel('건수')).toContainText(/[\d,]+건 \(전체 /)
   console.log(`filter ${filter.toFixed(1)} ms (${await page.getByLabel('건수').textContent()})`)
   expect(filter).toBeLessThan(200)
 })
@@ -91,7 +91,7 @@ test('the 50k project\'s 8,000-row 프로그램 list draws its first rows in und
   await page.waitForFunction(() => performance.getEntriesByName('list:first-render').length > 0, null, { timeout: 30_000 })
   const firstRender = await page.evaluate(() => performance.getEntriesByName('list:first-render')[0].startTime)
   const count = await page.getByLabel('건수').textContent()
-  const total = Number((count ?? '').replace(/[^\d/]/g, '').split('/').at(-1))
+  const total = listTotal(count)
   console.log(`list:first-render 프로그램 ${firstRender.toFixed(0)} ms (${count}, ${(body.length / 1e6).toFixed(1)} MB of JSON)`)
   expect(total, 'rows in the list').toBeGreaterThanOrEqual(8_000)
   expect(firstRender).toBeLessThan(1_000)
@@ -113,7 +113,7 @@ test('a 20,000-row baseline list draws its first rows in under 1s @perf', async 
     await page.waitForFunction(() => performance.getEntriesByName('list:first-render').length > 0, null, { timeout: 30_000 })
     const firstRender = await page.evaluate(() => performance.getEntriesByName('list:first-render')[0].startTime)
     const count = await page.getByLabel('건수').textContent()
-    const total = Number((count ?? '').replace(/[^\d/]/g, '').split('/').at(-1))
+    const total = listTotal(count)
     console.log(`baseline list:first-render ${firstRender.toFixed(0)} ms (${count})`)
     expect(total, 'rows in the list').toBeGreaterThanOrEqual(20_000)
     expect(firstRender).toBeLessThan(1_000)

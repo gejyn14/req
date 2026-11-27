@@ -65,3 +65,9 @@ export async function showColumn(page: Page, from: string, label: string): Promi
   await menu.getByRole('menuitem', { name: `${label} 표시` }).click()
   await expect(menu).toBeHidden()
 }
+
+/** The whole list's count from the list's 건수 ("업무 수신 업무 1,680건 (전체 20,027건)", or "20,027건"). */
+export function listTotal(count: string | null): number {
+  const text = count ?? ''
+  return Number((text.match(/전체 ([\d,]+)건/)?.[1] ?? text.match(/([\d,]+)건/)?.[1] ?? '').replace(/,/g, ''))
+}

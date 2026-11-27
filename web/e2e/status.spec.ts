@@ -64,7 +64,7 @@ test('ba1 filters the 현황 to one 업무, and a status count opens the list of
   await expect(page).toHaveURL(new RegExp(`/lists/BIZ_REQ\\?status=%EC%A0%9C%EC%B6%9C&biz=${here.id}$`))
   const grid = page.getByRole('grid', { name: '현업 요구사항' })
   await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.h1 })).toBeVisible()
-  await expect(page.getByLabel('건수')).toContainText(/^1 \/ /)
+  await expect(page.getByLabel('건수')).toContainText(/ 1건 \(전체 /)
   await expect(page.getByRole('button', { name: `업무 ${here.name} 조건 지우기` })).toBeVisible()
   await expect(page.getByRole('button', { name: '내 것만' })).toHaveAttribute('aria-pressed', 'false')
 
@@ -86,7 +86,7 @@ test('a 누락 점검 count opens the list of that gap in that 업무', async ({
   const grid = page.getByRole('grid', { name: '화면' })
   await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.screen })).toBeVisible()
   // The 화면 of this run: one undocumented here, one documented here, one undocumented in the other 업무.
-  await expect(page.getByLabel('건수')).toContainText(/^1 \/ /)
+  await expect(page.getByLabel('건수')).toContainText(/ 1건 \(전체 /)
   await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.done })).toHaveCount(0)
   await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.away })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '누락 점검 문서화 미완료 조건 지우기' })).toBeVisible()

@@ -17,6 +17,7 @@ import type { HeaderControls } from '../grid/HeaderRow'
 import { rowNumWidth } from '../grid/layout'
 import { usePins } from '../grid/pins'
 import type { PresenceMark } from '../grid/PresenceLayer'
+import { countLabel, rowsBesides } from '../grid/listCount'
 import { listBizId, ownView, scopedView, scopeKeys, shareLink } from '../grid/listLink'
 import { scopeConditions, ScopeButtons, useListScope, type ScopeNames } from '../grid/ListScope'
 import { useListView } from '../grid/useListView'
@@ -285,6 +286,12 @@ function TypeList({ type }: { type: string }) {
   const drawerStore = !drawer ? null : drawer.type === type ? store
     : single && single.type === drawer.type && single.id === drawer.itemId ? single.store : null
   const [menu, setMenu] = useState<{ key: string; anchor: DOMRect } | null>(null)
+  // F37: a column's filter checklist counts within the list as it is (its 업무 and the other conditions), not the project.
+  const menuKey = menu?.key ?? null
+  const menuItems = useMemo(
+    () => (menuKey && cmp.listColumns && cmp.rows && rctx ? rowsBesides(cmp.rows, cmp.listView, cmp.listColumns, rctx, menuKey) : snap.items),
+    [menuKey, cmp.listColumns, cmp.rows, cmp.listView, rctx, snap.items],
+  )
   const [dialog, setDialog] = useState<{ fieldKey: string | null } | null>(null)
   const header = useMemo<HeaderControls | undefined>(() => columns ? {
     sort: view.sort,
@@ -325,9 +332,14 @@ function TypeList({ type }: { type: string }) {
       <header className="listhead">
         <h2>{typeMeta.label}</h2>
         {snap.loaded && (
-          <span className="meta" aria-label="건수">
-            {split && split.items.length !== (cmp.rows ?? snap.items).length ? `${split.items.length.toLocaleString('ko-KR')} / ` : ''}
-            {snap.items.length.toLocaleString('ko-KR')}건
+          <span className="meta lcount" aria-label="건수">
+            {countLabel(split?.items.length ?? (cmp.rows ?? snap.items).length, (cmp.rows ?? snap.items).length, [
+              bizId !== null ? `업무 ${bizList.find((b) => b.id === bizId)?.name ?? bizId}` : '',
+              mine !== null ? '내 것만' : '',
+              gapRows ? '누락 점검' : '',
+              scope.parent !== null ? '상위 항목' : '',
+              cmp.listView.filters.length > 0 ? '필터' : '',
+            ].filter(Boolean))}
           </span>
         )}
         {projectId !== undefined && user && (
@@ -420,7 +432,7 @@ function TypeList({ type }: { type: string }) {
         )}
       </div>
       {menu && columns && shown && ctx && (
-        <OpenColumnMenu menu={menu} columns={columns} shown={shown.columns} frozen={shown.frozen} view={view} items={snap.items}
+        <OpenColumnMenu menu={menu} columns={columns} shown={shown.columns} frozen={shown.frozen} view={view} items={menuItems}
           ctx={ctx} user={user} bizId={bizId} onView={(v) => {
             const own = ownView(v, ownedView, scope)
             setView(() => own.view)

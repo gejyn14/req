@@ -155,7 +155,7 @@ test('back from a 화면\'s page returns to the list with the same filter, sort,
   await page.getByRole('combobox', { name: '조건' }).selectOption('contains')
   await page.getByRole('textbox', { name: '값' }).fill(`되돌아오기 ${t}`)
   await page.getByRole('button', { name: '적용' }).click()
-  await expect(page.getByLabel('건수')).toContainText(/^60 \/ /)
+  await expect(page.getByLabel('건수')).toContainText(/필터 60건 \(전체 /)
   await header('화면명').click()
   await header('화면명').click()
   await expect(header('화면명')).toHaveAttribute('aria-sort', 'descending')
@@ -180,7 +180,7 @@ test('back from a 화면\'s page returns to the list with the same filter, sort,
   await expect(grid).toHaveAttribute('data-active', '34:name')
   await expect.poll(() => grid.evaluate((el) => el.scrollTop)).toBe(top)
   await expect(target).toHaveText(picked)
-  await expect(page.getByLabel('건수')).toContainText(/^60 \/ /)
+  await expect(page.getByLabel('건수')).toContainText(/필터 60건 \(전체 /)
   await expect(header('화면명')).toHaveAttribute('aria-sort', 'descending')
 
   const entities = await openList(page, 'ENTITY', '엔터티')
@@ -193,8 +193,10 @@ test('back from a 화면\'s page returns to the list with the same filter, sort,
 test('현업 요구사항 keeps its sort, scroll and row when 엔터티 opens from the sidebar and it opens again', async ({ page }) => {
   const admin = await apiAs('admin')
   const t = Date.now()
+  // in ba1's own 업무, which ba1's lists open on (4b13a26)
+  const mg = ((await admin.get(`/api/projects/${projectId}/biz`)) as { id: number; code: string }[]).find((b) => b.code === 'MG')!.id
   const made = (await admin.post(`/api/projects/${projectId}/batch`, {
-    creates: Array.from({ length: 60 }, (_, i) => ({ type: 'BIZ_REQ', values: { name: `사이드바 ${t} ${String(i).padStart(2, '0')}` } })),
+    creates: Array.from({ length: 60 }, (_, i) => ({ type: 'BIZ_REQ', values: { name: `사이드바 ${t} ${String(i).padStart(2, '0')}`, biz: mg } })),
   })) as { rejected: unknown[] }
   expect(made.rejected).toEqual([])
   await loginAs(page, 'ba1')
