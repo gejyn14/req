@@ -3,10 +3,14 @@ package req.excel;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
+import req.baseline.ListChanges;
+import req.baseline.ListChanges.Mark;
+import req.baseline.ListChanges.RowChange;
 import req.common.ApiException;
 import req.link.OriginLabel;
 import req.meta.FieldType;
@@ -97,6 +101,32 @@ final class ExportColumns {
         }
         return out;
     }
+
+    /**
+     * The two columns of a list compared with another point (web/src/baseline/changes.ts): 비교 (추가, 삭제, 변경) and
+     * 바뀐 곳 (the labels of the changed cells, then 문서 and 그림).
+     */
+    static void addChanges(Map<String, Column> cols, ListChanges changes) {
+        Map<Long, RowChange> byId = new HashMap<>();
+        for (RowChange r : changes.rows()) byId.put(r.id(), r);
+        Map<String, String> labels = new HashMap<>();
+        cols.forEach((k, c) -> labels.put(k, c.label()));
+        add(cols, "change:mark", "비교", (c, it, n) -> {
+            RowChange r = byId.get(it.id());
+            return r == null ? null : MARKS.get(r.mark());
+        });
+        add(cols, "change:cells", "바뀐 곳", (c, it, n) -> {
+            RowChange r = byId.get(it.id());
+            if (r == null) return null;
+            List<String> what = new ArrayList<>();
+            for (String k : r.cells()) what.add(labels.getOrDefault(k, k));
+            if (r.document()) what.add("문서");
+            if (r.drawing()) what.add("그림");
+            return what.isEmpty() ? null : String.join(", ", what);
+        });
+    }
+
+    private static final Map<Mark, String> MARKS = Map.of(Mark.ADDED, "추가", Mark.REMOVED, "삭제", Mark.CHANGED, "변경");
 
     private static ApiException invalid(String message) {
         return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_COLUMN", message);

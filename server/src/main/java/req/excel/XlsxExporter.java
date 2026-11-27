@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.dhatim.fastexcel.Workbook;
 import org.dhatim.fastexcel.Worksheet;
@@ -17,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.DisconnectedClientHelper;
 import req.auth.UserPrincipal;
+import req.baseline.BaselineChanges;
 import req.baseline.BaselineLabels;
 import req.baseline.BaselineLabels.FrozenTemplate;
 import req.baseline.BaselineService;
@@ -46,19 +48,21 @@ public class XlsxExporter {
 
     /**
      * What a request resolves to before any byte is written: the project name, the columns, the sheet, and where the rows
-     * are read (the live tables, or a baseline's copy).
+     * are read (the live tables, or a baseline's copy, and with a compare the other point too).
      */
     record Plan(String projectName, String sheetName, List<ExportColumns.Column> columns, List<Long> ids, String fileName, ExportRows rows) {}
 
     private final ExportRepository repo;
     private final TemplateRepository templates;
     private final BaselineService baselines;
+    private final BaselineChanges compare;
     private final Clock clock;
 
-    XlsxExporter(ExportRepository repo, TemplateRepository templates, BaselineService baselines, Clock clock) {
+    XlsxExporter(ExportRepository repo, TemplateRepository templates, BaselineService baselines, BaselineChanges compare, Clock clock) {
         this.repo = repo;
         this.templates = templates;
         this.baselines = baselines;
+        this.compare = compare;
         this.clock = clock;
     }
 
@@ -80,10 +84,24 @@ public class XlsxExporter {
                 fields.add(new FieldDef(f.key(), f.label(), f.type(), f.options(), f.required(), f.bizId()));
             }
         }
-        var columns = ExportColumns.resolve(ExportColumns.available(spec.type(), fields, statuses), spec.columns());
+        var available = ExportColumns.available(spec.type(), fields, statuses);
+        ExportRows rows = compared(spec, available, repo);
+        var columns = ExportColumns.resolve(available, spec.columns());
         String label = spec.type().label();
         String file = fileSafe(project) + "_" + fileSafe(label) + "_" + LocalDate.now(clock.withZone(KST)).format(STAMP) + ".xlsx";
-        return new Plan(project, sheetName(label), columns, distinctPositive(spec.itemIds()), file, repo);
+        return new Plan(project, sheetName(label), columns, distinctPositive(spec.itemIds()), file, rows);
+    }
+
+    /**
+     * With a compare: the 비교 and 바뀐 곳 columns, and rows read first where the list is and then, for a row only the
+     * other point has, there. 400 SAME_POINT when both are one point, 404 for another project's baseline.
+     */
+    private ExportRows compared(ExportSpec spec, Map<String, ExportColumns.Column> available, ExportRows own) {
+        if (spec.compare() == null) return own;
+        Long against = spec.compare().against();
+        ExportColumns.addChanges(available, compare.between(spec.projectId(), spec.type(), spec.baselineId(), against));
+        ExportRows other = against == null ? repo : repo.frozen(against, baselines.labels(spec.projectId(), against).names());
+        return new ComparedExportRows(own, other);
     }
 
     /**
@@ -96,12 +114,12 @@ public class XlsxExporter {
         FrozenTemplate t = labels.templates().get(spec.type());
         var available = ExportColumns.available(spec.type(), t == null ? List.of() : t.fields(), t != null && !t.statuses().isEmpty());
         available.keySet().removeIf(k -> k.startsWith("count:"));
+        ExportRows rows = compared(spec, available, repo.frozen(spec.baselineId(), labels.names()));
         var columns = ExportColumns.resolve(available, spec.columns());
         String label = spec.type().label();
         String file = fileSafe(project) + "_" + fileSafe(label) + "_" + fileSafe(baseline.name()) + "_"
                 + LocalDate.now(clock.withZone(KST)).format(STAMP) + ".xlsx";
-        return new Plan(project, sheetName(label), columns, distinctPositive(spec.itemIds()), file,
-                repo.frozen(spec.baselineId(), labels.names()));
+        return new Plan(project, sheetName(label), columns, distinctPositive(spec.itemIds()), file, rows);
     }
 
     public void write(OutputStream out, ExportSpec spec, UserPrincipal u) throws IOException {

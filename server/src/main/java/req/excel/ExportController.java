@@ -24,7 +24,8 @@ public class ExportController {
     private static final MediaType XLSX = MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
     /** The request body: an {@link ExportSpec} without the project, which the path gives. */
-    record Body(ItemType type, List<Long> itemIds, List<String> columns, Map<String, Integer> widths, Long baselineId) {}
+    record Body(ItemType type, List<Long> itemIds, List<String> columns, Map<String, Integer> widths, Long baselineId,
+            ExportSpec.Compare compare) {}
 
     private final XlsxExporter exporter;
     private final TraceMatrixExporter matrixExporter;
@@ -38,7 +39,7 @@ public class ExportController {
 
     @PostMapping("/api/projects/{p}/export")
     ResponseEntity<StreamingResponseBody> export(UserPrincipal u, @PathVariable long p, @RequestBody Body body) {
-        ExportSpec spec = new ExportSpec(p, body.type(), body.itemIds(), body.columns(), body.widths(), body.baselineId());
+        ExportSpec spec = new ExportSpec(p, body.type(), body.itemIds(), body.columns(), body.widths(), body.baselineId(), body.compare());
         XlsxExporter.Plan plan = exporter.plan(spec); // every 4xx is decided here, before the stream starts
         return file(plan.fileName(), out -> exporter.write(out, spec, plan));
     }

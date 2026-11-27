@@ -63,6 +63,43 @@ class BaselineExportTest extends ExportFixture {
         assertThat(texts(rows.get(1)).subList(1, 5)).containsExactly("계좌조회", "증거금", "증거금 > 조회", "PGM-1");
     }
 
+    private TestResponse compared(Long at, Map<String, Object> compare, List<Long> ids, String... columns) {
+        Map<String, Object> body = new java.util.HashMap<>(Map.of("type", "SCREEN", "itemIds", ids, "columns", List.of(columns), "compare", compare));
+        if (at != null) body.put("baselineId", at);
+        return api.post("/api/projects/" + project + "/export", body);
+    }
+
+    /** B1: 무엇이 바뀌었나 as a sheet: each row's 추가, 삭제 or 변경 and what changed, a row only the other point has read from it. */
+    @Test
+    void theListComparedWithABaselineExportsEachRowsMarkAndWhatChanged() {
+        long same = item(ItemType.SCREEN, Map.of("name", "그대로", "biz", "증거금"));
+        long renamed = item(ItemType.SCREEN, Map.of("name", "계좌조회", "biz", "증거금"));
+        long removed = item(ItemType.SCREEN, Map.of("name", "지울 화면", "biz", "증거금", "fields.menu_path", "증거금 > 삭제"));
+        long b = baseline("현행 기준선");
+        items.apply(admin, project, new Batch(List.of(), List.of(new FieldEdit(renamed, "name", "위탁계좌조회"), new FieldEdit(renamed,
+                "fields.menu_path", "증거금 > 조회")), List.of(), List.of(), List.of()));
+        delete(removed);
+        long added = item(ItemType.SCREEN, Map.of("name", "새 화면", "biz", "증거금"));
+
+        TestResponse now = compared(null, Map.of("against", b), List.of(same, renamed, added, removed), "change:mark", "change:cells", "name",
+                "fields.menu_path", "count:comments");
+        assertThat(now.status()).as(now.json().toString()).isEqualTo(200);
+        var rows = read(now.body());
+        assertThat(texts(rows.get(0))).containsExactly("비교", "바뀐 곳", "화면명", "메뉴 경로", "댓글");
+        assertThat(rows).hasSize(5);
+        assertThat(texts(rows.get(1)).subList(0, 3)).containsExactly("", "", "그대로");
+        assertThat(texts(rows.get(2)).subList(0, 4)).containsExactly("변경", "화면명, 메뉴 경로", "위탁계좌조회", "증거금 > 조회");
+        assertThat(texts(rows.get(3)).subList(0, 3)).containsExactly("추가", "", "새 화면");
+        assertThat(texts(rows.get(4)).subList(0, 4)).containsExactly("삭제", "", "지울 화면", "증거금 > 삭제");
+
+        var atBaseline = read(compared(b, Map.of(), List.of(renamed, added), "change:mark", "name").body());
+        assertThat(texts(atBaseline.get(1))).containsExactly("변경", "계좌조회");
+        assertThat(texts(atBaseline.get(2))).containsExactly("추가", "새 화면");
+
+        assertThat(compared(null, Map.of(), List.of(), "name").json().path("code").asString()).isEqualTo("SAME_POINT");
+        assertThat(export(b, List.of(), "change:mark").json().path("code").asString()).as("no 비교 without a compare").isEqualTo("INVALID_COLUMN");
+    }
+
     @Test
     void aBaselineExportRefusesLiveCountsAndAnotherProjectsBaseline() {
         long b = baseline("현행 기준선");
