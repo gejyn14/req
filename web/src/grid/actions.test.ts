@@ -107,6 +107,26 @@ describe('GridActions', () => {
     /** 현업 요구사항 in 업무 3: 1 and 3 by the 현업 (8), 2 by the BA (5). */
     const reqs = () => [1, 2, 3].map((id) => gridItem(id, { type: 'BIZ_REQ', bizId: 3, createdBy: id === 2 ? 5 : 8 }))
 
+    /** IT 요건 in 업무 3: 1 at 검토중, 2 at 확정. */
+    const its = () => [gridItem(1, { type: 'IT_REQ', bizId: 3, status: '검토중' }), gridItem(2, { type: 'IT_REQ', bizId: 3, status: '확정' })]
+
+    it('a 개발자 moves an IT 요건 between 작성중 and 검토중, never into or out of 확정, and is told why', () => {
+      const { store, actions, notices } = setup(its(), { rights: listRights(testUser(9, 'DEV'), 'IT_REQ', '확정') })
+      actions.commit([{ itemId: 1, field: 'status', value: '확정' }])
+      actions.commit([{ itemId: 2, field: 'status', value: '검토중' }])
+      actions.commit([{ itemId: 1, field: 'status', value: '작성중' }])
+      expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'status', value: '작성중' }] }])
+      expect(notices).toEqual(['확정은 그 업무의 BA나 관리자가 정합니다.', '확정은 그 업무의 BA나 관리자가 정합니다.'])
+    })
+
+    it('a BA of the 업무 sets 확정 and takes it back', () => {
+      const { store, actions, notices } = setup(its(), { rights: listRights(testUser(5, 'BA'), 'IT_REQ', '확정') })
+      actions.commit([{ itemId: 1, field: 'status', value: '확정' }])
+      actions.commit([{ itemId: 2, field: 'status', value: '작성중' }])
+      expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'status', value: '확정' }] }, { edits: [{ itemId: 2, field: 'status', value: '작성중' }] }])
+      expect(notices).toEqual([])
+    })
+
     it('Mod+- deletes only the rows the user may delete, and says how many it left', () => {
       const { store, actions, notices } = setup(reqs(), { sel: rows(0, 2, 1, 1), rights: listRights(testUser(5, 'BA'), 'BIZ_REQ') })
       actions.deleteRows()

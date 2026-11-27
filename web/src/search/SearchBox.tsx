@@ -20,7 +20,7 @@ type Row =
 
 const LIMIT = 20
 /** 요구사항 get a search of their own, so the IO 항목 that share their words cannot push every one out of the 20. */
-const REQ_TYPES = ['BIZ_REQ', 'BA_REQ']
+const REQ_TYPES = ['BIZ_REQ', 'BA_REQ', 'IT_REQ']
 const REQ_LIMIT = 5
 
 /**

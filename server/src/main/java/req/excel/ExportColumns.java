@@ -39,6 +39,7 @@ final class ExportColumns {
             ItemType.GOAL, new String[] {"목표ID", "목표명"},
             ItemType.BIZ_REQ, new String[] {"요구사항ID", "요구사항명"},
             ItemType.BA_REQ, new String[] {"요구사항ID", "요구사항명"},
+            ItemType.IT_REQ, new String[] {"요건ID", "요건명"},
             ItemType.SCREEN_IO, new String[] {"항목ID", "항목명"},
             ItemType.PROCESS, new String[] {"프로세스ID", "프로세스명"},
             ItemType.PROGRAM_IO, new String[] {"항목ID", "항목명"},

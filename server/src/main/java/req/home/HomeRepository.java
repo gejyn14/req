@@ -219,7 +219,7 @@ class HomeRepository {
     List<Group> requirementTotals(long projectId) {
         return jdbc.sql("""
                 select i.item_type, i.status, count(*)::int from item i
-                where i.project_id = ? and i.item_type in ('GOAL', 'BIZ_REQ', 'BA_REQ') and i.deleted_at is null group by 1, 2""")
+                where i.project_id = ? and i.item_type in ('GOAL', 'BIZ_REQ', 'BA_REQ', 'IT_REQ') and i.deleted_at is null group by 1, 2""")
                 .param(projectId).query(HomeRepository::group).list();
     }
 

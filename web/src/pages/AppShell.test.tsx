@@ -27,6 +27,23 @@ describe('SideNav', () => {
     expect(within(more).queryByRole('link', { name: '현업 요구사항' })).toBeNull()
   })
 
+  it('lists IT 요건 under 요구사항 after BA 요구사항 for a BA and a 개발자, and under 더 보기 for a 현업', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
+    for (const role of ['BA', 'DEV'] as const) {
+      render(<MemoryRouter><SideNav role={role} /></MemoryRouter>)
+      const nav = screen.getByRole('navigation', { name: '목록' })
+      const link = await within(nav).findByRole('link', { name: 'IT 요건' })
+      expect(link.getAttribute('href')).toBe('/lists/IT_REQ')
+      const reqs = within(nav).getByRole('heading', { name: '요구사항' }).closest('section')!
+      expect(within(reqs).getAllByRole('link').map((l) => l.textContent).slice(0, 4)).toEqual(['원장 목표', '현업 요구사항', 'BA 요구사항', 'IT 요건'])
+      cleanup()
+    }
+    render(<MemoryRouter><SideNav role="BUSINESS" /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: '목록' })
+    const link = await within(nav).findByRole('link', { name: 'IT 요건' })
+    expect(link.closest('details')).not.toBeNull()
+  })
+
   it('opens 더 보기 for a 현업 who is on one of its lists', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
     render(<MemoryRouter initialEntries={['/lists/SCREEN']}><SideNav role="BUSINESS" /></MemoryRouter>)

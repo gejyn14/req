@@ -36,6 +36,7 @@ const CODE_NAME_LABELS: Record<string, [string, string]> = {
   GOAL: ['목표ID', '목표명'],
   BIZ_REQ: ['요구사항ID', '요구사항명'],
   BA_REQ: ['요구사항ID', '요구사항명'],
+  IT_REQ: ['요건ID', '요건명'],
   SCREEN_IO: ['항목ID', '항목명'],
   PROCESS: ['프로세스ID', '프로세스명'],
   PROGRAM_IO: ['항목ID', '항목명'],

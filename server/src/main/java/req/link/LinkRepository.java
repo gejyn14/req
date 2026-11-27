@@ -405,7 +405,7 @@ class LinkRepository {
                 attrs(rs.getString("attrs")), ref(rs, "o_"));
     }
 
-    /** Those of {@code ids} that a live BA 요구사항 links to (REQ_ITEM): a 현행 one shows 변경. */
+    /** Those of {@code ids} that a live BA 요구사항 or IT 요건 links to (REQ_ITEM): a 현행 one shows 변경. */
     Set<Long> reqItemTargets(Collection<Long> ids) {
         if (ids.isEmpty()) return Set.of();
         return Set.copyOf(jdbc.sql("select distinct l.to_id from link l join item f on f.id = l.from_id "

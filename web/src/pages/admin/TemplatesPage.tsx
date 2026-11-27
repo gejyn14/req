@@ -241,6 +241,8 @@ export function TemplatesPage() {
         <p className="meta">하위 항목은 상태를 갖지 않습니다.</p>
       ) : typeMeta?.workflow ? (
         <p className="meta">상태는 진행 절차가 정합니다: {tpl?.statuses.join(' · ')}</p>
+      ) : typeMeta?.signOff ? (
+        <p className="meta">상태는 정해져 있습니다: {tpl?.statuses.join(' · ')}. {typeMeta.signOff}은 그 업무의 BA나 관리자가 정합니다.</p>
       ) : (
         <div>
           <label className="field">

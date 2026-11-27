@@ -210,7 +210,7 @@ function TypeList({ type }: { type: string }) {
     [typeMeta, bizId, scope.parent],
   )
   // What the user may change and add here: the grid shows the rest read-only (the server checks again).
-  const rights = useMemo(() => (user && typeMeta ? listRights(user, typeMeta.code) : undefined), [user, typeMeta])
+  const rights = useMemo(() => (user && typeMeta ? listRights(user, typeMeta.code, typeMeta.signOff) : undefined), [user, typeMeta])
   const canAddRow = !!rights && !!list && rights.create(list.child ? null : list.bizId)
   const notify = useNotify()
   const [exporting, setExporting] = useState<string | null>(null)

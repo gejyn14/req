@@ -160,7 +160,7 @@ public class TemplateService {
     }
 
     /**
-     * Copies statuses (the fixed ones for the types with a workflow) and project-wide live fields (added 업무 fields stay
+     * Copies statuses (the fixed ones for the types whose statuses are fixed) and project-wide live fields (added 업무 fields stay
      * behind); missing types get the defaults.
      */
     @Transactional
@@ -168,7 +168,7 @@ public class TemplateService {
         for (ItemType type : ItemType.values()) {
             var src = repo.template(fromProject, type, false);
             if (src.isEmpty()) continue;
-            repo.insertTemplate(toProject, type, type.hasWorkflow() ? type.defaultStatuses() : src.get().statuses(), src.get().document()).ifPresent(id -> {
+            repo.insertTemplate(toProject, type, type.fixedStatuses() ? type.defaultStatuses() : src.get().statuses(), src.get().document()).ifPresent(id -> {
                 for (FieldRow f : repo.liveFields(src.get().id())) {
                     if (f.bizId() == null) repo.insertField(id, null, f.key(), f.label(), f.type(), f.options(), f.required(), f.sortKey());
                 }
@@ -297,12 +297,18 @@ public class TemplateService {
         changed(projectId, type, t);
     }
 
-    /** P1: the statuses of the types with a workflow are fixed by code; {@code WORKFLOW_STATUSES} for those. */
+    /**
+     * P1: the statuses of the types with a workflow are fixed by code, {@code WORKFLOW_STATUSES} for those; so are those
+     * of a type with a sign-off status (I1), {@code FIXED_STATUSES}.
+     */
     @Transactional
     public void setStatuses(UserPrincipal u, long projectId, ItemType type, List<String> statuses) {
         permissions.requireAdmin(u);
         if (type.hasWorkflow()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "WORKFLOW_STATUSES", type.label() + "의 상태는 진행 흐름이 정하므로 바꿀 수 없습니다.");
+        }
+        if (type.fixedStatuses()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "FIXED_STATUSES", type.label() + "의 상태는 정해져 있어 바꿀 수 없습니다.");
         }
         List<String> clean = new ArrayList<>(new LinkedHashSet<>(
                 (statuses == null ? List.<String>of() : statuses).stream().map(String::trim).filter(s -> !s.isEmpty()).toList()));

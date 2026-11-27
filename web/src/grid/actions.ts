@@ -1,6 +1,6 @@
 import type { ItemDto, ItemLabel, LinkCellEdit, LinkCellRestore, LinkCellsAnswer } from '../api/types'
 import { keymap, matches } from '../keymap'
-import type { ListRights } from '../permissions'
+import { SIGN_OFF, type ListRights } from '../permissions'
 import { fieldValue, isBlank, sameValue } from '../sync/fields'
 import type { CellEdit, ListSnapshot, LocalBatch, LocalNewItem } from '../sync/ListStore'
 import type { NoticeAction } from '../sync/SyncContext'
@@ -259,7 +259,7 @@ export class GridActions {
     const items = byId ?? new Map(rows.map((r) => [r.id, r]))
     const ok = edits.filter((e) => {
       const item = items.get(e.itemId)
-      return item === undefined || rights.cell(item, e.field)
+      return item === undefined || rights.cell(item, e.field, e.value)
     })
     return { edits: ok, skipped: edits.length - ok.length }
   }
@@ -278,9 +278,11 @@ export class GridActions {
     this.d.setAnchor({ anchor: at(g.r1, g.c1), focus: at(r2, g.c2) })
   }
 
-  /** An editor commit. */
+  /** An editor commit; a value the user may not set (확정 by one who may not sign off) is left out with why. */
   commit(edits: CellEdit[]): void {
-    this.applyEdits(this.takeLinks(edits))
+    const { edits: ok, skipped } = this.allowed(edits)
+    this.applyEdits(this.takeLinks(ok))
+    if (skipped) this.d.notify(SIGN_OFF)
   }
 
   /** The selection as Excel text (what the cells show); remembered so pasting it back keeps ids exact. */

@@ -8,6 +8,10 @@ export const TEST_META: Meta = {
     { code: 'GOAL', label: '원장 목표', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['진행중', '완료'], workflow: false, body: 'FIELDS' },
     { code: 'BIZ_REQ', label: '현업 요구사항', autoPrefix: 'REQ-H-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'], workflow: true, body: 'FIELDS' },
     { code: 'BA_REQ', label: 'BA 요구사항', autoPrefix: 'REQ-B-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'], workflow: true, body: 'FIELDS' },
+    {
+      code: 'IT_REQ', label: 'IT 요건', autoPrefix: 'REQ-IT-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중', '검토중', '확정'], workflow: false,
+      signOff: '확정', body: 'FIELDS',
+    },
     { code: 'ENTITY', label: '엔터티', autoPrefix: 'ENT-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'], workflow: false, body: 'FIELDS' },
     { code: 'SCREEN', label: '화면', autoPrefix: 'TMP-SCR-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중', '검토중'], workflow: false, body: 'FIELDS' },
     { code: 'SCREEN_IO', label: '화면 IO 항목', autoPrefix: 'SIO-', parent: 'SCREEN', kind: 'CHILD', defaultStatuses: [], workflow: false, body: 'FIELDS' },
@@ -21,9 +25,12 @@ export const TEST_META: Meta = {
     { code: 'GOAL_REQ', pairs: [['GOAL', 'BIZ_REQ']], forwardLabel: '현업 요구사항', reverseLabel: '원장 목표', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
     { code: 'REFINES', pairs: [['BIZ_REQ', 'BA_REQ']], forwardLabel: 'BA 요구사항', reverseLabel: '현업 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
     {
-      code: 'REQ_ITEM', pairs: [['BA_REQ', 'ENTITY'], ['BA_REQ', 'SCREEN'], ['BA_REQ', 'SCREEN_IO'], ['BA_REQ', 'PROCESS'], ['BA_REQ', 'PROGRAM'], ['BA_REQ', 'TABLE']],
+      code: 'REQ_ITEM', pairs: [['BA_REQ', 'ENTITY'], ['BA_REQ', 'SCREEN'], ['BA_REQ', 'SCREEN_IO'], ['BA_REQ', 'PROCESS'], ['BA_REQ', 'PROGRAM'], ['BA_REQ', 'TABLE'],
+        ['IT_REQ', 'ENTITY'], ['IT_REQ', 'SCREEN'], ['IT_REQ', 'SCREEN_IO'], ['IT_REQ', 'PROCESS'], ['IT_REQ', 'PROGRAM'], ['IT_REQ', 'TABLE']],
       forwardLabel: '반영 항목', reverseLabel: '관련 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [],
     },
+    { code: 'GOAL_IT', pairs: [['GOAL', 'IT_REQ']], forwardLabel: 'IT 요건', reverseLabel: '원장 목표', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
+    { code: 'IT_BA', pairs: [['IT_REQ', 'BA_REQ']], forwardLabel: '관련 BA 요구사항', reverseLabel: '관련 IT 요건', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
     {
       code: 'USES', pairs: [['SCREEN', 'PROGRAM'], ['PROGRAM', 'PROGRAM'], ['PROGRAM', 'TABLE'], ['PROGRAM', 'INTERFACE']],
       forwardLabel: '사용', reverseLabel: '사용처', lateral: false, maxIncomingPerTarget: null, attrKeys: ['crud'],

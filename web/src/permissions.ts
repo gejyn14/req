@@ -56,6 +56,18 @@ export function canEditCell(user: SessionUser, item: ItemDto, field: string): bo
     : canRewrite(user, item.type, item.bizId, item.createdBy)
 }
 
+/** Why a move into or out of a sign-off status is refused (Permissions.SIGN_OFF). */
+export const SIGN_OFF = '확정은 그 업무의 BA나 관리자가 정합니다.'
+
+/**
+ * A status move from `from` to `to` (Permissions.canMoveStatus), on top of the right to edit the item: into or out of
+ * the type's sign-off status (IT 요건's 확정) only ADMIN or a BA of the item's 업무.
+ */
+export function canMoveStatus(user: SessionUser, signOff: string | null | undefined, bizId: number | null, from: unknown, to: unknown): boolean {
+  if (!signOff || (from !== signOff && to !== signOff)) return true
+  return user.role === 'ADMIN' || (user.role === 'BA' && bizId !== null && user.bizIds.includes(bizId))
+}
+
 /**
  * 해당 없음 of an item and its undo (Permissions.canSetAside), by the item's 업무 (a child's, its parent's): ADMIN, or a BA
  * assigned to it.
@@ -66,8 +78,8 @@ export function canSetAside(user: SessionUser, bizId: number | null): boolean {
 
 /** What a grid lets the user do on one list. */
 export interface ListRights {
-  /** May change this cell of the row. */
-  cell(item: ItemDto, field: string): boolean
+  /** May change this cell of the row, and set it to `value` when one is given (a status, by canMoveStatus). */
+  cell(item: ItemDto, field: string, value?: unknown): boolean
   /** May add a row of the list's type in the 업무 (null: none named). */
   create(bizId: number | null): boolean
   /** May send the row to the 휴지통 (canRewrite; a row still being created is the user's own). */
@@ -84,9 +96,13 @@ function canEditLinkCell(user: SessionUser, item: ItemDto): boolean {
   return item.id >= 0 && canEdit(user, item.type, item.bizId, item.createdBy)
 }
 
-export function listRights(user: SessionUser, type: string): ListRights {
+/** `signOff`: the type's sign-off status (ItemTypeMeta.signOff). */
+export function listRights(user: SessionUser, type: string, signOff?: string | null): ListRights {
+  const moves = (item: ItemDto, field: string, value: unknown) =>
+    field !== 'status' || canMoveStatus(user, signOff, item.bizId, item.id < 0 ? null : item.status, value === undefined ? null : value)
   return {
-    cell: (item, field) => (field.startsWith('link:') ? canEditLinkCell(user, item) : canEditCell(user, item, field)),
+    cell: (item, field, value) =>
+      (field.startsWith('link:') ? canEditLinkCell(user, item) : canEditCell(user, item, field)) && moves(item, field, value),
     create: (bizId) => canCreate(user, type, bizId),
     remove: (item) => item.id < 0 ? canCreate(user, item.type, item.bizId) : canRewrite(user, item.type, item.bizId, item.createdBy),
     restore: (item) => canEdit(user, item.type, item.bizId, item.createdBy),

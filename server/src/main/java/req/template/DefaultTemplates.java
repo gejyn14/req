@@ -20,6 +20,9 @@ final class DefaultTemplates {
                 f("desired_date", "희망 일자", DATE, false));
         put(ItemType.BA_REQ, f("content", "요구사항", RICH_TEXT, true), f("acceptance", "완료 기준", LONG_TEXT, false),
                 sel("priority", "우선순위", SELECT, false, "상", "중", "하"));
+        // 요건명 and 담당 are the core name and owner cells.
+        put(ItemType.IT_REQ, sel("category", "분류", SELECT, true, "기능", "비기능", "데이터 이관", "인터페이스", "보안", "성능", "기타"),
+                f("content", "내용", RICH_TEXT, true), f("basis", "근거", TEXT, false), sel("priority", "우선순위", SELECT, false, "상", "중", "하"));
         put(ItemType.ENTITY, f("description", "설명", LONG_TEXT, true));
         put(ItemType.ENTITY_ATTR, f("description", "설명", TEXT, false), f("identifier", "식별자", BOOLEAN, false),
                 f("domain", "도메인", TEXT, false));

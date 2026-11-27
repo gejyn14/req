@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ItemDto, Role, SessionUser } from './api/types'
-import { canCreate, canEdit, canEditCell, canRewrite, canSetAside, listRights } from './permissions'
+import { canCreate, canEdit, canEditCell, canMoveStatus, canRewrite, canSetAside, listRights } from './permissions'
 
 const ME = 7
 const BIZ = 100
@@ -34,6 +34,12 @@ describe('canEdit (Permissions.canEdit)', () => {
     ['DEV', 'BA_REQ', true, false, false],
     ['DEV', 'BIZ_REQ', true, false, false],
     ['DEV', 'GOAL', true, false, false],
+    ['BA', 'IT_REQ', true, false, true],
+    ['BA', 'IT_REQ', false, false, false],
+    ['DEV', 'IT_REQ', true, false, true],
+    ['DEV', 'IT_REQ', false, false, false],
+    ['BUSINESS', 'IT_REQ', true, true, false],
+    ['VIEWER', 'IT_REQ', true, true, false],
   ] as const)('%s %s assigned=%s mine=%s -> %s', (role, type, assigned, mine, expected) => {
     expect(canEdit(user(role, assigned), type, BIZ, mine ? ME : 999)).toBe(expected)
   })
@@ -159,5 +165,38 @@ describe('listRights', () => {
     expect(biz.cell(item('BIZ_REQ', true), 'link:REFINES:in')).toBe(true)
     expect(biz.cell(item('BIZ_REQ', false), 'link:REFINES:in')).toBe(false)
     expect(listRights(user('VIEWER'), 'SCREEN').cell(item('SCREEN', true), 'link:REQ_ITEM:in')).toBe(false)
+  })
+})
+
+// I1: an IT 요건's 확정 (req.project.Permissions.canMoveStatus), rows of req.item.ItRequirementTest.
+describe('canMoveStatus (Permissions.canMoveStatus)', () => {
+  it.each([
+    ['ADMIN', false, '검토중', '확정', true],
+    ['BA', true, '검토중', '확정', true],
+    ['BA', true, '확정', '작성중', true],
+    ['BA', false, '검토중', '확정', false],
+    ['DEV', true, '작성중', '검토중', true],
+    ['DEV', true, '검토중', '확정', false],
+    ['DEV', true, '확정', '검토중', false],
+    ['DEV', true, null, '확정', false],
+  ] as const)('%s assigned=%s %s -> %s: %s', (role, assigned, from, to, expected) => {
+    expect(canMoveStatus(user(role, assigned), '확정', BIZ, from, to)).toBe(expected)
+  })
+
+  it('a type with no sign-off status moves freely', () => {
+    expect(canMoveStatus(user('DEV'), null, BIZ, '작성중', '확정')).toBe(true)
+  })
+
+  it('a list of IT 요건 keeps a 개발자 off 확정: its cell is closed at 확정, and 확정 is a value it may not set', () => {
+    const dev = listRights(user('DEV'), 'IT_REQ', '확정')
+    expect(dev.cell(item('IT_REQ', false, { status: '검토중' }), 'status')).toBe(true)
+    expect(dev.cell(item('IT_REQ', false, { status: '검토중' }), 'status', '작성중')).toBe(true)
+    expect(dev.cell(item('IT_REQ', false, { status: '검토중' }), 'status', '확정')).toBe(false)
+    expect(dev.cell(item('IT_REQ', false, { status: '확정' }), 'status')).toBe(false)
+    expect(dev.cell(item('IT_REQ', false, { status: '확정' }), 'name')).toBe(true)
+    expect(dev.cell(item('IT_REQ', true, { id: -100, status: null }), 'status', '확정')).toBe(false)
+    const ba = listRights(user('BA'), 'IT_REQ', '확정')
+    expect(ba.cell(item('IT_REQ', false, { status: '확정' }), 'status', '작성중')).toBe(true)
+    expect(ba.cell(item('IT_REQ', false, { status: '검토중' }), 'status', '확정')).toBe(true)
   })
 })

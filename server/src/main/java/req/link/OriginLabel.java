@@ -7,7 +7,7 @@ public final class OriginLabel {
 
     private OriginLabel() {}
 
-    /** {@code incomingReqItemLinks} counts the REQ_ITEM links into the item whose BA 요구사항 end is live. */
+    /** {@code incomingReqItemLinks} counts the REQ_ITEM links into the item whose requirement end is live. */
     public static String of(ItemType type, String origin, int incomingReqItemLinks) {
         if (type.kind() == ItemType.Kind.REQUIREMENT) return "";
         if ("NEW".equals(origin)) return "신규";

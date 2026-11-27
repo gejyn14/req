@@ -9,6 +9,8 @@ public enum LinkType {
     GOAL_REQ(pairs(ItemType.GOAL, ItemType.BIZ_REQ), "현업 요구사항", "원장 목표", false, 1, Impact.DOWNSTREAM),
     REFINES(pairs(ItemType.BIZ_REQ, ItemType.BA_REQ), "BA 요구사항", "현업 요구사항", false, null, Impact.DOWNSTREAM),
     REQ_ITEM(reqItemPairs(), "반영 항목", "관련 요구사항", false, null, Impact.DOWNSTREAM),
+    GOAL_IT(pairs(ItemType.GOAL, ItemType.IT_REQ), "IT 요건", "원장 목표", false, 1, Impact.DOWNSTREAM),
+    IT_BA(pairs(ItemType.IT_REQ, ItemType.BA_REQ), "관련 BA 요구사항", "관련 IT 요건", false, null, Impact.NONE),
     USES(usesPairs(), "사용", "사용처", false, null, Impact.UPSTREAM, "crud"),
     MAPS(pairs(ItemType.ENTITY, ItemType.TABLE), "물리 테이블", "논리 엔터티", false, null, Impact.DOWNSTREAM),
     TESTS(testsPairs(), "단위테스트", "테스트 대상", false, null, Impact.DOWNSTREAM),
@@ -51,10 +53,13 @@ public enum LinkType {
         return List.of(new Pair(from, to));
     }
 
+    /** A BA 요구사항 or an IT 요건 to each 산출물 and child that carries it. */
     private static List<Pair> reqItemPairs() {
         var out = new ArrayList<Pair>();
-        for (ItemType t : ItemType.values()) {
-            if (t.kind() == ItemType.Kind.DELIVERABLE || t.kind() == ItemType.Kind.CHILD) out.add(new Pair(ItemType.BA_REQ, t));
+        for (ItemType from : List.of(ItemType.BA_REQ, ItemType.IT_REQ)) {
+            for (ItemType t : ItemType.values()) {
+                if (t.kind() == ItemType.Kind.DELIVERABLE || t.kind() == ItemType.Kind.CHILD) out.add(new Pair(from, t));
+            }
         }
         return List.copyOf(out);
     }

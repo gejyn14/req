@@ -53,6 +53,19 @@ public class Permissions {
         return canEdit(u, type, bizId, createdBy);
     }
 
+    /** Why a status move into or out of a sign-off status ({@link ItemType#signOff()}) is refused. */
+    public static final String SIGN_OFF = "확정은 그 업무의 BA나 관리자가 정합니다.";
+
+    /**
+     * A move of the item's status from {@code from} to {@code to}, on top of the right to edit it: into or out of its
+     * type's sign-off status only by ADMIN or a BA of its 업무. A ruling of I1 (2026-11-27) the user may change.
+     */
+    public boolean canMoveStatus(UserPrincipal u, ItemType type, Long bizId, String from, String to) {
+        String signOff = type.signOff();
+        if (signOff == null || !signOff.equals(from) && !signOff.equals(to)) return true;
+        return u.role() == Role.ADMIN || bizId != null && canManageBiz(u, bizId);
+    }
+
     public boolean canCreate(UserPrincipal u, ItemType type, Long bizId) {
         if (u.role() == Role.BUSINESS) return type == ItemType.BIZ_REQ;
         return canEdit(u, type, bizId, -1);

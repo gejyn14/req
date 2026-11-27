@@ -97,7 +97,7 @@ public class TraceService {
         return repo.liveRef(itemId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "항목을 찾을 수 없습니다."));
     }
 
-    /** Those of {@code ids} that a live BA 요구사항 links to (REQ_ITEM): a 현행 one shows 변경. */
+    /** Those of {@code ids} that a live BA 요구사항 or IT 요건 links to (REQ_ITEM): a 현행 one shows 변경. */
     public Set<Long> reqLinked(Collection<Long> ids) {
         return repo.reqItemTargets(ids);
     }

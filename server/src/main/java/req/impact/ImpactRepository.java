@@ -37,7 +37,7 @@ class ImpactRepository {
 
     /**
      * P4a keeps the sources whose change matters: a requirement, or an 산출물 that is 신규 or 변경 (현행 and named by a live BA
-     * 요구사항). The walk takes LinkType.impact() directions from each source, a step to a live item (whose parent, if any,
+     * 요구사항 or IT 요건). The walk takes LinkType.impact() directions from each source, a step to a live item (whose parent, if any,
      * is live) per hop, at most {@code hops} hops; UNION's dedupe cuts cycles. O3: a child reached is flagged and the walk
      * goes on from its parent at the same depth, which is not flagged for it. Never flagged: the source and its children.
      * The upsert keeps the newest (actor, at) per (item, source), so two passes in either order end the same; rows go in
@@ -49,7 +49,7 @@ class ImpactRepository {
                 select s.id, u.actor, u.at
                 from unnest(?::bigint[], ?::bigint[], ?::timestamptz[]) u(source, actor, at)
                 join item s on s.id = u.source and s.project_id = ?
-                where s.item_type in ('GOAL','BIZ_REQ','BA_REQ') or s.origin = 'NEW'
+                where s.item_type in ('GOAL','BIZ_REQ','BA_REQ','IT_REQ') or s.origin = 'NEW'
                    or exists (select 1 from link l join item b on b.id = l.from_id
                               where l.link_type = 'REQ_ITEM' and l.to_id = s.id and b.deleted_at is null)),
             reach(source, id, flagged, depth) as (

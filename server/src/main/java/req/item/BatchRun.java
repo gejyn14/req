@@ -353,6 +353,8 @@ final class BatchRun {
                 Object value = cells.value(type, r.bizId, null, a, field, v.getValue());
                 if (a.core() == Core.STATUS && type.hasWorkflow() && !cells.same(r.status, value)) {
                     cellErrors.add(new Rejection(index, null, field, ItemService.STATUS_READ_ONLY, ItemService.STATUS_BY_FLOW)); // created at 작성중 all the same
+                } else if (a.core() == Core.STATUS && !permissions.canMoveStatus(u, type, r.bizId, r.status, (String) value)) {
+                    cellErrors.add(new Rejection(index, null, field, "FORBIDDEN", Permissions.SIGN_OFF)); // created at 작성중 all the same
                 } else {
                     r.set(a, value);
                 }
@@ -428,6 +430,10 @@ final class BatchRun {
         if (cells.same(r.get(a), v)) return;
         if (a.core() == Core.STATUS && r.type.hasWorkflow() && writer instanceof Writer.Person) {
             reject(null, r.id, e.field(), ItemService.STATUS_READ_ONLY, ItemService.STATUS_BY_FLOW);
+            return;
+        }
+        if (a.core() == Core.STATUS && writer instanceof Writer.Person p && !permissions.canMoveStatus(p.user(), r.type, r.bizId, r.status, (String) v)) {
+            reject(null, r.id, e.field(), "FORBIDDEN", Permissions.SIGN_OFF);
             return;
         }
         // Moving an item to another 업무 needs the right to edit it there as well.

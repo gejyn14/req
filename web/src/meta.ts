@@ -12,6 +12,8 @@ export interface ItemTypeMeta {
   defaultStatuses: string[]
   /** The status moves only through the item's 진행 actions (현업 and BA 요구사항); its cell is read-only. */
   workflow: boolean
+  /** The status only ADMIN or a BA of the item's 업무 moves it into or out of (IT 요건's 확정); null for none. */
+  signOff?: string | null
   /** DOCUMENT: the co-edited document is what the item says, so it opens on 문서. */
   body: 'FIELDS' | 'DOCUMENT'
 }

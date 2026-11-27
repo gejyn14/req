@@ -3,13 +3,14 @@ package req.meta;
 import java.util.List;
 
 /**
- * The fourteen kinds of item. Children (parent != null) live inside their parent item. The order is the order of the
+ * The fifteen kinds of item. Children (parent != null) live inside their parent item. The order is the order of the
  * lists in the menu and of the 산출물 columns of the 추적표.
  */
 public enum ItemType {
     GOAL("원장 목표", "GOAL-", null, Kind.REQUIREMENT, "진행중", "완료"),
     BIZ_REQ("현업 요구사항", "REQ-H-", null, Kind.REQUIREMENT, BizReqStatus.labels()),
     BA_REQ("BA 요구사항", "REQ-B-", null, Kind.REQUIREMENT, BaReqStatus.labels()),
+    IT_REQ("IT 요건", "REQ-IT-", null, Kind.REQUIREMENT, ItReqStatus.labels()),
     ENTITY("엔터티", "ENT-", null, Kind.DELIVERABLE, "작성중", "검토중", "작성완료"),
     ENTITY_ATTR("속성", "ATTR-", ENTITY, Kind.CHILD),
     SCREEN("화면", "TMP-SCR-", null, Kind.DELIVERABLE, "작성중", "검토중", "작성완료"),
@@ -50,6 +51,16 @@ public enum ItemType {
         return this == BIZ_REQ || this == BA_REQ;
     }
 
+    /** The status only a BA of the item's 업무 or ADMIN moves an item into or out of (IT 요건's 확정), or null. */
+    public String signOff() {
+        return this == IT_REQ ? ItReqStatus.CONFIRMED.label() : null;
+    }
+
+    /** The statuses are fixed by code, and no template edits them: a workflow's, or those a {@link #signOff()} names. */
+    public boolean fixedStatuses() {
+        return hasWorkflow() || signOff() != null;
+    }
+
     /**
      * DOCUMENT: the item's content is its co-edited document. It opens on 문서, an empty one is 문서화 미완료, and its
      * template starts with a document.
@@ -57,8 +68,8 @@ public enum ItemType {
     public Body body() {
         return switch (this) {
             case PROCESS -> Body.DOCUMENT;
-            case GOAL, BIZ_REQ, BA_REQ, ENTITY, ENTITY_ATTR, SCREEN, SCREEN_IO, PROGRAM, PROGRAM_IO, INTERFACE, TABLE, TABLE_COLUMN, UNIT_TEST ->
-                    Body.FIELDS;
+            case GOAL, BIZ_REQ, BA_REQ, IT_REQ, ENTITY, ENTITY_ATTR, SCREEN, SCREEN_IO, PROGRAM, PROGRAM_IO, INTERFACE, TABLE, TABLE_COLUMN,
+                    UNIT_TEST -> Body.FIELDS;
         };
     }
 
@@ -69,7 +80,7 @@ public enum ItemType {
     public boolean tested() {
         return switch (this) {
             case ENTITY, SCREEN, PROGRAM, INTERFACE, TABLE -> true;
-            case GOAL, BIZ_REQ, BA_REQ, ENTITY_ATTR, SCREEN_IO, PROCESS, PROGRAM_IO, TABLE_COLUMN, UNIT_TEST -> false;
+            case GOAL, BIZ_REQ, BA_REQ, IT_REQ, ENTITY_ATTR, SCREEN_IO, PROCESS, PROGRAM_IO, TABLE_COLUMN, UNIT_TEST -> false;
         };
     }
 

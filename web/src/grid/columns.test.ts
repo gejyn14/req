@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FieldDef, ResolvedTemplate } from '../api/types'
 import type { Meta } from '../meta'
+import { TEST_META } from '../panels/testing'
 import { buildColumns, originLabel } from './columns'
 import { applyView, DEFAULT_VIEW, hiddenColumns, moveColumn, normalizeView, resizeColumn, setHidden, type ViewState } from './viewModel'
 
@@ -120,6 +121,18 @@ describe('buildColumns', () => {
     const cols = buildColumns(meta, { type: 'ENTITY', version: 1, statuses: [], fields: [] }, 'ENTITY', null)
     expect(cols.filter((c) => c.key.startsWith('link:ERD_REL')).map((c) => [c.key, c.label])).toEqual([['link:ERD_REL:out', '관계']])
     expect(keys(cols)).toContain('link:MAPS:out')
+  })
+
+  it('an IT 요건 list: 요건ID and 요건명, its fixed statuses editable, its links to 산출물, one 원장 목표 and BA 요구사항', () => {
+    const cols = buildColumns(TEST_META, { type: 'IT_REQ', version: 1, statuses: ['작성중', '검토중', '확정'], fields: [] }, 'IT_REQ', null)
+    expect(cols.slice(1, 3).map((c) => c.label)).toEqual(['요건ID', '요건명'])
+    expect(cols.find((c) => c.key === 'status')).toMatchObject({ readOnly: false, choices: ['작성중', '검토중', '확정'] })
+    expect(keys(cols)).not.toContain('originLabel')
+    expect(cols.filter((c) => c.kind === 'link').map((c) => [c.key, c.label])).toEqual([
+      ['link:REQ_ITEM:out', '반영 항목'],
+      ['link:GOAL_IT:in', '원장 목표'],
+      ['link:IT_BA:out', '관련 BA 요구사항'],
+    ])
   })
 
   it('requirements have no 구분 column (OriginLabel is blank for them)', () => {

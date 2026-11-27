@@ -28,7 +28,8 @@ class LanesTest {
      * REFINES links settle it. P4: content and deletes raise flags. P5: content, deletes and status notify, and so do a
      * reply and a comment that mentions someone (for an edit, someone it added). Nothing reacts to link attributes, other
      * link types, comment deletes or resolving. P3: a round opened, an answer and answers reset notify; a recipient
-     * deactivated mid-round moves the flow (O5). §6.10: a body that mentions someone new notifies.
+     * deactivated mid-round moves the flow (O5). §6.10: a body that mentions someone new notifies. I1: an IT 요건 never
+     * moves the flow, not even at 확정 or through its links.
      */
     private static final List<Row> TABLE = List.of(
             new Row(new Change.Content(1, ItemType.SCREEN, null), lanes(IMPACT, NOTIFY)),
@@ -50,6 +51,12 @@ class LanesTest {
             new Row(new Change.Linked(LinkType.REFINES, 20, 21, LinkKind.REMOVED), lanes(FLOW)),
             new Row(new Change.Linked(LinkType.REFINES, 20, 21, LinkKind.ATTRS), lanes()),
             new Row(new Change.Linked(LinkType.USES, 22, 23, LinkKind.ADDED), lanes()),
+            new Row(new Change.Content(17, ItemType.IT_REQ, null), lanes(IMPACT, NOTIFY)),
+            new Row(new Change.Deleted(18, ItemType.IT_REQ, null), lanes(IMPACT, NOTIFY)),
+            new Row(new Change.Restored(19, ItemType.IT_REQ), lanes()),
+            new Row(new Change.Status(19, ItemType.IT_REQ, "검토중", "확정"), lanes(NOTIFY)),
+            new Row(new Change.Linked(LinkType.GOAL_IT, 24, 19, LinkKind.ADDED), lanes()),
+            new Row(new Change.Linked(LinkType.IT_BA, 19, 21, LinkKind.ADDED), lanes()),
             new Row(new Change.Linked(LinkType.REQ_ITEM, 21, 22, LinkKind.REMOVED), lanes()),
             new Row(new Change.Commented(30, 1, 1, CommentKind.THREAD, List.of(5L), false), lanes(NOTIFY)),
             new Row(new Change.Commented(30, 1, 1, CommentKind.THREAD, List.of(), false), lanes(NOTIFY)),
