@@ -1252,6 +1252,28 @@ a.mchip[href]:hover {
   flex-direction: column;
   gap: 8px;
 }
+.tracelistbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tracelist h4 {
+  margin: 8px 0 4px;
+}
+.tracetable {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+.tracetable td {
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.tracetable td.tname {
+  width: 100%;
+  white-space: normal;
+}
 .tracebar {
   display: flex;
   flex-wrap: wrap;

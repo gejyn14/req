@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Trace, TraceNode } from '../api/types'
+import { platform } from '../platform'
 import { ref, TEST_META } from './testing'
 import { TraceTree, type TraceTreeProps } from './TraceTree'
 import { traceNav } from './useTrace'
@@ -35,6 +36,39 @@ function renderTree(over: Partial<TraceTreeProps> = {}) {
   render(<TraceTree {...props} />)
   return props
 }
+
+describe('TraceTree 목록으로 보기', () => {
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('lists every item once, by type with its count, and 복사 puts it on the clipboard as a table Excel pastes', async () => {
+    const write = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue()
+    renderTree()
+    fireEvent.click(screen.getByRole('button', { name: '목록으로 보기' }))
+    const list = screen.getByRole('region', { name: '연결 목록' })
+    expect(within(list).getAllByRole('heading').map((h) => h.textContent)).toEqual([
+      'BA 요구사항 1건', '현업 요구사항 1건', '프로그램 2건', '테이블 1건', '단위테스트 케이스 1건'])
+    expect(within(list).getAllByRole('row').map((r) => r.querySelector('.tcode')?.textContent ?? null).filter(Boolean))
+      .toEqual(['R1', 'H1', 'P1', 'P2', 'T1', 'U1'])
+    expect(screen.queryByRole('region', { name: '위로' })).toBeNull()
+
+    fireEvent.click(within(list).getByRole('button', { name: '복사' }))
+    expect((await within(list).findByRole('status')).textContent).toBe('6건을 복사했습니다. 엑셀에 붙여 넣으세요.')
+    expect(write.mock.calls[0][0].split('\r\n')).toEqual([
+      '유형\t코드\t이름\t상태\t방향',
+      'BA 요구사항\tR1\t요구 하나\t작성중\t위',
+      '현업 요구사항\tH1\tH1 이름\t작성중\t위',
+      '프로그램\tP1\t프로그램 하나\t작성중\t아래',
+      '프로그램\tP2\tP2 이름\t검토중\t아래',
+      '테이블\tT1\t테이블 하나\t작성중\t아래',
+      '단위테스트 케이스\tU1\tU1 이름\t작성중\t아래',
+    ])
+    fireEvent.click(screen.getByRole('button', { name: '나무로 보기' }))
+    expect(screen.getByRole('region', { name: '위로' })).toBeTruthy()
+  })
+})
 
 describe('TraceTree', () => {
   afterEach(cleanup)

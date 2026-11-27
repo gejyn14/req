@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ItemRef, Trace, TraceNode } from '../api/types'
 import { originLabel } from '../grid/columns'
 import type { Meta } from '../meta'
+import { TraceList } from './TraceList'
 import type { TrailStep } from './useTrace'
 
 export interface TraceTreeProps {
@@ -43,6 +44,7 @@ export function OriginPill({ label }: { label: string }) {
 export function TraceTree({ trace, meta, trail, depth, onDepth, onReroot, onOpen, onBack, error, actions }: TraceTreeProps) {
   const box = useRef<HTMLElement>(null)
   const [flash, setFlash] = useState<string | null>(null)
+  const [asList, setAsList] = useState(false)
   useEffect(() => {
     if (!flash) return
     const t = setTimeout(() => setFlash(null), FLASH_MS)
@@ -92,10 +94,14 @@ export function TraceTree({ trace, meta, trail, depth, onDepth, onReroot, onOpen
             {DEPTHS.map((d) => <option key={d} value={d}>{d === 0 ? '전체' : d}</option>)}
           </select>
         </label>
+        <button type="button" className="btn ghost sm" aria-pressed={asList} onClick={() => setAsList((v) => !v)}>
+          {asList ? '나무로 보기' : '목록으로 보기'}
+        </button>
         {actions}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      {trace && (
+      {trace && asList && <TraceList trace={trace} meta={meta} onOpen={onOpen} />}
+      {trace && !asList && (
         <>
           <div className={`traceroot${flash === `root:${trace.root.id}` ? ' flash' : ''}`} data-id={trace.root.id}>
             <span className="tcode">{trace.root.code}</span>
