@@ -28,11 +28,11 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const location = useLocation()
   const state = location.state as (Partial<ItemPageState> & { comment?: CommentCompose }) | null
   const opened = state?.comment
-  // Or by a comment hit of the search, or a notification of the bell (?tab=comments, ?tab=document), or the drawing in a
-  // 화면설계서 (?tab=drawing), or a 기준선 document (?tab=baseline): that tab.
+  // Or by a comment hit of the search, or a notification of the bell (?tab=comments, ?tab=document), the drawing in a
+  // 화면설계서 (?tab=drawing), a 기준선 document (?tab=baseline), or a change that flagged an item (?tab=history): that tab.
   const [params] = useSearchParams()
   const asked = params.get('tab')
-  const askedTab = asked === 'comments' || asked === 'document' || asked === 'drawing' || asked === 'baseline' ? asked : null
+  const askedTab = asked === 'comments' || asked === 'document' || asked === 'drawing' || asked === 'baseline' || asked === 'history' ? asked : null
   // A document hit of the search: its 문서 tab.
   const [tab, setTab] = useState<DetailTab | null>(opened || state?.tab === 'comments' || askedTab === 'comments' ? 'comments'
     : state?.tab === 'document' || askedTab === 'document' ? 'document' : askedTab ?? state?.tab ?? null)
