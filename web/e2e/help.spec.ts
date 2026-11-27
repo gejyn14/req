@@ -86,7 +86,8 @@ test('ba1 pastes dev1 as 담당자 of 3 rows: dev1 gets one 알림 counting them
   const d = await (await browser.newContext()).newPage()
   await signedIn(d, 'dev1')
   await d.getByRole('button', { name: /^알림 \d+건 읽지 않음$/ }).click()
-  await d.getByRole('dialog', { name: '알림' }).getByText('김민준님이 담당자로 지정한 항목 3개').click()
+  // An earlier run's note of the same words may still be listed, read: this run's names one of its rows.
+  await d.getByRole('dialog', { name: '알림' }).getByRole('button', { name: new RegExp(`^김민준님이 담당자로 지정한 항목 3개 .*${tag}`) }).click()
   await expect(d).toHaveURL(/\/#my-items$/)
   const mine = d.getByRole('main').getByRole('region', { name: '내 담당 항목', exact: true })
   await expect(mine).toBeInViewport()
