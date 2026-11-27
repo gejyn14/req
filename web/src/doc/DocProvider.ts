@@ -1,6 +1,7 @@
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 import type { MarkdownOut } from '../richtext/markdown'
+import { IDLE_COMMIT_MS } from '../richtext/value'
 import { encode, MAX_MENTIONS, readFrame, type ServerMessage, withSaneCarets } from './protocol'
 import { readableCopy } from './readable'
 
@@ -43,6 +44,11 @@ export interface DocProviderOptions {
   backoffMs?: number[]
   awarenessMs?: number
   reconnectedMs?: number
+  /**
+   * A writer's pause after its last change before it sends the readable copy unasked, once the server has stored the
+   * change: a window shut without a pagehide (a crash, a killed browser) then loses only what was typed in that pause.
+   */
+  readableMs?: number
 }
 
 /** The socket of an item's document (req.doc.DocSocket). */
@@ -77,6 +83,7 @@ export class DocProvider {
   private retry: ReturnType<typeof setTimeout> | null = null
   private awarenessTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectedTimer: ReturnType<typeof setTimeout> | null = null
+  private readableTimer: ReturnType<typeof setTimeout> | null = null
   private readonly changedClients = new Set<number>()
   /** People whose @chips this writer put in, not yet told to the server. */
   private readonly claims = new Set<number>()
@@ -241,6 +248,7 @@ export class DocProvider {
       this.sendClaims()
       this.send(encode.update(update))
       this.inflight++
+      this.readableSoon()
     } else {
       this.offlineEdits = true
     }
@@ -257,6 +265,17 @@ export class DocProvider {
       this.changedClients.clear()
       if (this.snap.status === 'live' && clients.length) this.send(encode.awareness(encodeAwarenessUpdate(this.awareness, clients)))
     }, this.o.awarenessMs ?? 50)
+  }
+
+  private readableSoon() {
+    if (this.readableTimer) clearTimeout(this.readableTimer)
+    this.readableTimer = setTimeout(() => {
+      this.readableTimer = null
+      if (this.destroyed || this.snap.status !== 'live' || !this.snap.canWrite || !this.editedSinceReadable) return
+      // its seq is the last the server stored: wait until it has stored this writer's changes
+      if (this.inflight > 0) return this.readableSoon()
+      this.sendReadable()
+    }, this.o.readableMs ?? IDLE_COMMIT_MS)
   }
 
   private sendReadable() {
@@ -278,10 +297,15 @@ export class DocProvider {
     this.claims.clear()
   }
 
+  /** The readable copy now, when this writer changed something since the last (the page is hidden, or left). */
+  flush() {
+    if (this.snap.status === 'live' && this.snap.canWrite && this.editedSinceReadable) this.sendReadable()
+  }
+
   /** On leaving: the readable copy when this writer changed something since the last, and the caret's removal. */
   leave() {
     if (this.snap.status !== 'live') return
-    if (this.snap.canWrite && this.editedSinceReadable) this.sendReadable()
+    this.flush()
     if (this.awareness.getLocalState() !== null) {
       this.awareness.setLocalState(null)
       this.send(encode.awareness(encodeAwarenessUpdate(this.awareness, [this.doc.clientID])))
@@ -295,6 +319,7 @@ export class DocProvider {
     if (this.retry) clearTimeout(this.retry)
     if (this.awarenessTimer) clearTimeout(this.awarenessTimer)
     if (this.reconnectedTimer) clearTimeout(this.reconnectedTimer)
+    if (this.readableTimer) clearTimeout(this.readableTimer)
     this.doc.off('update', this.onDocUpdate)
     this.awareness.off('update', this.onAwarenessUpdate)
     this.awareness.destroy()

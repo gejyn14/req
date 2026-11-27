@@ -119,9 +119,12 @@ function DocSession({ item, me, notice, out, notes, onDenied }: {
     })
     setSession({ doc, provider })
     const away = () => provider.leave()
+    const hidden = () => document.visibilityState === 'hidden' && provider.flush()
     window.addEventListener('pagehide', away)
+    document.addEventListener('visibilitychange', hidden)
     return () => {
       window.removeEventListener('pagehide', away)
+      document.removeEventListener('visibilitychange', hidden)
       provider.destroy()
       doc.destroy()
     }

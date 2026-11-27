@@ -155,6 +155,23 @@ describe('the readable copy from the Y.Doc alone', () => {
     expect(copy.drawing).toEqual(new Drawing(docB).elements())
   })
 
+  it('is sent by the writer a pause after typing, not only when the server asks, so a window shut at once keeps the edit (D1 concern 6)', async () => {
+    const server = new MemoryServer(new Set(['ba1']))
+    const doc = new Y.Doc()
+    const writer = new DocProvider({ url: 'ws://test/ws/doc/1', doc, connect: server.connector('ba1'), backoffMs: [10], awarenessMs: 0, readableMs: 30, markdown: () => OUT })
+    providers.push(writer)
+    const editor = editorOn(doc, writer)
+    await waitFor(() => expect(writer.getSnapshot().status).toBe('live'))
+    act(() => {
+      editor().commands.setContent(RICH)
+    })
+    await waitFor(() => expect(server.readables).toHaveLength(1))
+    expect(server.readables[0].seq, 'it holds the stored edit').toBe(server.head())
+    expect((JSON.parse(server.readables[0].json) as { doc: RichNode }).doc).toEqual(editor().getJSON())
+    await new Promise((r) => setTimeout(r, 80))
+    expect(server.readables, 'once per pause').toHaveLength(1)
+  })
+
   it('carries the drawing, bottom first, so a 기준선 can tell it changed; a document with none carries none', () => {
     const doc = new Y.Doc()
     expect(readableCopy(doc, OUT).drawing).toEqual([])
