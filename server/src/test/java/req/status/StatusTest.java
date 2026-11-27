@@ -353,7 +353,7 @@ class StatusTest extends IntegrationTest {
     private JsonNode numbersNow() {
         JsonNode v = get(admin, "/api/projects/" + p + "/status");
         var out = jsonMapper.createObjectNode();
-        for (String k : List.of("statuses", "gaps", "notApplicable", "documents")) out.set(k, v.path(k));
+        for (String k : List.of("statuses", "gaps", "notApplicable", "documents", "reviews")) out.set(k, v.path(k));
         return out;
     }
 
