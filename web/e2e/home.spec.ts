@@ -47,7 +47,7 @@ test("biz1 lands on 내 할 일 and finds ba1's 확인요청 under 확인 대기
   const confirm = section(b, '확인 대기')
   const row = confirm.getByRole('listitem').filter({ hasText: `홈 확인해 주세요 ${t}` })
   await expect(row).toContainText('김민준 요청')
-  await expect(b.getByRole('main').getByRole('region')).toHaveText([/^확인 대기/, /반려/, /요구사항/, /영향확인 대기/, /최근 본 항목/])
+  await expect(b.getByRole('main').getByRole('region')).toHaveText([/^확인 대기/, /^답할 댓글/, /반려/, /요구사항/, /영향확인 대기/, /최근 본 항목/])
   await b.screenshot({ path: test.info().outputPath('home-biz1.png'), fullPage: true })
 
   await confirm.getByRole('link', { name: '더 보기' }).click()
@@ -142,7 +142,7 @@ test('admin reads the new 의견 count with its links, then the BA sections', as
   const line = section(a, '새 의견')
   await expect(line).toContainText(/새 의견 \d+건/)
   await expect(line.getByRole('link', { name: '사용 현황' })).toHaveAttribute('href', '/admin/usage')
-  await expect(a.getByRole('main').getByRole('region')).toHaveText([/새 의견/, /분석 대기/, /보완요청/, /확인요청/, /영향확인 대기/, /담당 항목/, /문서화 미완료/, /최근 본 항목/])
+  await expect(a.getByRole('main').getByRole('region')).toHaveText([/새 의견/, /분석 대기/, /보완요청/, /^답할 댓글/, /확인요청/, /영향확인 대기/, /담당 항목/, /문서화 미완료/, /최근 본 항목/])
   await expect(a.getByRole('checkbox', { name: '브라우저 알림 받기' })).toBeEnabled()
   await a.screenshot({ path: test.info().outputPath('home-admin.png'), fullPage: true })
   await a.context().close()
