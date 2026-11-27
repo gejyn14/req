@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "req-analysis/1",
+  "title": "req 현행 분석 파일",
+  "description": "req가 가져오는 현행 분석 결과. 설명은 docs/import/analysis.md에 있습니다. ZIP으로 올릴 때는 .json 파일마다 이 모양이고, document에 .md 파일 경로를 적을 수 있습니다.",
+  "type": "object",
+  "required": ["format", "analyzedAt", "items"],
+  "properties": {
+    "format": { "const": "req-analysis/1" },
+    "analyzedAt": {
+      "description": "분석한 날. 가져오기 이름(현행 분석 2026-12-01)과 이름 붙은 문서 버전에 쓰입니다.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "tool": { "description": "파일을 쓴 도구. 기록만 합니다.", "type": "string" },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20000,
+      "items": { "$ref": "#/$defs/item" }
+    }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "required": ["type", "biz", "code", "name"],
+      "properties": {
+        "type": {
+          "description": "유형의 코드나 이름.",
+          "enum": ["ENTITY", "SCREEN", "PROCESS", "PROGRAM", "INTERFACE", "TABLE", "엔터티", "화면", "프로세스명세서", "프로그램", "인터페이스", "테이블"]
+        },
+        "biz": { "description": "업무의 코드나 이름.", "type": "string", "minLength": 1 },
+        "code": { "description": "항목 코드. 같은 업무에 이 코드가 있으면 그 항목을 고칩니다.", "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "system": { "description": "현행 시스템의 이름.", "type": "string" },
+        "fields": { "$ref": "#/$defs/fields" },
+        "children": {
+          "description": "하위 행: 화면 IO 항목, 모듈 IO 항목, 컬럼, 속성.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "name"],
+            "properties": {
+              "code": { "type": "string", "minLength": 1 },
+              "name": { "type": "string", "minLength": 1 },
+              "fields": { "$ref": "#/$defs/fields" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "links": {
+          "description": "연결 열(키 link:USES:out 또는 머리글 사용)마다 이을 항목의 코드. 파일 안이나 프로젝트에 있는 코드여야 합니다.",
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } }
+        },
+        "document": {
+          "description": "문서가 있는 유형(화면, 프로세스명세서)의 문서. ZIP 안의 .md 경로, 또는 마크다운 글.",
+          "oneOf": [
+            { "type": "string", "pattern": "\\.(md|markdown)$" },
+            {
+              "type": "object",
+              "required": ["markdown"],
+              "properties": { "markdown": { "type": "string" } },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "fields": {
+      "description": "템플릿 필드의 키(screen_type)나 이름(화면유형)마다 값. 고르기 필드는 선택지 글, 여러 개 고르기는 목록, 숫자는 수, 예/아니요는 true/false.",
+      "type": "object",
+      "additionalProperties": {
+        "type": ["string", "number", "boolean", "array", "null"],
+        "items": { "type": "string" }
+      }
+    }
+  }
+}

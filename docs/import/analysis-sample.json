@@ -1,0 +1,47 @@
+{
+  "format": "req-analysis/1",
+  "analyzedAt": "2026-12-01",
+  "tool": "현행분석기 0.3",
+  "items": [
+    {
+      "type": "화면",
+      "biz": "증거금",
+      "code": "SCR-MG-0001",
+      "name": "증거금 조회",
+      "system": "현행 가",
+      "fields": {
+        "화면유형": "조회",
+        "메뉴 경로": "증거금 > 조회",
+        "화면 내용": "계좌별 증거금을 조회합니다.",
+        "기능 구분": ["조회", "출력"]
+      },
+      "children": [
+        { "code": "ACNT_NO", "name": "계좌번호", "fields": { "입출력": "입력", "데이터 타입": "VARCHAR", "길이": 12, "필수": true } },
+        { "code": "MRGN_AMT", "name": "증거금액", "fields": { "입출력": "출력", "데이터 타입": "NUMBER", "길이": 18 } }
+      ],
+      "links": { "사용": ["PGM-MG-0001"] },
+      "document": {
+        "markdown": "# 증거금 조회\n\n계좌번호를 넣고 조회를 누르면 [PGM-MG-0001](item:프로그램/PGM-MG-0001)이 증거금을 읽습니다.\n\n| 항목 | 설명 |\n| --- | --- |\n| 계좌번호 | 12자리 |\n| 증거금액 | 원 단위 |\n"
+      }
+    },
+    {
+      "type": "프로그램",
+      "biz": "증거금",
+      "code": "PGM-MG-0001",
+      "name": "증거금 조회 서비스",
+      "fields": { "프로그램 유형": "온라인", "설명": "계좌의 증거금을 읽어 돌려줍니다.", "소스 위치": "mg/inquiry/MarginInquiry.java" },
+      "links": { "사용": ["TB_MRGN"] }
+    },
+    {
+      "type": "TABLE",
+      "biz": "증거금",
+      "code": "TB_MRGN",
+      "name": "증거금",
+      "fields": { "description": "계좌별 증거금입니다." },
+      "children": [
+        { "code": "ACNT_NO", "name": "계좌번호", "fields": { "data_type": "VARCHAR2", "length": "12", "pk": true, "nullable": false } },
+        { "code": "MRGN_AMT", "name": "증거금액", "fields": { "data_type": "NUMBER", "length": "18,2" } }
+      ]
+    }
+  ]
+}
