@@ -364,7 +364,7 @@ export interface GapList {
 }
 
 /** What a notification is about, in the order one outranks the next for a (user, item) (req.inbox.NoteKind). */
-export type NoteKind = 'MENTION' | 'REPLY' | 'CONFIRM_REQUEST' | 'CONFIRM_RESULT' | 'TEXT_MENTION' | 'ASSIGNED' | 'IMPACT' | 'STATUS'
+export type NoteKind = 'MENTION' | 'REPLY' | 'COMMENT' | 'CONFIRM_REQUEST' | 'CONFIRM_RESULT' | 'TEXT_MENTION' | 'ASSIGNED' | 'IMPACT' | 'STATUS'
   | 'CHANGE'
 
 /**
@@ -381,7 +381,7 @@ export interface NotificationView {
   at: string
   read: boolean
   opens: 'item' | 'comments' | 'document' | 'recheck' | 'my-items'
-  /** The thread of a MENTION or REPLY; with `opens` 'document', the one to show on the document. */
+  /** The thread of a MENTION, REPLY or COMMENT; with `opens` 'document', the one to show on the document. */
   thread: number | null
 }
 

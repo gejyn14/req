@@ -9,6 +9,8 @@ package req.inbox;
 public enum NoteKind {
     MENTION(Repeat.NEW_ROW, Opens.COMMENTS),
     REPLY(Repeat.NEW_ROW, Opens.COMMENTS),
+    /** A new thread on an item the user wrote or owns. */
+    COMMENT(Repeat.NEW_ROW, Opens.COMMENTS),
     CONFIRM_REQUEST(Repeat.NEW_ROW, Opens.ITEM),
     CONFIRM_RESULT(Repeat.NEW_ROW, Opens.ITEM),
     /** @ in an item's text, not a comment's: opens the item, since no thread holds it. */

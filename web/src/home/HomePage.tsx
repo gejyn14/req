@@ -30,11 +30,18 @@ interface SectionSpec {
   status?: true
   /** Its rows are drafts: each has 작성 계속, to the composer. */
   resume?: true
+  /** Where a row leads, when not to the item. */
+  open?: (r: HomeRow) => string
 }
+
+/** A 답할 댓글 row opens its thread, where the bell's note of it would. */
+const threadLink = (r: HomeRow) =>
+  r.document ? `/items/${r.item.id}?tab=document&thread=${r.thread}` : `/items/${r.item.id}?tab=comments`
 
 const SECTIONS: Record<SectionKey, SectionSpec> = {
   FEEDBACK: { title: '새 의견', empty: '새 의견 없음' },
   CONFIRM: { title: '확인 대기', empty: '확인 대기 없음', more: '/?inbox=confirm', by: '요청' },
+  TO_ANSWER: { title: '답할 댓글', empty: '답할 댓글 없음', open: threadLink },
   REJECTED: { title: '반려된 내 요구사항', empty: '반려된 요구사항 없음', more: listLink('BIZ_REQ', { mine: true, status: '반려' }), by: '반려' },
   MY_REQS: { title: '내 요구사항 진행', empty: '작성한 요구사항 없음', groupLink: (g) => listLink(g.type, { mine: true, status: g.status }), resume: true },
   TO_ANALYZE: { title: '분석 대기', empty: '분석 대기 없음', more: listLink('BIZ_REQ', { status: '제출' }), by: '제출' },
@@ -166,7 +173,7 @@ function RowLine({ r, spec }: { r: HomeRow; spec: SectionSpec }) {
   const meta = [spec.status && r.status, by, r.at && seoulText(r.at)].filter(Boolean).join(' · ')
   return (
     <li>
-      <Link to={`/items/${r.item.id}`} className="hrow"><span className="tcode">{r.item.code}</span> {r.item.name}</Link>
+      <Link to={spec.open ? spec.open(r) : `/items/${r.item.id}`} className="hrow"><span className="tcode">{r.item.code}</span> {r.item.name}</Link>
       {r.mark === 'NEW' && <span className="pill hnew">새로 지정</span>}
       {r.mark === 'PINNED' && <span className="pill">고정</span>}
       {spec.resume && <Link className="btn ghost sm" to={`/write/${r.item.id}`}>작성 계속</Link>}

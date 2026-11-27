@@ -21,6 +21,7 @@ import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
 import req.change.LaneHandler;
 import req.change.RecordingLanes;
+import req.comment.CommentService;
 import req.flow.Action;
 import req.flow.WorkflowService;
 import req.item.Batch;
@@ -41,6 +42,7 @@ import tools.jackson.databind.JsonNode;
 class HomeTest extends IntegrationTest {
 
     @Autowired ItemService items;
+    @Autowired CommentService comments;
     @Autowired LinkService links;
     @Autowired WorkflowService workflow;
     @Autowired ProjectService projects;
@@ -169,11 +171,12 @@ class HomeTest extends IntegrationTest {
 
     @Test
     void everyRoleReadsItsOwnSectionsInItsOwnOrder_andANewProjectsSectionsAreEmpty() {
-        assertThat(keys(home(biz))).containsExactly("CONFIRM", "REJECTED", "MY_REQS", "RECHECK", "RECENT");
-        assertThat(keys(home(ba))).containsExactly("TO_ANALYZE", "REVISION", "MY_REQUESTS", "RECHECK", "MY_ITEMS", "UNDOCUMENTED", "RECENT");
-        assertThat(keys(home(dev))).containsExactly("RECHECK", "MY_ITEMS", "UNDOCUMENTED", "RECENT");
-        assertThat(keys(home(admin))).containsExactly("FEEDBACK", "TO_ANALYZE", "REVISION", "MY_REQUESTS", "RECHECK", "MY_ITEMS", "UNDOCUMENTED",
+        assertThat(keys(home(biz))).containsExactly("CONFIRM", "TO_ANSWER", "REJECTED", "MY_REQS", "RECHECK", "RECENT");
+        assertThat(keys(home(ba))).containsExactly("TO_ANALYZE", "REVISION", "TO_ANSWER", "MY_REQUESTS", "RECHECK", "MY_ITEMS", "UNDOCUMENTED",
                 "RECENT");
+        assertThat(keys(home(dev))).containsExactly("RECHECK", "TO_ANSWER", "MY_ITEMS", "UNDOCUMENTED", "RECENT");
+        assertThat(keys(home(admin))).containsExactly("FEEDBACK", "TO_ANALYZE", "REVISION", "TO_ANSWER", "MY_REQUESTS", "RECHECK", "MY_ITEMS",
+                "UNDOCUMENTED", "RECENT");
         assertThat(keys(home(viewer))).containsExactly("RECENT", "REQ_TOTALS");
         for (UserPrincipal u : List.of(biz, ba, dev, viewer)) {
             home(u).path("sections").forEach(s -> {
@@ -181,6 +184,39 @@ class HomeTest extends IntegrationTest {
                 assertThat(s.path("rows")).isEmpty();
             });
         }
+    }
+
+    // ---- 답할 댓글
+
+    @Test
+    void toAnswerListsTheOpenThreadsTheBellToldTheUserOfWhoseLastWordIsSomeoneElses() {
+        long req = create(biz, ItemType.BIZ_REQ);
+        long other = create(biz2, ItemType.BIZ_REQ);
+        long thread = comments.create(ba, req, null, "조회 기간은 " + "@[" + dev.displayName() + "](user:" + dev.id() + ")" + "와 정했나요?\n둘째 줄").id();
+        comments.create(ba, other, null, "남의 요구사항에 단 질문").id();
+        drain();
+
+        JsonNode answer = section(home(biz), "TO_ANSWER");
+        assertThat(answer.path("count").asInt()).isEqualTo(1);
+        JsonNode row = answer.path("rows").get(0);
+        assertThat(row.path("item").path("id").asLong()).isEqualTo(req);
+        assertThat(row.path("by").path("id").asLong()).isEqualTo(ba.id());
+        assertThat(row.path("note").asString()).isEqualTo("조회 기간은 @" + dev.displayName() + "와 정했나요?");
+        assertThat(row.path("thread").asLong()).isEqualTo(thread);
+        assertThat(section(home(ba), "TO_ANSWER").path("count").asInt()).as("the asker waits; it is not theirs to answer").isZero();
+
+        clock.advance(Duration.ofSeconds(1));
+        comments.reply(biz, thread, "3개월입니다");
+        drain();
+        assertThat(section(home(biz), "TO_ANSWER").path("count").asInt()).as("answered").isZero();
+        assertThat(rowItems(section(home(ba), "TO_ANSWER"))).as("the reply told the asker").containsExactly(req);
+
+        clock.advance(Duration.ofSeconds(1));
+        comments.reply(ba, thread, "12개월로 하면 어떨까요?");
+        drain();
+        assertThat(section(home(biz), "TO_ANSWER").path("count").asInt()).isEqualTo(1);
+        comments.resolve(ba, thread);
+        assertThat(section(home(biz), "TO_ANSWER").path("count").asInt()).as("resolved").isZero();
     }
 
     // ---- 현업

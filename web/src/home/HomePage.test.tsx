@@ -25,6 +25,7 @@ const BUSINESS: Home = {
   guide: false,
   sections: [
     section('CONFIRM', { count: 12, rows: [row(label(7, 'BA_REQ', 'REQ-B-7', '증거금 계산'), { by: KIM, at: AT })] }),
+    section('TO_ANSWER', { rows: [row(label(41, 'BIZ_REQ', 'REQ-H-41', '조회 기간'), { by: KIM, at: AT, note: '조회 기간은 몇 개월인가요?', thread: 77 })] }),
     section('REJECTED'),
     section('MY_REQS', {
       count: 3, groups: [{ type: 'BIZ_REQ', status: '작성중', count: 2 }, { type: 'BIZ_REQ', status: '반려', count: 1 }],
@@ -117,10 +118,15 @@ describe('HomeView', () => {
     vi.restoreAllMocks()
   })
 
-  it('a 현업 reads 확인 대기, 반려, 내 요구사항 진행, 영향확인 대기 and 최근 본 항목 in order, an empty one as one line', async () => {
+  it('a 현업 reads 확인 대기, 답할 댓글, 반려, 내 요구사항 진행, 영향확인 대기 and 최근 본 항목 in order, an empty one as one line', async () => {
     mount(BUSINESS)
     await screen.findByRole('region', { name: '확인 대기' })
-    expect(regions()).toEqual(['확인 대기', '반려된 내 요구사항', '내 요구사항 진행', '영향확인 대기', '최근 본 항목'])
+    expect(regions()).toEqual(['확인 대기', '답할 댓글', '반려된 내 요구사항', '내 요구사항 진행', '영향확인 대기', '최근 본 항목'])
+
+    const answer = region('답할 댓글')
+    expect(within(answer).getByRole('link', { name: /REQ-H-41/ }).getAttribute('href')).toBe('/items/41?tab=comments')
+    expect(answer.textContent).toContain('김민준')
+    expect(answer.textContent).toContain('조회 기간은 몇 개월인가요?')
 
     expect(region('반려된 내 요구사항').textContent).toBe('반려된 요구사항 없음')
     expect(within(region('반려된 내 요구사항')).queryByRole('heading')).toBeNull()

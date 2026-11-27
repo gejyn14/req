@@ -16,6 +16,9 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) 
         /** P5's "linked to the item": its owner and creator, and those of the live items REFINES links to it (requirements). */
         record Linked(long itemId) implements Audience {}
 
+        /** The item's owner and creator, and a child's parent's. */
+        record Item(long itemId) implements Audience {}
+
         /** Who started the thread or wrote a live comment in it. */
         record Thread(long threadId) implements Audience {}
 
@@ -51,7 +54,8 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) 
     }
 
     /**
-     * MENTION to the users it names (an edit: those it added); a REPLY also to the thread's people. A thread on the
+     * MENTION to the users it names (an edit: those it added); a new thread also to the item's owner and creator, so a
+     * question asked without @ reaches whoever wrote the item; a REPLY also to the thread's people. A thread on the
      * document's text says so, for the bell to open it there.
      */
     private static List<Ask> commented(Change.Commented x) {
@@ -59,8 +63,10 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) 
                 : Map.of("threadId", x.threadId(), "commentId", x.commentId());
         Ask mention = new Ask(NoteKind.MENTION, x.itemId(), new Audience.Users(x.mentioned()), where);
         Ask reply = new Ask(NoteKind.REPLY, x.itemId(), new Audience.Thread(x.threadId()), where);
+        Ask thread = new Ask(NoteKind.COMMENT, x.itemId(), new Audience.Item(x.itemId()), where);
         return switch (x.kind()) {
-            case THREAD, EDIT -> x.mentioned().isEmpty() ? List.of() : List.of(mention);
+            case THREAD -> x.mentioned().isEmpty() ? List.of(thread) : List.of(mention, thread);
+            case EDIT -> x.mentioned().isEmpty() ? List.of() : List.of(mention);
             case REPLY -> x.mentioned().isEmpty() ? List.of(reply) : List.of(mention, reply);
             case DELETE -> List.of();
         };

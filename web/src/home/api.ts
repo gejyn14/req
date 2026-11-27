@@ -3,13 +3,16 @@ import type { ItemLabel, Role, Todo, TodoPerson } from '../api/types'
 
 /** A section of 내 할 일 (req.home.Home.Key); which ones a role reads, in order, is the server's Home.LAYOUT. */
 export type SectionKey =
-  | 'FEEDBACK' | 'CONFIRM' | 'REJECTED' | 'MY_REQS' | 'TO_ANALYZE' | 'REVISION' | 'MY_REQUESTS' | 'RECHECK' | 'MY_ITEMS' | 'UNDOCUMENTED'
+  | 'FEEDBACK' | 'CONFIRM' | 'TO_ANSWER' | 'REJECTED' | 'MY_REQS' | 'TO_ANALYZE' | 'REVISION' | 'MY_REQUESTS' | 'RECHECK' | 'MY_ITEMS' | 'UNDOCUMENTED'
   | 'RECENT' | 'REQ_TOTALS'
 
 /** The id of a section on `/`, which `/#<id>` brings into view: `my-items` for MY_ITEMS. */
 export const sectionAnchor = (key: SectionKey): string => key.toLowerCase().replaceAll('_', '-')
 
-/** One item of a section: `by` and `at` who did what put it there and when, `note` a reason or who still waits. */
+/**
+ * One item of a section: `by` and `at` who did what put it there and when, `note` a reason, who still waits or the last
+ * comment's first line. `thread`: the thread a 답할 댓글 row opens, `document` when it is on the item's document.
+ */
 export interface HomeRow {
   item: ItemLabel
   status: string | null
@@ -17,6 +20,8 @@ export interface HomeRow {
   at: string | null
   note: string | null
   mark: 'NEW' | 'PINNED' | null
+  thread?: number | null
+  document?: boolean
 }
 
 /** A count by type, or by type and status. */

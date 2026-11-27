@@ -46,6 +46,21 @@ class Recipients {
         return out;
     }
 
+    /** By item id: its owner and author, and for a child its parent's owner and author. */
+    Map<Long, Set<Long>> ownerAndAuthor(Collection<Long> itemIds) {
+        Map<Long, Set<Long>> out = new HashMap<>();
+        if (itemIds.isEmpty()) return out;
+        jdbc.sql("""
+                select i.id, x.user_id from item i left join item p on p.id = i.parent_id
+                  cross join lateral (values (i.owner_id), (%s), (p.owner_id), (%s)) x(user_id)
+                where i.id = any(?) and x.user_id is not null""".formatted(author("i"), author("p")))
+                .param(ids(itemIds))
+                .query(rs -> {
+                    out.computeIfAbsent(rs.getLong(1), k -> new TreeSet<>()).add(rs.getLong(2));
+                });
+        return out;
+    }
+
     /** By thread id: who started it and who wrote a comment in it that is not deleted. */
     Map<Long, Set<Long>> threadPeople(Collection<Long> threadIds) {
         Map<Long, Set<Long>> out = new HashMap<>();

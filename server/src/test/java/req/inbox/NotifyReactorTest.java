@@ -188,7 +188,7 @@ class NotifyReactorTest extends IntegrationTest {
         List<N> mentioned = notes(biz1);
         assertThat(mentioned).extracting(N::kind, N::item, N::actor).containsExactly(org.assertj.core.groups.Tuple.tuple("MENTION", screen, dev.id()));
         assertThat(mentioned.getFirst().detail()).containsEntry("threadId", (int) thread);
-        assertThat(notes(ba)).as("a thread tells only whom it mentions").isEmpty();
+        assertThat(notes(ba)).as("who wrote the item hears of a new thread on it").extracting(N::kind).containsExactly("COMMENT");
 
         clock.advance(Duration.ofSeconds(1));
         comments.reply(biz2, thread, "답합니다");
@@ -202,6 +202,33 @@ class NotifyReactorTest extends IntegrationTest {
         drain();
         assertThat(notes(biz2)).extracting(N::kind).as("one note per (user, item): MENTION before REPLY").containsExactly("MENTION");
         assertThat(notes(dev)).extracting(N::kind).as("never the actor, even mentioned").containsExactly("REPLY");
+    }
+
+    @Test
+    void aNewThreadWithoutMentionTellsTheItemsAuthorAndOwner_neverItsWriter() {
+        long req = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
+        long screen = create(admin, ItemType.SCREEN, "화면", Map.of("owner", dev.id()));
+        drain();
+        jdbc.sql("update notification set read_at = now() where project_id = ?").param(p).update();
+
+        long asked = comments.create(ba, req, null, "조회 기간은 몇 개월인가요?").id();
+        long onScreen = comments.create(ba, screen, "name", "이름을 바꿀까요?").id();
+        drain();
+        assertThat(notes(biz1)).filteredOn(n -> n.kind().equals("COMMENT"))
+                .containsExactly(note("COMMENT", req, ba, 1, Map.of("threadId", (int) asked, "commentId", commentOf(asked))));
+        assertThat(notes(dev)).filteredOn(n -> n.kind().equals("COMMENT")).extracting(N::item).as("the owner").containsExactly(screen);
+        assertThat(notes(admin)).filteredOn(n -> n.kind().equals("COMMENT")).extracting(N::item).as("the author").containsExactly(screen);
+        assertThat(notes(ba)).as("never who wrote it").isEmpty();
+        assertThat(onScreen).isPositive();
+
+        clock.advance(Duration.ofSeconds(1));
+        comments.reply(biz1, asked, "3개월입니다");
+        drain();
+        assertThat(notes(biz1)).filteredOn(n -> n.kind().equals("COMMENT")).as("a reply is no new thread").hasSize(1);
+    }
+
+    private int commentOf(long thread) {
+        return jdbc.sql("select min(id)::int from comment where thread_id = ?").param(thread).query(Integer.class).single();
     }
 
     @Test
@@ -339,6 +366,7 @@ class NotifyReactorTest extends IntegrationTest {
         comments.create(admin, screen, null, mention(dev));
         drain();
         assertThat(notes(dev)).as("only its assignment, from before").extracting(N::kind).containsExactly("ASSIGNED");
-        assertThat(notes(ba)).as("the creator still hears of it").extracting(N::kind).containsExactly("CHANGE");
+        assertThat(notes(ba)).as("the creator still hears of it; in one pass the new thread outranks the rename").extracting(N::kind)
+                .containsExactly("COMMENT");
     }
 }

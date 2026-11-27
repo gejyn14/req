@@ -24,7 +24,8 @@ final class Lanes {
             case Change.Restored x -> lanes(x.type() == ItemType.BA_REQ);
             case Change.Status x -> lanes(settles(x), Lane.NOTIFY);
             case Change.Linked x -> lanes(x.type() == LinkType.REFINES && x.kind() != LinkKind.ATTRS);
-            case Change.Commented x -> x.kind() == CommentKind.REPLY || !x.mentioned().isEmpty() ? lanes(false, Lane.NOTIFY) : lanes(false);
+            case Change.Commented x -> x.kind() == CommentKind.REPLY || x.kind() == CommentKind.THREAD || !x.mentioned().isEmpty()
+                    ? lanes(false, Lane.NOTIFY) : lanes(false);
             case Change.Resolved x -> lanes(false);
             case Change.RoundOpened x -> lanes(false, Lane.NOTIFY);
             case Change.Answered x -> lanes(false, Lane.NOTIFY);

@@ -51,9 +51,10 @@ public class HomeService {
         return switch (k) {
             case FEEDBACK -> new Section(k, repo.newFeedback(), List.of(), List.of(), List.of());
             case CONFIRM -> {
-                List<Row> rows = todo.confirm().stream().map(c -> new Row(c.item(), null, c.requestedBy(), c.requestedAt(), null, null)).toList();
+                List<Row> rows = todo.confirm().stream().map(c -> Row.of(c.item(), null, c.requestedBy(), c.requestedAt(), null, null)).toList();
                 yield new Section(k, rows.size(), first(rows), List.of(), List.of());
             }
+            case TO_ANSWER -> rows(k, repo.toAnswer(u.id(), p, ROWS));
             case REJECTED -> rows(k, repo.rejected(u.id(), p, ROWS));
             case MY_REQS -> groups(k, repo.myRequirements(u.id(), p), repo.drafts(u.id(), p, ROWS).rows());
             case TO_ANALYZE -> rows(k, repo.submitted(u.role() == Role.ADMIN && u.bizIds().isEmpty() ? null : u.bizIds(), p, ROWS));
@@ -71,8 +72,8 @@ public class HomeService {
             }
             case RECENT -> {
                 Marks.Listed m = marks.listed(u, p);
-                Stream<Row> pinned = m.pinned().stream().limit(ROWS).map(x -> new Row(x.item(), x.status(), null, x.at(), null, Mark.PINNED));
-                Stream<Row> recent = m.recent().stream().limit(ROWS).map(x -> new Row(x.item(), x.status(), null, x.at(), null, null));
+                Stream<Row> pinned = m.pinned().stream().limit(ROWS).map(x -> Row.of(x.item(), x.status(), null, x.at(), null, Mark.PINNED));
+                Stream<Row> recent = m.recent().stream().limit(ROWS).map(x -> Row.of(x.item(), x.status(), null, x.at(), null, null));
                 yield new Section(k, m.pinned().size() + m.recent().size(), Stream.concat(pinned, recent).toList(), List.of(), List.of());
             }
             case REQ_TOTALS -> groups(k, repo.requirementTotals(p), List.of());

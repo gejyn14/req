@@ -52,7 +52,7 @@ class LanesTest {
             new Row(new Change.Linked(LinkType.USES, 22, 23, LinkKind.ADDED), lanes()),
             new Row(new Change.Linked(LinkType.REQ_ITEM, 21, 22, LinkKind.REMOVED), lanes()),
             new Row(new Change.Commented(30, 1, 1, CommentKind.THREAD, List.of(5L), false), lanes(NOTIFY)),
-            new Row(new Change.Commented(30, 1, 1, CommentKind.THREAD, List.of(), false), lanes()),
+            new Row(new Change.Commented(30, 1, 1, CommentKind.THREAD, List.of(), false), lanes(NOTIFY)),
             new Row(new Change.Commented(30, 1, 2, CommentKind.REPLY, List.of(), false), lanes(NOTIFY)),
             new Row(new Change.Commented(30, 1, 2, CommentKind.REPLY, List.of(5L), false), lanes(NOTIFY)),
             new Row(new Change.Commented(30, 1, 2, CommentKind.EDIT, List.of(6L), false), lanes(NOTIFY)),

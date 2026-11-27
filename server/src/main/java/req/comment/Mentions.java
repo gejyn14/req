@@ -39,6 +39,15 @@ public class Mentions {
         return out;
     }
 
+    /** The body's first line as a reader sees it: each token as {@code @표시이름} or {@code #코드 이름}. */
+    public static String firstLine(String body) {
+        if (body == null) return null;
+        int end = body.indexOf('\n');
+        String line = end < 0 ? body : body.substring(0, end);
+        return ANY_TOKEN.matcher(line).replaceAll(m -> Matcher.quoteReplacement(m.group().charAt(0) + m.group().substring(2, m.group().indexOf("]("))))
+                .strip();
+    }
+
     /** Every id the body's tokens name, once each, in the order they first appear. */
     public static List<Long> ids(String body) {
         if (body == null) return List.of();

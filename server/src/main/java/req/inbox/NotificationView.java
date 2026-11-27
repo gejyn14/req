@@ -24,7 +24,7 @@ public record NotificationView(long id, NoteKind kind, ItemLabel item, String su
     private static boolean inDocument(NoteKind kind, Map<String, Object> d) {
         return switch (kind) {
             case TEXT_MENTION -> MentionIndex.DOCUMENT.equals(d.get("field"));
-            case MENTION, REPLY -> Boolean.TRUE.equals(d.get("document"));
+            case MENTION, REPLY, COMMENT -> Boolean.TRUE.equals(d.get("document"));
             default -> false;
         };
     }
@@ -34,6 +34,7 @@ public record NotificationView(long id, NoteKind kind, ItemLabel item, String su
         return switch (kind) {
             case MENTION -> actor + "님이 언급했습니다";
             case REPLY -> actor + "님이 답글을 달았습니다";
+            case COMMENT -> actor + "님이 댓글을 달았습니다";
             case CONFIRM_REQUEST -> actor + "님이 확인을 요청했습니다";
             case CONFIRM_RESULT -> !yes(d, "confirmed") ? actor + "님이 보완을 요청했습니다"
                     : yes(d, "closed") ? actor + "님이 확인했습니다 (확인 완료)" : actor + "님이 확인했습니다";

@@ -57,15 +57,18 @@ class NotifyReactor implements LaneHandler {
         List<Pending> pending = List.copyOf(asks.values());
 
         Set<Long> linkedItems = new HashSet<>();
+        Set<Long> ownedItems = new HashSet<>();
         Set<Long> threads = new HashSet<>();
         for (Pending x : pending) {
             switch (x.ask().to()) {
                 case Audience.Linked l -> linkedItems.add(l.itemId());
+                case Audience.Item i -> ownedItems.add(i.itemId());
                 case Audience.Thread t -> threads.add(t.threadId());
                 case Audience.Users u -> { }
             }
         }
         Map<Long, Set<Long>> linked = recipients.linked(linkedItems);
+        Map<Long, Set<Long>> owners = recipients.ownerAndAuthor(ownedItems);
         Map<Long, Set<Long>> people = recipients.threadPeople(threads);
 
         // Per event and (user, item): the note that outranks the others. Inbox#write coalesces events of a coalescing kind.
@@ -74,6 +77,7 @@ class NotifyReactor implements LaneHandler {
             Ask a = x.ask();
             Iterable<Long> users = switch (a.to()) {
                 case Audience.Linked l -> linked.getOrDefault(l.itemId(), Set.of());
+                case Audience.Item i -> owners.getOrDefault(i.itemId(), Set.of());
                 case Audience.Thread t -> people.getOrDefault(t.threadId(), Set.of());
                 case Audience.Users u -> u.ids();
             };

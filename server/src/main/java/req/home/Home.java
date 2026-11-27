@@ -17,21 +17,24 @@ import req.meta.ItemType;
 public record Home(Role role, boolean guide, List<Section> sections) {
 
     /**
-     * FEEDBACK: the new 의견 (a count only). CONFIRM: 확인 대기. REJECTED: the user's 반려된 현업 요구사항. MY_REQS: the
+     * FEEDBACK: the new 의견 (a count only). CONFIRM: 확인 대기. TO_ANSWER: 답할 댓글, the open threads the bell told the user
+     * of whose last comment is someone else's. REJECTED: the user's 반려된 현업 요구사항. MY_REQS: the
      * user's 현업 요구사항 by status, and those still 작성중. TO_ANALYZE: 제출 현업 요구사항 of the user's 업무. REVISION: BA 요구사항 back with
      * 보완요청 for the user to rewrite. MY_REQUESTS: the user's open 확인요청. RECHECK: 영향확인 대기. MY_ITEMS: what the
      * user owns, by type. UNDOCUMENTED: the user's items with a required field empty, by type. RECENT: 고정 and 최근 본
      * 항목. REQ_TOTALS: the project's 요구사항 by type and status.
      */
-    public enum Key { FEEDBACK, CONFIRM, REJECTED, MY_REQS, TO_ANALYZE, REVISION, MY_REQUESTS, RECHECK, MY_ITEMS, UNDOCUMENTED, RECENT, REQ_TOTALS }
+    public enum Key {
+        FEEDBACK, CONFIRM, TO_ANSWER, REJECTED, MY_REQS, TO_ANALYZE, REVISION, MY_REQUESTS, RECHECK, MY_ITEMS, UNDOCUMENTED, RECENT, REQ_TOTALS
+    }
 
     /** Each role's sections, in the order its home shows them. ADMIN reads the new 의견, then what a BA reads. */
     static final Map<Role, List<Key>> LAYOUT = new EnumMap<>(Map.of(
-            Role.BUSINESS, List.of(Key.CONFIRM, Key.REJECTED, Key.MY_REQS, Key.RECHECK, Key.RECENT),
-            Role.BA, List.of(Key.TO_ANALYZE, Key.REVISION, Key.MY_REQUESTS, Key.RECHECK, Key.MY_ITEMS, Key.UNDOCUMENTED, Key.RECENT),
-            Role.DEV, List.of(Key.RECHECK, Key.MY_ITEMS, Key.UNDOCUMENTED, Key.RECENT),
-            Role.ADMIN, List.of(Key.FEEDBACK, Key.TO_ANALYZE, Key.REVISION, Key.MY_REQUESTS, Key.RECHECK, Key.MY_ITEMS, Key.UNDOCUMENTED,
-                    Key.RECENT),
+            Role.BUSINESS, List.of(Key.CONFIRM, Key.TO_ANSWER, Key.REJECTED, Key.MY_REQS, Key.RECHECK, Key.RECENT),
+            Role.BA, List.of(Key.TO_ANALYZE, Key.REVISION, Key.TO_ANSWER, Key.MY_REQUESTS, Key.RECHECK, Key.MY_ITEMS, Key.UNDOCUMENTED, Key.RECENT),
+            Role.DEV, List.of(Key.RECHECK, Key.TO_ANSWER, Key.MY_ITEMS, Key.UNDOCUMENTED, Key.RECENT),
+            Role.ADMIN, List.of(Key.FEEDBACK, Key.TO_ANALYZE, Key.REVISION, Key.TO_ANSWER, Key.MY_REQUESTS, Key.RECHECK, Key.MY_ITEMS,
+                    Key.UNDOCUMENTED, Key.RECENT),
             Role.VIEWER, List.of(Key.RECENT, Key.REQ_TOTALS)));
 
     /**
@@ -43,9 +46,16 @@ public record Home(Role role, boolean guide, List<Section> sections) {
 
     /**
      * One item of a section. {@code by} and {@code at}: who did what put it here, and when (the request, the 반려, the
-     * 보완요청, the assignment, the visit). {@code note}: the 반려 사유, the 보완요청, or who has still to confirm.
+     * 보완요청, the assignment, the visit, the last comment). {@code note}: the 반려 사유, the 보완요청, who has still to confirm,
+     * or the last comment's first line. {@code thread}: the thread a TO_ANSWER row opens, with {@code document} when it is
+     * on the item's document.
      */
-    public record Row(ItemLabel item, String status, Todo.Person by, Instant at, String note, Mark mark) {}
+    public record Row(ItemLabel item, String status, Todo.Person by, Instant at, String note, Mark mark, Long thread, boolean document) {
+
+        static Row of(ItemLabel item, String status, Todo.Person by, Instant at, String note, Mark mark) {
+            return new Row(item, status, by, at, note, mark, null, false);
+        }
+    }
 
     /** NEW: assigned to the user and not yet read in the bell. PINNED: 고정. */
     public enum Mark { NEW, PINNED }
