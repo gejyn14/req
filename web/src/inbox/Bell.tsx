@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useAddressParams } from '../address'
 import { useSync } from '../sync/SyncContext'
 import { InboxPanel, type InboxView } from './InboxPanel'
 import { useUnread, type InboxSocket } from './useUnread'
@@ -21,17 +21,17 @@ export function BellView({ projectId, socket }: { projectId: number | undefined;
   const box = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
 
-  const [params, setParams] = useSearchParams()
+  const [params, write] = useAddressParams()
   const asked = params.get('inbox') as InboxView | null
   useEffect(() => {
     if (asked === null || !VIEWS.includes(asked)) return
     setInitial(asked)
     setOpen(true)
-    setParams((p) => {
+    write((p) => {
       p.delete('inbox')
       return p
     }, { replace: true })
-  }, [asked, setParams])
+  }, [asked, write])
 
   useEffect(() => {
     if (!open) return

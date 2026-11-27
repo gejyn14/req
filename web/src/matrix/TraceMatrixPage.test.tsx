@@ -194,6 +194,18 @@ describe('TraceMatrixPage', () => {
     expect(within(kinds).getAllByRole('tab').map((t) => t.textContent)).toEqual(['BA 요구사항 없는 현업 요구사항 1', '문서화 미완료 1'])
   })
 
+  it('keeps the 업무 picked when the tab is picked before the page has drawn that 업무', async () => {
+    open()
+    await screen.findByRole('table', { name: '요구사항추적표' })
+    const filters = screen.getByRole('search', { name: '추적표 필터' })
+    act(() => {
+      fireEvent.change(within(filters).getByLabelText('업무'), { target: { value: String(AC) } })
+      fireEvent.click(screen.getByRole('tab', { name: /누락 점검/ }))
+    })
+    expect(where().get('biz')).toBe(String(AC))
+    expect(where().get('tab')).toBe('gaps')
+  })
+
   it('opens on the filter and tab of its URL', async () => {
     open(`/trace-matrix?biz=${MG}&origin=${encodeURIComponent('변경')}&tab=gaps&gap=UNDOCUMENTED`)
     const gaps = await screen.findByRole('table', { name: '문서화 미완료' })

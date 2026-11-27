@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useAddressParams } from '../address'
 import { api, ApiError } from '../api/http'
 import type { SessionUser, TraceMatrixView } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
@@ -43,7 +43,7 @@ const count = (n: number) => `${n.toLocaleString('ko-KR')}건`
 export function TraceMatrixPage() {
   const { project, bizList } = useBiz()
   const { user } = useAuth()
-  const [params, setParams] = useSearchParams()
+  const [params, write] = useAddressParams()
   const [view, setView] = useState<TraceMatrixView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -93,14 +93,12 @@ export function TraceMatrixPage() {
   const hereById = useMemo(() => new Map(here.map((n) => [n.id, n])), [here])
   const [asking, setAsking] = useState<Asking | null>(null)
 
-  const set = (next: URLSearchParams) => setParams(next, { replace: true })
-  const setFilter = (f: Partial<MatrixFilter>) => set(writeFilter(params, { ...filter, ...f }))
-  const setParam = (key: string, value: string) => {
-    const next = new URLSearchParams(params)
-    if (value === '') next.delete(key)
-    else next.set(key, value)
-    set(next)
-  }
+  const setFilter = (f: Partial<MatrixFilter>) => write((p) => writeFilter(p, { ...readFilter(p), ...f }), { replace: true })
+  const setParam = (key: string, value: string) => write((p) => {
+    if (value === '') p.delete(key)
+    else p.set(key, value)
+    return p
+  }, { replace: true })
   const bizName = (id: number | null) => (id === null ? '업무 없음' : bizList.find((b) => b.id === id)?.name ?? '')
   const typeLabel = (type: string) => meta?.itemTypes.find((t) => t.code === type)?.label ?? type
   const firstRows = useCallback(() => {

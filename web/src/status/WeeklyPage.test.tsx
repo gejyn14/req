@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { api } from '../api/http'
@@ -142,6 +142,16 @@ describe('WeeklyPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '다음 주' }).hasAttribute('disabled')).toBe(true))
     fireEvent.click(screen.getByRole('button', { name: '현황 가' }))
     expect(where()).toBe('/status/weekly?week=2026-11-23&biz=1&biz=2')
+  })
+
+  it('keeps the week picked when an 업무 is picked before the page has drawn that week', async () => {
+    open('/status/weekly?biz=2')
+    await screen.findByRole('table', { name: '주간 변경' })
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: '이전 주' }))
+      fireEvent.click(screen.getByRole('button', { name: '현황 가' }))
+    })
+    expect(where()).toBe('/status/weekly?week=2026-11-09&biz=1&biz=2')
   })
 
   it('prints, and exports the week as one workbook', async () => {

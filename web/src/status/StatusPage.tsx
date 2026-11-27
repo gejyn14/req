@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router'
+import { useAddressParams } from '../address'
 import { api, ApiError } from '../api/http'
 import { baselineOption, baselinesPath, type BaselineView } from '../baseline/api'
 import { useBiz } from '../biz/BizContext'
@@ -34,7 +35,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/
  */
 export function StatusPage() {
   const { project, bizList } = useBiz()
-  const [params, setParams] = useSearchParams()
+  const [params, write] = useAddressParams()
   const here = useLocation()
   const filter = readStatusFilter(params)
   const key = writeStatusFilter(new URLSearchParams(), filter).toString()
@@ -73,18 +74,7 @@ export function StatusPage() {
     }
   }, [projectId, key, tick])
 
-  // The router renders a new address in a transition, so a second choice can come while `params` is still the one
-  // before the first: build on what the first wrote until the page has drawn it.
-  const written = useRef<{ over: string; next: URLSearchParams } | null>(null)
-  useEffect(() => {
-    written.current = null
-  }, [params])
-  const set = (change: Partial<StatusFilter>) => {
-    const base = written.current?.over === params.toString() ? written.current.next : params
-    const next = writeStatusFilter(base, change)
-    written.current = { over: params.toString(), next }
-    setParams(next, { replace: true })
-  }
+  const set = (change: Partial<StatusFilter>) => write((p) => writeStatusFilter(p, change), { replace: true })
   const typeLabel = (type: string) => meta?.itemTypes.find((t) => t.code === type)?.label ?? type
   const typeCodes = meta?.itemTypes.map((t) => t.code) ?? []
   const workflow = (type: string) => meta?.itemTypes.find((t) => t.code === type)?.defaultStatuses ?? []

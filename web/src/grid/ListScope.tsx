@@ -1,14 +1,14 @@
 import { useCallback, useMemo } from 'react'
-import { useSearchParams } from 'react-router'
+import { useAddressParams } from '../address'
 import { scopeOf, withScope, type ListScope } from './listLink'
 
 /** The list's scope from the address, and a change of it in place (no new history entry). */
 export function useListScope(): [ListScope, (change: Partial<ListScope>) => void] {
-  const [params, setParams] = useSearchParams()
+  const [params, write] = useAddressParams()
   // Keyed by the scope's own params, so another param of the address changing keeps the same object.
   const key = withScope(new URLSearchParams(), scopeOf(params)).toString()
   const scope = useMemo(() => scopeOf(new URLSearchParams(key)), [key])
-  const set = useCallback((change: Partial<ListScope>) => setParams((p) => withScope(p, change), { replace: true }), [setParams])
+  const set = useCallback((change: Partial<ListScope>) => write((p) => withScope(p, change), { replace: true }), [write])
   return [scope, set]
 }
 

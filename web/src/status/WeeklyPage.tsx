@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link } from 'react-router'
+import { useAddressParams } from '../address'
 import { ApiError } from '../api/http'
 import { useBiz } from '../biz/BizContext'
 import { listLink } from '../grid/listLink'
@@ -20,7 +21,7 @@ const anchor = (bizId: number | null, kind: Kind) => `w-${bizId ?? 'none'}-${kin
  */
 export function WeeklyPage() {
   const { project, bizList } = useBiz()
-  const [params, setParams] = useSearchParams()
+  const [params, write] = useAddressParams()
   const { biz } = readStatusFilter(params)
   const week = /^\d{4}-\d{2}-\d{2}$/.test(params.get('week') ?? '') ? params.get('week') : null
   const bizKey = biz.join(',')
@@ -45,10 +46,9 @@ export function WeeklyPage() {
   }, [projectId, week, bizKey])
   useHashTarget(report !== null)
 
-  const go = (monday: string) => setParams((p) => {
-    const next = new URLSearchParams(p)
-    next.set('week', monday)
-    return next
+  const go = (monday: string) => write((p) => {
+    p.set('week', monday)
+    return p
   }, { replace: true })
   const thisMonday = report ? mondayOf(seoulText(report.at).slice(0, 10)) : null
   const exportWeek = () => {
@@ -77,7 +77,7 @@ export function WeeklyPage() {
         </button>
       </header>
       <form className="sfilters" role="search" aria-label="주간 보고 필터" onSubmit={(e) => e.preventDefault()}>
-        <BizPicker bizList={bizList} chosen={biz} onChange={(b) => setParams((p) => writeStatusFilter(p, { biz: b }), { replace: true })} />
+        <BizPicker bizList={bizList} chosen={biz} onChange={(b) => write((p) => writeStatusFilter(p, { biz: b }), { replace: true })} />
       </form>
       {error && <p className="error" role="alert">{error}</p>}
       {!report ? (!error && <p className="meta">불러오는 중…</p>) : <Report report={report} biz={biz} />}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Navigate, useNavigate, useParams } from 'react-router'
+import { useAddressParams } from '../address'
 import { api } from '../api/http'
 import type { ResolvedLink } from '../api/links'
 import type { ItemDto, LinkSet, ListPayload } from '../api/types'
@@ -62,7 +63,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
   const socket = injected ?? shared
   const { user } = useAuth()
   const { project, bizList, bizId: listBiz } = useBiz()
-  const [params, setParams] = useSearchParams()
+  const [params, write] = useAddressParams()
   const navigate = useNavigate()
   const notify = useNotify()
   const projectId = project?.id
@@ -461,7 +462,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
     return { code: hit.item.code, ids, on: ids.filter((id) => on?.has(id)).length }
   }, [projectId, spec.type, store])
 
-  const goTo = (next: Record<string, string>) => setParams(new URLSearchParams(next))
+  const goTo = (next: Record<string, string>) => write(() => new URLSearchParams(next))
   const createNamed = async (name: string) => {
     if (projectId === undefined) return null
     try {

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ScopeButtons, useListScope } from './ListScope'
@@ -30,6 +30,15 @@ describe('ScopeButtons', () => {
     expect(mine.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(mine)
     expect(at()).toBe('/lists/BIZ_REQ?status=반려')
+  })
+
+  it('two chips taken off before the list draws the first are both off', () => {
+    render(<MemoryRouter initialEntries={['/lists/BIZ_REQ?mine=1&status=반려']}><Bar /></MemoryRouter>)
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: '상태 반려 조건 지우기' }))
+      fireEvent.click(screen.getByRole('button', { name: '내 것만' }))
+    })
+    expect(at()).toBe('/lists/BIZ_REQ')
   })
 
   it("a link's status shows while it holds, and a click takes it off", () => {
