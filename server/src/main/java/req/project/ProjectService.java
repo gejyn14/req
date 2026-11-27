@@ -95,6 +95,7 @@ public class ProjectService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_BIZ", "알 수 없는 업무가 있습니다.");
         }
         repo.replaceUserBiz(userId, bizIds);
+        events.publishEvent(new BizAssigned(userId));
         directory.invalidate(userId);
     }
 

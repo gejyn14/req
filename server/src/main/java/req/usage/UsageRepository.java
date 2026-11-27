@@ -58,17 +58,16 @@ class UsageRepository {
                 .query((rs, n) -> new DayCount(rs.getObject(1, LocalDate.class), Role.valueOf(rs.getString(2)), rs.getLong(3))).list();
     }
 
-    /** Per day, the people of each of the project's 업무 who signed in, and those of none. */
+    /** Per day, the people of each of the project's 업무 who signed in, and those of none: by the 업무 they had that day. */
     private List<BizDay> bizActive(long projectId, LocalDate from, LocalDate to) {
         List<BizDay> out = new ArrayList<>(jdbc.sql("""
-                select d.day, ub.biz_id, count(*) from user_day d join user_biz ub on ub.user_id = d.user_id join biz b on b.id = ub.biz_id
+                select d.day, b.id, count(*) from user_day d join biz b on b.id = any(d.biz_ids)
                 where b.project_id = ? and d.day between ? and ? group by 1, 2""")
                 .param(projectId).param(from).param(to)
                 .query((rs, n) -> new BizDay(rs.getObject(1, LocalDate.class), rs.getLong(2), rs.getLong(3))).list());
         out.addAll(jdbc.sql("""
                 select d.day, count(*) from user_day d
-                where d.day between ? and ? and not exists (select 1 from user_biz ub join biz b on b.id = ub.biz_id
-                  where ub.user_id = d.user_id and b.project_id = ?)
+                where d.day between ? and ? and not exists (select 1 from biz b where b.id = any(d.biz_ids) and b.project_id = ?)
                 group by 1""")
                 .param(from).param(to).param(projectId)
                 .query((rs, n) -> new BizDay(rs.getObject(1, LocalDate.class), null, rs.getLong(2))).list());

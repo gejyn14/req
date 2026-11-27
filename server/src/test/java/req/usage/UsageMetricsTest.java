@@ -50,6 +50,9 @@ class UsageMetricsTest extends IntegrationTest {
     private static final Instant D1 = Instant.parse("2031-06-01T01:00:00Z");
     /** Seoul 2031-06-15 01:00, still the 14th in UTC; the page is read then, so the window ends that day. */
     private static final Instant D2 = Instant.parse("2031-06-14T16:00:00Z");
+    /** Days of their own, outside the window above, for someone moved from one 업무 to another. */
+    private static final Instant MOVED_FROM = Instant.parse("2031-08-01T01:00:00Z");
+    private static final Instant MOVED_TO = Instant.parse("2031-08-10T01:00:00Z");
 
     @Autowired ItemService items;
     @Autowired ImportService imports;
@@ -149,6 +152,28 @@ class UsageMetricsTest extends IntegrationTest {
         softly.assertThat(u.has("confirmResponseTime")).as("확인 응답 시간 has its slot").isTrue();
         softly.assertThat(u.path("confirmResponseTime").isNull()).isTrue();
         softly.assertAll();
+    }
+
+    /** K4: moving someone to another 업무 leaves the days before as they were: a day counts under that day's 업무. */
+    @Test
+    void aDaysSignInsCountUnderThe업무TheyHadThatDay() {
+        clock.set(MOVED_FROM);
+        TestSession admin = admin();
+        long p = projects.createProject("U" + UUID.randomUUID().toString().substring(0, 8), "옮긴 사람", null);
+        long a = projects.createBiz(p, "UA", "가업무").id();
+        long b = projects.createBiz(p, "UB", "나업무").id();
+        String moved = uniqueLogin();
+        createUser(moved, Role.BUSINESS);
+        assign(admin, moved, a);
+        login(moved).get("/api/projects");
+
+        clock.set(MOVED_TO);
+        assign(admin, moved, b);
+        login(moved).get("/api/projects");
+
+        List<String> active = lines(admin.get(usage(p)).json().path("bizActive"), "day", "bizId", "count");
+        assertThat(active.stream().filter(l -> !l.contains(" null ")).toList()).as("people of no 업무 of the project aside")
+                .containsExactlyInAnyOrder("2031-08-01 " + a + " 1", "2031-08-10 " + b + " 1");
     }
 
     @Test
