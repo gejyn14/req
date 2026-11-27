@@ -100,6 +100,9 @@ test("a 신규 table's rename waits under dev1's 영향확인 대기, grouped by
     const program = await create(ba1, 'PROGRAM', { code: `PNN${t}${n}`, name: `알림 프로그램 ${t} ${n}`, owner: 'dev1' })
     await ba1.post('/api/links', { type: 'USES', fromId: program, toId: table, attrs: { crud: 'R' } })
   }
+  // each link is a 내용 변경 note to its 프로그램's 담당, written once the bell's lane runs: read them too
+  await expect.poll(async () => ((await dev1.get(`/api/projects/${projectId}/notifications`)) as { items: { item: { code: string }; changes: string | null }[] })
+    .items.filter((x) => x.item.code.startsWith(`PNN${t}`) && x.changes === `사용 추가: ${code}`).length).toBe(2)
   await readAll(dev1)
   const d = await signedIn(browser, 'dev1')
   await expect(bell(d)).toHaveAccessibleName('알림')
@@ -113,7 +116,7 @@ test("a 신규 table's rename waits under dev1's 영향확인 대기, grouped by
   await expect(group).toContainText('내 항목 2개')
   await expect(group.getByRole('listitem')).toHaveText([new RegExp(`PNN${t}1`), new RegExp(`PNN${t}2`)])
   await d.screenshot({ path: test.info().outputPath('bell-recheck.png') })
-  await group.getByRole('button', { name: '확인' }).click()
+  await group.getByRole('button', { name: '확인', exact: true }).click()
   await expect(group).toHaveCount(0)
   expect(((await dev1.get(`/api/projects/${projectId}/todo`)) as { recheck: { source: { id: number } }[] }).recheck.map((g) => g.source.id))
     .not.toContain(table)

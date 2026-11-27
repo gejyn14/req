@@ -107,7 +107,7 @@ test('a 신규 table renamed by ba1 marks the program that uses it within 2 s; d
   const drawer = d.getByRole('complementary', { name: '항목 상세' })
   const why = drawer.getByRole('region', { name: '진행' }).getByRole('group', { name: '영향확인 필요' })
   await expect(why.getByRole('listitem')).toHaveText([new RegExp(`^${newTable} 이름: 신규 테이블 ${t} → 신규 테이블 ${t} 수정 · 김민준 · \\d{2}-\\d{2} \\d{2}:\\d{2}$`)])
-  await why.getByRole('button', { name: '확인' }).click()
+  await why.getByRole('button', { name: '확인', exact: true }).click()
   await expect(drawer.getByRole('region', { name: '진행' })).toHaveCount(0)
   await expect(markOfD).toHaveCount(0)
   await expect(markOfB).toHaveCount(0)

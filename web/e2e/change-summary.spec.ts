@@ -106,7 +106,7 @@ test('a BA changes a 컬럼\'s 길이 and links a requirement to the 테이블; 
 
   // confirms on the banner
   await d.goto(`/items/${programId}`)
-  await why.getByRole('button', { name: '확인' }).click()
+  await why.getByRole('button', { name: '확인', exact: true }).click()
   await expect(d.getByRole('region', { name: '진행' })).toHaveCount(0)
   expect(((await admin.get(`/api/items/${programId}/impact-count`)) as { count: number }).count).toBe(0)
   await d.context().close()
@@ -176,6 +176,9 @@ test('a 화면\'s 개발 명세 draws the 화면 그림 its 문서 holds', async
   await a.getByRole('button', { name: '화면 그림 넣기' }).click()
   await expect(body.locator('[data-type="screenDrawing"] .dwat')).toHaveCount(2)
   await expect(a.locator('.docstatus')).toHaveText('저장됨')
+  // the server asks an open editor for the readable copy a few seconds after the last edit; closing first loses it
+  await expect.poll(async () => JSON.stringify(((await ba1.get(`/api/items/${screen.id}/spec`)) as { documents: Record<number, unknown> }).documents[screen.id] ?? null),
+    { timeout: 15_000 }).toContain('screenDrawing')
   await a.context().close()
 
   const d = await person(browser, 'dev1')
