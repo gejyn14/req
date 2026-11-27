@@ -22,7 +22,7 @@ public class TemplateRepository {
 
     public record TemplateRow(long id, int version, List<String> statuses, boolean document) {}
 
-    /** {@code copiedFrom}: on a field a template copy added, the key of the first field it copies (V45). */
+    /** {@code copiedFrom}: on a field a template copy added, the key of the first field it copies (V47). */
     public record FieldRow(long id, Long bizId, String key, String label, FieldType type, Map<String, Object> options,
             boolean required, String sortKey, boolean deleted, String copiedFrom) {
         FieldDef def() {
