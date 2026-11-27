@@ -2,14 +2,33 @@ import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } fr
 import { ApiError, api } from '../../api/http'
 import { ROLES, type AdminUser, type CreatedUser, type Role } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
+import { useBiz } from '../../biz/BizContext'
+import { ConfirmDialog } from '../../erd/dialogs'
+import { toTsv } from '../../grid/tsv'
 import { platform } from '../../platform'
+import { matchesUser, ro } from './userSearch'
+
+/** An account made, or a password reset, on this visit: kept to hand over until the page is left (F44). */
+interface Made {
+  login: string
+  name: string
+  biz: string
+  temp: string
+}
+
+const roleLabel = (r: Role) => ROLES.find((x) => x.value === r)?.label ?? r
 
 export function UsersPage() {
   const { user: me } = useAuth()
+  const { bizList } = useBiz()
   const [users, setUsers] = useState<AdminUser[]>([])
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
-  const [form, setForm] = useState({ login: '', displayName: '', department: '', role: 'BA' as Role })
+  const [form, setForm] = useState({ login: '', displayName: '', department: '', role: 'BA' as Role, bizId: '' })
+  const [made, setMade] = useState<Made[]>([])
+  const [copied, setCopied] = useState('')
+  const [q, setQ] = useState('')
+  const [asking, setAsking] = useState<{ u: AdminUser; role: Role } | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -34,11 +53,18 @@ export function UsersPage() {
 
   const create = (e: FormEvent) => {
     e.preventDefault()
+    const { bizId, ...body } = form
+    const biz = bizList.find((b) => String(b.id) === bizId)
     void guard(async () => {
-      const created = await api.post<CreatedUser>('/api/admin/users', form)
-      setNotice(`${created.login} 계정을 만들었습니다. 임시 비밀번호: ${created.tempPassword}`)
-      setForm({ login: '', displayName: '', department: '', role: 'BA' })
-      await load()
+      const created = await api.post<CreatedUser>('/api/admin/users', body)
+      setMade((m) => [...m, { login: created.login, name: created.displayName, biz: biz?.name ?? '', temp: created.tempPassword }])
+      setNotice(`${created.login} 계정을 만들었습니다. 임시 비밀번호는 아래 이번에 만든 계정에 있습니다.`)
+      setForm({ login: '', displayName: '', department: '', role: form.role, bizId: form.bizId })
+      try {
+        if (biz) await api.put(`/api/admin/users/${created.id}/biz`, { bizIds: [biz.id] })
+      } finally {
+        await load()
+      }
     })
   }
 
@@ -51,9 +77,19 @@ export function UsersPage() {
   const reset = (u: AdminUser) =>
     guard(async () => {
       const r = await api.post<{ tempPassword: string }>(`/api/admin/users/${u.id}/reset-password`)
-      setNotice(`${u.login}의 임시 비밀번호: ${r.tempPassword}`)
+      setMade((m) => [...m, { login: u.login, name: u.displayName, biz: '', temp: r.tempPassword }])
+      setNotice(`${u.login}의 임시 비밀번호를 새로 만들었습니다. 아래 이번에 만든 계정에 있습니다.`)
       await load()
     })
+
+  const copyMade = async () => {
+    try {
+      await platform.writeClipboardText(toTsv([['아이디', '이름', '업무', '임시 비밀번호'], ...made.map((m) => [m.login, m.name, m.biz, m.temp])]))
+      setCopied(`${made.length}건을 복사했습니다.`)
+    } catch {
+      setCopied('복사하지 못했습니다. 브라우저가 클립보드를 막았습니다.')
+    }
+  }
 
   const importFile = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -67,16 +103,19 @@ export function UsersPage() {
     })
   }
 
+  const shown = q.trim() ? users.filter((u) => matchesUser(u, q)) : users
+
   return (
     <section className="page">
       <h2>사용자 관리</h2>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice" role="status">{notice}</p>}
 
-      <form className="inline-form" onSubmit={create}>
+      <form className="inline-form" aria-label="사용자 추가" onSubmit={create}>
         <label className="field">
           <span>아이디</span>
-          <input className="inp" value={form.login} onChange={(e) => setForm({ ...form, login: e.target.value })} />
+          <input className="inp" value={form.login} autoComplete="off" spellCheck={false}
+            onChange={(e) => setForm({ ...form, login: e.target.value })} />
         </label>
         <label className="field">
           <span>이름</span>
@@ -92,6 +131,13 @@ export function UsersPage() {
             {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
           </select>
         </label>
+        <label className="field">
+          <span>업무</span>
+          <select className="sel" value={form.bizId} onChange={(e) => setForm({ ...form, bizId: e.target.value })}>
+            <option value="">고르지 않음</option>
+            {bizList.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </label>
         <button className="btn primary" type="submit" disabled={!form.login.trim()}>사용자 추가</button>
         <label className="btn">
           엑셀로 가져오기
@@ -100,32 +146,77 @@ export function UsersPage() {
       </form>
       <p className="meta">가져오기 파일의 첫 행에는 아이디, 이름, 부서, 역할 열이 있어야 합니다.</p>
 
-      <table className="tbl">
-        <thead>
-          <tr><th>아이디</th><th>이름</th><th>부서</th><th>역할</th><th>사용</th><th>상태</th><th /></tr>
-        </thead>
-        <tbody>
-          {users.map((u) => (
-            <tr key={u.id}>
-              <td className="mono">{u.login}</td>
-              <td>{u.displayName}</td>
-              <td>{u.department}</td>
-              <td>
-                <select className="sel" aria-label={`${u.login} 역할`} value={u.role} disabled={u.id === me?.id}
-                  onChange={(e) => void patch(u, { role: e.target.value as Role })}>
-                  {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-                </select>
-              </td>
-              <td>
-                <input type="checkbox" aria-label={`${u.login} 사용`} checked={u.active} disabled={u.id === me?.id}
-                  onChange={(e) => void patch(u, { active: e.target.checked })} />
-              </td>
-              <td className="meta">{u.locked ? '잠김' : u.mustChangePassword ? '비밀번호 변경 대기' : ''}</td>
-              <td><button className="btn sm" type="button" onClick={() => void reset(u)}>임시 비밀번호 발급</button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {made.length > 0 && (
+        <section className="madeusers" aria-label="이번에 만든 계정 목록">
+          <h3>이번에 만든 계정</h3>
+          <p className="meta">이 화면을 떠나면 사라집니다. 복사해서 전하세요.</p>
+          <table className="tbl" aria-label="이번에 만든 계정">
+            <thead><tr><th>아이디</th><th>이름</th><th>업무</th><th>임시 비밀번호</th></tr></thead>
+            <tbody>
+              {made.map((m, i) => (
+                <tr key={`${i}:${m.login}`}>
+                  <td className="mono">{m.login}</td>
+                  <td>{m.name}</td>
+                  <td>{m.biz}</td>
+                  <td className="mono">{m.temp}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="iactions">
+            <button type="button" className="btn" onClick={() => void copyMade()}>계정과 임시 비밀번호 복사</button>
+            {copied && <span className="meta" role="status">{copied}</span>}
+          </div>
+        </section>
+      )}
+
+      <div className="tablebar">
+        <input className="inp" type="search" aria-label="사용자 찾기" placeholder="아이디, 이름, 부서로 찾기" value={q}
+          autoComplete="off" spellCheck={false} onChange={(e) => setQ(e.target.value)} />
+        {q.trim() && <span className="meta">{users.length.toLocaleString()}명 중 {shown.length.toLocaleString()}명</span>}
+      </div>
+      <div className="tablebox">
+        <table className="tbl sticky" aria-label="사용자">
+          <thead>
+            <tr><th>아이디</th><th>이름</th><th>부서</th><th>역할</th><th>사용</th><th>상태</th><th /></tr>
+          </thead>
+          <tbody>
+            {shown.map((u) => (
+              <tr key={u.id}>
+                <td className="mono">{u.login}</td>
+                <td>{u.displayName}</td>
+                <td>{u.department}</td>
+                <td>
+                  <select className="sel" aria-label={`${u.login} 역할`} value={u.role} disabled={u.id === me?.id}
+                    onChange={(e) => setAsking({ u, role: e.target.value as Role })}>
+                    {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                  </select>
+                </td>
+                <td>
+                  <input type="checkbox" aria-label={`${u.login} 사용`} checked={u.active} disabled={u.id === me?.id}
+                    onChange={(e) => void patch(u, { active: e.target.checked })} />
+                </td>
+                <td className="meta">{u.locked ? '잠김' : u.mustChangePassword ? '비밀번호 변경 대기' : ''}</td>
+                <td><button className="btn sm" type="button" onClick={() => void reset(u)}>임시 비밀번호 발급</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {asking && (
+        <ConfirmDialog title={`${asking.u.login}의 역할을 바꿀까요?`} submitLabel="바꾸기"
+          note={`${roleLabel(asking.u.role)}에서 ${ro(roleLabel(asking.role))} 바꿉니다. 바꾸면 이 사람이 할 수 있는 일이 바로 달라집니다.`}
+          onClose={() => setAsking(null)}
+          onConfirm={async () => {
+            try {
+              await api.patch<AdminUser>(`/api/admin/users/${asking.u.id}`, { role: asking.role })
+              await load()
+              return null
+            } catch (e) {
+              return e instanceof ApiError ? e.message : '역할을 바꾸지 못했습니다.'
+            }
+          }} />
+      )}
     </section>
   )
 }

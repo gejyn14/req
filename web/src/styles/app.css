@@ -334,6 +334,41 @@ main > .meta {
   font-size: 12.5px;
   color: var(--muted);
 }
+/* The admin tables (F44): a few hundred users scroll under a header that stays, a wide one under its first column too. */
+.tablebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.tablebox {
+  max-height: 70vh;
+  overflow: auto;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+}
+.tablebox > .tbl {
+  margin-top: 0;
+  border: 0;
+}
+.tbl.sticky thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.tbl.sticky .stickcol {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+.tbl.sticky thead .stickcol {
+  z-index: 3;
+  background: var(--surface-2);
+}
+.madeusers {
+  margin-top: 12px;
+}
 
 .sr {
   position: absolute;

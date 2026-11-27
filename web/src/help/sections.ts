@@ -191,6 +191,17 @@ export const HELP: HelpSection[] = [
       { text: '지금 보고 있는 화면의 주소가 함께 전달됩니다.' },
     ],
   },
+  {
+    id: 'admin',
+    title: '관리',
+    about: '관리자만 봅니다. 사용자, 업무, 템플릿을 정합니다.',
+    items: [
+      { text: '사용자 관리에서 아이디, 이름, 역할, 업무를 넣고 사용자 추가를 누릅니다. 역할과 업무는 다음 사람에게도 그대로 남습니다. 여러 명은 엑셀로 가져옵니다.' },
+      { text: '만든 계정과 임시 비밀번호는 이번에 만든 계정에 모입니다. 복사해서 전합니다. 이 화면을 떠나면 사라집니다.' },
+      { text: '찾기 칸에 아이디, 이름, 부서를 넣어 사람을 찾습니다. 표의 머리는 내려도 보입니다. 역할을 바꾸면 먼저 묻습니다.' },
+      { text: '프로젝트 관리의 사용자별 업무에서 사람마다 맡은 업무를 고릅니다. 템플릿 관리에서 업무마다 목록의 칸을 정합니다.' },
+    ],
+  },
 ]
 
 /** Each page's section, by its path. */
@@ -206,6 +217,7 @@ const AT: [RegExp, string][] = [
   [/^\/status(\/|$)/, 'status'],
   [/^\/baselines/, 'baseline'],
   [/^\/import$/, 'excel'],
+  [/^\/admin\//, 'admin'],
 ]
 
 /** Where the ? of the page at `pathname` leads: its section of 도움말, or the top for a page without one. */

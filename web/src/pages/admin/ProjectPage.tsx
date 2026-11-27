@@ -4,6 +4,7 @@ import type { AdminUser } from '../../api/types'
 import { Navigate } from 'react-router'
 import { useAuth } from '../../auth/AuthContext'
 import { useBiz, type BizItem } from '../../biz/BizContext'
+import { matchesUser } from './userSearch'
 
 interface SystemItem {
   id: number
@@ -21,6 +22,8 @@ export function ProjectPage() {
   const [error, setError] = useState('')
   const [bizForm, setBizForm] = useState({ code: '', name: '' })
   const [systemName, setSystemName] = useState('')
+  const [q, setQ] = useState('')
+  const shown = q.trim() ? users.filter((u) => matchesUser(u, q)) : users
 
   const load = useCallback(async () => {
     if (!project) return
@@ -160,26 +163,33 @@ export function ProjectPage() {
       </table>
 
       <h3>사용자별 업무</h3>
-      <table className="tbl">
-        <thead>
-          <tr><th>사용자</th><th>역할</th>{biz.map((b) => <th key={b.id}>{b.name}</th>)}</tr>
-        </thead>
-        <tbody>
-          {users.map((u) => (
-            <tr key={u.id}>
-              <td><span className="mono">{u.login}</span> {u.displayName}</td>
-              <td>{u.roleLabel}</td>
-              {biz.map((b) => (
-                <td key={b.id}>
-                  <input type="checkbox" aria-label={`${u.login} ${b.name}`}
-                    checked={(assigned[u.id] ?? []).includes(b.id)}
-                    onChange={(e) => toggleUserBiz(u, b.id, e.target.checked)} />
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="tablebar">
+        <input className="inp" type="search" aria-label="사용자별 업무에서 찾기" placeholder="아이디, 이름, 부서로 찾기" value={q}
+          autoComplete="off" spellCheck={false} onChange={(e) => setQ(e.target.value)} />
+        {q.trim() && <span className="meta">{users.length.toLocaleString()}명 중 {shown.length.toLocaleString()}명</span>}
+      </div>
+      <div className="tablebox">
+        <table className="tbl sticky" aria-label="사용자별 업무">
+          <thead>
+            <tr><th className="stickcol">사용자</th><th>역할</th>{biz.map((b) => <th key={b.id}>{b.name}</th>)}</tr>
+          </thead>
+          <tbody>
+            {shown.map((u) => (
+              <tr key={u.id}>
+                <td className="stickcol"><span className="mono">{u.login}</span> {u.displayName}</td>
+                <td>{u.roleLabel}</td>
+                {biz.map((b) => (
+                  <td key={b.id}>
+                    <input type="checkbox" aria-label={`${u.login} ${b.name}`}
+                      checked={(assigned[u.id] ?? []).includes(b.id)}
+                      onChange={(e) => toggleUserBiz(u, b.id, e.target.checked)} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   )
 }
