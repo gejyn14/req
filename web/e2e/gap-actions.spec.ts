@@ -102,10 +102,12 @@ test('a BA links 200 화면 to one BA 요구사항 and sets 50 aside, and the �
   const links = (await admin.get(`/api/items/${baId}/links`)) as { links: { type: string; fromId: number }[] }
   expect(links.links.filter((l) => l.type === 'REQ_ITEM' && l.fromId === baId)).toHaveLength(200)
 
-  await page.goto(`/status?biz=${here.id}`)
+  await page.goto(`/status?biz=${here.id}&missing=NEW_WITHOUT_REQ`)
   const gaps = page.getByRole('table', { name: '누락 점검' })
   await expect(gaps.getByRole('link', { name: `${here.name} 해당 없음 50` })).toBeVisible()
   await expect(gaps.getByRole('link', { name: `${here.name} 요구사항 없는 신규 항목 화면 ${SCREENS - 250}` })).toBeVisible()
+  await expect(gaps.getByRole('columnheader').last()).toHaveText('해당 없음')
+  await gaps.scrollIntoViewIfNeeded()
   await page.screenshot({ path: test.info().outputPath('status-not-applicable-1440.png') })
   await gaps.getByRole('link', { name: `${here.name} 해당 없음 50` }).click()
   await expect(page.getByRole('table', { name: '해당 없음' })).toBeVisible()
