@@ -136,6 +136,8 @@ test('현업 day: first login, a screenshot then more text, leave and come back,
   const origin = page.getByRole('region', { name: '원래 현업 요구사항' })
   await expect(origin).toContainText(name)
   await expect(origin.locator('img')).toHaveCount(1)
+  await page.locator('.dhead').getByRole('button', { name: '링크 복사' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${BASE_URL}/items/${ba}`)
   await shot(page, 'w2c-day-04-confirm-beside-original')
   await strip.getByRole('button', { name: '확인', exact: true }).click()
   await page.getByRole('dialog', { name: '확인할까요?' }).getByRole('button', { name: '확인', exact: true }).click()
@@ -144,6 +146,38 @@ test('현업 day: first login, a screenshot then more text, leave and come back,
   await expect(strip.getByLabel('상태')).toHaveText('확인요청')
   await expect(strip.getByRole('button', { name: '확인', exact: true })).toBeEnabled()
   await shot(page, 'w2c-day-05-taken-back')
+  await context.close()
+})
+
+test('링크 복사 stays in the header of a rejected 현업 요구사항 beside its 반려 사유, and on the thread a mention alert opens', async ({ browser }) => {
+  const name = `범위 밖 요청 ${t}`
+  const req = (await batch(biz1, { creates: [{ type: 'BIZ_REQ', values: { biz: bizId, name, 'fields.content': '모든 화면을 새로 그려 주세요.' } }] }))
+    .createdIds[0]
+  await biz1.post(`/api/items/${req}/flow`, { action: 'SUBMIT', seenStatus: null })
+  await ba1.post(`/api/items/${req}/flow`, { action: 'REJECT', seenStatus: null, text: '이번 범위 밖입니다' })
+  await ba1.post(`/api/items/${req}/comments`, { field: null, body: `@[최현업](user:${await idOf(biz1)}) 다음 차수로 옮깁니다 ${t}\n둘째 줄` })
+  await expect.poll(async () => JSON.stringify(await biz1.get(`/api/projects/${projectId}/notifications`))).toContain(`다음 차수로 옮깁니다 ${t}`)
+
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE_URL })
+  const page = await context.newPage()
+  await loginAs(page, 'biz1')
+  await page.goto(`/items/${req}`)
+  await expect(page.getByRole('group', { name: '반려 사유' })).toContainText('이번 범위 밖입니다')
+  await page.locator('.dhead').getByRole('button', { name: '링크 복사' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${BASE_URL}/items/${req}`)
+  await shot(page, 'w2c-int-copylink-rejected')
+
+  await page.locator('.bell').getByRole('button', { name: /^알림/ }).click()
+  const note = page.getByRole('dialog', { name: '알림' }).getByRole('listitem').filter({ hasText: `다음 차수로 옮깁니다 ${t}` })
+  await expect(note).toContainText('김민준님이 언급했습니다')
+  await expect(note).not.toContainText('둘째 줄')
+  await note.getByRole('button').click()
+  await expect(page).toHaveURL(new RegExp(`/items/${req}\\?tab=comments`))
+  const thread = page.getByRole('article', { name: /^댓글 스레드/ }).filter({ hasText: `다음 차수로 옮깁니다 ${t}` })
+  await thread.getByRole('button', { name: '링크 복사' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(new RegExp(`/items/${req}\\?tab=comments#`))
+  await shot(page, 'w2c-int-copylink-thread')
   await context.close()
 })
 
