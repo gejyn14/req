@@ -135,13 +135,14 @@ public class ImportService {
                     break;
                 }
             }
-            if (suggested == null && !sheets.isEmpty()) suggested = byLabels(u, projectId, type, header(s, sheets, 0, 1));
+            // A list exported under conditions has them on row 1 and its header on row 2 (XlsxExporter).
+            for (int row = 1; suggested == null && !sheets.isEmpty() && row <= 2; row++) suggested = byLabels(u, projectId, type, header(s, sheets, 0, row), row);
         }
         return new ImportUpload(s.id(), fileName, sheets, suggested, suggestedName);
     }
 
     /** Header cells to columns whose label (as the list and the export name them) reads the same; null when none does. */
-    private ImportRequest byLabels(UserPrincipal u, long projectId, ItemType type, List<String> header) {
+    private ImportRequest byLabels(UserPrincipal u, long projectId, ItemType type, List<String> header, int headerRow) {
         ResolvedTemplate t = templates.resolve(projectId, type, items.defaultBiz(u, projectId));
         Map<String, String> targets = new LinkedHashMap<>(); // header key -> target
         ExportColumns.available(type, t.fields(), !t.statuses().isEmpty()).forEach((key, col) -> {
@@ -158,7 +159,7 @@ public class ImportService {
         }
         if (mapping.isEmpty()) return null;
         boolean code = used.contains("code");
-        return new ImportRequest(0, 1, 2, type, mapping, code, true, Map.of(), null, null);
+        return new ImportRequest(0, headerRow, headerRow + 1, type, mapping, code, true, Map.of(), null, null);
     }
 
     // ---- presets, preview, commit

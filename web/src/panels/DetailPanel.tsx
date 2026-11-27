@@ -14,6 +14,7 @@ import { originLabel } from '../grid/columns'
 import { useSeenAndPinned } from '../home/useSeen'
 import { keymap, matches } from '../keymap'
 import type { Meta } from '../meta'
+import { CopyLink } from '../CopyLink'
 import { platform } from '../platform'
 import { lazyChunk, StaleChunkBoundary } from '../staleChunk'
 import type { ListStore } from '../sync/ListStore'
@@ -191,6 +192,7 @@ export function DetailPanel({
           title="고정한 항목은 내 할 일과 빈 검색창 맨 위에 보입니다">고정</button>
         {item && canResume(user, item) && <Link className="btn ghost sm" to={`/write/${itemId}`} title="요구사항 쓰기에서 이어서 씁니다">작성 계속</Link>}
         <Link className="btn ghost sm" to={`/items/${itemId}/spec`} title="개발 명세">명세</Link>
+        <CopyLink className="btn ghost sm" what="이 항목" path={() => `/items/${itemId}`} />
         {erd && <Link className="btn ghost sm" to={erd} title="ERD에서 이 항목의 상자를 가운데 둡니다">ERD에서 보기</Link>}
         {mode === 'drawer' && (
           <>

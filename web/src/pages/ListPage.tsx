@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { api } from '../api/http'
 import type { ItemLabel, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
@@ -7,6 +7,7 @@ import { useBiz } from '../biz/BizContext'
 import { WriteButton } from '../compose/WriteButton'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
 import { CompareBar, CompareToggle, useCompared, useListCompare } from '../baseline/ListCompare'
+import { CopyLink } from '../CopyLink'
 import { makeCellContext, refIds, withAttachments, withChanges, withComments, withImpact, withNeed } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
 import { buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
@@ -16,8 +17,8 @@ import type { HeaderControls } from '../grid/HeaderRow'
 import { rowNumWidth } from '../grid/layout'
 import { usePins } from '../grid/pins'
 import type { PresenceMark } from '../grid/PresenceLayer'
-import { listBizId, ownView, scopedView } from '../grid/listLink'
-import { ScopeButtons, useListScope } from '../grid/ListScope'
+import { listBizId, ownView, scopedView, scopeKeys, shareLink } from '../grid/listLink'
+import { scopeConditions, ScopeButtons, useListScope, type ScopeNames } from '../grid/ListScope'
 import { useListView } from '../grid/useListView'
 import { ViewPicker } from '../grid/ViewPicker'
 import {
@@ -34,7 +35,7 @@ import { usePresence } from '../sync/presence'
 import { useGapRows } from '../status/useGapRows'
 import { useNotify, useSync, useSyncStatus } from '../sync/SyncContext'
 import { useNames, useRefs } from '../useLookups'
-import { exportDocuments, exportList } from './exportList'
+import { exportDocuments, exportList, listConditions } from './exportList'
 import { canImport } from './import/model'
 import { NewDocumentItem } from './NewDocumentItem'
 import { useListSpot, useOpenDetail, type DetailTarget } from './openDetail'
@@ -299,6 +300,13 @@ function TypeList({ type }: { type: string }) {
     grid.current?.focus()
   }
   const biz = bizList.find((b) => b.id === bizId) ?? null
+  const scopeNames: ScopeNames = {
+    biz: (id) => (id === null ? '업무 없음' : bizList.find((b) => b.id === id)?.name ?? String(id)),
+    system: (id) => systems.get(id) ?? String(id),
+    gap: gapRows?.label ?? null,
+    parent: (id) => refs.get(id)?.code ?? `#${id}`,
+  }
+  const here = useLocation()
 
   const [noticeShown, setNoticeShown] = useState<number | null>(null)
   useEffect(() => {
@@ -332,12 +340,8 @@ function TypeList({ type }: { type: string }) {
             {others.map((u) => <li key={u.id} title={u.name} style={{ background: u.color }}>{u.name.slice(0, 1)}</li>)}
           </ul>
         )}
-        <ScopeButtons scope={scope} onScope={setScope} names={{
-          biz: (id) => (id === null ? '업무 없음' : bizList.find((b) => b.id === id)?.name ?? String(id)),
-          system: (id) => systems.get(id) ?? String(id),
-          gap: gapRows?.label ?? null,
-          parent: (id) => refs.get(id)?.code ?? `#${id}`,
-        }} />
+        <ScopeButtons scope={scope} onScope={setScope} names={scopeNames} />
+        <CopyLink className="btn" what="이 목록" path={() => shareLink(here.pathname, here.search, bizId)} />
         {snap.loaded && !trash && <CompareToggle compare={compare} />}
         <button type="button" className="btn" aria-pressed={impactOnly} title="다른 항목이 바뀌어 다시 확인할 행만 (필터 영향 > 0)"
           onClick={() => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED))}>영향확인 필요</button>
@@ -357,6 +361,10 @@ function TypeList({ type }: { type: string }) {
           <button type="button" className="btn" disabled={exporting !== null || exportingDocs !== null} title="지금 보이는 행과 열을 엑셀 파일로" onClick={() => void exportList({
             projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items, columns: shown.columns,
             compare: cmp.index && compare.against !== undefined ? { against: compare.against } : undefined,
+            conditions: listConditions({
+              bar: scope.biz === null && biz ? biz.name : null, scope: scopeConditions(scope, scopeNames), scopeKeys: scopeKeys(scope),
+              filters: view.filters, columns: columns ?? [], items: snap.items, cells: ctx,
+            }),
             whenSaved: () => socket?.whenSaved() ?? Promise.resolve(), unsaved: () => socket?.getStatus().unsaved ?? 0,
             postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExporting,
           })}>{exporting ?? '엑셀 내보내기'}</button>

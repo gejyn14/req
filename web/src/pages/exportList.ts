@@ -1,4 +1,7 @@
+import type { ItemDto } from '../api/types'
+import type { CellContext } from '../grid/cells'
 import type { ColumnDef } from '../grid/columns'
+import { distinctValues, type Filter } from '../grid/viewModel'
 
 /** What goes to POST /api/projects/{p}/export: the rows and columns as the list shows them now. Labels are the server's. */
 export interface ExportBody {
@@ -10,6 +13,54 @@ export interface ExportBody {
   baselineId?: number
   /** The list compared with another point (a baseline, or null for now): its 비교 and 바뀐 곳 columns, its rows only that point has. */
   compare?: { against: number | null }
+  /** What the list is narrowed by, in words: the file name and the sheet's first row say it. */
+  conditions?: string[]
+}
+
+const OPS: Partial<Record<Filter['op'], string>> = { eq: '=', neq: '≠', gt: '>', lt: '<' }
+
+/** One filter of the view in words: "상태 작성중, 검토중", "화면명 '조회' 포함", "금액 > 100", "기한 2031-06-01 ~ 2031-06-30". */
+export function filterText(col: ColumnDef, f: Filter, items: ItemDto[], cells: CellContext | null): string {
+  const v = f.value
+  switch (f.op) {
+    case 'empty':
+      return `${col.label} 비어 있음`
+    case 'notEmpty':
+      return `${col.label} 비어 있지 않음`
+    case 'contains':
+      return `${col.label} '${String(v ?? '')}' 포함`
+    case 'between': {
+      const [lo, hi] = Array.isArray(v) ? v : []
+      return `${col.label} ${lo ?? ''} ~ ${hi ?? ''}`
+    }
+    case 'in': {
+      const labels = new Map(cells ? distinctValues(items, col, cells).map((d) => [d.value, d.label]) : [])
+      return `${col.label} ${(Array.isArray(v) ? v : []).map((x) => labels.get(x) || String(x ?? '')).join(', ')}`
+    }
+    default:
+      return `${col.label} ${OPS[f.op] ?? f.op} ${String(v ?? '')}`
+  }
+}
+
+/**
+ * What an exported list is narrowed by: the 업무 the top bar chose (unless a link names its own), what the link set,
+ * and each filter of the view the link does not stand in for. Empty: the whole list.
+ */
+export function listConditions(o: {
+  bar: string | null
+  scope: string[]
+  scopeKeys: Set<string>
+  filters: Filter[]
+  columns: ColumnDef[]
+  items: ItemDto[]
+  cells: CellContext | null
+}): string[] {
+  const out = o.bar ? [`업무 ${o.bar}`, ...o.scope] : [...o.scope]
+  for (const f of o.filters) {
+    const col = o.columns.find((c) => c.key === f.key)
+    if (col && !o.scopeKeys.has(f.key)) out.push(filterText(col, f, o.items, o.cells))
+  }
+  return out
 }
 
 /** The most the button waits for the outbox to drain before it exports what the server has. */
@@ -18,12 +69,14 @@ export const SAVE_WAIT_MS = 10_000
 /** The shown rows in view order, never a group header or a row not created on the server yet (temp ids are 0 or less). */
 export function exportBody(
   type: string, rows: { id: number }[], columns: Pick<ColumnDef, 'key' | 'width'>[], baselineId?: number, compare?: ExportBody['compare'],
+  conditions?: string[],
 ): ExportBody {
   const widths: Record<string, number> = {}
   for (const c of columns) widths[c.key] = Math.round(c.width)
   const body: ExportBody = { type, itemIds: rows.map((r) => r.id).filter((id) => id > 0), columns: columns.map((c) => c.key), widths }
   if (baselineId !== undefined) body.baselineId = baselineId
   if (compare) body.compare = compare
+  if (conditions?.length) body.conditions = conditions
   return body
 }
 
@@ -54,6 +107,8 @@ export interface ExportDeps {
   baselineId?: number
   /** The list as compared (무엇이 바뀌었나). */
   compare?: ExportBody['compare']
+  /** What the list is narrowed by ({@link listConditions}). */
+  conditions?: string[]
   /** The sync socket's outbox: resolves when no batch is waiting for an answer. */
   whenSaved: () => Promise<void>
   /** Batches not answered yet. */
@@ -86,7 +141,7 @@ export async function exportList(d: ExportDeps): Promise<void> {
     clearTimeout(timer)
     const left = !waited && d.unsaved() > 0
     d.progress('내보내는 중…')
-    const { blob, disposition } = await d.postFile(`/api/projects/${d.projectId}/export`, exportBody(d.type, d.rows, d.columns, d.baselineId, d.compare))
+    const { blob, disposition } = await d.postFile(`/api/projects/${d.projectId}/export`, exportBody(d.type, d.rows, d.columns, d.baselineId, d.compare, d.conditions))
     await d.saveFile(fileNameOf(disposition, `${d.typeLabel}.xlsx`), blob)
     if (left) d.notify(UNSAVED_NOTICE)
   } catch (e) {

@@ -44,13 +44,18 @@ public class XlsxExporter {
     private static final int MAX_CELL_CHARS = 32_767;
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd");
+    private static final DateTimeFormatter TITLE_AT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(KST);
+    /** How much of the conditions a file name takes, in characters. */
+    private static final int MAX_NAME_CONDITIONS = 60;
     private static final String ILLEGAL_FILE_CHARS = "[\\\\/:*?\"<>|\\p{Cntrl}]";
 
     /**
      * What a request resolves to before any byte is written: the project name, the columns, the sheet, and where the rows
      * are read (the live tables, or a baseline's copy, and with a compare the other point too).
      */
-    record Plan(String projectName, String sheetName, List<ExportColumns.Column> columns, List<Long> ids, String fileName, ExportRows rows) {}
+    /** {@code title}: the first row, above the header, when the list was narrowed; null otherwise. */
+    record Plan(String projectName, String sheetName, List<ExportColumns.Column> columns, List<Long> ids, String fileName, ExportRows rows,
+            String title) {}
 
     private final ExportRepository repo;
     private final TemplateRepository templates;
@@ -88,8 +93,8 @@ public class XlsxExporter {
         ExportRows rows = compared(spec, available, repo);
         var columns = ExportColumns.resolve(available, spec.columns());
         String label = spec.type().label();
-        String file = fileSafe(project) + "_" + fileSafe(label) + "_" + LocalDate.now(clock.withZone(KST)).format(STAMP) + ".xlsx";
-        return new Plan(project, sheetName(label), columns, distinctPositive(spec.itemIds()), file, rows);
+        String file = fileSafe(project) + "_" + fileSafe(label) + narrowed(spec) + "_" + LocalDate.now(clock.withZone(KST)).format(STAMP) + ".xlsx";
+        return new Plan(project, sheetName(label), columns, distinctPositive(spec.itemIds()), file, rows, title(spec, label));
     }
 
     /**
@@ -117,9 +122,22 @@ public class XlsxExporter {
         ExportRows rows = compared(spec, available, repo.frozen(spec.baselineId(), labels.names()));
         var columns = ExportColumns.resolve(available, spec.columns());
         String label = spec.type().label();
-        String file = fileSafe(project) + "_" + fileSafe(label) + "_" + fileSafe(baseline.name()) + "_"
+        String file = fileSafe(project) + "_" + fileSafe(label) + "_" + fileSafe(baseline.name()) + narrowed(spec) + "_"
                 + LocalDate.now(clock.withZone(KST)).format(STAMP) + ".xlsx";
-        return new Plan(project, sheetName(label), columns, distinctPositive(spec.itemIds()), file, rows);
+        return new Plan(project, sheetName(label), columns, distinctPositive(spec.itemIds()), file, rows, title(spec, label + " · 기준선 " + baseline.name()));
+    }
+
+    /** The conditions in the file name: "_업무 현황 가 상태 제출", cut to stay a file name; "" for the whole list. */
+    private static String narrowed(ExportSpec spec) {
+        if (spec.conditions().isEmpty()) return "";
+        String s = fileSafe(String.join(" ", spec.conditions())).replaceAll("\\s+", " ");
+        return "_" + (s.length() > MAX_NAME_CONDITIONS ? s.substring(0, MAX_NAME_CONDITIONS).strip() : s);
+    }
+
+    /** The first row of a narrowed list: what it shows, under which conditions, as of when; null for the whole list. */
+    private String title(ExportSpec spec, String what) {
+        if (spec.conditions().isEmpty()) return null;
+        return clean(what + " · " + String.join(" · ", spec.conditions()) + " · " + TITLE_AT.format(clock.instant()) + " 기준");
     }
 
     public void write(OutputStream out, ExportSpec spec, UserPrincipal u) throws IOException {
@@ -155,25 +173,31 @@ public class XlsxExporter {
         Workbook wb = new Workbook(out, "req", null);
         Worksheet ws = wb.newWorksheet(plan.sheetName());
         List<ExportColumns.Column> cols = plan.columns();
+        // A narrowed list says so on its first row; the header follows, and 엑셀 가져오기 finds it there (ImportService).
+        int head = plan.title() == null ? 0 : 1;
+        if (head == 1) {
+            ws.inlineString(0, 0, plan.title());
+            ws.style(0, 0).bold().set();
+        }
         for (int c = 0; c < cols.size(); c++) {
-            ws.inlineString(0, c, cols.get(c).label());
-            ws.style(0, c).bold().set();
+            ws.inlineString(head, c, cols.get(c).label());
+            ws.style(head, c).bold().set();
             Integer px = spec.widths().get(cols.get(c).key());
             if (px != null && px > 0) ws.width(c, Math.min(px, 1800) / 7.0);
         }
-        ws.freezePane(0, 1);
+        ws.freezePane(0, head + 1);
         ws.flush();
 
         boolean[] need = needs(cols);
         Set<LinkType> linkTypes = linkTypes(cols);
-        int row = 1;
+        int row = head + 1;
         for (int from = 0; from < plan.ids().size(); from += CHUNK) {
             List<Long> ids = plan.ids().subList(from, Math.min(from + CHUNK, plan.ids().size()));
             Chunk chunk = load(plan.rows(), spec, ids, cols, need, linkTypes);
             for (long id : ids) {
                 ItemData item = chunk.items.get(id);
                 if (item == null) continue; // not in this project and type, or deleted
-                for (int c = 0; c < cols.size(); c++) put(ws, row, c, cols.get(c).value().of(chunk, item, row));
+                for (int c = 0; c < cols.size(); c++) put(ws, row, c, cols.get(c).value().of(chunk, item, row - head));
                 row++;
                 written[0]++;
             }

@@ -224,6 +224,13 @@ class ImportServiceTest extends ImportFixture {
         assertThat(other.suggested().dataStartRow()).isEqualTo(2);
         assertThat(other.suggested().matchOnCode()).isTrue();
 
+        // a list exported under conditions: they are on row 1, the header on row 2 (XlsxExporter), and the rows follow it
+        ImportUpload narrowed = imports.upload(admin, project, ItemType.SCREEN, file(xlsx(row("화면 · 업무 현황 가 · 2031-06-01 10:00 기준"),
+                row("화면ID", "화면명", "화면유형"), row("E", "마", "조회"))));
+        assertThat(narrowed.suggested().mapping()).containsExactly(map(0, "code"), map(1, "name"), map(2, "fields.screen_type"));
+        assertThat(narrowed.suggested().headerRow()).isEqualTo(2);
+        assertThat(narrowed.suggested().dataStartRow()).isEqualTo(3);
+
         // a mapping of another type is not suggested for this one
         ImportUpload program = imports.upload(admin, project, ItemType.PROGRAM, file(xlsx(row(" 화면ID ", "화면  이름", "메뉴"), row("D", "라", "x"))));
         assertThat(program.suggestedName()).isNull();

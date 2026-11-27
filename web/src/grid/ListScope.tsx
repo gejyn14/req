@@ -21,6 +21,20 @@ export interface ScopeNames {
   parent?: (id: number) => string
 }
 
+/** What a scope narrows the list to, in the chips' words (an export's file name and first row say the same). */
+export function scopeConditions(scope: ListScope, names?: ScopeNames): string[] {
+  const out: string[] = []
+  const biz = scope.biz === 'all' ? '전체' : scope.biz?.map((b) => names?.biz(b) ?? String(b)).join(', ')
+  if (scope.status) out.push(`상태 ${scope.status}`)
+  if (biz) out.push(`업무 ${biz}`)
+  if (scope.origin) out.push(`구분 ${scope.origin}`)
+  if (scope.system !== null) out.push(`현행 시스템 ${names?.system(scope.system) ?? scope.system}`)
+  if (scope.gap) out.push(`누락 점검 ${names?.gap ?? scope.gap}`)
+  if (scope.parent !== null) out.push(`상위 항목 ${names?.parent?.(scope.parent) ?? scope.parent}`)
+  if (scope.mine) out.push('내 것만')
+  return out
+}
+
 function Chip({ label, why, onClear }: { label: string; why: string; onClear: () => void }) {
   return (
     <button type="button" className="scopechip" aria-label={`${label} 조건 지우기`} title={`${why} 보기에 저장되지 않습니다.`} onClick={onClear}>

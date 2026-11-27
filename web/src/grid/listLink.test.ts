@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { listBizId, listLink, ownView, scopedView, scopeOf, withScope } from './listLink'
+import { listBizId, listLink, ownView, scopedView, scopeOf, shareLink, withScope } from './listLink'
 import { DEFAULT_VIEW, setFilter, toggleSort, type ViewState } from './viewModel'
 
 const VIEW: ViewState = {
@@ -83,6 +83,12 @@ describe('a list scope', () => {
     expect(scopeOf(new URLSearchParams('parent=x')).parent).toBeNull()
     expect(withScope(new URLSearchParams('parent=5&x=1'), { parent: null }).toString()).toBe('x=1')
     expect(scopedView(VIEW, { parent: 5 })).toBe(VIEW) // rows are matched by their parent's id, not by a column
+  })
+
+  it("a copied link carries the list's scope, and the top bar's 업무 when no link named one", () => {
+    expect(shareLink('/lists/SCREEN', '?gap=UNDOCUMENTED', 3)).toBe('/lists/SCREEN?gap=UNDOCUMENTED&biz=3')
+    expect(shareLink('/lists/SCREEN', '?biz=all&status=작성중', 3)).toBe('/lists/SCREEN?biz=all&status=%EC%9E%91%EC%84%B1%EC%A4%91')
+    expect(shareLink('/lists/SCREEN', '', null)).toBe('/lists/SCREEN')
   })
 
   it("a 현황 문서화 count opens the rows of one 구분, in place of the view's own filter on it", () => {

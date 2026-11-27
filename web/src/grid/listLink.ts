@@ -83,6 +83,17 @@ export function listLink(type: string, scope: Partial<ListScope>): string {
 }
 
 /**
+ * The list's address to hand to someone: its scope, and the top bar's 업무 as a scope when no link named one, since the
+ * receiver's top bar may show another. The view's own filters stay the sender's.
+ */
+export function shareLink(path: string, search: string, barBizId: number | null): string {
+  const params = new URLSearchParams(search)
+  const shared = scopeOf(params).biz !== null || barBizId === null ? params : withScope(params, { biz: [barBizId] })
+  const s = shared.toString()
+  return `${path}${s ? `?${s}` : ''}`
+}
+
+/**
  * The 업무 the list is under (its template, its columns, where a new row goes, the implicit filter): one the scope names
  * stands in for the top bar's; several, none or every one leave it unset and {@link scopedView} filters on them.
  */
@@ -101,6 +112,11 @@ function scopeFilters(scope: Scoped): Filter[] {
   if (scope.system != null) out.push({ key: 'system', op: 'in', value: [scope.system] })
   if (scope.origin) out.push({ key: 'originLabel', op: 'in', value: [scope.origin] })
   return out
+}
+
+/** The columns whose filter a scope sets: the list names those by the scope, not by the filter. */
+export function scopeKeys(scope: Scoped): Set<string> {
+  return new Set(scopeFilters(scope).map((f) => f.key))
 }
 
 const SCOPE_KEY: Record<string, 'status' | 'biz' | 'system' | 'origin'> = { status: 'status', biz: 'biz', system: 'system', originLabel: 'origin' }

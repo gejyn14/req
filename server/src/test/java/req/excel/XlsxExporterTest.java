@@ -34,6 +34,26 @@ class XlsxExporterTest extends ExportFixture {
     }
 
     @Test
+    void aNarrowedListSaysItsConditionsInTheFileNameAndOnRowOne_theHeaderAndRowsBelow() {
+        long a = item(ItemType.SCREEN, Map.of("name", "가"));
+        long b = item(ItemType.SCREEN, Map.of("name", "나"));
+        ExportSpec spec = new ExportSpec(project, ItemType.SCREEN, List.of(a, b), List.of("rowNum", "code", "name"), Map.of(), null, null,
+                List.of("업무 현황 가", "상태 작성중", " "));
+        XlsxExporter.Plan plan = exporter.plan(spec);
+        assertThat(plan.fileName()).contains("_화면_업무 현황 가 상태 작성중_").endsWith(".xlsx");
+        var rows = read(export(spec));
+        assertThat(rows.get(0).get(0).getText()).startsWith("화면 · 업무 현황 가 · 상태 작성중 · ").endsWith(" 기준");
+        assertThat(texts(rows.get(1))).containsExactly("#", "화면ID", "화면명");
+        assertThat(texts(rows.get(2)).get(0)).as("the row number counts the rows, not the sheet's").isEqualTo("1");
+        assertThat(texts(rows.get(3)).get(2)).isEqualTo("나");
+        assertThat(part(export(spec), "xl/worksheets/sheet1.xml")).contains("ySplit=\"2\"");
+
+        XlsxExporter.Plan whole = exporter.plan(new ExportSpec(project, ItemType.SCREEN, List.of(a), List.of("code"), Map.of()));
+        assertThat(whole.title()).isNull();
+        assertThat(whole.fileName()).doesNotContain("업무");
+    }
+
+    @Test
     void valuesByFieldTypeAndRowsFollowItemIdsOrder() {
         long a = item(ItemType.SCREEN, Map.of("name", "가", "fields.screen_type", "조회", "fields.functions", List.of("조회", "출력")));
         long b = item(ItemType.SCREEN, Map.of("name", "나", "origin", "NEW"));

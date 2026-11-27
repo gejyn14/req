@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/http'
 import { attachmentApi } from '../attachments/api'
 import { CommentFiles } from '../attachments/FileList'
+import { CopyLink } from '../CopyLink'
 import { seoulText } from '../time'
 import { commentApi } from './api'
 import { Composer } from './Composer'
@@ -9,6 +10,12 @@ import { MentionText } from './MentionText'
 import type { CommentView, ThreadView } from './types'
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+
+/** The element id of a thread's card, which a link's `#` brings into view. */
+export const threadAnchor = (threadId: number) => `thread-${threadId}`
+
+/** The address of one thread: its item opened on 댓글, scrolled to the thread. */
+export const threadPath = (itemId: number, threadId: number) => `/items/${itemId}?tab=comments#${threadAnchor(threadId)}`
 
 export interface ThreadCardProps {
   thread: ThreadView
@@ -32,6 +39,11 @@ export function ThreadCard({ thread, anchor, gone = false, meId, mayResolve, use
   const [replying, setReplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const resolved = thread.resolvedAt !== null
+  // Opened from a thread's 링크 복사 address: this card comes into view once the item's threads have loaded.
+  const card = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (window.location.hash === `#${threadAnchor(thread.id)}`) card.current?.scrollIntoView?.({ block: 'start' })
+  }, [thread.id])
 
   const run = async (action: () => Promise<unknown>) => {
     setError(null)
@@ -44,11 +56,12 @@ export function ThreadCard({ thread, anchor, gone = false, meId, mayResolve, use
   }
 
   return (
-    <article className={`cthread${resolved ? ' resolved' : ''}`} aria-label={`댓글 스레드 · ${anchor}`}>
+    <article ref={card} id={threadAnchor(thread.id)} className={`cthread${resolved ? ' resolved' : ''}`} aria-label={`댓글 스레드 · ${anchor}`}>
       <header className="cthead">
         <span className="canchor">{anchor}</span>
         {resolved && <span className="tstatus">해결됨</span>}
         <span className="grow" />
+        <CopyLink className="btn ghost sm" what="이 댓글" path={() => threadPath(thread.item.id, thread.id)} />
         {mayResolve && (
           <button type="button" className="btn ghost sm"
             onClick={() => void run(() => (resolved ? commentApi.reopen(thread.id) : commentApi.resolve(thread.id)))}>
