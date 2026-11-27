@@ -1041,6 +1041,10 @@ a.mchip[href]:hover {
 .ilabel .req {
   color: var(--bad);
 }
+.ilabel .isaved {
+  margin-left: 8px;
+  font-weight: 400;
+}
 .imulti {
   display: flex;
   flex-wrap: wrap;

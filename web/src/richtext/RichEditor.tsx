@@ -24,8 +24,13 @@ export interface RichEditorProps {
   hold?: boolean
   /** Puts an image among the item's files and resolves to its attachment id; without it no picture can be added. */
   upload?: (file: File) => Promise<number>
-  /** A changed body is done: focus left the editor, or Mod+Enter. Not used with `onSubmit`. */
+  /**
+   * A changed body is done: typing stopped for a second, focus left the editor, Mod+Enter, or the page is being hidden or
+   * closed. Not used with `onSubmit`.
+   */
   onCommit?: (doc: RichNode) => void
+  /** The body holds typing not yet handed to `onCommit` (true), or no longer (false). */
+  onDirty?: (dirty: boolean) => void
   /** In a dialog: Mod+Enter submits what is there, and leaving the editor commits nothing. */
   onSubmit?: (doc: RichNode) => void
   /** Each change the user makes. */
@@ -47,6 +52,8 @@ export interface RichEditorProps {
 export const PLACEHOLDER = '내용을 입력하세요. # 제목, - 목록, 1. 번호 목록, #항목, @사람; 그림은 붙여넣거나 끌어다 놓으세요.'
 /** The `#` picker shows this many items. */
 const PICK_LIMIT = 8
+/** A pause in typing this long hands the body to `onCommit`. */
+export const IDLE_COMMIT_MS = 1000
 
 /** The open picker as shown: its hits stay while the next ones load, `hi` is the one Enter picks. */
 interface Shown {
@@ -143,6 +150,13 @@ export function RichEditor(p: RichEditorProps) {
   const latest = useRef(p)
   latest.current = p
   const dirty = useRef(false)
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const setDirty = (d: boolean) => {
+    if (idle.current) clearTimeout(idle.current)
+    idle.current = null
+    if (dirty.current !== d) latest.current.onDirty?.(d)
+    dirty.current = d
+  }
   const editorRef = useRef<Editor | null>(null)
   const uploads = useRef(0)
   const [uploading, setUploading] = useState(0)
@@ -153,7 +167,7 @@ export function RichEditor(p: RichEditorProps) {
   const commit = () => {
     const ed = editorRef.current
     if (!ed || ed.isDestroyed || !dirty.current) return
-    dirty.current = false
+    setDirty(false)
     const doc = ed.getJSON() as RichNode
     if (!sameDoc(doc, latest.current.doc)) latest.current.onCommit?.(doc)
   }
@@ -213,7 +227,7 @@ export function RichEditor(p: RichEditorProps) {
         }
         if (event.key === 'Escape' && !latest.current.onSubmit && dirty.current) { // a second Esc goes on to the panel
           event.stopPropagation()
-          dirty.current = false
+          setDirty(false)
           ed.commands.setContent(latest.current.doc ?? EMPTY_DOC, { emitUpdate: false })
           return true
         }
@@ -221,7 +235,8 @@ export function RichEditor(p: RichEditorProps) {
       },
     },
     onUpdate: ({ editor: ed }) => {
-      dirty.current = true
+      setDirty(true)
+      if (latest.current.onCommit && !latest.current.onSubmit) idle.current = setTimeout(commit, IDLE_COMMIT_MS)
       latest.current.onChange?.(ed.getJSON() as RichNode)
     },
     onBlur: () => {
@@ -241,6 +256,26 @@ export function RichEditor(p: RichEditorProps) {
   }, [editor, p.editable])
 
   useEffect(() => () => commit(), []) // leaving the item or closing the panel keeps what was written
+
+  // A closed or reloaded tab never unmounts: what was typed goes out as the page is hidden, and leaving asks first.
+  const saves = !!p.onCommit && !p.onSubmit
+  useEffect(() => {
+    if (!saves) return
+    const away = () => commit()
+    const hidden = () => document.visibilityState === 'hidden' && commit()
+    const offLeave = platform.onBeforeUnload(() => {
+      if (!dirty.current) return false
+      commit()
+      return true
+    })
+    window.addEventListener('pagehide', away)
+    document.addEventListener('visibilitychange', hidden)
+    return () => {
+      offLeave()
+      window.removeEventListener('pagehide', away)
+      document.removeEventListener('visibilitychange', hidden)
+    }
+  }, [saves])
 
   useEffect(() => {
     if (editor.isDestroyed || dirty.current || p.hold) return

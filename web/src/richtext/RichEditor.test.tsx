@@ -153,6 +153,55 @@ describe('RichEditor', () => {
     expect(onCommit).toHaveBeenCalledTimes(1)
     expect(onCommit.mock.calls[0][0].content.map((n: RichNode) => n.content?.[0]?.text)).toEqual(['마지막', '남의 수정'])
   })
+
+  describe('what is typed is kept without leaving the body', () => {
+    const typed = async (onCommit: (d: RichNode) => void, onDirty?: (d: boolean) => void) => {
+      render(<RichEditor doc={BODY} label="요구 내용" editable onCommit={onCommit} onDirty={onDirty} />)
+      await screen.findByRole('heading', { name: '증거금 한도' })
+      const box = screen.getByRole('textbox', { name: '요구 내용' })
+      ;(box as HTMLElement & { editor: Editor }).editor.commands.insertContentAt(0, { type: 'paragraph', content: [{ type: 'text', text: '월말 기준' }] })
+      return box
+    }
+
+    it('saves once typing has stopped for a second', async () => {
+      const onCommit = vi.fn()
+      const dirty: boolean[] = []
+      await typed(onCommit, (d) => dirty.push(d))
+      expect(onCommit).not.toHaveBeenCalled()
+      expect(dirty).toEqual([true])
+      await waitFor(() => expect(onCommit).toHaveBeenCalledTimes(1), { timeout: 2000 })
+      expect(onCommit.mock.calls[0][0].content[0].content[0].text).toBe('월말 기준')
+      expect(dirty).toEqual([true, false])
+    })
+
+    it('saves at once when the page is hidden or closed', async () => {
+      const onCommit = vi.fn()
+      await typed(onCommit)
+      window.dispatchEvent(new Event('pagehide'))
+      expect(onCommit).toHaveBeenCalledTimes(1)
+    })
+
+    it('saves at once when the tab goes out of sight', async () => {
+      const onCommit = vi.fn()
+      await typed(onCommit)
+      const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+      document.dispatchEvent(new Event('visibilitychange'))
+      state.mockRestore()
+      expect(onCommit).toHaveBeenCalledTimes(1)
+    })
+
+    it('asks before the page is left with text not yet saved, and sends it meanwhile', async () => {
+      const onCommit = vi.fn()
+      await typed(onCommit)
+      const leave = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(leave)
+      expect(leave.defaultPrevented).toBe(true)
+      expect(onCommit).toHaveBeenCalledTimes(1)
+      const again = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(again)
+      expect(again.defaultPrevented).toBe(false)
+    })
+  })
 })
 
 describe('RichEditor with pictureGone', () => {

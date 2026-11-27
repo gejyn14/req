@@ -110,6 +110,23 @@ describe('InfoTab', () => {
       expect(screen.queryByText('내용 없음')).toBeNull()
     })
 
+    it('says 저장됨 by the body, and 보내는 중… while what was typed is on its way', async () => {
+      const { rerender } = render(<InfoTab item={RICH_REQ} columns={RICH_COLS} ctx={gridContext()} pending={new Map()} rejected={new Map()}
+        me={testUser(8, 'BUSINESS')} onEdit={() => {}} />)
+      await screen.findByRole('toolbar', { name: '서식' })
+      const field = screen.getByRole('textbox', { name: '요구사항 내용' }).closest('.ifield') as HTMLElement
+      expect(field.querySelector('[role="status"]')?.textContent).toBe('저장됨')
+      rerender(<InfoTab item={RICH_REQ} columns={RICH_COLS} ctx={gridContext()} pending={new Map([['5|fields.content', null]])}
+        rejected={new Map()} me={testUser(8, 'BUSINESS')} onEdit={() => {}} />)
+      expect(field.querySelector('[role="status"]')?.textContent).toBe('보내는 중…')
+    })
+
+    it('a VIEWER is told nothing about saving', async () => {
+      show(testUser(20, 'VIEWER'))
+      await screen.findByRole('heading', { level: 2, name: '증거금 한도' })
+      expect(screen.queryByText('저장됨')).toBeNull()
+    })
+
     it('a picture alone is not empty', async () => {
       const pic = { doc: { type: 'doc', content: [{ type: 'image', attrs: { src: 'attachment:4' } }] }, text: '' }
       render(<InfoTab item={{ ...REQ, fields: { content: pic } }} columns={RICH_COLS} ctx={gridContext()} pending={new Map()} rejected={new Map()}

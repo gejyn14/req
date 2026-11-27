@@ -76,20 +76,26 @@ function Field(p: FieldProps) {
 }
 
 /**
- * A rich text body, saved as long text is: when it loses focus or on Mod+Enter, Esc putting it back; others' edits show
- * unless the user has changes of their own. Pictures go up as the item's files, so only those who may change what the
- * item says (canRewrite, which is what makes this cell editable) add them, and a row not yet saved takes none.
+ * A rich text body, saved when typing stops for a second, when it loses focus, on Mod+Enter and as the page is hidden,
+ * Esc putting it back; others' edits show unless the user has changes of their own. Beside its label, as in the 문서 tab:
+ * 보내는 중… until what was typed is stored, then 저장됨. Pictures go up as the item's files, so only those who may
+ * change what the item says (canRewrite, which is what makes this cell editable) add them, and a row not yet saved
+ * takes none.
  */
 function RichField({ col, item, ctx, pending, error, editable, onEdit }: FieldProps) {
   const value = rawValue(col, item)
   const doc = useMemo(() => docOf(value), [value])
   const [note, setNote] = useState<string | null>(null)
+  const [typing, setTyping] = useState(false)
   const upload = editable && item.id > 0 ? (file: File) => attachmentApi.toItem(item.id, file).then((a) => a.id) : undefined
   return (
     <div className={`ifield wide${pending ? ' pending' : ''}${error ? ' rejected' : ''}`}>
-      <span className="ilabel">{col.label}{col.required && <span className="req" aria-hidden="true"> *</span>}</span>
+      <span className="ilabel">
+        {col.label}{col.required && <span className="req" aria-hidden="true"> *</span>}
+        {editable && !error && <span className="isaved" role="status">{typing || pending ? '보내는 중…' : '저장됨'}</span>}
+      </span>
       <RichBody key={item.id} doc={doc} text={cellText(col, item, ctx)} label={col.label} editable={editable} hold={!!error} upload={upload}
-        onError={setNote} onCommit={(d) => {
+        onError={setNote} onDirty={setTyping} onCommit={(d) => {
           setNote(null)
           onEdit({ itemId: item.id, field: col.key, value: richValue(d) })
         }} />
