@@ -69,7 +69,7 @@ class HomeTimingTest extends IntegrationTest {
             List<Long> mine = own(p, dev);
             flag(p, admin.id(), mine);
             assigned(p, dev, admin.id(), mine);
-            threads(p, dev, admin.id(), mine);
+            threads(p, dev, admin.id(), mine, 100);
             jdbc.sql("vacuum (analyze) item").update();
             jdbc.sql("vacuum (analyze) comment_thread").update();
             jdbc.sql("vacuum (analyze) comment").update();
@@ -190,6 +190,93 @@ class HomeTimingTest extends IntegrationTest {
     }
 
     private static final int BUSINESS_REQS = 300;
+    private static final int BA_REQS = 300;
+    private static final int BA_NAMED = 300;
+
+    /**
+     * 답할 댓글 of the busiest BA: BA_REQS BA 요구사항 written and owned by them; THREADS open threads of three comments over
+     * the project, a 개발자's, BA_NAMED of them on other items naming the BA last, and on 100 on the BA's 요구사항 the BA
+     * wrote last; and on each of the BA's 요구사항 two threads of a 현업's question. GET /home, p95 under 300 ms over 20
+     * reads; then 답할 댓글's count and each read the BA's home makes, alone.
+     */
+    @Test
+    void theHomeOfTheBusiestBaReadsInUnder300ms() {
+        UserPrincipal admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
+        long p = projects.createProject("HA" + UUID.randomUUID().toString().substring(0, 6), "BA 홈 시간", null);
+        ProjectSeed seed = new ProjectSeed(jdbc, jsonMapper, projects, templates, admin, p);
+        List<String> out = new ArrayList<>();
+        try {
+            seed.seed();
+            Set<Long> all = Set.copyOf(jdbc.sql("select id from biz where project_id = ?").param(p).query(Long.class).list());
+            long ba = member(Role.BA, all);
+            long dev = member(Role.DEV, all);
+            long biz = member(Role.BUSINESS, all);
+            List<Long> mine = seed.ids(ItemType.BA_REQ).subList(0, BA_REQS);
+            jdbc.sql("update item set owner_id = ?, created_by = ? where id = any(?)").param(ba).param(ba).param(mine.toArray(Long[]::new)).update();
+            threads(p, ba, dev, mine, BA_NAMED);
+            jdbc.sql("""
+                    insert into comment_thread (project_id, item_id, created_by, created_at)
+                    select ?, t.id, ?, now() - make_interval(mins => t.k::int * 2 + g) from unnest(?::bigint[]) with ordinality t(id, k)
+                    cross join generate_series(0, 1) g""").param(p).param(biz).param(mine.toArray(Long[]::new)).update();
+            jdbc.sql("""
+                    insert into comment (thread_id, author_id, body, created_at)
+                    select t.id, t.created_by, '이 요구사항의 한도는 업무별로 다른가요?', t.created_at from comment_thread t
+                    where t.project_id = ? and not exists (select 1 from comment c where c.thread_id = t.id)""").param(p).update();
+            for (String t : List.of("item", "comment_thread", "comment", "notification", "impact_flag")) jdbc.sql("vacuum (analyze) " + t).update();
+
+            UserPrincipal u = directory.principal(ba);
+            TestSession s = anon();
+            assertThat(s.post("/api/auth/login", Map.of("login", u.login(), "password", PW)).status()).isEqualTo(200);
+            JsonNode first = null;
+            for (int i = 0; i < 3; i++) first = s.get("/api/projects/" + p + "/home").json();
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            first.path("sections").forEach(x -> counts.put(x.path("key").asString(), x.path("count").asInt()));
+            assertThat(counts).containsEntry("MY_ITEMS", BA_REQS);
+            assertThat(counts.get("TO_ANSWER")).as("답할 댓글: two 현업 questions a 요구사항 and the named threads, at least")
+                    .isGreaterThanOrEqualTo(2 * BA_REQS + BA_NAMED);
+
+            long[] ms = new long[RUNS];
+            int bytes = 0;
+            for (int i = 0; i < RUNS; i++) {
+                long start = System.nanoTime();
+                TestResponse r = s.get("/api/projects/" + p + "/home");
+                ms[i] = (System.nanoTime() - start) / 1_000_000;
+                assertThat(r.status()).isEqualTo(200);
+                bytes = r.body().length;
+            }
+            Arrays.sort(ms);
+            long p95 = ms[(int) Math.ceil(RUNS * 0.95) - 1];
+            out.add("HOME_TIMING BA GET /home p50=%d ms p95=%d ms max=%d ms bytes=%d (gzip %d) sections=%s".formatted(ms[RUNS / 2], p95,
+                    ms[RUNS - 1], bytes, gzipped(s.get("/api/projects/" + p + "/home").body()), counts));
+            var required = templates.required(p);
+            Map<String, Supplier<Object>> reads = new LinkedHashMap<>();
+            reads.put("to answer (답할 댓글)", () -> repo.toAnswer(ba, p, HomeService.ROWS));
+            reads.put("to analyze (제출)", () -> repo.submitted(u.bizIds(), p, HomeService.ROWS));
+            reads.put("revisions (보완요청)", () -> repo.revisions(ba, p, HomeService.ROWS));
+            reads.put("open requests (확인요청)", () -> repo.openRequests(ba, p, HomeService.ROWS));
+            reads.put("todo (영향확인 대기)", () -> todos.todo(u, p));
+            reads.put("owned rows", () -> repo.owned(ba, p, HomeService.ROWS));
+            reads.put("undocumented rows", () -> repo.undocumented(ba, p, required, HomeService.ROWS));
+            reads.put("recent and pinned", () -> marks.listed(u, p));
+            reads.forEach((name, read) -> out.add("HOME_TIMING   %-32s p50=%.1f ms".formatted(name, median(read))));
+            assertThat(p95).as("ms for GET /home of a BA with 300 요구사항 and %d 답할 댓글", counts.get("TO_ANSWER")).isLessThan(300);
+        } finally {
+            out.forEach(System.out::println);
+            jdbc.sql("delete from comment where project_id = ?").param(p).update();
+            jdbc.sql("delete from comment_thread where project_id = ?").param(p).update();
+            seed.delete();
+        }
+    }
+
+    /** A new user of the role in every 업무 given. */
+    private long member(Role role, Set<Long> biz) {
+        String login = uniqueLogin();
+        createUser(login, role);
+        long id = jdbc.sql("select id from app_user where login = ?").param(login).query(Long.class).single();
+        projects.assignBiz(id, biz);
+        directory.invalidate(id);
+        return id;
+    }
 
     /**
      * The 현업's 요구사항 by their place k: k % 10 is 0 작성중, 1 제출, 2 to 7 분석중, 8 반영완료, 9 반려. Each past 작성중 was
@@ -289,10 +376,10 @@ class HomeTimingTest extends IntegrationTest {
     }
 
     /**
-     * THREADS open threads on the project's items, three comments each by the actor; 100 of them name the developer in
-     * their last comment, and on 100 of those on the developer's items the developer wrote last.
+     * THREADS open threads on the project's items, three comments each by the actor; {@code named} of them, on items the
+     * user does not own, name the user in their last comment, and on 100 of those on the user's items the user wrote last.
      */
-    private void threads(long p, long dev, long actor, List<Long> mine) {
+    private void threads(long p, long dev, long actor, List<Long> mine, int named) {
         jdbc.sql("""
                 insert into comment_thread (project_id, item_id, created_by, created_at)
                 select ?, x.id, ?, now() - make_interval(mins => x.n::int) from (
@@ -307,7 +394,7 @@ class HomeTimingTest extends IntegrationTest {
                 update comment c set mentions = array[?::bigint], body = '@[개발](user:' || ? || ') 봐 주세요'
                 where c.id in (select max(c2.id) from comment c2 join comment_thread t on t.id = c2.thread_id
                   join item i on i.id = t.item_id where t.project_id = ? and i.owner_id is distinct from ?
-                  group by c2.thread_id order by c2.thread_id limit 100)""").param(dev).param(dev).param(p).param(dev).update();
+                  group by c2.thread_id order by c2.thread_id limit ?)""").param(dev).param(dev).param(p).param(dev).param(named).update();
         jdbc.sql("""
                 insert into comment (thread_id, author_id, body, created_at)
                 select t.id, ?, '3개월입니다', now() from comment_thread t
