@@ -46,7 +46,11 @@ class YDocEncoderTest {
         List<Map<String, Object>> docs = docs();
         List<Map<String, Object>> fills = new ArrayList<>();
         for (int i = 0; i < docs.size(); i++) {
-            fills.add(Map.of("name", docs.get(i).get("name"), "update", b64(YDocEncoder.fill(1, "default", doc(docs, i)))));
+            // in this order: Map.of's order changes from one JVM to the next, and the file is compared as text
+            Map<String, Object> fill = new LinkedHashMap<>();
+            fill.put("name", docs.get(i).get("name"));
+            fill.put("update", b64(YDocEncoder.fill(1, "default", doc(docs, i))));
+            fills.add(fill);
         }
         byte[] first = YDocEncoder.fill(7, "default", doc(docs, 0));
         byte[] second = YDocEncoder.replace(9, "default", doc(docs, 1), YUpdate.read(first).structs());
