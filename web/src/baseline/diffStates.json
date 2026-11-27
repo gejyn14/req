@@ -309,7 +309,9 @@
         "type" : "PROGRAM",
         "code" : "PGM-0007",
         "name" : "주문 조회"
-      }
+      },
+      "outside" : false,
+      "live" : true
     }, {
       "id" : 62,
       "change" : "REMOVED",
@@ -320,7 +322,9 @@
         "type" : "UNIT_TEST",
         "code" : "UT-0008",
         "name" : "주문 조회 시험"
-      }
+      },
+      "outside" : true,
+      "live" : false
     } ]
   }, {
     "baseline" : {

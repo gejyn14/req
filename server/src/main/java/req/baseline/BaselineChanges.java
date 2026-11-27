@@ -3,7 +3,6 @@ package req.baseline;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -57,11 +56,8 @@ public class BaselineChanges {
         for (DocPair d : repo.differingDocuments(projectId, type, older.id(), newerId)) docs.put(d.itemId(), d);
 
         Map<Long, Integer> children = type.child() == null ? Map.of() : children(repo.differingItems(projectId, type.child(), older.id(), newerId));
-        Set<Long> common = common(older, newer);
         Map<Long, Integer> links = new HashMap<>();
-        for (LinkEnd e : repo.differingLinks(projectId, type, older.id(), newerId, common != null)) {
-            if (common == null || e.otherBiz() != null && common.contains(e.otherBiz())) links.merge(e.endId(), 1, Integer::sum);
-        }
+        for (LinkEnd e : repo.differingLinks(projectId, type, older.id(), newerId)) links.merge(e.endId(), 1, Integer::sum);
 
         List<RowChange> rows = new ArrayList<>();
         List<ItemDto> others = new ArrayList<>();
@@ -118,22 +114,6 @@ public class BaselineChanges {
         if (!cells.isEmpty() || document || drawing || children > 0 || links > 0) {
             rows.add(new RowChange(id, Mark.CHANGED, cells, document, drawing, children, links));
         }
-    }
-
-    /**
-     * The 업무 both points cover, null when both cover every 업무. A link to an item outside them is no change: one point
-     * never kept it.
-     */
-    private static Set<Long> common(BaselineView older, BaselineView newer) {
-        Set<Long> out = null;
-        for (BaselineView v : new BaselineView[] {older, newer}) {
-            if (v == null || v.biz() == null) continue;
-            Set<Long> ids = new HashSet<>();
-            v.biz().forEach(b -> ids.add(b.id()));
-            if (out == null) out = ids;
-            else out.retainAll(ids);
-        }
-        return out;
     }
 
     private static boolean takenBefore(BaselineView a, BaselineView b) {

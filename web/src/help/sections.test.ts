@@ -31,7 +31,7 @@ describe('help sections', () => {
   it('현황 says how to set it beside 지난주, a day or a 기준선, and 기준선 says what one of some 업무 keeps and shows (K4)', () => {
     const text = (id: string) => HELP.find((s) => s.id === id)!.items.map((i) => i.text).join(' ')
     for (const w of ['비교 기준', '지난주', '날짜', '증감', '기록 없음']) expect(text('status'), w).toContain(w)
-    for (const w of ['담을 업무', '고른 업무만', '그 항목끼리의 연결', '업무로 거르기', '기준선 밖']) expect(text('baseline'), w).toContain(w)
+    for (const w of ['담을 업무', '고른 업무만', '그 항목에 닿는 연결', '테두리만 있는 칩', '업무로 거르기', '기준선 밖']) expect(text('baseline'), w).toContain(w)
     expect(text('admin')).toContain('사용 현황의 지난 날은 그날 맡았던 업무로')
   })
 

@@ -3,6 +3,7 @@ import { CHANGE_MARK, MARK_LABELS, type ChangeIndex } from '../baseline/changes'
 import type { AnalysisMark, ItemDto, ItemLabel } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import type { ItemKind, Meta } from '../meta'
+import { platform } from '../platform'
 import { textOf } from '../richtext/value'
 import { fieldValue } from '../sync/ListStore'
 import { openOnRow, type CommentCounts } from './commentMarks'
@@ -49,6 +50,11 @@ export interface CellContext {
   refs: ReadonlyMap<number, ItemLabel>
   /** A link chip was clicked: the row's item and the item the chip shows. Without it, chips are plain text. */
   onChip?: (rowId: number, ref: ItemLabel) => void
+  /**
+   * Link ends a 기준선 holds only by their label then (an 업무 it left out), by id: true while the item is live. Their
+   * chip opens the item as it is now, or is plain text once it is gone. Absent outside a 기준선.
+   */
+  outside?: ReadonlyMap<number, boolean>
   /** The list compared with another point (무엇이 바뀌었나): each row that differs. Null when it is not compared. */
   changes: ChangeIndex | null
   /**
@@ -86,6 +92,7 @@ export function makeCellContext(o: {
   commentCounts?: CommentCounts
   refs?: ReadonlyMap<number, ItemLabel>
   onChip?: (rowId: number, ref: ItemLabel) => void
+  outside?: ReadonlyMap<number, boolean>
 }): CellContext {
   return {
     kind: o.kind,
@@ -101,6 +108,7 @@ export function makeCellContext(o: {
     commentCounts: o.commentCounts ?? NO_COUNTS,
     refs: o.refs ?? NO_REFS,
     onChip: o.onChip,
+    outside: o.outside,
     changes: null,
   }
 }
@@ -259,6 +267,19 @@ export function refIds(items: readonly ItemDto[], cols: readonly ColumnDef[]): n
 }
 
 /**
+ * A link end a 기준선 holds only by its label then: it opens the item as it is now in a window, the baseline staying
+ * where it is, or is plain text once the item is gone.
+ */
+export function OutsideChip({ end, live }: { end: ItemLabel; live: boolean }) {
+  const title = `${end.name ? `${end.name} · ` : ''}기준선 밖 업무 · ${live ? '지금 항목 열기' : '지금은 없는 항목'}`
+  return live ? (
+    <button type="button" className="chip outside" tabIndex={-1} title={title} onClick={() => platform.openWindow(`/items/${end.id}`)}>{end.code}</button>
+  ) : (
+    <span className="chip outside" title={title}>{end.code}</span>
+  )
+}
+
+/**
  * The inside of one cell: link columns as code chips (buttons that open 연결 보기 at that item when the list handles
  * them; the grid keeps the keyboard, so they take no tab stop), everything else as text.
  */
@@ -267,12 +288,16 @@ export function CellContent({ col, item, ctx }: { col: ColumnDef; item: ItemDto;
     const onChip = ctx.onChip
     return (
       <>
-        {linkEnds(col, item, ctx).map((r) => onChip ? (
-          <button key={r.id} type="button" className="chip" tabIndex={-1} title={`${r.name ? `${r.name} · ` : ''}연결 보기`}
-            onClick={() => onChip(item.id, r)}>{r.code}</button>
-        ) : (
-          <span key={r.id} className="chip" title={r.name ?? undefined}>{r.code}</span>
-        ))}
+        {linkEnds(col, item, ctx).map((r) => {
+          const live = ctx.outside?.get(r.id)
+          if (live !== undefined) return <OutsideChip key={r.id} end={r} live={live} />
+          return onChip ? (
+            <button key={r.id} type="button" className="chip" tabIndex={-1} title={`${r.name ? `${r.name} · ` : ''}연결 보기`}
+              onClick={() => onChip(item.id, r)}>{r.code}</button>
+          ) : (
+            <span key={r.id} className="chip" title={r.name ?? undefined}>{r.code}</span>
+          )
+        })}
       </>
     )
   }

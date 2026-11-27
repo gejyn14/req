@@ -26,8 +26,11 @@ public record BaselineDiff(BaselineView baseline, DiffState state, ItemDto befor
     /** A child row between the two points: {@code before} null when added since, {@code after} null when removed or moved out. */
     public record ChildChange(long id, Mark change, ItemDto before, ItemDto after, List<String> cells) {}
 
-    /** A link one point holds and the other not: {@code outgoing} when the item is its from end; {@code other} as that point names it. */
-    public record LinkChange(long id, Mark change, LinkType type, boolean outgoing, ItemLabel other) {}
+    /**
+     * A link one point holds and the other not: {@code outgoing} when the item is its from end; {@code other} as that
+     * point names it; {@code outside} when the other end is of an 업무 the baseline left out; {@code live} when it is live now.
+     */
+    public record LinkChange(long id, Mark change, LinkType type, boolean outgoing, ItemLabel other, boolean outside, boolean live) {}
 
     /** The one string set the client switches on; pinned by BaselineDiffContractTest and web/src/baseline/diffStates.json. */
     public enum DiffState { SAME, CHANGED, ADDED_SINCE, REMOVED_SINCE, OUTSIDE }

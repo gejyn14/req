@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ResolvedLink } from '../api/links'
 import type { ItemRef } from '../api/types'
 import type { Meta } from '../meta'
+import { platform } from '../platform'
 import { CellContent, cellText, makeCellContext } from './cells'
 import type { ColumnDef } from './columns'
 import { gridItem } from './testing'
@@ -41,6 +42,23 @@ describe('cells', () => {
     expect(chip.tabIndex).toBe(-1)
     fireEvent.click(chip)
     expect(onChip).toHaveBeenCalledWith(1, P1)
+  })
+
+  it('a link end a 기준선 holds only by its label opens the item as it is now while it is live, and is plain text once gone', () => {
+    const open = vi.spyOn(platform, 'openWindow').mockImplementation(() => {})
+    const onChip = vi.fn()
+    const gone = ref(3, 'PROGRAM', 'P2')
+    const links: ResolvedLink[] = [...LINKS, { id: 10, type: 'USES', from: S1, to: gone, attrs: {} }]
+    const ctx = makeCellContext({ kind: 'DELIVERABLE', meta: META, links, bizList: [], onChip, outside: new Map([[2, true], [3, false]]) })
+    render(<div><CellContent col={col('link:USES:out', { kind: 'link' })} item={gridItem(1)} ctx={ctx} /></div>)
+    const live = screen.getByRole('button', { name: 'P1' })
+    expect(live.title).toBe('P1 이름 · 기준선 밖 업무 · 지금 항목 열기')
+    fireEvent.click(live)
+    expect(open).toHaveBeenCalledWith('/items/2')
+    expect(onChip).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'P2' })).toBeNull()
+    expect(screen.getByText('P2').title).toBe('P2 이름 · 기준선 밖 업무 · 지금은 없는 항목')
+    open.mockRestore()
   })
 
   it('a rich text cell shows the body\'s text, and pasted text until the echo', () => {

@@ -73,7 +73,8 @@ public class BaselineService {
      * them, then keeps their documents, then reads the names and templates they need, all from the snapshot its first read took: an edit or a
      * document's update that commits meanwhile is wholly left out. No item or document is locked, so editors never wait
      * for it. {@code stageId} null: the project's first 단계. {@code bizIds}: the 업무 it keeps (F47), null for every 업무;
-     * it then keeps only their items, the links between those, and their documents. Its {@link BaselineCreatedEvent} goes
+     * it then keeps only their items and documents, and every link with an end among those items (F1), the other end by
+     * its label. Its {@link BaselineCreatedEvent} goes
      * out before the commit, so the 현황's record of the moment reads the same snapshot.
      */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
@@ -103,7 +104,7 @@ public class BaselineService {
         int items = repo.copyItems(id, projectId, biz);
         repo.analyze("baseline_item");
         long t1 = System.nanoTime();
-        int links = repo.copyLinks(id, projectId);
+        int links = repo.copyLinks(id, projectId) + (biz == null ? 0 : repo.copyCrossingLinks(id));
         repo.analyze("baseline_link");
         long t2 = System.nanoTime();
         int documents = repo.copyDocuments(id);
@@ -234,7 +235,8 @@ public class BaselineService {
         BaselineLabels labels = labels(projectId, baselineId);
         List<ItemDto> items = parent == null ? repo.items(baselineId, type) : repo.children(baselineId, type, parent);
         List<LinkView> links = repo.links(baselineId, type);
-        return new BaselineList(view, items, links, repo.labels(baselineId, LinkView.ends(links)),
+        var ends = LinkView.ends(links);
+        return new BaselineList(view, items, links, repo.labels(baselineId, ends), repo.outside(baselineId, ends),
                 repo.labels(baselineId, refIds(items, labels.templates().get(type))), labels.names());
     }
 
@@ -296,19 +298,17 @@ public class BaselineService {
     }
 
     /**
-     * The links the item gained or lost since the baseline, in link id order. A live link to an item of an 업무 the
-     * baseline did not cover is no gain: it never kept that 업무's links.
+     * The links the item gained or lost since the baseline, in link id order. The baseline kept every link of an item it
+     * kept, whatever 업무 the other end is of.
      */
     private List<LinkChange> links(BaselineView baseline, long itemId) {
         Map<Long, ItemLink> kept = new LinkedHashMap<>();
         for (ItemLink l : repo.keptLinks(baseline.id(), itemId)) kept.put(l.id(), l);
         List<LinkChange> out = new ArrayList<>();
-        for (ItemLink l : repo.liveLinks(itemId)) {
-            if (kept.remove(l.id()) == null && baseline.covers(l.otherBiz())) {
-                out.add(new LinkChange(l.id(), Mark.ADDED, l.type(), l.outgoing(), l.other()));
-            }
+        for (ItemLink l : repo.liveLinks(itemId, baseline)) {
+            if (kept.remove(l.id()) == null) out.add(new LinkChange(l.id(), Mark.ADDED, l.type(), l.outgoing(), l.other(), l.outside(), true));
         }
-        for (ItemLink l : kept.values()) out.add(new LinkChange(l.id(), Mark.REMOVED, l.type(), l.outgoing(), l.other()));
+        for (ItemLink l : kept.values()) out.add(new LinkChange(l.id(), Mark.REMOVED, l.type(), l.outgoing(), l.other(), l.outside(), l.live()));
         out.sort(Comparator.comparingLong(LinkChange::id));
         return out;
     }

@@ -46,6 +46,8 @@ export interface BaselineList {
   links: LinkView[]
   /** The label of every item at the links' ends, each once. */
   ends: ItemLabel[]
+  /** The ends of an 업무 the baseline left out, which it holds only by their label then; `live` while the item is. */
+  outside: { id: number; live: boolean }[]
   /** Codes of the copied items the ITEM_REF cells and children's parents point to. */
   refs: ItemLabel[]
   names: FrozenNames
@@ -125,6 +127,10 @@ export interface LinkChange {
   /** The item is the link's from end. */
   outgoing: boolean
   other: ItemLabel
+  /** The other end is of an 업무 the baseline left out. */
+  outside: boolean
+  /** The other end is live now. */
+  live: boolean
 }
 
 /**

@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { ResolvedLink } from '../api/links'
 import type { ItemDto } from '../api/types'
-import { cellText, type CellContext } from '../grid/cells'
+import { cellText, OutsideChip, type CellContext } from '../grid/cells'
 import { buildColumns, originLabel, ROW_NUM, type ColumnDef } from '../grid/columns'
 import type { Meta } from '../meta'
 import { usePanelCells } from '../panels/usePanelCells'
@@ -213,7 +213,9 @@ function LinksCompare({ links, meta }: { links: LinkChange[]; meta: Meta }) {
             <li key={l.id} className={l.change.toLowerCase()}>
               <span className={`pill ${pillOf(l.change)}`}>{MARK_LABELS[l.change]}</span>
               <span className="bkind">{t ? (l.outgoing ? t.forwardLabel : t.reverseLabel) : l.type}</span>
-              <span className="bwho">{l.other.code} {l.other.name}</span>
+              <span className="bwho">
+                {l.outside ? <OutsideChip end={l.other} live={l.live} /> : l.other.code} {l.other.name}
+              </span>
             </li>
           )
         })}

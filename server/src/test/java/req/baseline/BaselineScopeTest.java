@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
 import req.item.Batch;
+import req.item.FieldEdit;
 import req.item.ItemService;
 import req.item.NewItem;
 import req.link.LinkService;
@@ -26,8 +27,8 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * A 기준선 of the 업무 picked (F47): each team freezes its own 업무 on its own day. It keeps those 업무's items, their child
- * rows, the links between them and their documents, and its 현황 record holds only their numbers. Compared with it, a row
- * of an 업무 it left out is 기준선 밖, never 추가 or 삭제, and a link out of its 업무 is no change.
+ * rows, every link with an end among them (F1: the other end by its code, type and name then) and their documents, and its
+ * 현황 record holds only their numbers. Compared with it, a row of an 업무 it left out is 기준선 밖, never 추가 or 삭제.
  */
 class BaselineScopeTest extends IntegrationTest {
 
@@ -112,7 +113,7 @@ class BaselineScopeTest extends IntegrationTest {
         long id = one.path("id").asLong();
         assertThat(one.path("biz").findValuesAsString("name")).containsExactly("업무 가");
         assertThat(one.path("itemCount").asInt()).as("a1, its IO row and r1").isEqualTo(3);
-        assertThat(one.path("linkCount").asInt()).as("r1 → a1; r1 → b1 leaves the 업무").isEqualTo(1);
+        assertThat(one.path("linkCount").asInt()).as("r1 → a1, and r1 → b1, which leaves the 업무").isEqualTo(2);
         assertThat(one.path("documentCount").asInt()).isZero();
         assertThat(get("/api/projects/" + p + "/baselines/" + id + "/items?type=SCREEN").path("items").findValuesAsString("name"))
                 .containsExactly("a1");
@@ -136,13 +137,13 @@ class BaselineScopeTest extends IntegrationTest {
     }
 
     @Test
-    void comparedWithIt_aRowOfAnother업무Is기준선밖_neither추가Nor삭제_andALinkOutOfIts업무IsNoChange() {
+    void comparedWithIt_aRowOfAnother업무Is기준선밖_neither추가Nor삭제_andALinkOutOfIts업무ItKeptIsNoChange() {
         long one = take("업무 가 현행 확정", List.of(a)).path("id").asLong();
         long screenA2 = create(ItemType.SCREEN, "업무 가", "a2");
         long screenB2 = create(ItemType.SCREEN, "업무 나", "b2");
 
         assertThat(marks("SCREEN", null, one)).containsExactlyInAnyOrderEntriesOf(Map.of(screenA2, "ADDED", screenB, "OUTSIDE", screenB2, "OUTSIDE"));
-        assertThat(marks("BA_REQ", null, one)).as("r1's link to b1 is out of the 기준선's 업무").isEmpty();
+        assertThat(marks("BA_REQ", null, one)).as("r1's link to b1 is kept, and live").isEmpty();
         JsonNode asKept = get("/api/projects/" + p + "/baselines/changes?type=SCREEN&at=" + one);
         assertThat(asKept.path("others").findValuesAsString("name")).as("its list draws no row of 업무 나").containsExactly("a2");
 
@@ -154,11 +155,47 @@ class BaselineScopeTest extends IntegrationTest {
         JsonNode diff = get("/api/items/" + screenB + "/baseline-diff?baseline=" + one);
         assertThat(diff.path("state").asString()).isEqualTo("OUTSIDE");
         assertThat(get("/api/items/" + screenA2 + "/baseline-diff?baseline=" + one).path("state").asString()).isEqualTo("ADDED_SINCE");
-        assertThat(get("/api/items/" + reqA + "/baseline-diff?baseline=" + one).path("links")).as("r1 → b1 is out of the 업무").isEmpty();
+        assertThat(get("/api/items/" + reqA + "/baseline-diff?baseline=" + one).path("links")).as("r1 → b1 is kept and live").isEmpty();
 
         TestResponse document = api.get("/api/projects/" + p + "/baselines/" + one + "/documents/" + screenB);
         assertThat(document.status()).isEqualTo(404);
         assertThat(document.json().path("message").asString()).isEqualTo("이 기준선은 이 항목의 업무를 담지 않았습니다.");
+    }
+
+    /** F1: a cross-업무 trace stays in the 기준선 of the team that owns either end. */
+    @Test
+    void aLinkLeavingIts업무IsKept_theFarEndByItsCodeAndNameThen_andOpensTheLiveItemWhileItIsLive() {
+        long one = take("업무 가 현행 확정", List.of(a)).path("id").asLong();
+        String b1Code = jdbc.sql("select code from item where id = ?").param(screenB).query(String.class).single();
+        items.apply(admin, p, new Batch(List.of(), List.of(new FieldEdit(screenB, "name", "b1 새 이름")), List.of(), List.of(), List.of()));
+
+        JsonNode reqs = get("/api/projects/" + p + "/baselines/" + one + "/items?type=BA_REQ");
+        List<String> linked = new ArrayList<>();
+        reqs.path("links").forEach(l -> linked.add(l.path("fromId").asLong() + "→" + l.path("toId").asLong()));
+        assertThat(linked).containsExactlyInAnyOrder(reqA + "→" + screenA, reqA + "→" + screenB);
+        JsonNode far = reqs.path("ends").valueStream().filter(e -> e.path("id").asLong() == screenB).findFirst().orElseThrow();
+        assertThat(far.path("code").asString() + " " + far.path("name").asString() + " " + far.path("type").asString())
+                .as("as it was when the 기준선 was taken").isEqualTo(b1Code + " b1 SCREEN");
+        assertThat(reqs.path("outside").valueStream().map(o -> o.path("id").asLong() + " " + o.path("live").asBoolean()).toList())
+                .as("b1 is outside the 기준선's 업무, and live").containsExactly(screenB + " true");
+        JsonNode screens = get("/api/projects/" + p + "/baselines/" + one + "/items?type=SCREEN");
+        assertThat(screens.path("items").findValuesAsString("name")).as("b1 is no row of the 기준선").containsExactly("a1");
+
+        long link = jdbc.sql("select id from link where from_id = ? and to_id = ?").param(reqA).param(screenB).query(Long.class).single();
+        links.remove(admin, link);
+        assertThat(marks("BA_REQ", null, one)).as("r1 lost a link the 기준선 kept").containsExactlyEntriesOf(Map.of(reqA, "CHANGED"));
+        JsonNode lost = get("/api/items/" + reqA + "/baseline-diff?baseline=" + one).path("links");
+        assertThat(lost).hasSize(1);
+        assertThat(lost.get(0).path("change").asString()).isEqualTo("REMOVED");
+        assertThat(lost.get(0).path("other").path("name").asString()).isEqualTo("b1");
+        assertThat(lost.get(0).path("outside").asBoolean()).isTrue();
+        assertThat(lost.get(0).path("live").asBoolean()).isTrue();
+
+        items.apply(admin, p, new Batch(List.of(), List.of(), List.of(screenB), List.of(), List.of()));
+        JsonNode gone = get("/api/projects/" + p + "/baselines/" + one + "/items?type=BA_REQ");
+        assertThat(gone.path("outside").valueStream().map(o -> o.path("id").asLong() + " " + o.path("live").asBoolean()).toList())
+                .as("b1 is in the 휴지통: a plain chip").containsExactly(screenB + " false");
+        assertThat(get("/api/items/" + reqA + "/baseline-diff?baseline=" + one).path("links").get(0).path("live").asBoolean()).isFalse();
     }
 
     @Test

@@ -87,6 +87,8 @@ describe('BaselineCompareView', () => {
       '추가사용PGM-0007 주문 조회',
       '삭제단위테스트UT-0008 주문 조회 시험',
     ])
+    expect(within(links).getByText('UT-0008').title).toBe('주문 조회 시험 · 기준선 밖 업무 · 지금은 없는 항목')
+    expect(within(links).queryByRole('button')).toBeNull()
     cleanup()
     show({ ...diffOf('CHANGED'), changed: [], document: null, links: [] })
     expect(screen.getByRole('status').textContent).toBe('기준선 이후 화면 IO 항목 2건이 바뀌었습니다.')

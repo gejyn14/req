@@ -7,7 +7,7 @@ import type { ColumnDef } from '../grid/columns'
 import type { ItemKind, Meta } from '../meta'
 import type { ListRights } from '../permissions'
 import { fieldValue } from '../sync/ListStore'
-import type { FrozenNames } from './api'
+import type { BaselineList, FrozenNames } from './api'
 
 const noop = () => () => {}
 
@@ -40,11 +40,17 @@ export function frozenColumns(columns: ColumnDef[]): ColumnDef[] {
 
 const byId = (names: Record<string, string>) => new Map(Object.entries(names).map(([id, name]) => [Number(id), name]))
 
-/** CellContext labels from a baseline instead of the live lookups: its 업무, system and user names, its codes. */
-export function frozenContext(meta: Meta, kind: ItemKind, frozen: { names: FrozenNames; links: readonly ResolvedLink[]; refs: ItemLabel[] }): CellContext {
+/**
+ * CellContext labels from a baseline instead of the live lookups: its 업무, system and user names, its codes, and the link
+ * ends it holds only by their label (`outside`, absent where none are drawn).
+ */
+export function frozenContext(meta: Meta, kind: ItemKind, frozen: {
+  names: FrozenNames; links: readonly ResolvedLink[]; refs: ItemLabel[]; outside?: BaselineList['outside']
+}): CellContext {
   const bizList: BizItem[] = Object.entries(frozen.names.biz).map(([id, name]) => ({ id: Number(id), code: '', name, active: true }))
   return makeCellContext({
     kind, meta, links: frozen.links, bizList, users: byId(frozen.names.users), systems: byId(frozen.names.systems),
     refs: new Map(frozen.refs.map((r) => [r.id, r])),
+    outside: frozen.outside?.length ? new Map(frozen.outside.map((o) => [o.id, o.live])) : undefined,
   })
 }

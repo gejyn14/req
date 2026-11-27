@@ -71,17 +71,19 @@ final class FrozenExportRows implements ExportRows {
                 });
     }
 
-    /** Every copied link has both ends in the copy. */
+    /** A copied link's end is in the copy, or held only by its label (an 업무 the baseline left out). */
     @Override
     public void links(Chunk out, Collection<Long> ids, Collection<LinkType> types) {
         String[] typeNames = types.stream().map(Enum::name).toArray(String[]::new);
         Long[] arr = longs(ids);
         Set<Long> chunk = new HashSet<>(ids);
         jdbc.sql("""
-                select l.link_type, l.from_id, l.to_id, f.code as f_code, t.code as t_code
+                select l.link_type, l.from_id, l.to_id, coalesce(f.code, fe.code) as f_code, coalesce(t.code, te.code) as t_code
                 from baseline_link l
-                join baseline_item f on f.baseline_id = l.baseline_id and f.item_id = l.from_id
-                join baseline_item t on t.baseline_id = l.baseline_id and t.item_id = l.to_id
+                left join baseline_item f on f.baseline_id = l.baseline_id and f.item_id = l.from_id
+                left join baseline_end fe on fe.baseline_id = l.baseline_id and fe.item_id = l.from_id
+                left join baseline_item t on t.baseline_id = l.baseline_id and t.item_id = l.to_id
+                left join baseline_end te on te.baseline_id = l.baseline_id and te.item_id = l.to_id
                 where l.baseline_id = ? and l.link_type = any(?) and (l.from_id = any(?) or l.to_id = any(?))
                 order by l.link_id""").param(baselineId).param(typeNames).param(arr).param(arr).query(rs -> {
                     LinkType type = LinkType.valueOf(rs.getString("link_type"));

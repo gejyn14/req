@@ -70,8 +70,8 @@ class BaselineDiffContractTest {
         var children = List.of(
                 new ChildChange(51, Mark.CHANGED, io(51, "ORD_NO", "주문번호", "CHAR(10)"), io(51, "ORD_NO", "주문번호", "CHAR(12)"), List.of("fields.data_type")),
                 new ChildChange(52, Mark.ADDED, null, io(52, "ORD_DT", "주문일자", "DATE"), List.of()));
-        var links = List.of(new LinkChange(61, Mark.ADDED, LinkType.USES, true, new ItemLabel(7, ItemType.PROGRAM, "PGM-0007", "주문 조회")),
-                new LinkChange(62, Mark.REMOVED, LinkType.TESTS, true, new ItemLabel(8, ItemType.UNIT_TEST, "UT-0008", "주문 조회 시험")));
+        var links = List.of(new LinkChange(61, Mark.ADDED, LinkType.USES, true, new ItemLabel(7, ItemType.PROGRAM, "PGM-0007", "주문 조회"), false, true),
+                new LinkChange(62, Mark.REMOVED, LinkType.TESTS, true, new ItemLabel(8, ItemType.UNIT_TEST, "UT-0008", "주문 조회 시험"), true, false));
         diffs.put(DiffState.SAME, new BaselineDiff(baseline, DiffState.SAME, before, before, List.of(), template, names, List.of(), null, ioTemplate,
                 List.of(), List.of()));
         diffs.put(DiffState.CHANGED, new BaselineDiff(baseline, DiffState.CHANGED, before, screen("위탁계좌조회", "증거금 > 조회"), List.of("name"),

@@ -65,7 +65,7 @@ beforeEach(() => {
     }
     if (url.pathname === '/api/projects/1/baselines/7/documents/5') return new Blob([frames(kept()) as BlobPart])
     if (url.pathname === '/api/projects/1/baselines/7/items' && url.searchParams.get('parent') === '5') {
-      return { baseline: BASELINE, items: [IO], links: [], ends: [], refs: [], names: NAMES } satisfies BaselineList
+      return { baseline: BASELINE, items: [IO], links: [], ends: [], outside: [], refs: [], names: NAMES } satisfies BaselineList
     }
     if (url.pathname === '/api/projects/1/baselines/7/templates/SCREEN_IO') return structuredClone(TEMPLATE)
     throw new Error(`unexpected GET ${path}`)
