@@ -163,6 +163,20 @@ class ChangeSummaryTest extends IntegrationTest {
         assertThat(reason(other)).isEqualTo("C0 길이: 없음 → 20, C1 길이: 없음 → 8");
     }
 
+    /** Finding 4: a sentence added past the 30th character of a long value reads as the end with the sentence. */
+    @Test
+    void anEditPastThe30thCharacterSaysWhatChanged() {
+        String before = "주문 원장 테이블은 모든 주문의 상태와 금액을 날짜별로 저장한다.";
+        edit(ba, new FieldEdit(table, "name", before));
+        drain();
+        impact.acknowledge(dev, program);
+        clock.advance(Duration.ofMinutes(11));
+        edit(ba, new FieldEdit(table, "name", before + " 음수 금액은 0으로 둔다."));
+        drain();
+
+        assertThat(reason(program)).isEqualTo("이름: …날짜별로 저장한다. → …날짜별로 저장한다. 음수 금액은 0으로 둔다.");
+    }
+
     /** W2a: the change note of one edit of three columns names all three, not the last. */
     @Test
     void aCombinedChangeNoteNamesEveryChild() {

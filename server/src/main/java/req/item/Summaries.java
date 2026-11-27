@@ -47,7 +47,7 @@ final class Summaries {
                     String label = a.isField() ? (def == null ? a.key() : def.label()) : a.core() == Core.CODE ? "코드" : "이름";
                     FieldType type = def == null ? FieldType.TEXT : def.type();
                     String key = r.id + ":" + h.field();
-                    Line line = shows(type) ? new Line(key, who + label, value(h.oldValue()), value(h.newValue()), null) : Line.of(key, who + label + " 바뀜");
+                    Line line = shows(type) ? changed(key, who + label, h.oldValue(), h.newValue()) : Line.of(key, who + label + " 바뀜");
                     lines.computeIfAbsent(r.id, k -> new ArrayList<>()).add(line);
                 }
                 case "DELETE" -> lines.computeIfAbsent(r.id, k -> new ArrayList<>()).add(Line.of(r.id + ":deleted", who + "삭제"));
@@ -73,8 +73,49 @@ final class Summaries {
         };
     }
 
+    /**
+     * A line for a value that changed. Values that read the same cut to {@value #VALUE_CHARS} characters show the part
+     * around the change instead ("…날짜별로 저장한다." → "…날짜별로 저장한다. 음수 금액은 0으로 둔다."); values that read
+     * the same whole (only spaces changed) say only that the field changed.
+     */
+    static Line changed(String key, String what, Object before, Object after) {
+        String from = value(before);
+        String to = value(after);
+        if (!from.equals(to)) return new Line(key, what, from, to, null);
+        String a = whole(before);
+        String b = whole(after);
+        if (a.equals(b)) return Line.of(key, what + " 바뀜");
+        int p = 0;
+        while (p < a.length() && p < b.length() && a.charAt(p) == b.charAt(p)) p++;
+        int q = 0;
+        while (q < a.length() - p && q < b.length() - p && a.charAt(a.length() - 1 - q) == b.charAt(b.length() - 1 - q)) q++;
+        int start = Math.max(0, p - CONTEXT_CHARS);
+        int word = a.lastIndexOf(' ', start - 1);
+        if (start > 0 && a.charAt(start - 1) != ' ' && word >= 0 && start - word <= CONTEXT_CHARS) start = word + 1;
+        from = around(a, start, a.length() - q);
+        to = around(b, start, b.length() - q);
+        return from.equals(to) ? Line.of(key, what + " 바뀜") : new Line(key, what, from, to, null);
+    }
+
+    /** Characters a long value shows before its change. */
+    private static final int CONTEXT_CHARS = 10;
+
+    /** {@code s} from {@code start} to {@code end}, cut like {@link #value}, with "…" where it leaves text out. */
+    private static String around(String s, int start, int end) {
+        String mid = s.substring(start, end);
+        String cut = mid.length() > VALUE_CHARS - 1 ? mid.substring(0, VALUE_CHARS - 1) + "…" : mid + (end < s.length() ? "…" : "");
+        return (start > 0 ? "…" : "") + cut;
+    }
+
     /** A stored value as a line shows it: "없음" for none, 예/아니오, numbers without trailing zeros, long text cut. */
     static String value(Object v) {
+        String s = whole(v);
+        if (s.isEmpty()) return NONE;
+        return s.length() > VALUE_CHARS ? s.substring(0, VALUE_CHARS - 1) + "…" : s;
+    }
+
+    /** A stored value as text, its spaces folded; empty for none. */
+    private static String whole(Object v) {
         String s = switch (v) {
             case null -> "";
             case Boolean b -> b ? "예" : "아니오";
@@ -83,8 +124,6 @@ final class Summaries {
             case Collection<?> c -> c.stream().map(String::valueOf).collect(Collectors.joining(", "));
             default -> String.valueOf(v);
         };
-        s = s.strip().replaceAll("\\s+", " ");
-        if (s.isEmpty()) return NONE;
-        return s.length() > VALUE_CHARS ? s.substring(0, VALUE_CHARS - 1) + "…" : s;
+        return s.strip().replaceAll("\\s+", " ");
     }
 }
