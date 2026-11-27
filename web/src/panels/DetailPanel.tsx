@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { AnalysisStrip } from '../analysis/AnalysisStrip'
 import type { ItemMark } from '../analysis/api'
 import { erdLink } from '../erd/erdLink'
-import type { ItemRef } from '../api/types'
+import type { AnalysisMark, ItemRef } from '../api/types'
 import { filesOf } from '../attachments/files'
 import { BaselineCompare } from '../baseline/BaselineCompare'
 import { useBaselines } from '../baseline/useBaselines'
@@ -39,6 +39,9 @@ const TAB_LABELS: Record<DetailTab, string> = {
 }
 
 /** Yjs and the editor's collaboration come with the first 문서 opened. */
+/** The strip's mark once the list has none for the item: reviewed, nothing proposed. */
+const NO_MARK: AnalysisMark = { unreviewed: false, proposals: {} }
+
 const DocTab = lazyChunk(() => import('../doc/DocTab').then((m) => ({ default: m.DocTab })))
 /** The drawing surface comes with the first 그림 opened. */
 const DrawingTab = lazyChunk(() => import('../drawing/DrawingTab').then((m) => ({ default: m.DrawingTab })))
@@ -114,6 +117,9 @@ export function DetailPanel({
   const onAiMark = useCallback((m: ItemMark | null) => {
     setAiFields(m?.unreviewed ? { itemId, fields: new Set(m.fields) } : null)
   }, [itemId])
+  // A review takes the item's mark off the list, and the strip stays for the item to say who reviewed it and when.
+  const [aiShown, setAiShown] = useState<number | null>(null)
+  if (aiMark && aiShown !== itemId) setAiShown(itemId)
   const current = tab && tabs.includes(tab) ? tab : tabs[0]
   const reqLinks = snap.links.filter((l) => l.type === 'REQ_ITEM' && l.to.id === itemId).length
   // The REFINES links of the item decide who a 확인요청 asks, so 진행 loads again when they change.
@@ -235,8 +241,8 @@ export function DetailPanel({
       {item && (typeMeta?.workflow || flagged) && (
         <FlowStrip key={item.id} item={item} workflow={!!typeMeta?.workflow} watch={store.watchFlow} again={refines} onMention={mention} />
       )}
-      {item && aiMark && (
-        <AnalysisStrip key={item.id} projectId={projectId} itemId={item.id} mark={aiMark} again={item} columns={columns} onMark={onAiMark} />
+      {item && (aiMark || aiShown === item.id) && (
+        <AnalysisStrip key={item.id} projectId={projectId} itemId={item.id} mark={aiMark ?? NO_MARK} again={item} columns={columns} onMark={onAiMark} />
       )}
       <div className="dtabs" role="tablist" aria-label="상세 탭">
         {tabs.map((t) => (

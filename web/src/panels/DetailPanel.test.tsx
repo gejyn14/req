@@ -260,4 +260,47 @@ describe('DetailPanel', () => {
     const box = (await screen.findByRole('textbox', { name: '새 댓글' })) as HTMLTextAreaElement
     expect(box.value).toBe('@d1ba006 ')
   })
+
+  it('검토 완료 on the strip keeps it, saying who reviewed, though the item\'s mark leaves the list', async () => {
+    let reviewed = false
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/api/auth/me') return structuredClone(ME)
+      if (path === '/api/items/5/analysis') {
+        return { unreviewed: !reviewed, run: '현행 분석 2026-12-01', reviewedAt: reviewed ? '2026-12-02T01:00:00Z' : null, reviewedBy: reviewed ? '김민준' : null,
+          fields: ['fields.content'], proposals: {}, document: false, canReview: true }
+      }
+      throw new Error(`not needed here: ${path}`)
+    })
+    vi.spyOn(attachmentApi, 'forItem').mockResolvedValue([])
+    vi.spyOn(homeApi, 'seen').mockResolvedValue({ pinned: false })
+    vi.spyOn(homeApi, 'pinned').mockResolvedValue({ pinned: false })
+    const listeners = new Set<() => void>()
+    let snap = {
+      byId: new Map([[5, ITEM]]), links: [], templateVersion: 1, loaded: true, error: null, pending: new Map(), rejected: new Map(),
+      commentCounts: new Map(), attachmentCounts: new Map(), impactCounts: new Map(), analysis: new Map([[5, { unreviewed: true, proposals: {} }]]),
+    } as unknown as ListSnapshot
+    const store = {
+      type: 'SCREEN', subscribe: (l: () => void) => { listeners.add(l); return () => listeners.delete(l) }, getSnapshot: () => snap, applyBatch: () => 'op',
+      watchComments: () => () => {}, watchAttachments: () => () => {}, watchFlow: () => () => {},
+    } as unknown as ListStore
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <BizProvider>
+            <DetailPanel store={store} itemId={5} meta={TEST_META} projectId={1} mode="drawer" tab={null} onTab={() => {}} onOpen={() => {}} onClose={() => {}} />
+          </BizProvider>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    const strip = await screen.findByRole('region', { name: '현행 분석' })
+    await within(strip).findByText('AI 작성 · 검토 전')
+    // the server's review: the list's mark goes, as ListStore drops a mark with nothing left to show
+    reviewed = true
+    act(() => {
+      snap = { ...snap, analysis: new Map() } as ListSnapshot
+      listeners.forEach((l) => l())
+    })
+    await waitFor(() => expect(screen.getByRole('region', { name: '현행 분석' }).textContent).toContain('검토 완료 · 김민준'))
+  })
 })
+
