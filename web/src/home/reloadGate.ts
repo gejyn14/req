@@ -2,6 +2,8 @@ import { platform } from '../platform'
 
 /** How {@link reloadGate} reloads: one reload at most this often. */
 export const RELOAD_GAP_MS = 2000
+/** How long a push waits for the rest of its burst: one drain of the server's lanes tells a user in a few pushes. */
+export const SETTLE_MS = 300
 
 export interface ReloadGate {
   /** Something changed: reload when the gap since the last one is over, and the page is in view. */
@@ -12,9 +14,10 @@ export interface ReloadGate {
 }
 
 /**
- * The home's reloads for one tab: a burst of pushes gives one reload, {@link RELOAD_GAP_MS} after the first push, and
- * none while the page is hidden; it reloads when the page shows again. 400–500 users pushing at once would otherwise
- * read the home once per push per open tab.
+ * The home's reloads for one tab: a burst of pushes gives one reload, {@link SETTLE_MS} after its first push, so 내 할 일
+ * says what the bell says (D1); then one at most every {@link RELOAD_GAP_MS}, and none while the page is hidden; it
+ * reloads when the page shows again. 400–500 users pushing at once would otherwise read the home once per push per
+ * open tab.
  */
 export function reloadGate(run: () => void, opts: { hidden?: () => boolean } = {}): ReloadGate {
   const hidden = opts.hidden ?? (() => platform.pageHidden())
@@ -32,7 +35,7 @@ export function reloadGate(run: () => void, opts: { hidden?: () => boolean } = {
   }
   return {
     push() {
-      if (!hidden()) at(RELOAD_GAP_MS)
+      if (!hidden()) at(Math.max(SETTLE_MS, last + RELOAD_GAP_MS - Date.now()))
     },
     visible() {
       if (stopped || timer !== null) return

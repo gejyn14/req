@@ -70,12 +70,10 @@ test('a BA changes a 컬럼\'s 길이 and links a requirement to the 테이블; 
   // the 영향확인 note says what the 컬럼 change did; the 프로그램's own note, from beforeAll's link, says what the link did
   await expect(panel.getByRole('listitem').filter({ hasText: '영향확인' }).filter({ hasText: said }).first()).toBeVisible()
   await expect(panel.getByRole('listitem').filter({ hasText: `${programCode} 사용 추가: ${tableCode}` })).toHaveCount(1)
-  await d.screenshot({ path: shot('d1-bell-1440.png') })
+  // 내 할 일 below the bell read again when the bell's count changed, with no reload of the page (D1)
+  await expect(d.getByRole('group', { name: `${tableCode} 변경` }).locator('.rchanges')).toHaveText(said, { timeout: 1500 })
+  await d.screenshot({ path: shot('l1-bell-home-1440.png') })
   await d.keyboard.press('Escape')
-
-  // 내 할 일's 영향확인 대기
-  await d.goto('/')
-  await expect(d.getByRole('group', { name: `${tableCode} 변경` }).locator('.rchanges')).toHaveText(said)
 
   // the banner of the program
   await d.goto(`/items/${programId}`)

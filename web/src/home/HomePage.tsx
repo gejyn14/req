@@ -78,8 +78,8 @@ export function HomePage() {
 }
 
 /**
- * The sections of the user's role, read again after bell pushes of the project (something changed for the user) and
- * when the tab comes back into view, at most once per 2 s (reloadGate).
+ * The sections of the user's role, read again after bell pushes of the project (something changed for the user: the
+ * bell's count changed) and when the tab comes back into view, at most once per 2 s (reloadGate).
  */
 export function HomeView({ projectId, socket, write }: { projectId: number | undefined; socket: InboxSocket | null; write?: ReactNode }) {
   const navigate = useNavigate()

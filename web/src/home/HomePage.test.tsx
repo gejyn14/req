@@ -298,7 +298,7 @@ describe('HomeView', () => {
     expect(within(totals).getByRole('link', { name: 'BA 요구사항 작성중 1' })).toBeTruthy()
   })
 
-  it('reads again 2 s after inbox pushes of its project, once for a burst, and when the tab comes back into view', async () => {
+  it('reads again 0.3 s after inbox pushes of its project, once for a burst, and when the tab comes back into view', async () => {
     const { get, socket } = mount(BUSINESS)
     await screen.findByRole('region', { name: '확인 대기' })
     expect(get).toHaveBeenCalledTimes(1)
@@ -307,13 +307,13 @@ describe('HomeView', () => {
       socket.push(2, 1)
       act(() => void vi.advanceTimersByTime(3000))
       expect(get).toHaveBeenCalledTimes(1)
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 5; i++) {
         socket.push(P, i)
         act(() => void vi.advanceTimersByTime(50))
       }
       expect(get).toHaveBeenCalledTimes(1)
-      act(() => void vi.advanceTimersByTime(1000))
-      expect(get).toHaveBeenCalledTimes(2)
+      act(() => void vi.advanceTimersByTime(50))
+      expect(get, 'the bell and 내 할 일 agree (D1)').toHaveBeenCalledTimes(2)
       act(() => void vi.advanceTimersByTime(3000))
       act(() => {
         document.dispatchEvent(new Event('visibilitychange'))

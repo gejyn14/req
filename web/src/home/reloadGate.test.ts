@@ -11,17 +11,32 @@ describe('reloadGate', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  it('20 pushes in 1 s give one reload, 2 s after the first', () => {
+  it('a push reads again 0.3 s after it, so 내 할 일 says what the bell says (D1); its burst joins it', () => {
+    const gate = reloadGate(run, { hidden: () => hidden })
+    gate.push()
+    vi.advanceTimersByTime(100)
+    gate.push()
+    vi.advanceTimersByTime(199)
+    expect(run).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(run).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(10_000)
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('20 pushes in 1 s give two reloads: 0.3 s after the first, then 2 s after that', () => {
     const gate = reloadGate(run, { hidden: () => hidden })
     for (let i = 0; i < 20; i++) {
       gate.push()
       vi.advanceTimersByTime(50)
     }
-    expect(run).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(1000)
     expect(run).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1299)
+    expect(run).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1)
+    expect(run).toHaveBeenCalledTimes(2)
     vi.advanceTimersByTime(10_000)
-    expect(run).toHaveBeenCalledTimes(1)
+    expect(run).toHaveBeenCalledTimes(2)
   })
 
   it('reloads at most once per 2 s while pushes keep coming', () => {
@@ -31,7 +46,7 @@ describe('reloadGate', () => {
       vi.advanceTimersByTime(100)
     }
     vi.advanceTimersByTime(2000)
-    expect(run).toHaveBeenCalledTimes(5)
+    expect(run, 'at 0.3, 2.3, 4.3, 6.3, 8.3 and 10.3 s').toHaveBeenCalledTimes(6)
   })
 
   it('does not reload while the page is hidden, and reloads once when it shows again', () => {
