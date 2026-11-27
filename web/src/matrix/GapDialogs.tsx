@@ -1,8 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { ItemRef } from '../api/types'
-import { isImeKey } from '../keymap'
-import { HitLabel } from '../search/hits'
-import { useSearch } from '../search/useSearch'
+import { ItemPicker } from '../search/ItemPicker'
 import { MAX_REASON } from './gapList'
 
 /** Resolves to null when done, else why not. */
@@ -62,9 +60,7 @@ function ActionDialog({ title, note, submitLabel, ready, notReady, run, onClose,
 }
 
 const count = (n: number) => `${n.toLocaleString('ko-KR')}건`
-const PICK_LIMIT = 20
-
-/** 요구사항에 연결: one BA 요구사항, found by code or name as the link picker finds it. */
+/** 요구사항에 연결: one BA 요구사항, found by code or name with the 연결 탭's picker. */
 export function LinkDialog({ projectId, n, onLink, onClose }: {
   projectId: number
   n: number
@@ -73,14 +69,6 @@ export function LinkDialog({ projectId, n, onLink, onClose }: {
 }) {
   const [query, setQuery] = useState('')
   const [ba, setBa] = useState<ItemRef | null>(null)
-  const [hi, setHi] = useState(0)
-  const { result, pending, error } = useSearch(projectId, query, { types: ['BA_REQ'], limit: PICK_LIMIT, comments: false, enabled: ba === null })
-  const matches = ba === null && query.trim() && result ? result.items : []
-  const choose = (it: ItemRef | undefined) => {
-    if (!it) return
-    setBa(it)
-    setQuery('')
-  }
   return (
     <ActionDialog title="요구사항에 연결" note={`고른 ${count(n)}을 BA 요구사항 하나에 연결합니다. 하위 항목은 부모가 연결되면 함께 빠집니다.`}
       submitLabel={`${count(n)} 연결`} ready={ba !== null} notReady="연결할 BA 요구사항을 고르세요." run={() => onLink(ba!)} onClose={onClose}>
@@ -90,36 +78,11 @@ export function LinkDialog({ projectId, n, onLink, onClose }: {
           <button type="button" className="btn ghost sm" onClick={() => setBa(null)}>다시 고르기</button>
         </p>
       ) : (
-        <div className="picker">
-          <input className="inp" role="combobox" aria-label="BA 요구사항" aria-expanded={matches.length > 0} aria-controls="gap-ba-list"
-            aria-autocomplete="list" placeholder="코드나 이름" value={query}
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setHi(0)
-            }}
-            onKeyDown={(e) => {
-              if (isImeKey(e)) return
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault()
-                setHi((h) => Math.max(0, Math.min(matches.length - 1, h + (e.key === 'ArrowDown' ? 1 : -1))))
-              } else if (e.key === 'Enter' && matches.length > 0) {
-                e.preventDefault()
-                choose(matches[hi]?.item)
-              }
-            }} />
-          {error && <span className="ierr" role="alert">{error}</span>}
-          {query.trim() && (
-            <ul id="gap-ba-list" className="gchoices mentionpick" role="listbox" aria-label="찾은 BA 요구사항" onMouseDown={(e) => e.preventDefault()}>
-              {matches.length === 0 && <li className="empty">{pending || !result ? '검색 중…' : '일치하는 BA 요구사항이 없습니다'}</li>}
-              {matches.map((h, i) => (
-                <li key={h.item.id} role="option" aria-selected={i === hi} className={i === hi ? 'hi' : undefined} onMouseEnter={() => setHi(i)}
-                  onClick={() => choose(h.item)}>
-                  <HitLabel hit={h} q="" />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <ItemPicker projectId={projectId} types={['BA_REQ']} label="BA 요구사항" listLabel="찾은 BA 요구사항" none="일치하는 BA 요구사항이 없습니다"
+          query={query} onQuery={setQuery} onPick={(it) => {
+            setBa(it)
+            setQuery('')
+          }} />
       )}
     </ActionDialog>
   )

@@ -6,8 +6,7 @@ import type { ResolvedLink } from '../api/links'
 import type { BatchResult, ItemDto, ItemRef, SessionUser } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import { isImeKey } from '../keymap'
-import { HitLabel } from '../search/hits'
-import { useSearch } from '../search/useSearch'
+import { ItemPicker } from '../search/ItemPicker'
 import type { Meta } from '../meta'
 import { canCreate, canEdit } from '../permissions'
 import { attrEditors, CARDINALITIES, CRUD, itemLinks, linkOptions, withAttr, withCrud, type ItemLink, type LinkOption } from './linkOptions'
@@ -18,8 +17,6 @@ import { QuickMake } from './QuickMake'
 import { attrText, TraceTree } from './TraceTree'
 import { useTrace, type TrailStep } from './useTrace'
 
-/** The picker asks the search for this many, then drops the item itself and what it already has. */
-const PICK_LIMIT = 50
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
 
 export interface LinksTabProps {
@@ -155,7 +152,8 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
             {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
           </select>
           {option && (
-            <TargetPicker key={option.key} projectId={projectId} option={option} item={item} taken={taken} query={query}
+            <ItemPicker key={option.key} projectId={projectId} types={[option.otherType]} label="연결할 항목"
+              exclude={(id) => id === item.id || taken.has(id)} query={query}
               onQuery={(q) => {
                 setQuery(q)
                 setTarget(null)
@@ -394,70 +392,4 @@ function Mentions({ item, meta, onOpen }: { item: ItemDto; meta: Meta; onOpen: (
 function takenBy(meta: Meta, mine: ItemLink[], option: LinkOption): Set<number> {
   const lateral = meta.linkTypes.find((t) => t.code === option.type)?.lateral ?? false
   return new Set(mine.filter((l) => l.link.type === option.type && (lateral || l.dir === option.dir)).map((l) => l.other.id))
-}
-
-/**
- * The other end, found by code or name among the live items of its type through the search (debounced, at most
- * PICK_LIMIT hits); not the item itself, nor one it already has this link with.
- */
-function TargetPicker({ projectId, option, item, taken, query, onQuery, onPick }: {
-  projectId: number
-  option: LinkOption
-  item: ItemDto
-  /** The items this link would repeat. */
-  taken: ReadonlySet<number>
-  query: string
-  onQuery: (q: string) => void
-  onPick: (it: ItemRef) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const [hi, setHi] = useState(0)
-  const { result, pending, error } = useSearch(projectId, query, { types: [option.otherType], limit: PICK_LIMIT, comments: false, enabled: open })
-  const q = query.trim()
-  const matches = !q || !result ? [] : result.items.filter((h) => h.item.id !== item.id && !taken.has(h.item.id))
-  const listId = `targets-${option.key}`
-  const pick = (h: (typeof matches)[number] | undefined) => {
-    if (!h || pending) return
-    onPick(h.item)
-    setOpen(false)
-  }
-  return (
-    <div className="picker">
-      <input className="inp" role="combobox" aria-label="연결할 항목" aria-expanded={open && matches.length > 0} aria-controls={listId}
-        aria-autocomplete="list" placeholder="코드나 이름" value={query}
-        onChange={(e) => {
-          onQuery(e.target.value)
-          setOpen(true)
-          setHi(0)
-        }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        onKeyDown={(e) => {
-          if (isImeKey(e)) return
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault()
-            setOpen(true)
-            setHi((h) => Math.max(0, Math.min(matches.length - 1, h + (e.key === 'ArrowDown' ? 1 : -1))))
-          } else if (e.key === 'Enter') {
-            e.preventDefault()
-            pick(matches[hi])
-          } else if (e.key === 'Escape' && open) {
-            e.stopPropagation()
-            setOpen(false)
-          }
-        }} />
-      {error && <span className="ierr" role="alert">{error}</span>}
-      {open && q && (
-        <ul id={listId} className="gchoices pickerlist" role="listbox" aria-label="찾은 항목" onMouseDown={(e) => e.preventDefault()}>
-          {matches.length === 0 && <li className="empty">{pending || !result ? '검색 중…' : '일치하는 항목이 없습니다'}</li>}
-          {matches.map((h, i) => (
-            <li key={h.item.id} role="option" aria-selected={i === hi} className={i === hi ? 'hi' : undefined} onMouseEnter={() => setHi(i)}
-              onClick={() => pick(h)}>
-              <HitLabel hit={h} q="" />
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
 }
