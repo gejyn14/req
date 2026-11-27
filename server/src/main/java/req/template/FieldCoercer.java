@@ -62,9 +62,10 @@ public final class FieldCoercer {
     private static String origin(String s) {
         if (s == null) return null;
         return switch (s.toUpperCase()) {
-            case "현행", "CURRENT" -> "CURRENT";
+            // 변경 is how a 현행 item with a BA 요구사항 linked reads (OriginLabel): an exported sheet brings it back.
+            case "현행", "변경", "CURRENT" -> "CURRENT";
             case "신규", "NEW" -> "NEW";
-            default -> throw new FieldValueException("INVALID_ORIGIN", "구분은 현행 또는 신규여야 합니다: " + s);
+            default -> throw new FieldValueException("INVALID_ORIGIN", "구분은 현행, 변경, 신규 가운데 하나여야 합니다: " + s);
         };
     }
 

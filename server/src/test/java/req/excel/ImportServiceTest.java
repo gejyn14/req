@@ -391,6 +391,16 @@ class ImportServiceTest extends ImportFixture {
     }
 
     @Test
+    void aSheetThisAppExportedComesBack_its변경ReadAs현행() {
+        UUID up = upload(admin, ItemType.SCREEN, xlsx(row("화면ID", "화면명", "구분"), row("O1", "하나", "현행"), row("O2", "둘", "변경"),
+                row("O3", "셋", "신규")));
+        imports.commit(admin, up, req(ItemType.SCREEN, map(0, "code"), map(1, "name"), map(2, "origin")));
+        assertThat(byCode(ItemType.SCREEN, "O1").origin()).isEqualTo("CURRENT");
+        assertThat(byCode(ItemType.SCREEN, "O2").origin()).as("변경 is 현행 with a BA 요구사항 linked").isEqualTo("CURRENT");
+        assertThat(byCode(ItemType.SCREEN, "O3").origin()).isEqualTo("NEW");
+    }
+
+    @Test
     void defaultsAreCheckedAndFillNewRows() {
         biz("AC");
         long mg = biz("MG");
