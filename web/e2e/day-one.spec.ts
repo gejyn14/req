@@ -119,6 +119,57 @@ test("a BA comments without @ and the 현업's bell shows it; the note opens the
   await b.context().close()
 })
 
+/** A 현업 요구사항 of biz1 with no 요구 내용, first in the list. */
+async function topRequirement(name: string): Promise<number> {
+  const r = (await biz1.post(`/api/projects/${projectId}/batch`, { creates: [{ type: 'BIZ_REQ', values: { biz: bizId, name } }] })) as {
+    createdIds: number[]; rejected: unknown[]
+  }
+  expect(r.rejected).toEqual([])
+  await biz1.post(`/api/projects/${projectId}/batch`, { moves: [{ itemId: r.createdIds[0], afterId: null }] })
+  return r.createdIds[0]
+}
+
+async function gridCell(page: Page, name: string, label: string) {
+  await page.goto('/lists/BIZ_REQ')
+  await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
+  const row = await page.getByRole('gridcell', { name, exact: true }).getAttribute('data-r')
+  const col = await page.getByRole('columnheader', { name: label, exact: true }).getAttribute('data-col')
+  return page.locator(`[role=gridcell][data-r="${row}"][data-col="${col}"]`)
+}
+
+test('the first keys typed on a 요구 내용 cell are its text', async ({ browser }) => {
+  const name = `첫 글자 ${t}`
+  await topRequirement(name)
+  const b = await signedIn(browser, 'biz1')
+  await (await gridCell(b, name, '요구 내용')).click()
+  // typed before the body's editor has loaded: on a cold page the editor is made twice, and the second one is shown
+  await b.keyboard.type('월말')
+  const dialog = b.getByRole('dialog', { name: '요구 내용' })
+  await expect(dialog.getByRole('textbox', { name: /요구 내용/ })).toHaveText('월말')
+  await shot(b, 'after-f03-rich-cell-typed')
+  await b.context().close()
+})
+
+test('a paste onto a link column says why it went nowhere, and a BA field reads as text to a 현업', async ({ browser }) => {
+  const name = `연결 붙여넣기 ${t}`
+  await topRequirement(name)
+  const b = await signedIn(browser, 'biz1')
+  await (await gridCell(b, name, 'BA 요구사항')).click()
+  await b.getByRole('textbox', { name: '셀 입력' }).evaluate((el) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'REQ-B-0001')
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await expect(b.getByText('연결은 연결 탭에서 넣습니다.').first()).toBeVisible()
+  await shot(b, 'after-f04-paste-link')
+
+  const ba = await made(ba1, 'BA_REQ', { name: `BA 칸 ${t}`, 'fields.content': 'BA가 쓴 내용' })
+  await b.goto(`/items/${ba}`)
+  await expect(b.getByRole('form', { name: '정보' })).toBeVisible()
+  await shot(b, 'after-f04-info-read-only')
+  await b.context().close()
+})
+
 // ---- batch 2, on the screens each finding changed
 
 test('the 영향확인 chip leads to what changed, on its 변경 이력; the developer starts from 명세', async ({ browser }) => {
