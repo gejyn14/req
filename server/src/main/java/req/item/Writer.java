@@ -14,10 +14,12 @@ sealed interface Writer {
     Origin origin();
 
     /**
-     * A person's cells, each checked against Permissions. IMPORT: an Excel import. {@code continues}: an edit may go on
-     * with the person's edit of the same field minutes ago ({@link BatchRun#EDIT_WINDOW}) instead of starting a history row.
+     * A person's cells, each checked against Permissions. IMPORT: an Excel or 현행 분석 import. {@code continues}: an edit may
+     * go on with the person's edit of the same field minutes ago ({@link BatchRun#EDIT_WINDOW}) instead of starting a history
+     * row. {@code cause}: every history row's cause (a 현행 분석 run), null for a person's own change; a row with a cause is
+     * never continued, nor continues one.
      */
-    record Person(UserPrincipal user, Origin origin, boolean continues) implements Writer {
+    record Person(UserPrincipal user, Origin origin, boolean continues, String cause) implements Writer {
         @Override
         public long actorId() {
             return user.id();

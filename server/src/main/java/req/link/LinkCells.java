@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.UserPrincipal;
+import req.change.Origin;
 import req.common.ApiException;
 import req.common.Josa;
 import req.item.ItemLabel;
@@ -83,21 +84,33 @@ public class LinkCells {
 
     /** What the cells would change; writes nothing. */
     public List<Diff> plan(UserPrincipal u, long projectId, List<Cell> cells) {
-        return run(u, projectId, wants(cells), false).cells();
+        return run(u, projectId, wants(cells), false, null, Origin.USER).cells();
     }
 
     /** Changes the cells' links, in one transaction (the caller's when it has one). Every cell names an existing item. */
     public Applied apply(UserPrincipal u, long projectId, List<Cell> cells) {
+        return apply(u, projectId, cells, null, Origin.USER);
+    }
+
+    /**
+     * {@link #apply} by a 현행 분석 run: its history rows carry {@code cause}, its change is an import's (no 영향확인, no
+     * bell).
+     */
+    public Applied applyImport(UserPrincipal u, long projectId, List<Cell> cells, String cause) {
+        return apply(u, projectId, cells, cause, Origin.IMPORT);
+    }
+
+    private Applied apply(UserPrincipal u, long projectId, List<Cell> cells, String cause, Origin origin) {
         List<Want> wants = wants(cells);
         for (Want w : wants) if (w.itemId() == null) throw new IllegalArgumentException("apply: a cell of an item not made yet");
-        return tx.execute(s -> run(u, projectId, wants, true));
+        return tx.execute(s -> run(u, projectId, wants, true, cause, origin));
     }
 
     /** Links each cell's item to the ids again, as a cell edit would (rules, rights), never removing one. */
     public Applied restore(UserPrincipal u, long projectId, List<IdCell> cells) {
         List<Want> wants = new ArrayList<>();
         for (IdCell c : cells) wants.add(new Want(c.itemId(), null, column(c.column()), List.of(), List.copyOf(new LinkedHashSet<>(c.ids())), true));
-        return tx.execute(s -> run(u, projectId, wants, true));
+        return tx.execute(s -> run(u, projectId, wants, true, null, Origin.USER));
     }
 
     // ---- planning
@@ -124,7 +137,7 @@ public class LinkCells {
         return c;
     }
 
-    private Applied run(UserPrincipal u, long projectId, List<Want> wants, boolean write) {
+    private Applied run(UserPrincipal u, long projectId, List<Want> wants, boolean write, String cause, Origin origin) {
         Set<Long> cellIds = new TreeSet<>();
         Set<String> codes = new LinkedHashSet<>();
         Set<Long> ids = new LinkedHashSet<>();
@@ -182,7 +195,7 @@ public class LinkCells {
             removes.add(l.write());
         }
         for (Lnk l : state.added) if (!l.removed) adds.add(l.write());
-        LinkService.Written done = links.write(u, projectId, removeIds, removes, adds);
+        LinkService.Written done = links.write(u, projectId, removeIds, removes, adds, cause, origin);
         return new Applied(diffs, done.added(), done.removed(), done.ends());
     }
 

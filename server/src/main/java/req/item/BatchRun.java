@@ -752,9 +752,9 @@ final class BatchRun {
         r.updatedAt = now;
     }
 
-    /** A person's own change has no cause; the flow's status rows carry the one it gave each item. */
+    /** A person's own change has no cause; the flow's status rows carry the one it gave each item, an analysis run's its run. */
     private void record(long itemId, String op, String field, Object oldValue, Object newValue) {
-        String cause = writer instanceof Writer.Flow f ? f.causes().get(itemId) : null;
+        String cause = writer instanceof Writer.Flow f ? f.causes().get(itemId) : writer instanceof Writer.Person p ? p.cause() : null;
         record(itemId, op, field, oldValue, newValue, cause);
     }
 

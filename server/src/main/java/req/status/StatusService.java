@@ -27,6 +27,7 @@ import req.matrix.ItemTally;
 import req.matrix.TraceMatrixService;
 import req.matrix.TraceMatrixView;
 import req.meta.ItemType;
+import req.analysis.AnalysisService;
 import req.project.BizView;
 import req.project.ProjectService;
 import req.project.SystemView;
@@ -38,6 +39,7 @@ import req.status.StatusView.GapCount;
 import req.status.StatusView.GapIds;
 import req.status.StatusView.NotApplicableCount;
 import req.status.StatusView.Place;
+import req.status.StatusView.ReviewCount;
 import req.status.StatusView.Week;
 import req.status.WeeklyReport.Change;
 import req.status.WeeklyReport.KindCount;
@@ -91,14 +93,17 @@ public class StatusService {
     private final TraceMatrixService matrices;
     private final ProjectService projects;
     private final TemplateService templates;
+    private final AnalysisService analysis;
     private final Clock clock;
     private final SharedReads<Long, GapFacts> gapReads = new SharedReads<>();
 
-    StatusService(StatusRepository repo, TraceMatrixService matrices, ProjectService projects, TemplateService templates, Clock clock) {
+    StatusService(StatusRepository repo, TraceMatrixService matrices, ProjectService projects, TemplateService templates, AnalysisService analysis,
+            Clock clock) {
         this.repo = repo;
         this.matrices = matrices;
         this.projects = projects;
         this.templates = templates;
+        this.analysis = analysis;
         this.clock = clock;
     }
 
@@ -126,7 +131,9 @@ public class StatusService {
         n.gaps().forEach(g -> counted.add(g.bizId()));
         n.notApplicable().forEach(c -> counted.add(c.bizId()));
         n.documents().forEach(d -> counted.add(d.bizId()));
-        return new StatusView(at, places(projectId, scope, counted), n.statuses(), n.gaps(), n.notApplicable(), n.documents(), GAP_LABELS, GAP_RULES,
+        n.reviews().forEach(r -> counted.add(r.bizId()));
+        return new StatusView(at, places(projectId, scope, counted), n.statuses(), n.gaps(), n.notApplicable(), n.documents(), n.reviews(),
+                GAP_LABELS, GAP_RULES,
                 templates.requiredRules(projectId), joined(trend), repo.recordedSince(projectId).orElse(null));
     }
 
@@ -166,7 +173,16 @@ public class StatusService {
                 .map(e -> new DocCount(e.getKey().bizId(), e.getKey().type(), e.getValue()[0], e.getValue()[1], e.getValue()[2], e.getValue()[3],
                         e.getValue()[4]))
                 .toList();
-        return new StatusNumbers(statuses, gaps, notApplicable, documents);
+        Map<DocPlace, int[]> byReview = new TreeMap<>(DocPlace.ORDER);
+        for (AnalysisService.Reviewed r : analysis.reviewCounts(projectId)) {
+            if (!scope.holds(r.bizId(), r.systemId())) continue;
+            int[] c = byReview.computeIfAbsent(new DocPlace(r.bizId(), r.type()), k -> new int[2]);
+            c[0] += r.items();
+            c[1] += r.reviewed();
+        }
+        List<ReviewCount> reviews = byReview.entrySet().stream()
+                .map(e -> new ReviewCount(e.getKey().bizId(), e.getKey().type(), e.getValue()[0], e.getValue()[1])).toList();
+        return new StatusNumbers(statuses, gaps, notApplicable, documents, reviews);
     }
 
     private static <T> T joined(CompletableFuture<T> read) {

@@ -117,7 +117,8 @@ class ListPayloadTimingTest extends IntegrationTest {
             var cc = time(t[2], i, () -> comments.openCounts(p, type, null));
             var ac = time(t[3], i, () -> attachments.counts(p, type, null));
             var ic = time(t[4], i, () -> impact.counts(p, type, null));
-            var payload = new ListPayload(templates.resolve(p, type, null).version(), rows, ls.links(), ls.ends(), cc, ac, ic);
+            var payload = new ListPayload(templates.resolve(p, type, null).version(), rows, ls.links(), ls.ends(), cc, ac, ic,
+                    req.analysis.AnalysisService.ListMarks.NONE);
             byte[] json = time(t[5], i, () -> jsonMapper.writeValueAsBytes(payload));
             time(t[6], i, () -> gzip(json));
             assertThat(GzipJson.of(jsonMapper, payload).gzip()).isNotEmpty();
@@ -135,7 +136,8 @@ class ListPayloadTimingTest extends IntegrationTest {
     private void parts(long p, ItemType type) {
         var linked = links.forList(p, type);
         var payload = new ListPayload(templates.resolve(p, type, null).version(), items.list(p, type, null), linked.links(), linked.ends(),
-                comments.openCounts(p, type, null), attachments.counts(p, type, null), impact.counts(p, type, null));
+                comments.openCounts(p, type, null), attachments.counts(p, type, null), impact.counts(p, type, null),
+                req.analysis.AnalysisService.ListMarks.NONE);
         JsonNode tree = jsonMapper.valueToTree(payload);
         var line = new StringBuilder("LIST_TIMING parts " + type + " (plain / gzip bytes):");
         for (var e : tree.properties()) {

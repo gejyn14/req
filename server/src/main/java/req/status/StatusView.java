@@ -20,7 +20,7 @@ import req.template.TemplateService.RequiredRule;
  * first night.
  */
 public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses, List<GapCount> gaps, List<NotApplicableCount> notApplicable,
-        List<DocCount> documents, Map<Gap, String> gapLabels, Map<Gap, String> gapRules, List<RequiredRule> rules, List<Week> trend,
+        List<DocCount> documents, List<ReviewCount> reviews, Map<Gap, String> gapLabels, Map<Gap, String> gapRules, List<RequiredRule> rules, List<Week> trend,
         LocalDate recordedSince) {
 
     /** One 업무; id null: the items with none. */
@@ -35,6 +35,9 @@ public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses
 
     /** One 산출물 type in one 업무: its live items, those 문서화 미완료, and those the 구분 calls 신규, 변경 and 현행. */
     public record DocCount(Long bizId, ItemType type, int items, int undocumented, int added, int changed, int kept) {}
+
+    /** One 산출물 type in one 업무: the live items a 현행 분석 wrote, and those a BA confirmed (검토 완료). 검토율 is their ratio. */
+    public record ReviewCount(Long bizId, ItemType type, int items, int reviewed) {}
 
     /**
      * One week from Monday in Asia/Seoul: the 현업 and BA 요구사항 created in it, the 현업 요구사항 submitted, the BA

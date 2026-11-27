@@ -116,7 +116,7 @@ public class ItemService {
         if (b.creates().size() + b.edits().size() > MAX_CELLS) {
             throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "BATCH_TOO_LARGE", "한 번에 10,000칸까지 바꿀 수 있습니다.");
         }
-        Writer w = new Writer.Person(u, Origin.USER, continues);
+        Writer w = new Writer.Person(u, Origin.USER, continues, null);
         if (TransactionSynchronizationManager.isActualTransactionActive()) return run(w, projectId, b);
         return withLockRetry(status -> new BatchRun(deps, w, projectId, clock.instant(), status).run(b));
     }
@@ -180,7 +180,25 @@ public class ItemService {
      * is one, and waits for its locks as long as it takes. After commit an {@link ItemsChangedEvent} is published.
      */
     public BatchResult applyImport(UserPrincipal u, long projectId, Batch b) {
-        return run(new Writer.Person(u, Origin.IMPORT, false), projectId, b);
+        return run(new Writer.Person(u, Origin.IMPORT, false, null), projectId, b);
+    }
+
+    /**
+     * A 현행 분석 import's batch: {@link #applyImport} whose history rows carry {@code cause} (the run), so 이력 says which
+     * run wrote what and no row of it continues a person's edit or is continued by one.
+     */
+    public BatchResult applyAnalysis(UserPrincipal u, long projectId, Batch b, String cause) {
+        return run(new Writer.Person(u, Origin.IMPORT, false, cause), projectId, b);
+    }
+
+    /**
+     * A person's batch with a cause on its history rows (a 현행 분석 proposal applied): {@link #apply}'s rules and lock waits,
+     * told as their own change, never continued.
+     */
+    public BatchResult applyWithCause(UserPrincipal u, long projectId, Batch b, String cause) {
+        Writer w = new Writer.Person(u, Origin.USER, false, cause);
+        if (TransactionSynchronizationManager.isActualTransactionActive()) return run(w, projectId, b);
+        return withLockRetry(status -> new BatchRun(deps, w, projectId, clock.instant(), status).run(b));
     }
 
     private BatchResult run(Writer w, long projectId, Batch b) {

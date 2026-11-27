@@ -219,14 +219,16 @@ class LinkRepository {
      * History rows in one statement, in order: on {@code items[i]}, field {@code fields[i]}, the other end's {id, code} as
      * {@code olds[i]} (a removal) or {@code news[i]} (an addition), the other null.
      */
-    void insertHistoryRows(UUID batchId, long userId, Instant at, List<Long> items, List<String> fields, List<String> olds, List<String> news) {
+    void insertHistoryRows(UUID batchId, long userId, Instant at, List<Long> items, List<String> fields, List<String> olds, List<String> news,
+            String cause) {
         if (items.isEmpty()) return;
         jdbc.sql("""
-                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value)
-                select t.item_id, ?, ?, ?, 'UPDATE', t.field, t.old_value::jsonb, t.new_value::jsonb
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value, cause)
+                select t.item_id, ?, ?, ?, 'UPDATE', t.field, t.old_value::jsonb, t.new_value::jsonb, ?
                 from unnest(?::bigint[], ?::text[], ?::text[], ?::text[]) with ordinality as t(item_id, field, old_value, new_value, ord)
                 order by t.ord""")
-                .param(batchId).param(userId).param(utc(at)).param(longs(items)).param(fields.toArray(String[]::new))
+                .param(batchId).param(userId).param(utc(at)).param(new org.springframework.jdbc.core.SqlParameterValue(java.sql.Types.VARCHAR, cause))
+                .param(longs(items)).param(fields.toArray(String[]::new))
                 .param(olds.toArray(String[]::new)).param(news.toArray(String[]::new)).update();
     }
 

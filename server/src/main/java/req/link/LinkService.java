@@ -22,6 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.Role;
 import req.auth.UserPrincipal;
 import req.change.Cause;
+import req.change.Origin;
 import req.change.Change;
 import req.change.ChangeLog;
 import req.common.ApiException;
@@ -246,6 +247,14 @@ public class LinkService {
      * it, link by link.
      */
     Written write(UserPrincipal u, long projectId, List<Long> removeIds, List<Write> removes, List<Write> adds) {
+        return write(u, projectId, removeIds, removes, adds, null, Origin.USER);
+    }
+
+    /**
+     * {@link #write} whose history rows carry {@code cause} (a 현행 분석 run), its change told with {@code origin} (an
+     * import's: no 영향확인, no bell).
+     */
+    Written write(UserPrincipal u, long projectId, List<Long> removeIds, List<Write> removes, List<Write> adds, String cause, Origin origin) {
         Instant now = clock.instant();
         List<LinkView> removed = repo.deleteMany(removeIds);
         List<LinkView> added = repo.insertMany(projectId, adds.stream().map(Write::type).toList(), adds.stream().map(Write::fromId).toList(),
@@ -262,8 +271,8 @@ public class LinkService {
             logged.add(new Change.Linked(w.type(), w.fromId(), w.toId(), Change.LinkKind.ADDED));
         }
         if (logged.isEmpty()) return new Written(List.of(), List.of(), List.of());
-        repo.insertHistoryRows(UUID.randomUUID(), u.id(), now, items, fields, olds, news);
-        changes.append(projectId, Cause.user(u, now), logged);
+        repo.insertHistoryRows(UUID.randomUUID(), u.id(), now, items, fields, olds, news, cause);
+        changes.append(projectId, new Cause(u.id(), origin, now), logged);
         LinksChangedEvent e = changed(projectId, added, removed);
         publishAfterCommit(e);
         return new Written(added, removed, e.ends());

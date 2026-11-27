@@ -165,6 +165,18 @@ public class SyncMessages {
     }
 
     /**
+     * The 현행 분석 marks of items of one list now ({@code {unreviewed, proposals}} by item id), which replace what the
+     * client had for those ids; sent to the lists that hold the items.
+     */
+    public TextMessage analysis(long projectId, ItemType type, Map<Long, Object> marks) {
+        var m = typed("analysis");
+        m.put("project", projectId);
+        m.put("type", type);
+        m.put("marks", marks);
+        return message(m);
+    }
+
+    /**
      * The open 영향확인 flags of items of one list now, by item id (0: none), which replace what the client had for those
      * ids; sent to the lists that hold the items, like their comments.
      */

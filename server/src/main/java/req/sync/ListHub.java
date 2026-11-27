@@ -24,6 +24,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
+import req.analysis.AnalysisChangedEvent;
 import req.attachment.AttachmentsChangedEvent;
 import req.comment.CommentsChangedEvent;
 import req.diagram.Diagram;
@@ -247,6 +248,27 @@ public class ListHub {
             publish(keys, messages.flow(e.projectId(), e.type(), e.itemId()));
         } catch (RuntimeException ex) {
             log.error("Could not broadcast the flow of item {} in project {}", e.itemId(), e.projectId(), ex);
+        }
+    }
+
+    /** One analysis message per list that holds any of the items, with the marks of those items. */
+    @EventListener
+    public void onAnalysis(AnalysisChangedEvent e) {
+        try {
+            Map<ListKey, Map<Long, Object>> byList = new LinkedHashMap<>();
+            for (AnalysisChangedEvent.Mark m : e.marks()) {
+                Map<String, Object> mark = new LinkedHashMap<>();
+                mark.put("unreviewed", m.unreviewed());
+                mark.put("proposals", m.proposals());
+                for (ListKey k : itemLists(e.projectId(), m.type(), m.parentId())) {
+                    byList.computeIfAbsent(k, x -> new LinkedHashMap<>()).put(m.itemId(), mark);
+                }
+            }
+            byList.forEach((k, marks) -> {
+                if (subscriberCount(k) > 0) publish(List.of(k), messages.analysis(e.projectId(), k.type(), marks));
+            });
+        } catch (RuntimeException ex) {
+            log.error("Could not broadcast the 현행 분석 marks in project {}", e.projectId(), ex);
         }
     }
 

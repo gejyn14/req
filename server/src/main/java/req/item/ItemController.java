@@ -22,6 +22,7 @@ import req.link.ItemRef;
 import req.link.LinkService;
 import req.link.LinkSet;
 import req.meta.ItemType;
+import req.analysis.AnalysisService;
 import req.template.TemplateService;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -41,13 +42,14 @@ public class ItemController {
     private final CommentService comments;
     private final AttachmentService attachments;
     private final ImpactService impact;
+    private final AnalysisService analysis;
     private final JsonMapper json;
     private final SharedReads<ListKey, GzipJson> loads = new SharedReads<>();
 
     private record ListKey(long project, ItemType type, Long parent) {}
 
     public ItemController(ItemService items, HistoryService history, TemplateService templates, LinkService links, CommentService comments,
-            AttachmentService attachments, ImpactService impact, JsonMapper json) {
+            AttachmentService attachments, ImpactService impact, AnalysisService analysis, JsonMapper json) {
         this.items = items;
         this.history = history;
         this.templates = templates;
@@ -55,6 +57,7 @@ public class ItemController {
         this.comments = comments;
         this.attachments = attachments;
         this.impact = impact;
+        this.analysis = analysis;
         this.json = json;
     }
 
@@ -64,14 +67,14 @@ public class ItemController {
             @RequestParam(defaultValue = "false") boolean deleted, @RequestHeader(value = HttpHeaders.ACCEPT_ENCODING, required = false) String encodings) {
         if (deleted) {
             return ResponseEntity.ok(new ListPayload(templates.resolve(p, type, null).version(), items.listDeleted(p, type, parent), List.of(),
-                    List.of(), Map.of(), Map.of(), Map.of()));
+                    List.of(), Map.of(), Map.of(), Map.of(), AnalysisService.ListMarks.NONE));
         }
         return loads.get(new ListKey(p, type, parent), () -> {
             int version = templates.resolve(p, type, null).version();
             List<ItemDto> rows = items.list(p, type, parent);
             LinkSet linked = links.forList(p, type);
             return GzipJson.of(json, new ListPayload(version, rows, linked.links(), linked.ends(), comments.openCounts(p, type, parent),
-                    attachments.counts(p, type, parent), impact.counts(p, type, parent)));
+                    attachments.counts(p, type, parent), impact.counts(p, type, parent), analysis.marks(p, type, parent)));
         }).response(encodings);
     }
 

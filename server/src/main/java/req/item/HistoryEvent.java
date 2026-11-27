@@ -7,9 +7,12 @@ package req.item;
  */
 public record HistoryEvent(long itemId, Kind kind, Object oldValue, Object newValue, String cause) {
 
-    /** The row's {@code field}: round, answer, impact or not_applicable. */
+    /**
+     * The row's {@code field}: round, answer, impact, not_applicable, review (a 현행 분석 item confirmed: {@code {"run": label}}
+     * after) or proposal (a 현행 분석 proposal dismissed: {@code {"field": address, "value": ...}} before).
+     */
     public enum Kind {
-        ROUND, ANSWER, IMPACT, NOT_APPLICABLE;
+        ROUND, ANSWER, IMPACT, NOT_APPLICABLE, REVIEW, PROPOSAL;
 
         String field() {
             return name().toLowerCase();
