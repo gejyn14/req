@@ -14,7 +14,7 @@ const STATES: Record<AnalysisRun['state'], string> = {
 const PHASES: Record<string, string> = { items: '항목', links: '연결', documents: '문서' }
 const SUMMARY: [SummaryKey, string][] = [
   ['created', '새로 만듦'], ['updated', '바꿈'], ['proposed', '제안'], ['unchanged', '그대로'], ['links', '연결'], ['documents', '문서'],
-  ['versions', '이름 붙은 버전'], ['warnings', '경고'],
+  ['versions', '이름 붙은 버전'],
 ]
 const POLL_MS = 1000
 
@@ -158,7 +158,7 @@ export function AnalysisPage() {
   )
 }
 
-function RunCard({ run, onResume, onErrors }: { run: AnalysisRun; onResume: () => void; onErrors: () => void }) {
+export function RunCard({ run, onResume, onErrors }: { run: AnalysisRun; onResume: () => void; onErrors: () => void }) {
   const progressId = `arun-${run.id}`
   return (
     <div className="card arun" role="region" aria-label="가져오기 결과">
@@ -179,6 +179,12 @@ function RunCard({ run, onResume, onErrors }: { run: AnalysisRun; onResume: () =
       {run.summary && (
         <ul className="asummary" aria-label="요약">
           {SUMMARY.map(([k, name]) => <li key={k}>{name} <b>{(run.summary?.[k] ?? 0).toLocaleString('ko-KR')}</b></li>)}
+          <li>경고 <b>{(run.summary.warnings?.length ?? 0).toLocaleString('ko-KR')}</b></li>
+        </ul>
+      )}
+      {!!run.summary?.warnings?.length && (
+        <ul className="awarn" aria-label="경고">
+          {run.summary.warnings.map((w, i) => <li key={i}>{w}</li>)}
         </ul>
       )}
       {run.state === 'FAILED' && (

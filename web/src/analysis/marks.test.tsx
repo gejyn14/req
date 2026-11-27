@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
 import { GRID_COLS, gridItem, testUser } from '../grid/testing'
+import { RunCard } from './AnalysisPage'
 import { AnalysisStrip } from './AnalysisStrip'
 import { analysisApi, reviewableIds, type ItemMark } from './api'
 import { cursorBox, ProposalBar } from './ProposalBar'
@@ -114,3 +115,17 @@ describe('AnalysisStrip', () => {
     expect(screen.queryByRole('button', { name: '검토 완료' })).toBeNull()
   })
 })
+
+describe('RunCard', () => {
+  it('counts the run\'s warnings and lists each', () => {
+    const run = {
+      id: 1, fileName: 'wings.zip', label: '현행 분석 2026-12-01', state: 'DONE' as const, phase: '', total: 4, done: 4, startedAt: '2026-12-01T00:00:00Z',
+      finishedAt: '2026-12-01T00:00:09Z', userName: '김민준', problems: [], error: null,
+      summary: { created: 3, updated: 0, proposed: 0, unchanged: 0, links: 1, documents: 0, versions: 0, warnings: ['SCR-9: 문서가 없는 항목입니다.'] },
+    }
+    render(<RunCard run={run} onResume={() => {}} onErrors={() => {}} />)
+    expect(screen.getByRole('list', { name: '요약' }).textContent).toContain('경고 1')
+    expect(screen.getByRole('list', { name: '경고' }).textContent).toBe('SCR-9: 문서가 없는 항목입니다.')
+  })
+})
+

@@ -125,3 +125,10 @@
 .state-DONE {
   color: var(--ok);
 }
+
+.analysispage .awarn {
+  margin: 0;
+  padding-inline-start: 20px;
+  color: var(--muted);
+  font-size: 12px;
+}

@@ -16,13 +16,14 @@ export interface AnalysisRun {
   startedAt: string
   finishedAt: string | null
   userName: string
-  summary: Partial<Record<SummaryKey, number>> | null
+  /** What the run did (so far), and `warnings`: what it could not write, up to 200. */
+  summary: (Partial<Record<SummaryKey, number>> & { warnings?: string[] }) | null
   /** The first 200; 오류 목록 받기 gives them all. */
   problems: Problem[]
   error: string | null
 }
 
-export type SummaryKey = 'created' | 'updated' | 'proposed' | 'unchanged' | 'links' | 'documents' | 'versions' | 'warnings'
+export type SummaryKey = 'created' | 'updated' | 'proposed' | 'unchanged' | 'links' | 'documents' | 'versions'
 
 /** One item's mark for the 상세 (AnalysisService.ItemMark): `fields` the import wrote and the item still holds. */
 export interface ItemMark {
