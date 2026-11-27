@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api, ApiError } from '../api/http'
-import type { ItemLabel } from '../api/types'
+import type { ItemLabel, Role } from '../api/types'
 import { useBiz } from '../biz/BizContext'
 import { WriteButton } from '../compose/WriteButton'
 import { listLink } from '../grid/listLink'
@@ -33,6 +33,9 @@ interface SectionSpec {
   /** Where a row leads, when not to the item. */
   open?: (r: HomeRow) => string
 }
+
+/** A developer's 내 담당 항목 row opens 개발 명세: what they build from, on one page. */
+const specLink = (r: HomeRow) => `/items/${r.item.id}/spec`
 
 /** A 답할 댓글 row opens its thread, where the bell's note of it would. */
 const threadLink = (r: HomeRow) =>
@@ -115,7 +118,7 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
       {home === null ? <p className="meta">불러오는 중…</p> : (
         <div className="hsections">
           {home.sections.map((s) => (
-            <Section key={s.key} s={s} typeLabel={typeLabel} onOpen={(i) => navigate(`/items/${i.id}`)} onAck={ack} />
+            <Section key={s.key} s={s} role={home.role} typeLabel={typeLabel} onOpen={(i) => navigate(`/items/${i.id}`)} onAck={ack} />
           ))}
         </div>
       )}
@@ -123,13 +126,14 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
   )
 }
 
-function Section({ s, typeLabel, onOpen, onAck }: {
+function Section({ s, role, typeLabel, onOpen, onAck }: {
   s: HomeSection
+  role: Role
   typeLabel: (type: string) => string
   onOpen: (item: ItemLabel) => void
   onAck: (sourceId: number) => void
 }) {
-  const spec = SECTIONS[s.key]
+  const spec = role === 'DEV' && s.key === 'MY_ITEMS' ? { ...SECTIONS.MY_ITEMS, open: specLink } : SECTIONS[s.key]
   if (s.key === 'FEEDBACK') {
     return (
       <section id={sectionAnchor(s.key)} className="hsec hline" aria-label={spec.title}>

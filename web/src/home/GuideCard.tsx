@@ -4,10 +4,11 @@ import { keyLabel, keymap } from '../keymap'
 import { homeApi } from './api'
 
 /**
- * What each role does first, in 3 steps, in the words of the screens as built: the side menu's lists, the home's
- * sections, the 진행 buttons. A step is a function where it names a shortcut, written in the keys of the platform.
+ * What each role does first, in 3 steps (a developer's 4th is 명세), in the words of the screens as built: the side menu's
+ * lists, the home's sections, the 진행 buttons. A step is a function where it names a shortcut, written in the keys of the
+ * platform.
  */
-const GUIDES: Record<Role, { title: string; steps: [Step, Step, Step] }> = {
+const GUIDES: Record<Role, { title: string; steps: [Step, Step, Step, ...Step[]] }> = {
   BUSINESS: {
     title: '현업 사용 안내',
     steps: [
@@ -30,6 +31,7 @@ const GUIDES: Record<Role, { title: string; steps: [Step, Step, Step] }> = {
       '내가 담당자인 화면, 프로그램 같은 항목이 여기 내 담당 항목에 모입니다.',
       '문서화 미완료는 꼭 적어야 할 칸이 빈 항목입니다. 목록에서 채우세요.',
       '이어진 요구사항이 바뀌면 영향확인 대기에 나타납니다. 살펴본 뒤 확인을 누르세요.',
+      '항목 위쪽의 명세를 누르면 만들 때 필요한 것이 한 장에 모입니다.',
     ],
   },
   VIEWER: {

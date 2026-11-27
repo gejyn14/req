@@ -187,6 +187,7 @@ describe('HomeView', () => {
 
     const mine = region('내 담당 항목')
     expect(within(mine).getByRole('link', { name: '프로그램 3' }).getAttribute('href')).toBe('/lists/PROGRAM?mine=1')
+    expect(within(mine).getByRole('link', { name: /PGM-30/ }).getAttribute('href'), 'a developer starts on 명세').toBe('/items/30/spec')
     expect(within(within(mine).getAllByRole('listitem').find((li) => li.textContent?.includes('PGM-30'))!).getByText('새로 지정')).toBeTruthy()
   })
 
