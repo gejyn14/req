@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { api, ApiError } from '../api/http'
 import { baselineOption, baselinesPath, type BaselineView } from '../baseline/api'
@@ -73,7 +73,18 @@ export function StatusPage() {
     }
   }, [projectId, key, tick])
 
-  const set = (change: Partial<StatusFilter>) => setParams((p) => writeStatusFilter(p, change), { replace: true })
+  // The router renders a new address in a transition, so a second choice can come while `params` is still the one
+  // before the first: build on what the first wrote until the page has drawn it.
+  const written = useRef<{ over: string; next: URLSearchParams } | null>(null)
+  useEffect(() => {
+    written.current = null
+  }, [params])
+  const set = (change: Partial<StatusFilter>) => {
+    const base = written.current?.over === params.toString() ? written.current.next : params
+    const next = writeStatusFilter(base, change)
+    written.current = { over: params.toString(), next }
+    setParams(next, { replace: true })
+  }
   const typeLabel = (type: string) => meta?.itemTypes.find((t) => t.code === type)?.label ?? type
   const typeCodes = meta?.itemTypes.map((t) => t.code) ?? []
   const workflow = (type: string) => meta?.itemTypes.find((t) => t.code === type)?.defaultStatuses ?? []

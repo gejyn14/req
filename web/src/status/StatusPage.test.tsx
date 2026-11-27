@@ -346,6 +346,19 @@ describe('StatusPage', () => {
     const was = (row: HTMLElement, label: string) => within(row).getByLabelText(label).querySelector('.sthen')?.textContent
     const tableRow = (table: string, row: RegExp) => within(screen.getByRole('table', { name: table })).getByRole('row', { name: row })
 
+    it('keeps the 업무 chosen when a 비교 기준 is picked before the page has drawn that 업무', async () => {
+      read.mockResolvedValue({ ...VIEW, then: THEN })
+      open('/status')
+      await screen.findByRole('table', { name: '화면 문서화' })
+      // The router commits a navigation in a transition: a second choice can come before the page renders the first.
+      act(() => {
+        fireEvent.click(within(screen.getByRole('group', { name: '업무' })).getByRole('button', { name: '현황 가' }))
+        fireEvent.change(screen.getByRole('combobox', { name: '비교 기준' }), { target: { value: 'week' } })
+      })
+      await waitFor(() => expect(screen.getByTestId('where').textContent).toBe(`/status?biz=${GA}&compare=week`))
+      expect(read).toHaveBeenLastCalledWith(P, [GA], null, 8, 'week')
+    })
+
     it('sets every number beside 지난주: 지금, then 그때 and 증감 under it, and exports the same', async () => {
       const download = vi.spyOn(platform, 'download').mockImplementation(() => {})
       read.mockResolvedValue({ ...VIEW, then: THEN })
