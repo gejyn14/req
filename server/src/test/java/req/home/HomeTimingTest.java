@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import req.auth.Role;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
+import req.flow.ProgressReader;
 import req.inbox.TodoService;
 import req.meta.ItemType;
 import req.project.ProjectService;
@@ -49,6 +50,7 @@ class HomeTimingTest extends IntegrationTest {
     @Autowired HomeRepository repo;
     @Autowired TodoService todos;
     @Autowired Marks marks;
+    @Autowired ProgressReader progress;
 
     @Test
     void theBusiestDevelopersHomeReadsInUnder300ms() {
@@ -167,8 +169,17 @@ class HomeTimingTest extends IntegrationTest {
             }
             Arrays.sort(ms);
             long p95 = ms[(int) Math.ceil(RUNS * 0.95) - 1];
-            out.add("HOME_TIMING 현업 GET /home p50=%d ms p95=%d ms max=%d ms bytes=%d sections=%s".formatted(ms[RUNS / 2], p95, ms[RUNS - 1], bytes,
-                    counts));
+            out.add("HOME_TIMING 현업 GET /home p50=%d ms p95=%d ms max=%d ms bytes=%d (gzip %d) sections=%s".formatted(ms[RUNS / 2], p95,
+                    ms[RUNS - 1], bytes, gzipped(s.get("/api/projects/" + p + "/home").body()), counts));
+            long user = biz;
+            Map<String, Supplier<Object>> reads = new LinkedHashMap<>();
+            reads.put("my 요구사항 (MY_REQS rows)", () -> repo.mine(user, p));
+            reads.put("their 진행 (ProgressReader, 300)", () -> progress.of(reqs));
+            reads.put("one 진행 (the detail's GET /flow)", () -> progress.of(List.of(reqs.get(51))));
+            reads.put("by status (MY_REQS groups)", () -> repo.myRequirements(user, p));
+            reads.put("rejected (반려)", () -> repo.rejected(user, p, HomeService.ROWS));
+            reads.put("to answer (답할 댓글)", () -> repo.toAnswer(user, p, HomeService.ROWS));
+            reads.forEach((name, read) -> out.add("HOME_TIMING   %-32s p50=%.1f ms".formatted(name, median(read))));
             assertThat(p95).as("ms for GET /home of a 현업 with 300 요구사항").isLessThan(300);
         } finally {
             out.forEach(System.out::println);
@@ -304,7 +315,18 @@ class HomeTimingTest extends IntegrationTest {
                 .param(dev).param(p).param(mine.toArray(Long[]::new)).update();
     }
 
-    private static double median(Supplier<Object> read) {
+    /** What the server's JSON compression sends for a body (application.yml gzips JSON over 2 KB). */
+    private static int gzipped(byte[] body) {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var gz = new java.util.zip.GZIPOutputStream(out)) {
+            gz.write(body);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return out.size();
+    }
+
+        private static double median(Supplier<Object> read) {
         for (int i = 0; i < 3; i++) read.get();
         long[] us = new long[RUNS];
         for (int i = 0; i < RUNS; i++) {
