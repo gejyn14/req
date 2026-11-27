@@ -23,7 +23,7 @@ export class FakeGridStore implements GridStore {
   private readonly temps = new Map<string, number[]>()
   private readonly real = new Map<number, number>()
   private readonly tempCbs = new Set<(temp: number, real: number | null) => void>()
-  private readonly settleCbs = new Set<(op: string, rejectedCells: number) => void>()
+  private readonly settleCbs = new Set<(op: string, rejectedCells: number, codes: readonly string[]) => void>()
   private readonly listeners = new Set<() => void>()
 
   constructor(items: ItemDto[]) {
@@ -84,7 +84,7 @@ export class FakeGridStore implements GridStore {
     return () => void this.tempCbs.delete(cb)
   }
 
-  onSettled(cb: (op: string, rejectedCells: number) => void): () => void {
+  onSettled(cb: (op: string, rejectedCells: number, codes: readonly string[]) => void): () => void {
     this.settleCbs.add(cb)
     return () => void this.settleCbs.delete(cb)
   }
@@ -104,9 +104,9 @@ export class FakeGridStore implements GridStore {
     this.emit()
   }
 
-  /** The server answered `op`, refusing `rejectedCells` of its cells. */
-  settle(op: string, rejectedCells = 0): void {
-    this.settleCbs.forEach((cb) => cb(op, rejectedCells))
+  /** The server answered `op`, refusing `rejectedCells` of its cells, for the reasons `codes`. */
+  settle(op: string, rejectedCells = 0, codes: readonly string[] = []): void {
+    this.settleCbs.forEach((cb) => cb(op, rejectedCells, codes))
   }
 
   /** A value the server stored (an echo of ours, or someone else's edit): shown and stored. */

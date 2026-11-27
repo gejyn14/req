@@ -66,6 +66,10 @@ function choicesOf(options: Record<string, unknown>): string[] | undefined {
 }
 
 const SYSTEM_HINT = '이 항목이 지금 있는 현행 시스템입니다. 관리자가 정한 목록에서 고릅니다.'
+/** Why a 구분 or a link cell takes nothing typed or pasted: its header says it, and so does a notice when one does. */
+export const ORIGIN_RULE = '구분은 BA 요구사항과 이으면 변경이 됩니다. 신규는 엑셀 가져오기에서 정합니다.'
+export const LINK_RULE = '연결은 연결 탭에서 넣습니다.'
+const ORIGIN_HINT = `현행, 변경, 신규입니다. ${ORIGIN_RULE}`
 
 /**
  * The columns of a list, in order: row number; code and name; a child's parent code; 업무, 현행 시스템 (unless `system` is
@@ -91,7 +95,7 @@ export function buildColumns(
   }
   cols.push(core('biz', '업무', 90, { fieldType: 'SELECT', readOnly: kind === 'CHILD' }))
   if (system) cols.push(core('system', '현행 시스템', 110, { hint: SYSTEM_HINT }))
-  if (kind !== 'REQUIREMENT') cols.push(core('originLabel', '구분', 64, { readOnly: true }))
+  if (kind !== 'REQUIREMENT') cols.push(core('originLabel', '구분', 64, { readOnly: true, hint: ORIGIN_HINT }))
   cols.push(core('owner', '담당자', 90, { fieldType: 'USER' }))
   if (template.statuses.length > 0) {
     cols.push(core('status', '상태', 90, { fieldType: 'SELECT', choices: [...template.statuses], readOnly: t?.workflow === true }))
@@ -116,7 +120,7 @@ export function buildColumns(
     const out = lt.pairs.some(([from]) => from === type)
     const into = lt.pairs.some(([, to]) => to === type)
     const link = (dir: 'out' | 'in', label: string): ColumnDef =>
-      ({ key: `link:${lt.code}:${dir}`, label, kind: 'link', readOnly: true, required: false, width: 160 })
+      ({ key: `link:${lt.code}:${dir}`, label, kind: 'link', readOnly: true, required: false, width: 160, hint: `${label}입니다. ${LINK_RULE}` })
     if (lt.lateral && out && into) {
       cols.push(link('out', lt.forwardLabel)) // undirected: one column shows both directions
       continue

@@ -50,6 +50,10 @@ export interface PasteContext {
 export interface PastePlan {
   edits: FieldEdit[]
   creates: NewItem[]
+  /** The cells of read-only columns the clip put text in, left out: on a row (`itemId`) or past the end (null). */
+  readOnly: { col: ColumnDef; itemId: number | null; text: string }[]
+  /** The cells the clip covers. */
+  cells: number
 }
 
 /**
@@ -68,17 +72,23 @@ export function planPaste(sel: Range, clip: string[][], cols: ColumnDef[], rowId
 
   const edits: FieldEdit[] = []
   const creates: NewItem[] = []
+  const readOnly: PastePlan['readOnly'] = []
+  let cells = 0
   const afterId = rowIds.length ? rowIds[rowIds.length - 1] : null
   for (let i = 0; i < height; i++) {
     const r = sel.r1 + i
     const values: Record<string, unknown> = {}
     for (let j = 0; j < width; j++) {
       const col = cols[sel.c1 + j]
-      if (col.readOnly) continue
       const ci = fill ? 0 : i
       const cj = fill ? 0 : j
       const text = clip[ci]?.[cj]
       if (text === undefined) continue // a short row: Excel leaves the cells it does not reach alone
+      cells++
+      if (col.readOnly) {
+        if (text.trim() !== '') readOnly.push({ col, itemId: r < rowIds.length ? rowIds[r] : null, text })
+        continue
+      }
       const raw = ctx.raw?.[ci]?.[cj]
       const value = raw && raw.domain === domainOf(col) ? raw.value : text
       if (r < rowIds.length) edits.push({ itemId: rowIds[r], field: col.key, value })
@@ -90,5 +100,5 @@ export function planPaste(sel: Range, clip: string[][], cols: ColumnDef[], rowId
     if (ctx.parentId !== undefined) create.parentId = ctx.parentId
     creates.push(create)
   }
-  return { edits, creates }
+  return { edits, creates, readOnly, cells }
 }

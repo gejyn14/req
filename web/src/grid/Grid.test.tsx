@@ -524,6 +524,24 @@ describe('Grid', () => {
     })
   })
 
+  it('a key typed on 구분 or a link column enters nothing and says why', () => {
+    const link: ColumnDef = { key: 'link:REFINES:in', label: '현업 요구사항', kind: 'link', readOnly: true, required: false, width: 160 }
+    const notify = vi.fn()
+    renderWith([gridItem(1)], { columns: [...COLUMNS, link], notify })
+    const sink = screen.getByLabelText('셀 입력') as HTMLTextAreaElement
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(sink, { key: 'ArrowRight' })
+    fireEvent.input(sink, { target: { value: '신' } })
+    expect(sink.value).toBe('')
+    expect(notify).toHaveBeenLastCalledWith('구분은 BA 요구사항과 이으면 변경이 됩니다. 신규는 엑셀 가져오기에서 정합니다.')
+    for (let i = 0; i < GRID_COLS.length - 4; i++) fireEvent.keyDown(sink, { key: 'ArrowRight' })
+    fireEvent.input(sink, { target: { value: 'R' } })
+    expect(notify).toHaveBeenLastCalledWith('연결은 연결 탭에서 넣습니다.')
+    for (let i = 0; i < GRID_COLS.length - 1; i++) fireEvent.keyDown(sink, { key: 'ArrowLeft' })
+    fireEvent.input(sink, { target: { value: '조' } })
+    expect(sink.className).toContain('on')
+    expect(notify).toHaveBeenCalledTimes(2)
+  })
+
   describe('a rich text body', () => {
     const RICH: ColumnDef = { key: 'fields.content', label: '요구 내용', kind: 'field', fieldType: 'RICH_TEXT', readOnly: false, required: false, width: 260 }
     const heading = { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '증거금 한도' }] }

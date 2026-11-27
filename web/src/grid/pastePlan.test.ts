@@ -87,7 +87,7 @@ describe('planPaste', () => {
 
   it('pastes into an empty list as creates after nothing', () => {
     const p = planPaste({ r1: 0, r2: 0, c1: 0, c2: 0 }, [['C-1', 'n1']], COLS, [], CTX)
-    expect(p).toEqual({ edits: [], creates: [{ type: 'SCREEN', afterId: null, values: { code: 'C-1', name: 'n1', biz: 3 } }] })
+    expect(p).toEqual({ edits: [], creates: [{ type: 'SCREEN', afterId: null, values: { code: 'C-1', name: 'n1', biz: 3 } }], readOnly: [], cells: 2 })
   })
 
   it('throws PasteTooLarge above 10,000 cells', () => {

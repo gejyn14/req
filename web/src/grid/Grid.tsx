@@ -6,7 +6,7 @@ import type { ListRights } from '../permissions'
 import { platform } from '../platform'
 import { projectText, richValue, type RichNode } from '../richtext/value'
 import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
-import { GridActions, type GridList, type GridStore } from './actions'
+import { GridActions, whyReadOnly, type GridList, type GridStore } from './actions'
 import { anchorSel, followIds, gridIndex, rowIndexOf, sameAnchor, toSel, type SelAnchor } from './anchor'
 import { withAttachments, withComments, withImpact, type AttachmentCounts, type CellContext, type ImpactCounts } from './cells'
 import { commentTarget, type CommentCounts } from './commentMarks'
@@ -324,7 +324,12 @@ export function Grid({
     const item = rs[f.r]
     const col = cols[f.c]
     const sink = sinkRef.current
-    if (!item || !col || !editable(item, col) || !sink) return false
+    if (!item || !col || !sink) return false
+    if (!editable(item, col)) {
+      const why = fromSink ? whyReadOnly(col) : null
+      if (why) latest.current.notify?.(why)
+      return false
+    }
     const kind = editorKind(col)
     if (kind === 'rich') { // a body is not a line of text: what is typed (and typed on while it opens) goes to the dialog
       if (!fromSink) clearSink()

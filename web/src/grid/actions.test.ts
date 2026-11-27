@@ -4,6 +4,7 @@ import { listRights, type ListRights } from '../permissions'
 import { forgetCopy, GridActions, type GridList } from './actions'
 import type { SelAnchor } from './anchor'
 import type { CreatedRow } from './pins'
+import type { ColumnDef } from './columns'
 import { single, type Sel } from './selection'
 import { FakeGridStore, GRID_COLS, gridContext, gridItem, testUser } from './testing'
 
@@ -328,5 +329,50 @@ describe('GridActions', () => {
     actions.replace([])
     expect(store.applied).toEqual([])
     expect(notices.at(-1)).toBe('바꿀 칸이 없습니다')
+  })
+  describe('says once why what was put in did not go in', () => {
+    const LINK: ColumnDef = { key: 'link:REFINES:in', label: '현업 요구사항', kind: 'link', readOnly: true, required: false, width: 160 }
+    const ORIGIN = '구분은 BA 요구사항과 이으면 변경이 됩니다. 신규는 엑셀 가져오기에서 정합니다.'
+
+    it('a paste onto 구분 enters nothing and says why', () => {
+      const { store, actions, notices } = setup([gridItem(1), gridItem(2)], { sel: rows(0, 1, 4, 4) })
+      actions.paste('신규\r\n변경\r\n')
+      expect(store.applied).toEqual([])
+      expect(notices).toEqual([ORIGIN])
+    })
+
+    it('a paste over names, 구분 and a link column enters the names, and counts what it left out', () => {
+      const { store, actions, notices, view } = setup([gridItem(1), gridItem(2)], { sel: rows(0, 0, 1, 1) })
+      view.cols = [...GRID_COLS.slice(0, 2), GRID_COLS[4], LINK]
+      actions.paste('가\t신규\tREQ-H-1\r\n나\t현행\t\r\n')
+      expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: '가' }, { itemId: 2, field: 'name', value: '나' }] }])
+      expect(notices).toEqual([`6칸 중 2칸은 넣지 않았습니다. ${ORIGIN} 연결은 연결 탭에서 넣습니다.`])
+    })
+
+    it('a 구분 pasted as it already reads is no refusal', () => {
+      const { actions, notices } = setup([gridItem(1)], { sel: rows(0, 0, 4, 4) })
+      actions.paste('현행')
+      expect(notices).toEqual([])
+    })
+
+    it('once the server answers a paste, it says how many cells it refused and, for choices, why', () => {
+      const items = Array.from({ length: 200 }, (_, i) => gridItem(i + 1))
+      const { store, actions, notices } = setup(items, { sel: rows(0, 199, 6, 6) })
+      actions.paste(items.map((_, i) => (i < 7 ? '완료' : '검토중')).join('\r\n'))
+      expect(notices).toEqual([])
+      store.settle('op1', 7, Array(7).fill('INVALID_CHOICE'))
+      expect(notices).toEqual(['200칸 중 7칸은 선택지에 없어 넣지 않았습니다.'])
+    })
+
+    it('a fill the server refuses in part says so too, a reason it has no words for pointing at the red cells', () => {
+      const items = [gridItem(1, { name: 'a' }), gridItem(2), gridItem(3)]
+      const { store, actions, notices } = setup(items, { sel: rows(0, 0, 1, 1) })
+      actions.fill({ r1: 0, r2: 0, c1: 1, c2: 1 }, { r1: 1, r2: 2, c1: 1, c2: 1 }, true)
+      store.settle('op1', 1, ['DUPLICATE_CODE'])
+      expect(notices).toEqual(['2칸 중 1칸은 넣지 않았습니다. 빨간 칸에 마우스를 올리면 까닭이 보입니다.'])
+      actions.fill({ r1: 0, r2: 0, c1: 1, c2: 1 }, { r1: 1, r2: 2, c1: 1, c2: 1 }, true)
+      store.settle('op2', 0, [])
+      expect(notices).toHaveLength(1)
+    })
   })
 })

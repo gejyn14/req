@@ -5,7 +5,7 @@ import { fieldValue, isBlank, sameValue } from '../sync/fields'
 import type { CellEdit, ListSnapshot, LocalBatch, LocalNewItem } from '../sync/ListStore'
 import type { SelAnchor } from './anchor'
 import { cellText, type CellContext } from './cells'
-import type { ColumnDef } from './columns'
+import { LINK_RULE, ORIGIN_RULE, type ColumnDef } from './columns'
 import { autoFillEnd, planFill } from './fillPlan'
 import { domainOf, MAX_CELLS, PasteTooLarge, planPaste, type RawCell } from './pastePlan'
 import type { CreatedRow } from './pins'
@@ -22,8 +22,8 @@ export interface GridStore {
   realIdOf(id: number): number | null
   serverValue(itemId: number, field: string): unknown
   onTempMapped(cb: (temp: number, real: number | null) => void): () => void
-  /** `rejectedCells`: how many of the op's cells the server refused. */
-  onSettled(cb: (op: string, rejectedCells: number) => void): () => void
+  /** `rejectedCells`: how many of the op's cells the server refused; `codes`: why, one code per refused cell. */
+  onSettled(cb: (op: string, rejectedCells: number, codes: readonly string[]) => void): () => void
 }
 
 /** The list a grid shows, for the rows it creates. */
@@ -71,6 +71,28 @@ const NO_RIGHT_CELLS = (n: number) => `권한이 없는 ${count(n)}칸은 건너
 const NO_RIGHT_ROWS = (n: number) => `행을 추가할 권한이 없어 ${count(n)}행은 붙여넣지 않았습니다`
 const NO_RIGHT_ROW = '이 목록에 행을 추가할 권한이 없습니다'
 const NO_RIGHT_DELETE = (n: number) => `삭제할 권한이 없는 ${count(n)}행은 건너뛰었습니다`
+/** Server refusal codes a notice can name the reason of. */
+const REFUSED_WHY: Record<string, string> = { INVALID_CHOICE: '선택지에 없어 ' }
+
+/** Why nothing can be put in the column, for the columns whose reason a person would not guess. */
+export function whyReadOnly(col: ColumnDef): string | null {
+  if (col.key === 'originLabel') return ORIGIN_RULE
+  if (col.kind === 'link') return LINK_RULE
+  return null
+}
+
+/** Of `total` cells put in, `left` went nowhere, for the reasons `why` (a paragraph, or empty). */
+function notEntered(total: number, left: number, why: string): string {
+  if (total === left && why) return why
+  return `${count(total)}칸 중 ${count(left)}칸은 넣지 않았습니다.${why ? ` ${why}` : ''}`
+}
+
+/** After the server's answer: of `sent` cells, `refused` were not stored, for `codes`. */
+function refusedText(sent: number, refused: number, codes: readonly string[]): string {
+  const why = codes.length > 0 && codes.length === refused && codes.every((c) => c === codes[0]) ? REFUSED_WHY[codes[0]] : undefined
+  return why !== undefined ? `${count(sent)}칸 중 ${count(refused)}칸은 ${why}넣지 않았습니다.`
+    : `${count(sent)}칸 중 ${count(refused)}칸은 넣지 않았습니다. 빨간 칸에 마우스를 올리면 까닭이 보입니다.`
+}
 
 /** The last copy made in this app (any grid): its text, and the stored values of id and list columns behind it. */
 let lastCopy: { text: string; raw: (RawCell | null)[][] } | null = null
@@ -103,6 +125,8 @@ export class GridActions {
   readonly undoStack = new UndoStack()
   /** The cells each 모두 바꾸기 still waiting for its answer sent, and those it left out for want of the right. */
   private readonly replacing = new Map<string, { sent: number; skipped: number }>()
+  /** The cells each paste and fill still waiting for its answer sent. */
+  private readonly entering = new Map<string, number>()
 
   constructor(private readonly d: GridActionsDeps) {}
 
@@ -111,8 +135,13 @@ export class GridActions {
     const { store } = this.d
     const offs = [
       store.onTempMapped((temp, real) => (real === null ? this.undoStack.drop(temp) : this.undoStack.remap(temp, real))),
-      store.onSettled((op, refused) => {
+      store.onSettled((op, refused, codes) => {
         this.undoStack.settle(op, (id, f) => store.serverValue(id, f))
+        const sent = this.entering.get(op)
+        if (sent !== undefined) {
+          this.entering.delete(op)
+          if (refused > 0) this.d.notify(refusedText(sent, refused, codes))
+        }
         const r = this.replacing.get(op)
         if (r === undefined) return
         this.replacing.delete(op)
@@ -232,8 +261,14 @@ export class GridActions {
       : plan.creates.every((c) => rights.create(typeof c.values?.biz === 'number' ? c.values.biz : listBiz)) ? plan.creates : []
     const said = [skipped ? NO_RIGHT_CELLS(skipped) : '', creates.length < plan.creates.length ? NO_RIGHT_ROWS(plan.creates.length) : '']
     if (said.some(Boolean)) this.d.notify(said.filter(Boolean).join(' · '))
+    const left = plan.readOnly.filter((x) => x.itemId === null || !unchanged(byId.get(x.itemId)!, x.col, x.text, ctx))
+    if (left.length) {
+      const why = [...new Set(left.map((x) => whyReadOnly(x.col)).filter((w) => w !== null))].join(' ')
+      this.d.notify(notEntered(plan.cells, left.length, why))
+    }
     const op = this.applyEdits(edits, creates.length ? { creates } : {})
     if (op === null) return
+    this.entering.set(op, edits.length + creates.reduce((n, c) => n + Object.keys(c.values ?? {}).length, 0))
     const temps = this.d.store.tempIdsOf(op)
     if (temps.length) this.d.created?.(creates.map((c, k) => ({ id: temps[k], afterId: c.afterId ?? null })))
     const fill = clip.length === 1 && clip[0].length === 1
@@ -262,7 +297,10 @@ export class GridActions {
       this.d.notify(TOO_MANY)
       return
     }
-    this.applyAllowed(edits)
+    const { edits: ok, skipped } = this.allowed(edits)
+    const op = this.applyEdits(ok)
+    if (skipped) this.d.notify(NO_RIGHT_CELLS(skipped))
+    if (op !== null) this.entering.set(op, ok.length)
     if (select) {
       this.selectRange({
         r1: Math.min(source.r1, target.r1), r2: Math.max(source.r2, target.r2),

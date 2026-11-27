@@ -1025,6 +1025,13 @@ a.mchip[href]:hover {
 .ifield textarea.inp {
   resize: vertical;
 }
+/* A value the user may not change reads as text, not as a box that seems to take typing. */
+.ifield .inp:read-only {
+  border-color: transparent;
+  background: transparent;
+  padding-inline: 0;
+  resize: none;
+}
 .ifield.pending .inp,
 .ifield.pending .sel {
   background: var(--accent-weak);
