@@ -23,7 +23,7 @@ export function AppShell() {
   if (user.mustChangePassword) return <Outlet />
 
   return (
-    <BizProvider>
+    <BizProvider own={user.bizIds}>
       <SyncProvider>
         <Shell />
       </SyncProvider>

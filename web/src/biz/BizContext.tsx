@@ -25,33 +25,39 @@ interface BizState {
 }
 
 const STORAGE_KEY = 'req.biz'
+/** What is stored for 전체 once someone chose it, so it is not taken for "never chose". */
+const ALL = 'all'
 const BizContext = createContext<BizState | null>(null)
 
-function readStored(): number | null {
+/** The 업무 chosen last in this browser, null for 전체, undefined when none was ever chosen. */
+function readStored(): number | null | undefined {
   try {
     const v = localStorage.getItem(STORAGE_KEY)
-    if (v === null) return null
+    if (v === null) return undefined
+    if (v === ALL) return null
     const n = Number(v)
-    return Number.isInteger(n) ? n : null
+    return Number.isInteger(n) ? n : undefined
   } catch {
-    return null
+    return undefined
   }
 }
 
 function writeStored(id: number | null): void {
   try {
-    if (id === null) localStorage.removeItem(STORAGE_KEY)
-    else localStorage.setItem(STORAGE_KEY, String(id))
+    localStorage.setItem(STORAGE_KEY, id === null ? ALL : String(id))
   } catch {
     // storage unavailable: the choice just is not remembered
   }
 }
 
-/** Current project, its active 업무, and the 업무 filter choice shared by every list page. */
-export function BizProvider({ children }: { children: ReactNode }) {
+/**
+ * Current project, its active 업무, and the 업무 filter choice shared by every list page. `own`: the 업무 the user
+ * is assigned. One who has only one starts at it until they choose.
+ */
+export function BizProvider({ children, own = [] }: { children: ReactNode; own?: number[] }) {
   const [project, setProject] = useState<ProjectItem | null>(null)
   const [bizList, setBizList] = useState<BizItem[]>([])
-  const [selected, setSelected] = useState<number | null>(readStored)
+  const [selected, setSelected] = useState<number | null | undefined>(readStored)
 
   const reload = useCallback(async () => {
     try {
@@ -74,8 +80,10 @@ export function BizProvider({ children }: { children: ReactNode }) {
     writeStored(id)
   }, [])
 
+  const mine = own.filter((id) => bizList.some((b) => b.id === id))
+  const chosen = selected === undefined ? (mine.length === 1 ? mine[0] : null) : selected
   // A stored id that no longer names an active 업무 means 전체.
-  const bizId = selected !== null && bizList.some((b) => b.id === selected) ? selected : null
+  const bizId = chosen !== null && bizList.some((b) => b.id === chosen) ? chosen : null
 
   const value = useMemo(() => ({ project, bizList, bizId, setBiz, reload }), [project, bizList, bizId, setBiz, reload])
   return <BizContext.Provider value={value}>{children}</BizContext.Provider>
