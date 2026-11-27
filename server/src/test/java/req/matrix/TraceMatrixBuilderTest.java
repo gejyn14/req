@@ -1,6 +1,7 @@
 package req.matrix;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -24,7 +25,7 @@ class TraceMatrixBuilderTest {
     private final List<LinkFact> links = new ArrayList<>();
     private final Set<Long> undocumented = new HashSet<>();
     private final Set<Long> flagged = new HashSet<>();
-    private final Map<Long, NotApplicable> notApplicable = new HashMap<>();
+    private final Map<Long, SetAside> notApplicable = new HashMap<>();
     private long next = 100;
 
     private long add(ItemType type, String code, String origin, Long biz, Long parent) {
@@ -60,7 +61,7 @@ class TraceMatrixBuilderTest {
     }
 
     private void setAside(long id, String reason) {
-        notApplicable.put(id, new NotApplicable(id, reason, "BA 한 명", AT));
+        notApplicable.put(id, new SetAside(reason, "BA 한 명", AT));
     }
 
     private static List<Long> gap(TraceMatrixView v, Gap g) {
@@ -293,6 +294,51 @@ class TraceMatrixBuilderTest {
         assertThat(v.notApplicable().get(0).reason()).isEqualTo("현행 화면 그대로");
         assertThat(v.notApplicable().get(0).by()).isEqualTo("BA 한 명");
         assertThat(v.items()).containsKeys(kept, markedIo);
+    }
+
+    @Test
+    void anItRequirementGetsARowOfItsOwnAfterTheBizAndBaRowsUnderItsGoal() {
+        long goal = current(ItemType.GOAL, "GOAL-1");
+        long b1 = current(ItemType.BA_REQ, "REQ-B-1");
+        long it2 = current(ItemType.IT_REQ, "REQ-IT-2");
+        long it1 = current(ItemType.IT_REQ, "REQ-IT-1");
+        long pgm = current(ItemType.PROGRAM, "PGM-1");
+        long common = fresh(ItemType.PROGRAM, "PGM-2");
+        long ut = fresh(ItemType.UNIT_TEST, "UT-1");
+        link(LinkType.GOAL_IT, goal, it1);
+        link(LinkType.REQ_ITEM, it1, pgm);
+        link(LinkType.REQ_ITEM, it1, common);
+        link(LinkType.TESTS, common, ut);
+        link(LinkType.IT_BA, it2, b1);
+
+        TraceMatrixView v = build();
+
+        assertThat(v.rows()).containsExactly(row(null, null, b1),
+                new Row(goal, null, it1, Map.of(ItemType.PROGRAM, List.of(pgm, common)), List.of(ut)), row(null, null, it2));
+        assertThat(gap(v, Gap.IT_WITHOUT_DELIVERABLE)).containsExactly(it2);
+        assertThat(gap(v, Gap.BA_WITHOUT_DELIVERABLE)).containsExactly(b1);
+        assertThat(gap(v, Gap.NEW_WITHOUT_REQ)).as("a 공통 프로그램 an IT 요건 carries has its requirement").doesNotContain(common, ut);
+        assertThat(v.items().get(pgm).origin()).isEqualTo("변경");
+        assertThat(v.items().get(it1).origin()).isEmpty();
+    }
+
+    @Test
+    void anItRequirementSetAsideLeavesItsGapForTheNotApplicableListAndABaRequirementCannotBe() {
+        long it1 = current(ItemType.IT_REQ, "REQ-IT-1");
+        long it2 = current(ItemType.IT_REQ, "REQ-IT-2");
+        long ba = current(ItemType.BA_REQ, "REQ-B-1");
+        long screen = fresh(ItemType.SCREEN, "SCR-1");
+        setAside(it1, "인프라 구성으로 충족");
+        setAside(ba, "잘못 둔 것");
+        setAside(screen, "기술 항목");
+
+        TraceMatrixView v = build();
+
+        assertThat(gap(v, Gap.IT_WITHOUT_DELIVERABLE)).containsExactly(it2);
+        assertThat(gap(v, Gap.BA_WITHOUT_DELIVERABLE)).containsExactly(ba);
+        assertThat(gap(v, Gap.NEW_WITHOUT_REQ)).isEmpty();
+        assertThat(v.notApplicable()).extracting(NotApplicable::id, NotApplicable::gap, NotApplicable::reason)
+                .containsExactly(tuple(it1, Gap.IT_WITHOUT_DELIVERABLE, "인프라 구성으로 충족"), tuple(screen, Gap.NEW_WITHOUT_REQ, "기술 항목"));
     }
 
     @Test

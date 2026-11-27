@@ -39,6 +39,7 @@ public class GapActions {
     public static final int MAX_ITEMS = 10_000;
     public static final int MAX_REASON = 200;
     private static final Logger log = LoggerFactory.getLogger(GapActions.class);
+    private static final String PICK_REQ = "BA 요구사항이나 IT 요건을 골라 주세요.";
 
     public record Linked(int linked) {}
 
@@ -62,21 +63,22 @@ public class GapActions {
     }
 
     /**
-     * Links the BA 요구사항 to each item, under {@link LinkService#addTargets}'s rules. A child whose parent is among the
-     * items is not linked itself: its parent's link names it, as the 추적표 counts it.
+     * Links the BA 요구사항 or IT 요건 to each item, under {@link LinkService#addTargets}'s rules. A child whose parent is
+     * among the items is not linked itself: its parent's link names it, as the 추적표 counts it.
      */
-    public Linked link(UserPrincipal u, long projectId, Long baId, List<Long> itemIds) {
-        if (baId == null) throw invalid("BA 요구사항을 골라 주세요.");
+    public Linked link(UserPrincipal u, long projectId, Long reqId, List<Long> itemIds) {
+        if (reqId == null) throw invalid(PICK_REQ);
         Set<Long> ids = checked(itemIds);
         return tx.execute(s -> {
             long t0 = System.nanoTime();
             Set<Long> all = new TreeSet<>(ids);
-            all.add(baId);
+            all.add(reqId);
             Map<Long, Target> found = locked(projectId, all);
-            if (found.get(baId).type() != ItemType.BA_REQ) throw invalid("BA 요구사항을 골라 주세요.");
+            ItemType type = found.get(reqId).type();
+            if (type != ItemType.BA_REQ && type != ItemType.IT_REQ) throw invalid(PICK_REQ);
             List<Long> targets = ids.stream().filter(id -> found.get(id).parentId() == null || !ids.contains(found.get(id).parentId())).toList();
             long t1 = System.nanoTime();
-            int n = links.addTargets(u, LinkType.REQ_ITEM, baId, targets);
+            int n = links.addTargets(u, LinkType.REQ_ITEM, reqId, targets);
             log.debug("gap link {} items: lock {} ms, link {} ms", ids.size(), ms(t1 - t0), ms(System.nanoTime() - t1));
             return new Linked(n);
         });
@@ -130,10 +132,13 @@ public class GapActions {
                 null);
     }
 
-    /** {@link Permissions#canSetAside} for each. A requirement is never 해당 없음: it is what the others need. */
+    /**
+     * {@link Permissions#canSetAside} for each. A 원장 목표, 현업 or BA 요구사항 is never 해당 없음: it is what the others need. An IT
+     * 요건 is, off 산출물 없는 IT 요건 ({@link Gap#setAsideFrom}).
+     */
     private void allowed(UserPrincipal u, Collection<Target> targets) {
         for (Target t : targets) {
-            if (t.type().kind() == ItemType.Kind.REQUIREMENT) throw invalid("요구사항은 해당 없음으로 둘 수 없습니다.");
+            if (Gap.setAsideFrom(t.type()) == null) throw invalid("원장 목표와 현업·BA 요구사항은 해당 없음으로 둘 수 없습니다.");
             if (!permissions.canSetAside(u, t.bizId())) throw Permissions.forbidden();
         }
     }

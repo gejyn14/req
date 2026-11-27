@@ -30,19 +30,19 @@ describe('afterAction', () => {
   const view = (): TraceMatrixView => ({
     at: '', columns: [], items, rows: [],
     gaps: [{ gap: 'NEW_WITHOUT_REQ', label: '', ids: [1, 2, 3] }, { gap: 'UNDOCUMENTED', label: '', ids: [1] }],
-    notApplicable: [{ id: 5, reason: '예전 사유', by: '김BA', at: 'a' }],
+    notApplicable: [{ id: 5, gap: 'NEW_WITHOUT_REQ', reason: '예전 사유', by: '김BA', at: 'a' }],
   })
 
   it('a link takes the items out of 요구사항 없는 신규 항목 only', () => {
-    const v = afterAction(view(), { kind: 'link', baId: 9, ids: [1, 3] }, '박BA', 'b')
+    const v = afterAction(view(), { kind: 'link', reqId: 9, ids: [1, 3] }, '박BA', 'b')
     expect(v.gaps.map((g) => g.ids)).toEqual([[2], [1]])
     expect(v.notApplicable.map((n) => n.id)).toEqual([5])
   })
 
   it('해당 없음 moves them to its list with who and when, a new reason replacing the old', () => {
-    const v = afterAction(view(), { kind: 'setAside', reason: '공통', ids: [5, 2] }, '박BA', 'b')
+    const v = afterAction(view(), { kind: 'setAside', gap: 'NEW_WITHOUT_REQ', reason: '공통', ids: [5, 2] }, '박BA', 'b')
     expect(v.gaps[0].ids).toEqual([1, 3])
-    expect(v.notApplicable).toEqual([{ id: 5, reason: '공통', by: '박BA', at: 'b' }, { id: 2, reason: '공통', by: '박BA', at: 'b' }])
+    expect(v.notApplicable).toEqual([{ id: 5, gap: 'NEW_WITHOUT_REQ', reason: '공통', by: '박BA', at: 'b' }, { id: 2, gap: 'NEW_WITHOUT_REQ', reason: '공통', by: '박BA', at: 'b' }])
   })
 
   it('its undo takes them off the 해당 없음 list', () => {

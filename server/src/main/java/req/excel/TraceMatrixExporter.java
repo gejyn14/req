@@ -34,9 +34,9 @@ import req.project.SystemView;
 /**
  * The 요구사항추적표 as an xlsx, exactly as the page shows it. The page filters on the client, so it sends the keys of the
  * rows it shows in its order, the ids of each gap list, and its filters. Rows and lists come from a fresh build, and a key
- * or id that build no longer has is skipped. Sheet 추적표, then one sheet per gap kind in the page's order, the 해당 없음
- * items (with why, who and when) right after 요구사항 없는 신규 항목; the first line of each says when the build was made and
- * which filters the page had.
+ * or id that build no longer has is skipped. Sheet 추적표, then one sheet per gap kind in the page's order, each list's
+ * 해당 없음 items (with why, who and when) right after it (요구사항 없는 신규 항목, 산출물 없는 IT 요건); the first line
+ * of each says when the build was made and which filters the page had.
  */
 @Service
 public class TraceMatrixExporter {
@@ -50,12 +50,16 @@ public class TraceMatrixExporter {
     private static final String ALL = "전체";
     private static final String TITLE = "요구사항추적표";
     private static final String NOT_APPLICABLE = "해당 없음";
-    /** 원장 목표 and the 현업 and BA 요구사항 columns stay in view while scrolling right, as on the page. */
+    /** 원장 목표 and the 현업 요구사항 and BA 요구사항 · IT 요건 columns stay in view while scrolling right, as on the page. */
     private static final int REQUIREMENT_COLUMNS = 7;
     private static final int MAX_WIDTH = 40;
     private static final int FLUSH_EVERY = 1000;
 
-    public record RowKey(Long biz, Long ba) {}
+    /** A row by its 현업 요구사항 and its BA 요구사항 or IT 요건 ({@link Row#req()}). */
+    public record RowKey(Long biz, Long req) {}
+
+    /** The heading over a row's BA 요구사항 or IT 요건, as on the page. */
+    public static final String REQ = "BA 요구사항 · IT 요건";
 
     /** The page's filters: one of the project's 업무 and 현행 시스템 by id, a 구분 label. Null is 전체. */
     public record Filter(Long bizId, Long systemId, String origin) {}
@@ -106,7 +110,7 @@ public class TraceMatrixExporter {
 
         TraceMatrixView v = matrices.view(projectId);
         Map<RowKey, Row> byKey = new HashMap<>();
-        for (Row row : v.rows()) byKey.put(new RowKey(row.biz(), row.ba()), row);
+        for (Row row : v.rows()) byKey.put(new RowKey(row.biz(), row.req()), row);
         List<Row> rows = new LinkedHashSet<>(r.rows()).stream().filter(byKey::containsKey).map(byKey::get).toList();
         Map<Gap, List<Item>> gaps = new EnumMap<>(Gap.class);
         for (var list : v.gaps()) {
@@ -145,9 +149,10 @@ public class TraceMatrixExporter {
             List<Col<Item>> gapCols = gapColumns(plan.view().items(), plan.bizNames());
             for (var list : plan.view().gaps()) {
                 sheet(wb, list.label(), list.label() + " · " + plan.gapLine(), gapCols, plan.gaps().get(list.gap()));
-                if (list.gap() == Gap.NEW_WITHOUT_REQ) {
-                    sheet(wb, NOT_APPLICABLE, NOT_APPLICABLE + " · " + list.label() + "에서 뺀 항목 · " + plan.gapLine(), setAsideColumns(gapCols),
-                            plan.notApplicable());
+                if (list.gap().setsAside()) {
+                    List<SetAside> off = plan.notApplicable().stream().filter(a -> a.why().gap() == list.gap()).toList();
+                    String name = list.gap() == Gap.NEW_WITHOUT_REQ ? NOT_APPLICABLE : NOT_APPLICABLE + " (IT 요건)";
+                    sheet(wb, name, NOT_APPLICABLE + " · " + list.label() + "에서 뺀 항목 · " + plan.gapLine(), setAsideColumns(gapCols), off);
                 }
             }
             wb.finish();
@@ -169,16 +174,16 @@ public class TraceMatrixExporter {
         Function<List<Long>, List<String>> entries = ids -> ids.stream().map(items::get)
                 .map(it -> it.origin().isEmpty() ? code.apply(it) : code.apply(it) + " (" + it.origin() + ")").toList();
         Function<Row, Item> biz = r -> r.biz() == null ? null : items.get(r.biz());
-        Function<Row, Item> ba = r -> r.ba() == null ? null : items.get(r.ba());
+        Function<Row, Item> req = r -> r.req() == null ? null : items.get(r.req());
 
         List<Col<Row>> cols = new ArrayList<>();
         cols.add(new Col<>("원장 목표", null, r -> lines(r.goal() == null ? null : items.get(r.goal()), code)));
         cols.add(new Col<>("현업 요구사항", "코드", r -> lines(biz.apply(r), code)));
         cols.add(new Col<>("현업 요구사항", "이름", r -> lines(biz.apply(r), Item::name)));
         cols.add(new Col<>("현업 요구사항", "상태", r -> lines(biz.apply(r), Item::status)));
-        cols.add(new Col<>("BA 요구사항", "코드", r -> lines(ba.apply(r), code)));
-        cols.add(new Col<>("BA 요구사항", "이름", r -> lines(ba.apply(r), Item::name)));
-        cols.add(new Col<>("BA 요구사항", "상태", r -> lines(ba.apply(r), Item::status)));
+        cols.add(new Col<>(REQ, "코드", r -> lines(req.apply(r), code)));
+        cols.add(new Col<>(REQ, "이름", r -> lines(req.apply(r), Item::name)));
+        cols.add(new Col<>(REQ, "상태", r -> lines(req.apply(r), Item::status)));
         for (var c : v.columns()) cols.add(new Col<>(c.label(), null, r -> entries.apply(r.cells().getOrDefault(c.type(), List.of()))));
         cols.add(new Col<>("단위테스트", null, r -> entries.apply(r.tests())));
         return cols;

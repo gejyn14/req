@@ -58,8 +58,48 @@ class GapActionsTest extends IntegrationTest {
         return r.json().path("createdIds").get(0).asLong();
     }
 
-    private TestResponse link(TestSession s, long baId, List<Long> itemIds) {
-        return s.post("/api/projects/" + p + "/gaps/link", Map.of("baId", baId, "itemIds", itemIds));
+    private TestResponse link(TestSession s, long reqId, List<Long> itemIds) {
+        return s.post("/api/projects/" + p + "/gaps/link", Map.of("reqId", reqId, "itemIds", itemIds));
+    }
+
+    private long itReq(String code, long bizId) {
+        Map<String, Object> values = Map.of("code", code + "-" + run, "name", code + " 이름", "biz", bizId);
+        TestResponse r = admin().post("/api/projects/" + p + "/batch", Map.of("creates", List.of(Map.of("type", "IT_REQ", "values", values))));
+        return r.json().path("createdIds").get(0).asLong();
+    }
+
+    private static List<Long> gapIds(JsonNode m, String gap) {
+        for (JsonNode l : m.path("gaps")) {
+            if (l.path("gap").asString().equals(gap)) {
+                List<Long> out = new ArrayList<>();
+                l.path("ids").forEach(n -> out.add(n.asLong()));
+                return out;
+            }
+        }
+        throw new AssertionError("no " + gap);
+    }
+
+    @Test
+    void a신규ItemLinksToAnItRequirement_andAnItRequirementWithNo산출물IsSetAsideAsOneIs() {
+        long common = create(ba, "PROGRAM", null, "PGM-C", biz);
+        long it = itReq("REQ-IT-K1", biz);
+        long bare = itReq("REQ-IT-K2", biz);
+
+        assertThat(link(ba, it, List.of(common)).json().path("linked").asInt()).isEqualTo(1);
+        JsonNode m = matrix();
+        assertThat(newWithoutReq(m)).doesNotContain(common);
+        assertThat(gapIds(m, "IT_WITHOUT_DELIVERABLE")).contains(bare).doesNotContain(it);
+
+        assertThat(setAside(otherBa, List.of(bare), "인프라 구성으로 충족").status()).isEqualTo(403);
+        assertThat(setAside(ba, List.of(bare), "인프라 구성으로 충족").status()).isEqualTo(200);
+        m = matrix();
+        assertThat(gapIds(m, "IT_WITHOUT_DELIVERABLE")).doesNotContain(bare);
+        assertThat(notApplicable(m).get(bare).path("gap").asString()).isEqualTo("IT_WITHOUT_DELIVERABLE");
+        assertThat(notApplicable(m).get(bare).path("reason").asString()).isEqualTo("인프라 구성으로 충족");
+        assertThat(history(bare, "not_applicable")).hasSize(1);
+
+        assertThat(undo(ba, List.of(bare)).status()).isEqualTo(200);
+        assertThat(gapIds(matrix(), "IT_WITHOUT_DELIVERABLE")).contains(bare);
     }
 
     private TestResponse setAside(TestSession s, List<Long> itemIds, String reason) {

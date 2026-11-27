@@ -3,6 +3,9 @@ import type { MatrixItem, NotApplicable, TraceMatrixView } from '../api/types'
 type Items = Record<string, MatrixItem>
 
 export const NEW_WITHOUT_REQ = 'NEW_WITHOUT_REQ'
+export const IT_WITHOUT_DELIVERABLE = 'IT_WITHOUT_DELIVERABLE'
+/** The lists an item is set aside from as 해당 없음 (req.matrix.Gap.setsAside). */
+export const SETS_ASIDE: ReadonlySet<string> = new Set([NEW_WITHOUT_REQ, IT_WITHOUT_DELIVERABLE])
 /** req.matrix.GapActions.MAX_REASON */
 export const MAX_REASON = 200
 
@@ -85,21 +88,23 @@ export function rangeIds(lines: readonly Line[], a: number, b: number): number[]
 
 /** A 누락 점검 bulk action on the chosen items. */
 export type GapAction =
-  | { kind: 'link'; baId: number; ids: number[] }
-  | { kind: 'setAside'; reason: string; ids: number[] }
+  | { kind: 'link'; reqId: number; ids: number[] }
+  | { kind: 'setAside'; gap: string; reason: string; ids: number[] }
   | { kind: 'undo'; ids: number[] }
 
 /**
  * The view as the server will build it after the action, as far as the page can tell at once: the items leave the list
- * they were in, and 해당 없음 lists the ones set aside (at the end until the next build puts them in place).
+ * they were in (a link, 요구사항 없는 신규 항목), and 해당 없음 lists the ones set aside (at the end until the next build puts
+ * them in place).
  */
 export function afterAction(v: TraceMatrixView, a: GapAction, by: string, at: string): TraceMatrixView {
   const gone = new Set(a.ids)
   if (a.kind === 'undo') return { ...v, notApplicable: v.notApplicable.filter((n) => !gone.has(n.id)) }
-  const gaps = v.gaps.map((g) => (g.gap === NEW_WITHOUT_REQ ? { ...g, ids: g.ids.filter((id) => !gone.has(id)) } : g))
+  const from = a.kind === 'link' ? NEW_WITHOUT_REQ : a.gap
+  const gaps = v.gaps.map((g) => (g.gap === from ? { ...g, ids: g.ids.filter((id) => !gone.has(id)) } : g))
   if (a.kind === 'link') return { ...v, gaps }
   const kept = v.notApplicable.filter((n) => !gone.has(n.id))
-  const added: NotApplicable[] = a.ids.map((id) => ({ id, reason: a.reason, by, at }))
+  const added: NotApplicable[] = a.ids.map((id) => ({ id, gap: a.gap, reason: a.reason, by, at }))
   return { ...v, gaps, notApplicable: [...kept, ...added] }
 }
 

@@ -14,7 +14,7 @@ import { useNotify } from '../sync/SyncContext'
 import { seoulText } from '../time'
 import { filterGaps, filterNotApplicable, filterRows, ORIGINS, readFilter, undocumentedByBiz, writeFilter, type MatrixFilter } from './filter'
 import { LinkDialog, SetAsideDialog, UndoDialog } from './GapDialogs'
-import { afterAction, bizOf, NEW_WITHOUT_REQ, type GapAction } from './gapList'
+import { afterAction, bizOf, IT_WITHOUT_DELIVERABLE, NEW_WITHOUT_REQ, SETS_ASIDE, type GapAction } from './gapList'
 import { GapTable } from './GapTable'
 import { MatrixTable } from './MatrixTable'
 
@@ -23,9 +23,10 @@ const UNDOCUMENTED = 'UNDOCUMENTED'
 /** Who works the 누락 here: the BAs and ADMIN. Linking still needs the right to edit an end, and 해당 없음 {@link canSetAside}. */
 const acts = (u: SessionUser | null | undefined): u is SessionUser => u?.role === 'ADMIN' || u?.role === 'BA'
 
-/** The action a dialog is open for, on the items chosen when it opened. */
+/** The action a dialog is open for, on the items of the list `gap` chosen when it opened. */
 interface Asking {
   kind: GapAction['kind']
+  gap: string
   ids: number[]
   clear: () => void
 }
@@ -35,8 +36,9 @@ const count = (n: number) => `${n.toLocaleString('ko-KR')}건`
 /**
  * /trace-matrix: the project's 요구사항추적표, built by the server for the whole project and filtered here. Everything the
  * page shows is in its URL: the filters (biz, system, origin), the tab (tab=gaps for 누락 점검), the gap kind (gap) and,
- * under 요구사항 없는 신규 항목, its 해당 없음 list (na=1). A BA chooses rows of that list and links them to one BA 요구사항
- * or sets them aside as 해당 없음, in one request each; the list then drops them at once and the matrix is built again.
+ * under 요구사항 없는 신규 항목 and 산출물 없는 IT 요건, that list's 해당 없음 (na=1). A BA chooses rows of 요구사항 없는 신규
+ * 항목 and links them to one BA 요구사항 or IT 요건, or sets rows of either list aside as 해당 없음, in one request each; the
+ * list then drops them at once and the matrix is built again.
  */
 export function TraceMatrixPage() {
   const { project, bizList } = useBiz()
@@ -80,11 +82,15 @@ export function TraceMatrixPage() {
   const rows = useMemo(() => view && filterRows(view, { bizId, systemId, origin }), [view, bizId, systemId, origin])
   const gaps = useMemo(() => view && filterGaps(view, { bizId, systemId, origin }), [view, bizId, systemId, origin])
   const setAside = useMemo(() => view && filterNotApplicable(view, { bizId, systemId, origin }), [view, bizId, systemId, origin])
-  const setAsideById = useMemo(() => new Map((setAside ?? []).map((n) => [n.id, n])), [setAside])
   const tab = params.get('tab') === 'gaps' ? 'gaps' : 'matrix'
   const gap = gaps?.find((g) => g.gap === params.get('gap')) ?? gaps?.[0]
   const isNew = gap?.gap === NEW_WITHOUT_REQ
-  const na = isNew && params.get('na') === '1'
+  const asides = gap !== undefined && SETS_ASIDE.has(gap.gap)
+  const na = asides && params.get('na') === '1'
+  /** The 해당 없음 of one list. */
+  const asideOf = useCallback((g: string) => (setAside ?? []).filter((n) => n.gap === g), [setAside])
+  const here = useMemo(() => (gap ? asideOf(gap.gap) : []), [gap, asideOf])
+  const hereById = useMemo(() => new Map(here.map((n) => [n.id, n])), [here])
   const [asking, setAsking] = useState<Asking | null>(null)
 
   const set = (next: URLSearchParams) => setParams(next, { replace: true })
@@ -109,7 +115,7 @@ export function TraceMatrixPage() {
     setExporting(true)
     try {
       const { blob, disposition } = await api.postFile(`/api/projects/${projectId}/trace-matrix/export`, {
-        rows: rows.map((r) => ({ biz: r.biz, ba: r.ba })),
+        rows: rows.map((r) => ({ biz: r.biz, req: r.req })),
         gaps: Object.fromEntries(gaps.map((g) => [g.gap, g.ids])),
         filter,
         notApplicable: setAside.map((n) => n.id),
@@ -126,7 +132,7 @@ export function TraceMatrixPage() {
   const run = async (a: GapAction, done: string): Promise<string | null> => {
     if (projectId === undefined || !user) return '로그인 정보를 불러오는 중입니다.'
     try {
-      if (a.kind === 'link') await api.post(`/api/projects/${projectId}/gaps/link`, { baId: a.baId, itemIds: a.ids })
+      if (a.kind === 'link') await api.post(`/api/projects/${projectId}/gaps/link`, { reqId: a.reqId, itemIds: a.ids })
       else if (a.kind === 'setAside') await api.post(`/api/projects/${projectId}/not-applicable`, { itemIds: a.ids, reason: a.reason })
       else await api.post(`/api/projects/${projectId}/not-applicable/undo`, { itemIds: a.ids })
     } catch (e) {
@@ -206,18 +212,18 @@ export function TraceMatrixPage() {
                   <button key={g.gap} type="button" role="tab" aria-selected={g === gap} className={g === gap ? 'on' : undefined}
                     onClick={() => setParam('gap', g.gap)}>
                     {g.label} <span className="tcount">{number(g.ids.length)}</span>
-                    {g.gap === NEW_WITHOUT_REQ && setAside && setAside.length > 0 && <span className="tna"> 해당 없음 {number(setAside.length)}</span>}
+                    {SETS_ASIDE.has(g.gap) && asideOf(g.gap).length > 0 && <span className="tna"> 해당 없음 {number(asideOf(g.gap).length)}</span>}
                   </button>
                 ))}
               </div>
-              {isNew && gap && setAside && (
+              {asides && gap && (
                 <div className="segmented gapview" role="group" aria-label="누락과 해당 없음">
                   <button type="button" className="btn sm" aria-pressed={!na} onClick={() => setParam('na', '')}>
                     누락 {number(gap.ids.length)}
                   </button>
                   <button type="button" className="btn sm" aria-pressed={na} onClick={() => setParam('na', '1')}
-                    title="요구사항이 필요 없다고 뺀 항목과 그 사유">
-                    해당 없음 {number(setAside.length)}
+                    title={isNew ? '요구사항이 필요 없다고 뺀 항목과 그 사유' : '산출물이 필요 없다고 뺀 IT 요건과 그 사유'}>
+                    해당 없음 {number(here.length)}
                   </button>
                 </div>
               )}
@@ -227,20 +233,20 @@ export function TraceMatrixPage() {
                 </ul>
               )}
               {gap && (
-                <GapTable key={keptKey} keptKey={keptKey} label={na ? '해당 없음' : gap.label} ids={na ? setAside!.map((n) => n.id) : gap.ids}
-                  items={view.items} typeLabel={typeLabel} bizName={bizName} setAside={na ? setAsideById : undefined}
-                  actions={isNew && acts(user) ? (chosen, clear) => {
+                <GapTable key={keptKey} keptKey={keptKey} label={na ? '해당 없음' : gap.label} ids={na ? here.map((n) => n.id) : gap.ids}
+                  items={view.items} typeLabel={typeLabel} bizName={bizName} setAside={na ? hereById : undefined}
+                  actions={asides && acts(user) ? (chosen, clear) => {
                     const none = chosen.length === 0
                     const blocked = notMine(chosen)
                     const why = blocked > 0 ? `고른 항목 중 ${count(blocked)}은 내 업무가 아닙니다.` : undefined
-                    const ask = (kind: GapAction['kind']) => setAsking({ kind, ids: chosen, clear })
+                    const ask = (kind: GapAction['kind']) => setAsking({ kind, gap: gap.gap, ids: chosen, clear })
                     return na ? (
                       <button type="button" className="btn sm" disabled={none || blocked > 0} title={why} onClick={() => ask('undo')}>
                         누락으로 되돌리기
                       </button>
                     ) : (
                       <>
-                        <button type="button" className="btn sm primary" disabled={none} onClick={() => ask('link')}>요구사항에 연결</button>
+                        {isNew && <button type="button" className="btn sm primary" disabled={none} onClick={() => ask('link')}>요구사항에 연결</button>}
                         <button type="button" className="btn sm" disabled={none || blocked > 0} title={why} onClick={() => ask('setAside')}>
                           해당 없음
                         </button>
@@ -256,10 +262,10 @@ export function TraceMatrixPage() {
       {asking && projectId !== undefined && (
         asking.kind === 'link' ? (
           <LinkDialog projectId={projectId} n={asking.ids.length} onClose={() => setAsking(null)}
-            onLink={(ba) => run({ kind: 'link', baId: ba.id, ids: asking.ids }, `${count(asking.ids.length)}을 ${ba.code}에 연결했습니다.`)} />
+            onLink={(req) => run({ kind: 'link', reqId: req.id, ids: asking.ids }, `${count(asking.ids.length)}을 ${req.code}에 연결했습니다.`)} />
         ) : asking.kind === 'setAside' ? (
-          <SetAsideDialog n={asking.ids.length} onClose={() => setAsking(null)}
-            onSetAside={(reason) => run({ kind: 'setAside', reason, ids: asking.ids }, `${count(asking.ids.length)}을 해당 없음으로 뺐습니다.`)} />
+          <SetAsideDialog n={asking.ids.length} what={asking.gap === IT_WITHOUT_DELIVERABLE ? '산출물' : '요구사항'} onClose={() => setAsking(null)}
+            onSetAside={(reason) => run({ kind: 'setAside', gap: asking.gap, reason, ids: asking.ids }, `${count(asking.ids.length)}을 해당 없음으로 뺐습니다.`)} />
         ) : (
           <UndoDialog n={asking.ids.length} onClose={() => setAsking(null)}
             onUndo={() => run({ kind: 'undo', ids: asking.ids }, `${count(asking.ids.length)}을 누락으로 되돌렸습니다.`)} />

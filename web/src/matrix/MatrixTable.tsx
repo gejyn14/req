@@ -70,7 +70,7 @@ interface Column {
   shows: 'code' | 'name' | 'status'
 }
 
-/** 원장 목표 and the 현업 and BA 요구사항 columns: they stay in view while the 산출물 scroll under them. */
+/** 원장 목표 and the 현업 요구사항 and BA 요구사항 · IT 요건 columns: they stay in view while the 산출물 scroll under them. */
 const STICKY = 7
 
 function columnsOf(view: TraceMatrixView): Column[] {
@@ -80,7 +80,7 @@ function columnsOf(view: TraceMatrixView): Column[] {
   return [
     { ids: (r) => one(r.goal), shows: 'code' },
     ...requirement((r) => r.biz),
-    ...requirement((r) => r.ba),
+    ...requirement((r) => r.req),
     ...view.columns.map((c): Column => ({ ids: (r) => r.cells[c.type] ?? [], shows: 'code' })),
     { ids: (r) => r.tests, shows: 'code' },
   ]
@@ -158,7 +158,7 @@ export function MatrixTable({ view, rows, onDrawn, keptKey }: { view: TraceMatri
           <tr>
             <th rowSpan={2} {...stick(0)}>원장 목표</th>
             <th colSpan={3} {...stick(1)}>현업 요구사항</th>
-            <th colSpan={3} {...stick(4, true)}>BA 요구사항</th>
+            <th colSpan={3} {...stick(4, true)}>BA 요구사항 · IT 요건</th>
             {view.columns.map((c) => <th key={c.type} rowSpan={2}>{c.label}</th>)}
             <th rowSpan={2}>단위테스트</th>
           </tr>
@@ -177,7 +177,7 @@ export function MatrixTable({ view, rows, onDrawn, keptKey }: { view: TraceMatri
           {w.drawn.map(({ index, size }) => {
             const r = rows[index]
             return (
-              <tr key={`${r.biz ?? ''}:${r.ba ?? ''}`} style={{ height: size }} aria-rowindex={index + 3}>
+              <tr key={`${r.biz ?? ''}:${r.req ?? ''}`} style={{ height: size }} aria-rowindex={index + 3}>
                 {columns.map((c, i) => {
                   const { className, style } = stick(i)
                   return (

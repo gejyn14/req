@@ -82,8 +82,8 @@ class GapActionsTimingTest extends IntegrationTest {
             assertThat(toSetAside).hasSize(N);
             long ba = seed.ids(ItemType.BA_REQ).get(0);
 
-            timed("link " + N, () -> s.post("/api/projects/" + p + "/gaps/link", Map.of("baId", ba, "itemIds", toLink)));
-            timed("link " + N + " again (nothing to do)", () -> s.post("/api/projects/" + p + "/gaps/link", Map.of("baId", ba, "itemIds", toLink)));
+            timed("link " + N, () -> s.post("/api/projects/" + p + "/gaps/link", Map.of("reqId", ba, "itemIds", toLink)));
+            timed("link " + N + " again (nothing to do)", () -> s.post("/api/projects/" + p + "/gaps/link", Map.of("reqId", ba, "itemIds", toLink)));
             timed("해당 없음 " + N, () -> s.post("/api/projects/" + p + "/not-applicable", Map.of("itemIds", toSetAside, "reason", "기술 항목")));
             timed("해당 없음 " + N + " again (nothing to do)",
                     () -> s.post("/api/projects/" + p + "/not-applicable", Map.of("itemIds", toSetAside, "reason", "기술 항목")));

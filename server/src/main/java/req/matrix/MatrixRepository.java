@@ -13,7 +13,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import req.matrix.TraceMatrixView.NotApplicable;
 import req.meta.ItemType;
 import req.meta.LinkType;
 import req.template.TemplateService.Required;
@@ -24,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 class MatrixRepository {
 
     private static final Logger log = LoggerFactory.getLogger(MatrixRepository.class);
-    private static final String[] TRACED = {LinkType.GOAL_REQ.name(), LinkType.REFINES.name(), LinkType.REQ_ITEM.name(), LinkType.TESTS.name(),
+    private static final String[] TRACED = {LinkType.GOAL_REQ.name(), LinkType.GOAL_IT.name(), LinkType.REFINES.name(), LinkType.REQ_ITEM.name(), LinkType.TESTS.name(),
             LinkType.DESCRIBES.name()};
 
     private final JdbcClient jdbc;
@@ -65,11 +64,10 @@ class MatrixRepository {
         Set<Long> flagged = new HashSet<>(jdbc.sql("select distinct item_id from impact_flag where project_id = ?").param(projectId)
                 .query(Long.class).list());
         long t4 = System.nanoTime();
-        Map<Long, NotApplicable> notApplicable = new HashMap<>();
+        Map<Long, SetAside> notApplicable = new HashMap<>();
         jdbc.sql("select n.item_id, n.reason, u.display_name, n.set_at from not_applicable n join app_user u on u.id = n.set_by where n.project_id = ?")
                 .param(projectId).query(rs -> {
-                    long id = rs.getLong(1);
-                    notApplicable.put(id, new NotApplicable(id, rs.getString(2), rs.getString(3), rs.getObject(4, OffsetDateTime.class).toInstant()));
+                    notApplicable.put(rs.getLong(1), new SetAside(rs.getString(2), rs.getString(3), rs.getObject(4, OffsetDateTime.class).toInstant()));
                 });
         long t5 = System.nanoTime();
         log.debug("trace-matrix {}: items {} ms ({} rows), links {} ms ({} rows), undocumented {} ms ({} rows), flagged {} ms ({} rows), "

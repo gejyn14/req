@@ -405,13 +405,17 @@ export interface TraceMatrixView {
   items: Record<string, MatrixItem>
   rows: MatrixRow[]
   gaps: GapList[]
-  /** The items 요구사항 없는 신규 항목 would list but for their 해당 없음, in its order. */
+  /** The items 요구사항 없는 신규 항목 or 산출물 없는 IT 요건 would list but for their 해당 없음, in their order. */
   notApplicable: NotApplicable[]
 }
 
-/** 해당 없음 (req.matrix.TraceMatrixView.NotApplicable): the item needs no requirement, as `by` said at `at`, for `reason`. */
+/**
+ * 해당 없음 (req.matrix.TraceMatrixView.NotApplicable): the item is off the `gap` list it would be on (a 산출물 needs no
+ * requirement, an IT 요건 no 산출물), as `by` said at `at`, for `reason`.
+ */
 export interface NotApplicable {
   id: number
+  gap: string
   reason: string
   by: string
   at: string
@@ -430,11 +434,14 @@ export interface MatrixItem {
   parentId: number | null
 }
 
-/** One (현업, BA) pair; `cells` by column type, a child under its parent's type; `tests`: the 단위테스트. */
+/**
+ * One (현업, BA) pair, or an IT 요건 with `biz` null; `req`: the BA 요구사항 or IT 요건; `cells` by column type, a child
+ * under its parent's type; `tests`: the 단위테스트.
+ */
 export interface MatrixRow {
   goal: number | null
   biz: number | null
-  ba: number | null
+  req: number | null
   cells: Record<string, number[]>
   tests: number[]
 }

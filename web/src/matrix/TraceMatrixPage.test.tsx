@@ -38,8 +38,8 @@ function view(over: Partial<TraceMatrixView> = {}): TraceMatrixView {
       { type: 'INTERFACE', label: '인터페이스' }, { type: 'TABLE', label: '테이블' }],
     items: Object.fromEntries([goal, h1, b1, s1, p1, t1, c1, u1, h2, lone, b2].map((i) => [String(i.id), i])),
     rows: [
-      { goal: goal.id, biz: h1.id, ba: b1.id, cells: { SCREEN: [s1.id], PROGRAM: [p1.id], TABLE: [c1.id] }, tests: [u1.id] },
-      { goal: null, biz: h2.id, ba: null, cells: {}, tests: [] },
+      { goal: goal.id, biz: h1.id, req: b1.id, cells: { SCREEN: [s1.id], PROGRAM: [p1.id], TABLE: [c1.id] }, tests: [u1.id] },
+      { goal: null, biz: h2.id, req: null, cells: {}, tests: [] },
     ],
     gaps: [
       { gap: 'BIZ_WITHOUT_BA', label: 'BA 요구사항 없는 현업 요구사항', ids: [h2.id] },
@@ -217,7 +217,7 @@ describe('TraceMatrixPage', () => {
   })
 
   it('draws only the rows in view of thousands', async () => {
-    const rows: MatrixRow[] = Array.from({ length: 5000 }, () => ({ goal: null, biz: h1.id, ba: null, cells: {}, tests: [] }))
+    const rows: MatrixRow[] = Array.from({ length: 5000 }, () => ({ goal: null, biz: h1.id, req: null, cells: {}, tests: [] }))
     matrix = view({ rows })
     open()
     const table = await screen.findByRole('table', { name: '요구사항추적표' })
@@ -229,8 +229,8 @@ describe('TraceMatrixPage', () => {
   it('sizes each column by its widest entry in every row, drawn or not, so scrolling never moves the columns', async () => {
     const long = item(12, 'SCREEN', 'SCR-WITH-A-MUCH-LONGER-CODE', { origin: '변경' })
     const longName = item(13, 'BA_REQ', 'REQ-B-9', { name: '아주 긴 BA 요구사항 이름' })
-    const rows: MatrixRow[] = Array.from({ length: 5000 }, () => ({ goal: null, biz: h1.id, ba: b1.id, cells: { SCREEN: [s1.id] }, tests: [] }))
-    rows[4999] = { goal: null, biz: null, ba: longName.id, cells: { SCREEN: [long.id] }, tests: [] }
+    const rows: MatrixRow[] = Array.from({ length: 5000 }, () => ({ goal: null, biz: h1.id, req: b1.id, cells: { SCREEN: [s1.id] }, tests: [] }))
+    rows[4999] = { goal: null, biz: null, req: longName.id, cells: { SCREEN: [long.id] }, tests: [] }
     matrix = view({ rows, items: { ...view().items, [long.id]: long, [longName.id]: longName } })
     open()
     const table = await screen.findByRole('table', { name: '요구사항추적표' })
@@ -252,7 +252,7 @@ describe('TraceMatrixPage', () => {
       rows: [
         matrix.rows[0],
         { ...matrix.rows[1], cells: { SCREEN: [s1.id] } },
-        { goal: null, biz: null, ba: b2.id, cells: { PROGRAM: [p1.id] }, tests: [] },
+        { goal: null, biz: null, req: b2.id, cells: { PROGRAM: [p1.id] }, tests: [] },
       ],
     })
     open(`/trace-matrix?biz=${MG}&origin=${encodeURIComponent('신규')}`)
@@ -262,7 +262,7 @@ describe('TraceMatrixPage', () => {
 
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
     expect(post).toHaveBeenCalledWith('/api/projects/7/trace-matrix/export', {
-      rows: [{ biz: h1.id, ba: b1.id }],
+      rows: [{ biz: h1.id, req: b1.id }],
       gaps: { BIZ_WITHOUT_BA: [], UNDOCUMENTED: [s1.id, p1.id] },
       filter: { bizId: MG, systemId: null, origin: '신규' },
       notApplicable: [],
@@ -273,7 +273,7 @@ describe('TraceMatrixPage', () => {
   it('엑셀 내보내기 also posts the 해당 없음 items the 업무 filter leaves', async () => {
     const post = vi.spyOn(api, 'postFile').mockResolvedValue({ blob: new Blob(['xlsx']), disposition: null })
     vi.spyOn(platform, 'saveFile').mockResolvedValue()
-    const why = (id: number) => ({ id, reason: '공통 화면', by: '박BA', at: '2026-11-25T01:00:00Z' })
+    const why = (id: number) => ({ id, gap: 'NEW_WITHOUT_REQ', reason: '공통 화면', by: '박BA', at: '2026-11-25T01:00:00Z' })
     matrix = withNew({ notApplicable: [why(lone.id), why(s1.id)] })
     open(`/trace-matrix?biz=${MG}`)
     await screen.findByRole('table', { name: '요구사항추적표' })
@@ -290,6 +290,80 @@ describe('TraceMatrixPage', () => {
     await waitFor(() => expect(screen.getByLabelText('기준 시각').textContent).toBe(`${seoulText('2026-11-25T03:04:00Z')} 기준`))
     expect(get.mock.calls.filter((args) => args[0] === '/api/projects/7/trace-matrix')).toHaveLength(2)
     expect(bodyRows(screen.getByRole('table', { name: '요구사항추적표' }))).toHaveLength(1)
+  })
+
+  describe('IT 요건', () => {
+    const it1 = item(41, 'IT_REQ', 'REQ-IT-0001', { status: '확정' })
+    const it2 = item(42, 'IT_REQ', 'REQ-IT-0002', { status: '작성중' })
+    const it3 = item(43, 'IT_REQ', 'REQ-IT-0003', { status: '검토중', bizId: AC })
+    const p2 = item(44, 'PROGRAM', 'PGM-2', { origin: '변경' })
+    const withIt = (over: Partial<TraceMatrixView> = {}): TraceMatrixView => {
+      const v = view()
+      return view({
+        items: { ...v.items, ...Object.fromEntries([it1, it2, it3, p2].map((i) => [String(i.id), i])) },
+        rows: [...v.rows, { goal: goal.id, biz: null, req: it1.id, cells: { PROGRAM: [p1.id, p2.id] }, tests: [] }],
+        gaps: [v.gaps[0], { gap: 'IT_WITHOUT_DELIVERABLE', label: '산출물 없는 IT 요건', ids: [it2.id, it3.id] }, v.gaps[1]],
+        ...over,
+      })
+    }
+
+    it('gets a row of its own after the 현업 and BA rows, under its 원장 목표, in the column it shares with BA 요구사항', async () => {
+      matrix = withIt()
+      open()
+      const table = await screen.findByRole('table', { name: '요구사항추적표' })
+      expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toContain('BA 요구사항 · IT 요건')
+      const rows = bodyRows(table)
+      expect(rows.map((r) => within(r).getAllByRole('link')[0].textContent)).toEqual(['GOAL-1', 'REQ-H-2', 'GOAL-1'])
+      const it = rows[2]
+      expect(within(it).getByRole('link', { name: 'REQ-IT-0001' }).getAttribute('href')).toBe('/items/41')
+      expect(within(it).queryByRole('link', { name: /REQ-H/ })).toBeNull()
+      expect(within(it).getByRole('link', { name: 'PGM-2' })).toBeTruthy()
+      expect(it.textContent).toContain('확정')
+    })
+
+    it('the 업무 filter keeps an IT row by its own 업무, and the export names it by its requirement', async () => {
+      const post = vi.spyOn(api, 'postFile').mockResolvedValue({ blob: new Blob(['xlsx']), disposition: null })
+      vi.spyOn(platform, 'saveFile').mockResolvedValue()
+      matrix = withIt()
+      open(`/trace-matrix?biz=${MG}`)
+      const table = await screen.findByRole('table', { name: '요구사항추적표' })
+      expect(bodyRows(table).map((r) => within(r).getAllByRole('link')[0].textContent)).toEqual(['GOAL-1', 'GOAL-1'])
+      fireEvent.click(screen.getByRole('button', { name: '엑셀 내보내기' }))
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+      expect((post.mock.calls[0][1] as { rows: unknown[] }).rows).toEqual([{ biz: h1.id, req: b1.id }, { biz: null, req: it1.id }])
+    })
+
+    it('one without 산출물 is a 누락 of its own; a BA sets it aside, and its 해당 없음 is apart from the 신규 항목\'s', async () => {
+      const shot = { id: na.id, gap: 'NEW_WITHOUT_REQ', reason: '공통 화면', by: '김BA', at: '2026-11-25T01:00:00Z' }
+      matrix = withIt({ notApplicable: [shot] })
+      matrix.items[String(na.id)] = na
+      const post = vi.spyOn(api, 'post').mockResolvedValue({ changed: 1 })
+      open('/trace-matrix?tab=gaps&gap=IT_WITHOUT_DELIVERABLE')
+      const table = await screen.findByRole('table', { name: '산출물 없는 IT 요건' })
+      expect(bodyRows(table).map((r) => within(r).getAllByRole('link')[0].textContent)).toEqual(['REQ-IT-0002', 'REQ-IT-0003'])
+      expect(screen.queryByRole('button', { name: '요구사항에 연결' })).toBeNull()
+      expect(screen.getByRole('button', { name: '해당 없음 0' })).toBeTruthy()
+
+      fireEvent.click(box('REQ-IT-0002 고르기'))
+      fireEvent.click(screen.getByRole('button', { name: '해당 없음' }))
+      const dialog = screen.getByRole('dialog', { name: '해당 없음' })
+      expect(dialog.textContent).toContain('산출물이 필요 없는 항목으로')
+      fireEvent.change(within(dialog).getByLabelText('사유'), { target: { value: '인프라 구성으로 충족' } })
+      const marked = { id: it2.id, gap: 'IT_WITHOUT_DELIVERABLE', reason: '인프라 구성으로 충족', by: '박BA', at: '2026-11-27T01:00:00Z' }
+      matrix = withIt({ notApplicable: [shot, marked] })
+      matrix.gaps[1].ids = [it3.id]
+      matrix.items[String(na.id)] = na
+      fireEvent.click(within(dialog).getByRole('button', { name: '1건 해당 없음' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(post).toHaveBeenCalledWith('/api/projects/7/not-applicable', { itemIds: [it2.id], reason: '인프라 구성으로 충족' })
+
+      const kinds = screen.getByRole('tablist', { name: '누락 종류' })
+      expect(within(kinds).getByRole('tab', { name: /산출물 없는 IT 요건/ }).textContent).toBe('산출물 없는 IT 요건 1 해당 없음 1')
+      fireEvent.click(screen.getByRole('button', { name: '해당 없음 1' }))
+      const setAside = screen.getByRole('table', { name: '해당 없음' })
+      expect(bodyRows(setAside).map((r) => within(r).getAllByRole('link')[0].textContent)).toEqual(['REQ-IT-0002'])
+      expect(bodyRows(setAside)[0].textContent).toContain('인프라 구성으로 충족')
+    })
   })
 
   describe('요구사항 없는 신규 항목', () => {
@@ -391,15 +465,15 @@ describe('TraceMatrixPage', () => {
 
       const dialog = screen.getByRole('dialog', { name: '요구사항에 연결' })
       fireEvent.click(within(dialog).getByRole('button', { name: '6건 연결' }))
-      expect(within(dialog).getByRole('alert').textContent).toBe('연결할 BA 요구사항을 고르세요.')
-      fireEvent.change(within(dialog).getByRole('combobox', { name: 'BA 요구사항' }), { target: { value: 'REQ-B' } })
+      expect(within(dialog).getByRole('alert').textContent).toBe('연결할 요구사항을 고르세요.')
+      fireEvent.change(within(dialog).getByRole('combobox', { name: '요구사항' }), { target: { value: 'REQ-B' } })
       fireEvent.click(await within(dialog).findByRole('option', { name: /REQ-B-2/ }))
       expect(dialog.textContent).toContain('REQ-B-2 이름')
 
       matrix = withNew({ gaps: [view().gaps[0], { gap: 'NEW_WITHOUT_REQ', label: '요구사항 없는 신규 항목', ids: [ch.id, na.id] }, view().gaps[1]] })
       fireEvent.click(within(dialog).getByRole('button', { name: '6건 연결' }))
       await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
-      expect(post).toHaveBeenCalledWith('/api/projects/7/gaps/link', { baId: b2.id, itemIds: [n1.id, n2.id, n3.id, tn.id, cn1.id, cn2.id] })
+      expect(post).toHaveBeenCalledWith('/api/projects/7/gaps/link', { reqId: b2.id, itemIds: [n1.id, n2.id, n3.id, tn.id, cn1.id, cn2.id] })
       await act(async () => answer())
 
       expect(screen.queryByRole('dialog')).toBeNull()
@@ -429,7 +503,7 @@ describe('TraceMatrixPage', () => {
 
       fireEvent.change(reason, { target: { value: '  공통 팝업 화면  ' } })
       // The matrix built again after the action, as the server has it.
-      const marked = (id: number) => ({ id, reason: '공통 팝업 화면', by: '박BA', at: '2026-11-27T01:00:00Z' })
+      const marked = (id: number) => ({ id, gap: 'NEW_WITHOUT_REQ', reason: '공통 팝업 화면', by: '박BA', at: '2026-11-27T01:00:00Z' })
       const rest = (ids: number[]) => [view().gaps[0], { gap: 'NEW_WITHOUT_REQ', label: '요구사항 없는 신규 항목', ids }, view().gaps[1]]
       matrix = withNew({ gaps: rest(NEW.slice(2)), notApplicable: [marked(n1.id), marked(n2.id)] })
       fireEvent.click(within(dialog).getByRole('button', { name: '2건 해당 없음' }))

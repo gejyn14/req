@@ -23,21 +23,23 @@ import req.meta.ItemType;
  * P6 as one pure function over one snapshot, in time linear in the items and links (plus the sorts).
  *
  * <p>Rows: per 현업 요구사항 in code order, one row per BA 요구사항 it is refined by (in code order), or one row with the BA
- * side blank when there is none; then each BA 요구사항 no 현업 요구사항 refines, with the 현업 side blank. A row holds
- * the BA's REQ_ITEM targets and the 프로그램 its 프로세스명세서 describe (DESCRIBES), so the chain reads requirement,
- * 프로세스명세서, 프로그램.
+ * side blank when there is none; then each BA 요구사항 no 현업 요구사항 refines, with the 현업 side blank; then each IT 요건
+ * (I1) in code order under its 원장 목표, with the 현업 side blank. A row holds the requirement's REQ_ITEM targets and
+ * the 프로그램 its 프로세스명세서 describe (DESCRIBES), so the chain reads requirement, 프로세스명세서, 프로그램.
  *
  * <p>Gaps:
  * <ul>
  *   <li>BIZ_WITHOUT_BA: a 현업 요구사항 no BA 요구사항 refines.</li>
  *   <li>BA_WITHOUT_DELIVERABLE: a BA 요구사항 with no REQ_ITEM target.</li>
+ *   <li>IT_WITHOUT_DELIVERABLE: an IT 요건 with no REQ_ITEM target and no 해당 없음.</li>
  *   <li>NEW_WITHOUT_REQ: a 신규 산출물 or child that no row names, a child also not through its parent, and that has no
  *       해당 없음 of its own (a parent's does not cover its children). A 단위테스트 a row names through TESTS has its
- *       requirement there. The ones with a 해당 없음 are the view's notApplicable.</li>
+ *       requirement there.</li>
  *   <li>UNTESTED: a {@linkplain ItemType#tested() tested} 산출물 whose 구분, or a child's, is 변경 or 신규, with no TESTS
  *       to a 단위테스트. The 산출물 is listed, never the child.</li>
  *   <li>UNDOCUMENTED, IMPACT: the source's undocumented and flagged items.</li>
  * </ul>
+ * The items NEW_WITHOUT_REQ or IT_WITHOUT_DELIVERABLE would list but for their 해당 없음 are the view's notApplicable.
  * Lists name items in the order of their 산출물 type, then code, a child right after its parent.
  */
 final class TraceMatrixBuilder {
@@ -61,7 +63,7 @@ final class TraceMatrixBuilder {
         for (LinkFact l : s.links()) {
             if (!live.containsKey(l.from()) || !live.containsKey(l.to())) continue;
             switch (l.type()) {
-                case GOAL_REQ -> goalOf.merge(l.to(), l.from(), Math::min);
+                case GOAL_REQ, GOAL_IT -> goalOf.merge(l.to(), l.from(), Math::min);
                 case REFINES -> {
                     basOf.computeIfAbsent(l.from(), k -> new ArrayList<>()).add(l.to());
                     refined.add(l.to());
@@ -107,6 +109,7 @@ final class TraceMatrixBuilder {
     private TraceMatrixView view(Instant at, MatrixSource s) {
         List<Long> bizs = sortedOfType(ItemType.BIZ_REQ);
         List<Long> bas = sortedOfType(ItemType.BA_REQ);
+        List<Long> its = sortedOfType(ItemType.IT_REQ);
 
         List<Row> rows = new ArrayList<>();
         for (long biz : bizs) {
@@ -115,6 +118,7 @@ final class TraceMatrixBuilder {
             for (long ba : refinedBy) rows.add(row(goalOf.get(biz), biz, ba));
         }
         for (long ba : bas) if (!refined.contains(ba)) rows.add(row(null, null, ba));
+        for (long it : its) rows.add(row(goalOf.get(it), null, it));
 
         Set<Long> inRows = new HashSet<>();
         for (Row r : rows) {
@@ -130,6 +134,11 @@ final class TraceMatrixBuilder {
             boolean named = inRows.contains(f.id()) || f.parentId() != null && inRows.contains(f.parentId());
             if ("NEW".equals(f.origin()) && !named) (s.notApplicable().containsKey(f.id()) ? setAside : newWithoutReq).add(f.id());
         }
+        List<Long> itWithoutDeliverable = new ArrayList<>();
+        for (long it : its) {
+            if (targetsOf.containsKey(it)) continue;
+            (s.notApplicable().containsKey(it) ? setAside : itWithoutDeliverable).add(it);
+        }
         List<Long> untested = new ArrayList<>();
         for (long id : toTest) {
             if (live.get(id).type().tested() && !testsOf.containsKey(id)) untested.add(id);
@@ -138,6 +147,7 @@ final class TraceMatrixBuilder {
         Map<Gap, List<Long>> gaps = new EnumMap<>(Gap.class);
         gaps.put(Gap.BIZ_WITHOUT_BA, bizs.stream().filter(id -> !basOf.containsKey(id)).toList());
         gaps.put(Gap.BA_WITHOUT_DELIVERABLE, bas.stream().filter(id -> !targetsOf.containsKey(id)).toList());
+        gaps.put(Gap.IT_WITHOUT_DELIVERABLE, itWithoutDeliverable);
         gaps.put(Gap.NEW_WITHOUT_REQ, sorted(newWithoutReq));
         gaps.put(Gap.UNTESTED, sorted(untested));
         gaps.put(Gap.UNDOCUMENTED, sorted(liveOf(s.undocumented())));
@@ -147,27 +157,30 @@ final class TraceMatrixBuilder {
         for (Row r : rows) {
             name(items, r.goal());
             name(items, r.biz());
-            name(items, r.ba());
+            name(items, r.req());
         }
         for (long id : inRows) name(items, id);
         gaps.values().forEach(ids -> ids.forEach(id -> name(items, id)));
-        List<NotApplicable> notApplicable = sorted(setAside).stream().map(s.notApplicable()::get).toList();
+        List<NotApplicable> notApplicable = sorted(setAside).stream().map(id -> {
+            SetAside a = s.notApplicable().get(id);
+            return new NotApplicable(id, Gap.setAsideFrom(live.get(id).type()), a.reason(), a.by(), a.at());
+        }).toList();
         setAside.forEach(id -> name(items, id));
 
         List<GapList> lists = gaps.entrySet().stream().map(e -> new GapList(e.getKey(), e.getKey().label(), e.getValue())).toList();
         return new TraceMatrixView(at, COLUMNS, items, rows, lists, notApplicable);
     }
 
-    private Row row(Long goal, Long biz, long ba) {
+    private Row row(Long goal, Long biz, long req) {
         Map<ItemType, Set<Long>> cells = new EnumMap<>(ItemType.class);
         Set<Long> tests = new HashSet<>();
-        for (long id : targetsOf.getOrDefault(ba, List.of())) {
+        for (long id : targetsOf.getOrDefault(req, List.of())) {
             place(id, cells, tests);
             for (long d : describedBy.getOrDefault(id, List.of())) if (live.containsKey(d)) place(d, cells, tests);
         }
         Map<ItemType, List<Long>> out = new EnumMap<>(ItemType.class);
         cells.forEach((type, ids) -> out.put(type, sorted(ids)));
-        return new Row(goal, biz, ba, out, sorted(tests));
+        return new Row(goal, biz, req, out, sorted(tests));
     }
 
     /** A 단위테스트 goes to the row's tests; anything else to its column, with the tests of it (a child's, of its parent). */

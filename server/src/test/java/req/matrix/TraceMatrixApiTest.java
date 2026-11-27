@@ -125,7 +125,7 @@ class TraceMatrixApiTest extends IntegrationTest {
         assertThat(m.path("at").asString()).isEqualTo(clock.instant().toString());
         assertThat(m.path("rows")).hasSize(1);
         JsonNode row = m.path("rows").get(0);
-        assertThat(List.of(row.path("goal").asLong(), row.path("biz").asLong(), row.path("ba").asLong())).containsExactly(goal, biz, ba);
+        assertThat(List.of(row.path("goal").asLong(), row.path("biz").asLong(), row.path("req").asLong())).containsExactly(goal, biz, ba);
         assertThat(ids(row.path("cells").path("SCREEN"))).containsExactly(screen);
         assertThat(ids(row.path("cells").path("PROGRAM"))).containsExactly(program);
         assertThat(ids(row.path("tests"))).containsExactly(test);
@@ -156,7 +156,7 @@ class TraceMatrixApiTest extends IntegrationTest {
         JsonNode m = matrix();
 
         assertThat(m.path("rows")).hasSize(2);
-        assertThat(m.path("rows").get(0).path("ba").isNull()).isTrue();
+        assertThat(m.path("rows").get(0).path("req").isNull()).isTrue();
         assertThat(m.path("rows").get(1).path("cells").isEmpty()).isTrue();
         assertThat(gap(m, Gap.BIZ_WITHOUT_BA)).containsExactly(biz);
         assertThat(gap(m, Gap.BA_WITHOUT_DELIVERABLE)).containsExactly(other);

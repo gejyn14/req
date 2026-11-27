@@ -11,7 +11,7 @@ import req.auth.UserPrincipal;
 @RestController
 class GapController {
 
-    record LinkBody(Long baId, List<Long> itemIds) {}
+    record LinkBody(Long reqId, List<Long> itemIds) {}
 
     record SetAsideBody(List<Long> itemIds, String reason) {}
 
@@ -25,7 +25,7 @@ class GapController {
 
     @PostMapping("/api/projects/{p}/gaps/link")
     GapActions.Linked link(UserPrincipal u, @PathVariable long p, @RequestBody LinkBody b) {
-        return actions.link(u, p, b.baId(), b.itemIds());
+        return actions.link(u, p, b.reqId(), b.itemIds());
     }
 
     @PostMapping("/api/projects/{p}/not-applicable")

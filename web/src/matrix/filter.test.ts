@@ -20,10 +20,10 @@ const B4 = item(10, 'BA_REQ', { bizId: 1 })
 const U1 = item(11, 'UNIT_TEST', { bizId: 1, origin: '신규' })
 const X = item(12, 'SCREEN', { origin: '현행' })
 
-const r1: MatrixRow = { goal: null, biz: H1.id, ba: B1.id, cells: { SCREEN: [S1.id] }, tests: [] }
-const r2: MatrixRow = { goal: null, biz: H2.id, ba: null, cells: {}, tests: [] }
-const r3: MatrixRow = { goal: null, biz: null, ba: B3.id, cells: { PROGRAM: [P1.id], TABLE: [C1.id] }, tests: [] }
-const r4: MatrixRow = { goal: null, biz: H4.id, ba: B4.id, cells: {}, tests: [U1.id] }
+const r1: MatrixRow = { goal: null, biz: H1.id, req: B1.id, cells: { SCREEN: [S1.id] }, tests: [] }
+const r2: MatrixRow = { goal: null, biz: H2.id, req: null, cells: {}, tests: [] }
+const r3: MatrixRow = { goal: null, biz: null, req: B3.id, cells: { PROGRAM: [P1.id], TABLE: [C1.id] }, tests: [] }
+const r4: MatrixRow = { goal: null, biz: H4.id, req: B4.id, cells: {}, tests: [U1.id] }
 
 const view: TraceMatrixView = {
   at: '2026-11-25T01:00:00Z',
@@ -77,7 +77,7 @@ describe('filterGaps', () => {
 })
 
 describe('filterNotApplicable', () => {
-  const na = (id: number) => ({ id, reason: '기술 컬럼', by: '박BA', at: '2026-11-25T01:00:00Z' })
+  const na = (id: number) => ({ id, gap: 'NEW_WITHOUT_REQ', reason: '기술 컬럼', by: '박BA', at: '2026-11-25T01:00:00Z' })
   const marked = { ...view, notApplicable: [na(S1.id), na(C1.id), na(X.id)] }
 
   it('places a 해당 없음 item as a gap item, through itself, and does not apply 구분', () => {

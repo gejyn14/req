@@ -30,7 +30,7 @@ function hasOrigin(r: MatrixRow, items: Items, origin: string): boolean {
 export function filterRows(v: TraceMatrixView, f: MatrixFilter): MatrixRow[] {
   if (f.bizId === null && f.systemId === null && f.origin === null) return v.rows
   return v.rows.filter((r) => {
-    const anchor = v.items[(r.ba ?? r.biz)!]
+    const anchor = v.items[(r.req ?? r.biz)!]
     return placeMatches(anchor, f) && (f.origin === null || hasOrigin(r, v.items, f.origin))
   })
 }
