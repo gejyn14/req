@@ -112,24 +112,24 @@ test('a BA changes a 컬럼\'s 길이 and links a requirement to the 테이블; 
   await d.context().close()
 })
 
-test('같은 내용 모두 확인 clears dev1\'s 영향확인 of one kind of change at once, after saying how many; a link tells the 테이블\'s 담당 and flags nothing', async ({ browser }) => {
+test('같은 내용 모두 확인 clears dev1\'s 영향확인 of one change at once, after naming the items, and leaves another value; a link tells the 테이블\'s 담당 and flags nothing', async ({ browser }) => {
   const programs: number[] = []
   const codes: string[] = []
-  for (let n = 1; n <= 2; n++) {
+  for (let n = 1; n <= 3; n++) {
     const code = `TS${n}${t}`
     const table = await created('TABLE', { code, name: `같은 변경 ${n} ${t}`, origin: 'NEW' })
     const column = await created('TABLE_COLUMN', { code: 'C0', name: '컬럼 0', 'fields.data_type': 'VARCHAR2' }, table)
     const program = await created('PROGRAM', { code: `PS${n}${t}`, name: `같은 변경 프로그램 ${n} ${t}`, owner: 'dev1' })
     await ba1.post('/api/links', { type: 'USES', fromId: program, toId: table, attrs: { crud: 'R' } })
-    // the 길이 and the 이름 together: a kind of change no other spec makes on dev1's items
+    // the same 길이 and 이름 on the first two, a name no other spec gives; the third's 길이 is another value (D1 concern 2)
     expect((await ba1.post(`/api/projects/${projectId}/batch`, {
-      edits: [{ itemId: column, field: 'fields.length', value: '30' }, { itemId: column, field: 'name', value: `주문 번호 ${n}` }],
+      edits: [{ itemId: column, field: 'fields.length', value: n < 3 ? '30' : '40' }, { itemId: column, field: 'name', value: `주문 번호 ${t}` }],
     }) as { rejected: unknown[] }).rejected).toEqual([])
     programs.push(program)
     codes.push(code)
   }
   const flags = async (id: number) => ((await admin.get(`/api/items/${id}/impact-count`)) as { count: number }).count
-  await expect.poll(async () => [await flags(programs[0]), await flags(programs[1])], { timeout: 10_000 }).toEqual([1, 1])
+  await expect.poll(async () => Promise.all(programs.map(flags)), { timeout: 10_000 }).toEqual([1, 1, 1])
 
   const d = await person(browser, 'dev1')
   await d.goto('/')
@@ -137,11 +137,13 @@ test('같은 내용 모두 확인 clears dev1\'s 영향확인 of one kind of cha
   await recheck.getByRole('group', { name: `${codes[0]} 변경` }).getByRole('button', { name: `${codes[0]} 같은 내용 모두 확인` }).click()
   const dialog = d.getByRole('dialog', { name: '같은 내용 모두 확인' })
   await expect(dialog).toContainText('같은 내용의 변경 2건을 모두 확인합니다. 내 항목 2개의 영향확인이 사라집니다.')
-  await d.screenshot({ path: shot('d1-same-kind-1440.png') })
+  await expect(dialog.getByRole('list', { name: '영향확인이 사라질 내 항목' }).getByRole('listitem')).toHaveText([`PS1${t}`, `PS2${t}`])
+  await d.screenshot({ path: shot('l1-same-content-1440.png') })
   await dialog.getByRole('button', { name: '모두 확인' }).click()
   await expect(dialog).toBeHidden()
-  for (const code of codes) await expect(recheck.getByRole('group', { name: `${code} 변경` })).toHaveCount(0)
-  expect([await flags(programs[0]), await flags(programs[1])]).toEqual([0, 0])
+  for (const code of codes.slice(0, 2)) await expect(recheck.getByRole('group', { name: `${code} 변경` })).toHaveCount(0)
+  await expect(recheck.getByRole('group', { name: `${codes[2]} 변경` }), 'a 길이 of 40 is another change').toHaveCount(1)
+  expect(await Promise.all(programs.map(flags))).toEqual([0, 0, 1])
 
   const owned = await created('TABLE', { code: `TL${t}`, name: `연결 받는 테이블 ${t}`, origin: 'NEW', owner: 'dev1' })
   await ba1.post('/api/links', { type: 'REQ_ITEM', fromId: baReq.id, toId: owned, attrs: {} })

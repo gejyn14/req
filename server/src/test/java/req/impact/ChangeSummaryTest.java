@@ -249,37 +249,58 @@ class ChangeSummaryTest extends IntegrationTest {
 
     /** Finding 1: "같은 내용 모두 확인" confirms every open row of the same kind of change at once, after saying how many. */
     @Test
-    void rowsOfTheSameKindOfChangeAreConfirmedAtOnce() {
+    void rowsOfTheSameChangeAreConfirmedAtOnceAndNoOther() {
         long second = create(admin, new NewItem(ItemType.TABLE, null, null, Map.of("name", "배송", "biz", biz, "origin", "NEW", "owner", ba.id())));
         long column = create(admin, new NewItem(ItemType.TABLE_COLUMN, second, null, Map.of("code", "D0", "name", "배송 번호", "fields.data_type", "VARCHAR")));
         long third = create(admin, new NewItem(ItemType.TABLE, null, null, Map.of("name", "반품", "biz", biz, "origin", "NEW", "owner", ba.id())));
+        long fourth = create(admin, new NewItem(ItemType.TABLE, null, null, Map.of("name", "교환", "biz", biz, "origin", "NEW", "owner", ba.id())));
+        long fourthColumn = create(admin, new NewItem(ItemType.TABLE_COLUMN, fourth, null, Map.of("code", "E0", "name", "교환 번호", "fields.data_type", "VARCHAR")));
         long other = create(admin, new NewItem(ItemType.PROGRAM, null, null, Map.of("name", "배송 조회", "biz", biz, "owner", dev.id())));
         links.add(admin, LinkType.USES, other, second, Map.of());
         links.add(admin, LinkType.USES, other, third, Map.of());
+        links.add(admin, LinkType.USES, other, fourth, Map.of());
         drain();
         edit(ba, new FieldEdit(columns.get("C0"), "fields.length", "20"));
         drain();
-        edit(ba, new FieldEdit(column, "fields.length", "8"));
+        edit(ba, new FieldEdit(column, "fields.length", "20"));
+        drain();
+        edit(ba, new FieldEdit(fourthColumn, "fields.length", "8"));
         drain();
         edit(ba, new FieldEdit(third, "name", "반품 원장"));
         drain();
 
         TestSession s = session(dev);
         JsonNode rows = s.get("/api/projects/" + p + "/todo").json().path("recheck");
-        assertThat(rows.size()).isEqualTo(3);
-        JsonNode length = rows.get(1);
+        assertThat(rows.size()).isEqualTo(4);
+        JsonNode length = rows.get(2);
         assertThat(length.path("source").path("id").asLong()).isEqualTo(second);
-        assertThat(length.path("same").path("rows").asInt()).isEqualTo(2);
+        assertThat(length.path("same").path("rows").asInt()).as("없음 → 20 twice; 없음 → 8 is another change (D1 concern 2)").isEqualTo(2);
         assertThat(length.path("same").path("items").asInt()).isEqualTo(2);
+        assertThat(rows.get(1).path("source").path("id").asLong()).isEqualTo(fourth);
+        assertThat(rows.get(1).path("same").path("rows").asInt()).isEqualTo(1);
         assertThat(rows.get(0).path("same").path("rows").asInt()).isEqualTo(1);
         JsonNode reason = s.get("/api/items/" + program + "/flow").json().path("impact").path("reasons").get(0);
         assertThat(reason.path("same").path("rows").asInt()).isEqualTo(2);
+        String kind = length.path("kind").asString();
 
-        assertThat(s.post("/api/items/" + second + "/impact/same/ack", Map.of("kind", length.path("kind").asString())).json().path("cleared").asInt())
-                .isEqualTo(2);
+        JsonNode asked = s.get("/api/items/" + second + "/impact/same?kind=" + java.net.URLEncoder.encode(kind, java.nio.charset.StandardCharsets.UTF_8)).json();
+        assertThat(asked.path("rows").asInt()).isEqualTo(2);
+        assertThat(asked.path("items").asInt()).isEqualTo(2);
+        assertThat(asked.path("codes").valueStream().map(JsonNode::asString).toList()).as("what 모두 확인 clears, by code")
+                .containsExactlyElementsOf(java.util.stream.Stream.of(code(program), code(other)).sorted().toList());
+
+        assertThat(s.post("/api/items/" + second + "/impact/same/ack", Map.of("kind", kind)).json().path("cleared").asInt()).isEqualTo(2);
         JsonNode left = s.get("/api/projects/" + p + "/todo").json().path("recheck");
-        assertThat(left.size()).isEqualTo(1);
-        assertThat(left.get(0).path("source").path("id").asLong()).isEqualTo(third);
+        assertThat(left.valueStream().map(r -> r.path("source").path("id").asLong()).toList()).containsExactlyInAnyOrder(third, fourth);
+    }
+
+    /** A change whose lines carry no values to compare (a delete, a rich text) is its own: no kind. */
+    @Test
+    void aChangeWithoutValuesHasNoKind() {
+        assertThat(items.apply(ba, p, new Batch(List.of(), List.of(), List.of(columns.get("C6")), List.of(), List.of())).rejected()).isEmpty();
+        drain();
+        JsonNode rows = session(dev).get("/api/projects/" + p + "/todo").json().path("recheck");
+        assertThat(rows.get(0).path("kind").isNull() || rows.get(0).path("kind").isMissingNode()).as(rows.toString()).isTrue();
     }
 
     /** W2a: the change note of one edit of three columns names all three, not the last. */

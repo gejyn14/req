@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
@@ -37,6 +38,12 @@ public class ImpactController {
 
     /** The kind of change whose rows "같은 내용 모두 확인" confirms. */
     record SameKind(String kind) {}
+
+    /** What "같은 내용 모두 확인" from a row about the item would clear, asked before it does. */
+    @GetMapping("/api/items/{id}/impact/same")
+    ImpactService.SameRows sameKind(UserPrincipal u, @PathVariable long id, @RequestParam String kind) {
+        return impact.sameKind(u, id, kind);
+    }
 
     /**
      * "같은 내용 모두 확인" from a row about the item (the change in 영향확인 대기, or the item flagged): clears the caller's

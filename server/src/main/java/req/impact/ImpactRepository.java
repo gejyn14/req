@@ -93,8 +93,7 @@ class ImpactRepository {
                 insert into impact_summary (rev, source_id, summary, said, kind)
                 select distinct on (a.rev) a.rev, a.source, a.summary,
                   coalesce(jsonb_array_length(a.summary->'lines'), 0) + coalesce((a.summary->>'more')::int, 0),
-                  t.item_type || ':' || (select string_agg(d.k, ',' order by d.k) from (select distinct coalesce(substring(l->>'key' from '^[0-9]+:(.+)$'), l->>'key') k
-                                         from jsonb_array_elements(a.summary->'lines') l) d)
+                  impact_kind(t.item_type, a.summary)
                 from (select s.source, s.rev, s.summary from src s where exists (select 1 from flagged f where f.source = s.source)
                       union all select source, rev, summary from folded) a
                 join item t on t.id = a.source
@@ -239,16 +238,24 @@ class ImpactRepository {
         return out;
     }
 
-    /** The sources of the owner's open rows of the kind, by id. */
-    List<Long> sourcesOfKind(long ownerId, long projectId, String kind) {
+    /** One open row of a kind of change: its source, and the owner's item it flagged with the item's code (PARENT › CODE). */
+    record OfKind(long sourceId, String code, Owned owned) {}
+
+    /** The owner's open rows of the kind in the project, by the item's code. */
+    List<OfKind> ofKind(long ownerId, long projectId, String kind) {
         return jdbc.sql("""
-                select distinct f.source_id
+                select f.source_id, coalesce(p.code || ' › ', '') || i.code as code,
+                       i.id, i.project_id, i.item_type, i.parent_id, i.biz_id, i.created_by, i.owner_id
                 from impact_flag f join impact_summary m on m.rev = f.summary_rev
                   join item i on i.id = f.item_id
                   left join item p on p.id = i.parent_id
                 where i.owner_id = ? and i.project_id = ? and m.kind = ? and i.deleted_at is null and (p.id is null or p.deleted_at is null)
-                order by f.source_id""")
-                .param(ownerId).param(projectId).param(kind).query(Long.class).list();
+                order by 2, i.id, f.source_id""")
+                .param(ownerId).param(projectId).param(kind)
+                .query((rs, n) -> new OfKind(rs.getLong("source_id"), rs.getString("code"), new Owned(rs.getLong("id"),
+                        new Target(rs.getLong("project_id"), ItemType.valueOf(rs.getString("item_type")), rs.getObject("parent_id", Long.class),
+                                rs.getObject("biz_id", Long.class), rs.getLong("created_by"), rs.getObject("owner_id", Long.class)))))
+                .list();
     }
 
     /** Drops the sources' stored summaries no flag keeps any more (after a pass folded them into new ones). */

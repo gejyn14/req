@@ -1,10 +1,13 @@
 package req.impact;
 
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -106,28 +109,55 @@ public class ImpactService {
         return tx.execute(s -> {
             Target source = repo.target(sourceId).orElseThrow(ImpactService::notFound);
             List<Long> clearable = repo.flaggedOwned(sourceId, u.id()).stream().filter(o -> canAck(u, o.target())).map(Owned::itemId).toList();
-            List<Long> cleared = repo.clearSource(sourceId, clearable);
-            recount(u.id(), source.projectId(), List.of(sourceId));
-            if (cleared.isEmpty()) return new SourceAck(0);
-            Map<String, Object> what = Map.of("sources", List.of(repo.code(sourceId)));
-            items.recordEvents(u.id(), clock.instant(), cleared.stream().map(id -> new HistoryEvent(id, HistoryEvent.Kind.IMPACT, what, null, null)).toList());
-            ImpactReactor.publishAfterCommit(events, new ImpactChangedEvent(source.projectId(), repo.counts(cleared)));
-            return new SourceAck(cleared.size());
+            return new SourceAck(clear(u, source.projectId(), sourceId, clearable));
         });
     }
 
+    /** Clears the source's flags on the items, with an EVENT row per item, and recounts the caller's note of the source. */
+    private int clear(UserPrincipal u, long projectId, long sourceId, List<Long> itemIds) {
+        List<Long> cleared = repo.clearSource(sourceId, itemIds);
+        recount(u.id(), projectId, List.of(sourceId));
+        if (cleared.isEmpty()) return 0;
+        Map<String, Object> what = Map.of("sources", List.of(repo.code(sourceId)));
+        items.recordEvents(u.id(), clock.instant(), cleared.stream().map(id -> new HistoryEvent(id, HistoryEvent.Kind.IMPACT, what, null, null)).toList());
+        ImpactReactor.publishAfterCommit(events, new ImpactChangedEvent(projectId, repo.counts(cleared)));
+        return cleared.size();
+    }
+
+    /** The most codes {@link #sameKind} names. */
+    static final int SAME_CODES = 10;
+
+    /** What "같은 내용 모두 확인" would clear: how many changes, how many items, and the first items' codes. */
+    public record SameRows(int rows, int items, List<String> codes) {}
+
+    /** Asked before "같은 내용 모두 확인" clears: the caller's open rows of the kind it may clear. 404 for no item. */
+    public SameRows sameKind(UserPrincipal u, long itemId, String kind) {
+        long projectId = repo.target(itemId).orElseThrow(ImpactService::notFound).projectId();
+        List<ImpactRepository.OfKind> rows = clearableOfKind(u, projectId, kind);
+        Map<Long, String> byItem = new LinkedHashMap<>();
+        for (ImpactRepository.OfKind r : rows) byItem.putIfAbsent(r.owned().itemId(), r.code());
+        return new SameRows((int) rows.stream().mapToLong(ImpactRepository.OfKind::sourceId).distinct().count(), byItem.size(),
+                byItem.values().stream().limit(SAME_CODES).toList());
+    }
+
     /**
-     * "같은 내용 모두 확인": every open row of the kind on the caller's own items in the project of {@code itemId}, each
-     * source's as its group's 확인 clears it ({@link #acknowledgeSource}), in one transaction; how many flags were cleared.
-     * 404 for no item.
+     * "같은 내용 모두 확인": the caller's open rows of the kind on their own items in the project of {@code itemId}, each
+     * as its group's 확인 clears it ({@link #acknowledgeSource}) but only the rows of that kind, in one transaction; how
+     * many flags were cleared. 404 for no item.
      */
     public SourceAck acknowledgeKind(UserPrincipal u, long itemId, String kind) {
         return tx.execute(s -> {
             long projectId = repo.target(itemId).orElseThrow(ImpactService::notFound).projectId();
+            Map<Long, List<Long>> bySource = new TreeMap<>();
+            for (ImpactRepository.OfKind r : clearableOfKind(u, projectId, kind)) bySource.computeIfAbsent(r.sourceId(), k -> new ArrayList<>()).add(r.owned().itemId());
             int cleared = 0;
-            for (long source : repo.sourcesOfKind(u.id(), projectId, kind)) cleared += acknowledgeSource(u, source).cleared();
+            for (Map.Entry<Long, List<Long>> e : bySource.entrySet()) cleared += clear(u, projectId, e.getKey(), e.getValue());
             return new SourceAck(cleared);
         });
+    }
+
+    private List<ImpactRepository.OfKind> clearableOfKind(UserPrincipal u, long projectId, String kind) {
+        return repo.ofKind(u.id(), projectId, kind).stream().filter(r -> canAck(u, r.owned().target())).toList();
     }
 
     /** The owner's unread IMPACT notes of these sources take the owner's open flags from each now. */

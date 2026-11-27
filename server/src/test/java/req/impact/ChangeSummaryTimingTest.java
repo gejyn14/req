@@ -47,6 +47,7 @@ class ChangeSummaryTimingTest extends IntegrationTest {
     @Autowired Inbox inbox;
     @Autowired TodoService todos;
     @Autowired DevSpecService specs;
+    @Autowired ImpactService impact;
     @Autowired List<LaneHandler> lanes;
     @Autowired ApplicationContext context;
 
@@ -117,6 +118,18 @@ class ChangeSummaryTimingTest extends IntegrationTest {
             out.add(read("bell: first page of the 개발자", () -> inbox.page(dev, p, null).items().size()));
             out.add(read("내 할 일 of the 개발자", () -> todos.todo(dev, p).recheck().size()));
             out.add(read("spec of " + code, () -> specs.spec(program).sections().size()));
+            String kind = impact.view(dev, program).reasons().get(0).kind();
+            out.add("D1_TIMING kind of the change: " + kind);
+            if (kind != null) {
+                out.add(read("banner of " + code + " with its same-kind count (reasons)", () -> impact.view(dev, program).reasons().size()));
+                out.add(read("같은 내용 모두 확인's list (items)", () -> impact.sameKind(dev, program, kind).items()));
+                // the worst a 개발자 meets: owning every item the change flagged
+                int owned = jdbc.sql("update item set owner_id = ? where id in (select item_id from impact_flag where source_id = ?)")
+                        .param(dev.id()).param(table).update();
+                jdbc.sql("vacuum (analyze) item").update();
+                out.add(read("banner, the 개발자 owning all %,d flagged (reasons)".formatted(owned), () -> impact.view(dev, program).reasons().size()));
+                out.add(read("같은 내용 모두 확인's list, all %,d (items)".formatted(owned), () -> impact.sameKind(dev, program, kind).items()));
+            }
             try {
                 out.add("D1_TIMING bell's summary: " + jdbc.sql("select summary::text from notification where user_id = ? and project_id = ? order by updated_at desc limit 1")
                         .param(dev.id()).param(p).query(String.class).optional().map(s -> s.length() > 200 ? s.substring(0, 200) + "…" : s).orElse("(none)"));
