@@ -1,3 +1,6 @@
+/** A pause in typing this long sends what was typed: a body to its `onCommit`, a text field of 정보 to the store. */
+export const IDLE_COMMIT_MS = 1000
+
 /** A ProseMirror node as TipTap's getJSON gives it. */
 export interface RichNode {
   type: string

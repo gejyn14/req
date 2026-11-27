@@ -13,7 +13,7 @@ import type { MentionHooks, PickerState } from './mention'
 import { pasteMarkdown } from './pasteMarkdown'
 import { PICTURE_TYPES, pictures, putPictures } from './pictures'
 import './richtext.css'
-import { allowedHref, EMPTY_DOC, itemMentionIds, sameDoc, type RichNode } from './value'
+import { allowedHref, EMPTY_DOC, IDLE_COMMIT_MS, itemMentionIds, sameDoc, type RichNode } from './value'
 
 export interface RichEditorProps {
   /** The body shown (null: none). A new one shows unless the user has changes not yet committed, or `hold`. */
@@ -59,9 +59,6 @@ export interface RichEditorProps {
 export const PLACEHOLDER = '내용을 입력하세요. # 제목, - 목록, 1. 번호 목록, #항목, @사람; 그림은 붙여넣거나 끌어다 놓으세요.'
 /** The `#` picker shows this many items. */
 const PICK_LIMIT = 8
-/** A pause in typing this long hands the body to `onCommit`. */
-export const IDLE_COMMIT_MS = 1000
-
 /** The open picker as shown: its hits stay while the next ones load, `hi` is the one Enter picks. */
 interface Shown {
   state: PickerState

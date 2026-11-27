@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ItemDto, SessionUser } from '../api/types'
 import type { ColumnDef } from '../grid/columns'
 import { GRID_COLS, gridContext, gridItem, testUser } from '../grid/testing'
@@ -54,6 +54,70 @@ describe('InfoTab', () => {
     fireEvent.change(name, { target: { value: '고친 요구' } })
     fireEvent.blur(name)
     expect(edits).toEqual([{ itemId: 5, field: 'name', value: '고친 요구', local: '고친 요구' }])
+  })
+
+  describe('typed text is kept however the user leaves (W1 개발자 v2 finding 2)', () => {
+    const OWN: ItemDto = { ...REQ, type: 'UNIT_TEST', bizId: 3, createdBy: 8 }
+    const dev = testUser(8, 'DEV')
+    const render2 = (item: ItemDto, edits: CellEdit[], pending = new Map<string, unknown>()) =>
+      <InfoTab item={item} columns={COLS} ctx={gridContext()} pending={pending} rejected={new Map()} me={dev} onEdit={(e) => edits.push(e)} />
+    const statusOf = (label: string) => screen.getByLabelText(label).closest('.ifield')?.querySelector('[role="status"]')?.textContent ?? null
+    afterEach(() => vi.useRealTimers())
+
+    it('a second after typing stops, it is sent, and 저장됨 shows by the label', () => {
+      vi.useFakeTimers()
+      const edits: CellEdit[] = []
+      const { rerender } = render(render2(OWN, edits))
+      expect(statusOf('요구사항 내용')).toBeNull()
+      fireEvent.change(screen.getByLabelText('요구사항 내용'), { target: { value: '첫 줄\n둘째 줄\n셋째 줄' } })
+      expect(statusOf('요구사항 내용')).toBe('보내는 중…')
+      act(() => vi.advanceTimersByTime(999))
+      expect(edits).toEqual([])
+      act(() => vi.advanceTimersByTime(1))
+      expect(edits).toEqual([{ itemId: 5, field: 'fields.content', value: '첫 줄\n둘째 줄\n셋째 줄', local: '첫 줄\n둘째 줄\n셋째 줄' }])
+      rerender(render2(OWN, edits, new Map([['5|fields.content', '첫 줄\n둘째 줄\n셋째 줄']])))
+      expect(statusOf('요구사항 내용')).toBe('보내는 중…')
+      rerender(render2({ ...OWN, fields: { ...OWN.fields, content: '첫 줄\n둘째 줄\n셋째 줄' } }, edits))
+      expect(statusOf('요구사항 내용')).toBe('저장됨')
+    })
+
+    it('a closed or reloaded tab sends it as the page is hidden', () => {
+      const edits: CellEdit[] = []
+      render(render2(OWN, edits))
+      fireEvent.change(screen.getByLabelText('화면명'), { target: { value: '예상대로 0원' } })
+      window.dispatchEvent(new Event('pagehide'))
+      expect(edits).toEqual([{ itemId: 5, field: 'name', value: '예상대로 0원', local: '예상대로 0원' }])
+    })
+
+    it('Back (the page goes away without a blur) sends it', () => {
+      const edits: CellEdit[] = []
+      const { unmount } = render(render2(OWN, edits))
+      fireEvent.change(screen.getByLabelText('화면명'), { target: { value: '뒤로 가기 전' } })
+      unmount()
+      expect(edits).toEqual([{ itemId: 5, field: 'name', value: '뒤로 가기 전', local: '뒤로 가기 전' }])
+    })
+
+    it('another item in the same panel: the text goes to the item it was typed in, and the next shows its own', () => {
+      const edits: CellEdit[] = []
+      const { rerender } = render(render2(OWN, edits))
+      fireEvent.change(screen.getByLabelText('화면명'), { target: { value: '첫 항목에 친 글' } })
+      rerender(render2({ ...OWN, id: 6, name: '증거금 요구' }, edits))
+      expect(edits).toEqual([{ itemId: 5, field: 'name', value: '첫 항목에 친 글', local: '첫 항목에 친 글' }])
+      expect(screen.getByLabelText<HTMLInputElement>('화면명').value).toBe('증거금 요구')
+      expect(statusOf('화면명')).toBeNull()
+    })
+
+    it('Esc puts the value back, and nothing is sent later', () => {
+      vi.useFakeTimers()
+      const edits: CellEdit[] = []
+      const { unmount } = render(render2(OWN, edits))
+      const name = screen.getByLabelText<HTMLInputElement>('화면명')
+      fireEvent.change(name, { target: { value: '취소할 글' } })
+      fireEvent.keyDown(name, { key: 'Escape' })
+      act(() => vi.advanceTimersByTime(2000))
+      unmount()
+      expect(edits).toEqual([])
+    })
   })
 
   it('signed out (or not yet known), nothing can be changed', () => {

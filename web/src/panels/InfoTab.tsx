@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AI_MARK } from '../analysis/api'
 import type { ItemDto, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
@@ -7,8 +7,9 @@ import { isImeKey } from '../keymap'
 import { choicesFor, currentChoices, editorKind, initialText, toEdit } from '../grid/CellEditor'
 import { ROW_NUM, type ColumnDef } from '../grid/columns'
 import { canEditCell } from '../permissions'
+import { platform } from '../platform'
 import { RichBody } from '../richtext/RichBody'
-import { docOf, richValue } from '../richtext/value'
+import { docOf, IDLE_COMMIT_MS, richValue } from '../richtext/value'
 import { cellKey, type CellEdit, type CellError } from '../sync/ListStore'
 
 export interface InfoTabProps {
@@ -54,6 +55,7 @@ interface FieldProps {
 
 function Field(p: FieldProps) {
   const { col, pending, error, editable } = p
+  const [save, setSave] = useState<TextSave>(null)
   const kind = editorKind(col)
   if (kind === 'rich') return <RichField {...p} />
   const shown = cellText(col, p.item, p.ctx)
@@ -65,12 +67,16 @@ function Field(p: FieldProps) {
       ? <ChoiceField {...p} />
       : kind === 'multi'
         ? <MultiField {...p} />
-        : <TextField {...p} long={kind === 'longtext'} />
+        : <TextField {...p} long={kind === 'longtext'} onSave={setSave} />
+  const saved = editable && !error && save ? save === 'typing' || pending ? '보내는 중…' : '저장됨' : null
   return (
     <div className={`ifield${pending ? ' pending' : ''}${error ? ' rejected' : ''}${col.kind === 'field' && col.fieldType === 'LONG_TEXT' ? ' wide' : ''}`}>
       {kind === 'multi' && editable ? control : (
         <label>
-          <span className="ilabel" title={col.hint}>{col.label}{col.required && <span className="req" aria-hidden="true"> *</span>}{p.ai && <AiTag />}</span>
+          <span className="ilabel" title={col.hint}>
+            {col.label}{col.required && <span className="req" aria-hidden="true"> *</span>}{p.ai && <AiTag />}
+            {saved && <span className="isaved" role="status">{saved}</span>}
+          </span>
           {control}
         </label>
       )}
@@ -109,26 +115,69 @@ function RichField({ col, item, ctx, pending, error, editable, onEdit, ai }: Fie
   )
 }
 
-/** A text value: sent on Enter (Mod+Enter in long text) or when it loses focus; Esc puts the value back. */
-function TextField({ col, item, ctx, error, onEdit, long }: FieldProps & { long: boolean }) {
+/** Beside a text field's label once the user typed in it this visit: still on its way (typing), or sent. */
+type TextSave = 'typing' | 'sent' | null
+
+/** What was typed in a text field and not sent yet, with the item and the value it was typed over. */
+interface Typed {
+  item: ItemDto
+  initial: string
+  text: string
+}
+
+/**
+ * A text or number value. What is typed goes out a second after typing stops, on Enter (Mod+Enter in long text), when
+ * the field loses focus and when it goes away without a blur: another item in the panel, Back, a closed or reloaded tab.
+ * Esc puts the value back.
+ */
+function TextField({ col, item, ctx, error, onEdit, long, onSave }: FieldProps & { long: boolean; onSave: (s: TextSave) => void }) {
   const value = initialText(col, item, ctx)
   const [draft, setDraft] = useState(value)
-  const editing = useRef(false)
+  const typed = useRef<Typed | null>(null)
+  const idle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const latest = useRef({ col, ctx, onEdit, onSave })
+  latest.current = { col, ctx, onEdit, onSave }
+  const commit = useCallback(() => {
+    clearTimeout(idle.current)
+    const t = typed.current
+    if (!t) return
+    typed.current = null
+    const { col: c, ctx: cx, onEdit: send, onSave: say } = latest.current
+    const edit = toEdit(c, t.item, cx, { text: t.text, initial: t.initial })
+    if (edit) send(edit)
+    say(edit ? 'sent' : null)
+  }, [])
   useEffect(() => {
-    if (!editing.current) setDraft(value) // others' edits show unless the user is typing here
-  }, [value])
-  const commit = () => {
-    editing.current = false
-    const edit = toEdit(col, item, ctx, { text: draft, initial: value })
-    if (edit) onEdit(edit)
-  }
+    if (!typed.current) setDraft(value) // others' edits show unless the user is typing here
+  }, [value, item.id])
+  useEffect(() => () => {
+    commit()
+    latest.current.onSave(null)
+  }, [item.id, commit])
+  useEffect(() => {
+    const hidden = () => document.visibilityState === 'hidden' && commit()
+    const offLeave = platform.onBeforeUnload(() => {
+      if (!typed.current) return false
+      commit()
+      return true
+    })
+    window.addEventListener('pagehide', commit)
+    document.addEventListener('visibilitychange', hidden)
+    return () => {
+      offLeave()
+      window.removeEventListener('pagehide', commit)
+      document.removeEventListener('visibilitychange', hidden)
+    }
+  }, [commit])
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (isImeKey(e)) return
-    if (e.key === 'Escape' && editing.current) { // a second Esc goes on to the panel
+    if (e.key === 'Escape' && typed.current) { // a second Esc goes on to the panel
       e.preventDefault()
       e.stopPropagation()
-      editing.current = false
+      clearTimeout(idle.current)
+      typed.current = null
       setDraft(value)
+      onSave(null)
     } else if (e.key === 'Enter' && (!long || e.ctrlKey || e.metaKey)) {
       e.preventDefault()
       commit()
@@ -140,12 +189,14 @@ function TextField({ col, item, ctx, error, onEdit, long }: FieldProps & { long:
     'aria-invalid': error ? true : undefined,
     value: draft,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      editing.current = true
-      setDraft(e.target.value)
+      const text = e.target.value
+      typed.current = { item: typed.current?.item ?? item, initial: typed.current?.initial ?? value, text }
+      setDraft(text)
+      onSave('typing')
+      clearTimeout(idle.current)
+      idle.current = setTimeout(commit, IDLE_COMMIT_MS)
     },
-    onBlur: () => {
-      if (editing.current) commit()
-    },
+    onBlur: commit,
     onKeyDown,
   }
   return long ? <textarea rows={4} {...common} /> : <input {...common} />
