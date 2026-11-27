@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router'
 import { AuthProvider } from './auth/AuthContext'
 import { HomePage } from './home/HomePage'
 import { AppShell } from './pages/AppShell'
+import { LinkedNotePage } from './inbox/LinkedNotePage'
 import { ItemPage } from './pages/ItemPage'
 import { ListPage } from './pages/ListPage'
 import { LoginPage } from './pages/LoginPage'
@@ -52,6 +53,7 @@ export function App() {
           <Route path="/baselines/:bid/items/:id" element={<StaleChunkBoundary><Suspense fallback={null}><BaselineDocumentPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/items/:id" element={<ItemPage />} />
           <Route path="/items/:id/trace" element={<TracePage />} />
+          <Route path="/notes/:id" element={<LinkedNotePage />} />
           <Route path="/items/:id/spec" element={<StaleChunkBoundary><Suspense fallback={null}><SpecPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/status" element={<StaleChunkBoundary><Suspense fallback={null}><StatusPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/status/weekly" element={<StaleChunkBoundary><Suspense fallback={null}><WeeklyPage /></Suspense></StaleChunkBoundary>} />

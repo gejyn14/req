@@ -166,6 +166,32 @@ class InboxRepository {
         return q.param(limit).query(this::row).list();
     }
 
+    /** The user's notification, if it is the user's. */
+    Optional<Row> row(long userId, long notificationId) {
+        return jdbc.sql("select " + ROW_COLS + " from notification n" + ROW_JOINS + " where n.id = ? and n.user_id = ?")
+                .param(notificationId).param(userId).query(this::row).optional();
+    }
+
+    /** An item, and its parent when it is a child. */
+    record Placed(ItemLabel item, ItemLabel parent) {}
+
+    /** The items that exist among the ids, by id. */
+    Map<Long, Placed> placed(Collection<Long> itemIds) {
+        Map<Long, Placed> out = new HashMap<>();
+        if (itemIds.isEmpty()) return out;
+        jdbc.sql("""
+                select i.id, i.item_type, i.code, i.name, p.id as p_id, p.item_type as p_type, p.code as p_code, p.name as p_name
+                from item i left join item p on p.id = i.parent_id where i.id = any(?)""")
+                .param(itemIds.toArray(Long[]::new))
+                .query(rs -> {
+                    ItemLabel parent = rs.getObject("p_id") == null ? null
+                            : new ItemLabel(rs.getLong("p_id"), ItemType.valueOf(rs.getString("p_type")), rs.getString("p_code"), rs.getString("p_name"));
+                    out.put(rs.getLong("id"), new Placed(new ItemLabel(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"),
+                            rs.getString("name")), parent));
+                });
+        return out;
+    }
+
     /** The project of the user's notification, if it is the user's. */
     Optional<Long> projectOf(long userId, long notificationId) {
         return jdbc.sql("select project_id from notification where id = ? and user_id = ?").param(notificationId).param(userId)

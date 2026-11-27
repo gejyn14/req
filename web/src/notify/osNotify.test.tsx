@@ -60,6 +60,7 @@ describe('noteLink', () => {
     expect(noteLink(NOTE)).toBe('/items/7?tab=comments')
     expect(noteLink({ ...NOTE, opens: 'recheck' })).toBe('/?inbox=recheck')
     expect(noteLink({ ...NOTE, kind: 'ASSIGNED', count: 3, opens: 'my-items' })).toBe('/#my-items')
+    expect(noteLink({ ...NOTE, kind: 'LINKED', count: 894, opens: 'links' })).toBe('/notes/41')
   })
 })
 

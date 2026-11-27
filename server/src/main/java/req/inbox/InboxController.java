@@ -32,6 +32,11 @@ public class InboxController {
         return Map.of("unread", inbox.unread(u, p));
     }
 
+    @GetMapping("/api/notifications/{id}/links")
+    LinkedNote links(UserPrincipal u, @PathVariable long id) {
+        return inbox.links(u, id);
+    }
+
     @PostMapping("/api/notifications/{id}/read")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void read(UserPrincipal u, @PathVariable long id) {

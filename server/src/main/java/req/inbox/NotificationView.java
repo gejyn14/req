@@ -8,9 +8,9 @@ import req.mention.MentionIndex;
 
 /**
  * One bell entry as the client draws it. The server writes the sentence, so the client keeps no text per kind.
- * {@code opens}: "item", "history" (CHANGE, LINKED: its 변경 이력), "comments" (MENTION, REPLY, COMMENT), "document" (a TEXT_MENTION in the item's co-edited document, or a
- * MENTION or REPLY in a thread on its text: its 문서 tab), "recheck" (IMPACT: the bell's 영향확인 대기 list) or
- * "my-items" (an ASSIGNED note that counts several items: the home's 내 담당 항목). {@code thread}: the thread of a
+ * {@code opens}: "item", "history" (CHANGE: its 변경 이력), "comments" (MENTION, REPLY, COMMENT), "document" (a TEXT_MENTION in the item's co-edited document, or a
+ * MENTION or REPLY in a thread on its text: its 문서 tab), "recheck" (IMPACT: the bell's 영향확인 대기 list),
+ * "my-items" (an ASSIGNED note that counts several items: the home's 내 담당 항목) or "links" (LINKED: the links it holds). {@code thread}: the thread of a
  * MENTION or REPLY, else null. {@code changes}: what a CHANGE or IMPACT note's change did ("C0 길이: 없음 → 20 외 2건"), the
  * sentence the 영향확인 shows wherever it is; null when the note does not say.
  */

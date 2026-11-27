@@ -41,6 +41,8 @@ export function noteLink(n: NotificationView): string {
       return `/items/${n.item.id}?tab=history`
     case 'item':
       return `/items/${n.item.id}`
+    case 'links':
+      return `/notes/${n.id}`
   }
 }
 

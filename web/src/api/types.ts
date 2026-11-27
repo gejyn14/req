@@ -513,8 +513,8 @@ export type NoteKind = 'MENTION' | 'REPLY' | 'COMMENT' | 'CONFIRM_REQUEST' | 'CO
 
 /**
  * One notification of the bell (req.inbox.NotificationView). `opens`: the item, its 댓글 or 문서 tab, the bell's 영향확인 대기
- * (an IMPACT note's item is the changed source, not the user's item), or the home's 내 담당 항목 (an ASSIGNED note
- * counting several items, which names only the newest). `at`: the newest event it counts.
+ * (an IMPACT note's item is the changed source, not the user's item), the home's 내 담당 항목 (an ASSIGNED note
+ * counting several items, which names only the newest), or a LINKED note's own page. `at`: the newest event it counts.
  */
 export interface NotificationView {
   id: number
@@ -524,11 +524,24 @@ export interface NotificationView {
   count: number
   at: string
   read: boolean
-  opens: 'item' | 'history' | 'comments' | 'document' | 'recheck' | 'my-items'
+  opens: 'item' | 'history' | 'comments' | 'document' | 'recheck' | 'my-items' | 'links'
   /** The thread of a MENTION, REPLY or COMMENT; with `opens` 'document', the one to show on the document. */
   thread: number | null
   /** What a CHANGE or IMPACT note's change did, as 내 할 일, the banner and the 개발 명세 say it; null when it does not say. */
   changes: string | null
+}
+
+/**
+ * GET /api/notifications/{id}/links (req.inbox.LinkedNote): what a LINKED note holds, by the item each link landed on, in
+ * the order they came; its first 50 lines, `more` the rest. A line's `other` is null when that item is gone.
+ */
+export interface LinkedNote {
+  id: number
+  summary: string
+  at: string
+  read: boolean
+  groups: { item: ItemLabel; lines: { what: string; code: string; other: ItemLabel | null }[] }[]
+  more: number
 }
 
 /** GET /api/projects/{p}/notifications: newest first, 50 a page; `next` is the next page's `before`, null on the last. */

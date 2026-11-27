@@ -27,6 +27,7 @@ import req.change.Summary;
 import req.common.ApiException;
 import req.inbox.InboxRepository.Cursor;
 import req.inbox.InboxRepository.Row;
+import req.item.ItemLabel;
 
 /**
  * The bell's notifications: the one writer of their rows ({@link #write}), and what a user reads and marks read.
@@ -115,6 +116,51 @@ public class Inbox {
         List<Row> shown = rows.subList(0, Math.min(PAGE, rows.size()));
         String next = rows.size() > PAGE ? new Cursor(shown.getLast().at(), shown.getLast().id()).text() : null;
         return new InboxPage(shown.stream().map(NotificationView::of).toList(), next, unread(u, projectId));
+    }
+
+    /**
+     * The links a LINKED note of the user's holds, by the item each landed on (a child's parent), in the order they came.
+     * A line's key is {@code link:<type>:<the end it landed on>:<the other end>} ({@link Ask#linked}); its text starts with
+     * the item's code, which the group names. A line whose item is gone is counted with the rest. 404 for a note that is not
+     * the user's or not a LINKED one.
+     */
+    public LinkedNote links(UserPrincipal u, long notificationId) {
+        Row r = repo.row(u.id(), notificationId).filter(x -> x.kind() == NoteKind.LINKED).orElseThrow(Inbox::notFound);
+        List<Summary.Line> lines = r.summary() == null ? List.of() : r.summary().lines();
+        List<long[]> ends = lines.stream().map(Inbox::ends).toList();
+        Set<Long> ids = new TreeSet<>();
+        for (long[] e : ends) if (e != null) for (long id : e) ids.add(id);
+        Map<Long, InboxRepository.Placed> placed = repo.placed(ids);
+        Map<Long, ItemLabel> roots = new LinkedHashMap<>();
+        Map<Long, List<LinkedNote.Line>> byRoot = new HashMap<>();
+        int gone = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            InboxRepository.Placed landed = ends.get(i) == null ? null : placed.get(ends.get(i)[0]);
+            if (landed == null) {
+                gone++;
+                continue;
+            }
+            ItemLabel root = landed.parent() == null ? landed.item() : landed.parent();
+            roots.putIfAbsent(root.id(), root);
+            Summary.Line l = lines.get(i);
+            String what = l.what().indexOf(' ') < 0 ? l.what() : l.what().substring(l.what().indexOf(' ') + 1);
+            InboxRepository.Placed other = placed.get(ends.get(i)[1]);
+            byRoot.computeIfAbsent(root.id(), k -> new ArrayList<>()).add(new LinkedNote.Line(what, l.to(), other == null ? null : other.item()));
+        }
+        List<LinkedNote.Group> groups = roots.values().stream().map(root -> new LinkedNote.Group(root, byRoot.get(root.id()))).toList();
+        int more = (r.summary() == null ? 0 : r.summary().more()) + gone;
+        return new LinkedNote(r.id(), NotificationView.of(r).summary(), r.at(), r.read(), groups, more);
+    }
+
+    /** The two ends a link line's key names, the one it landed on first; null for a key that names none. */
+    private static long[] ends(Summary.Line line) {
+        String[] k = line.key().split(":");
+        if (k.length != 4 || !k[0].equals("link")) return null;
+        try {
+            return new long[] {Long.parseLong(k[2]), Long.parseLong(k[3])};
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     public int unread(UserPrincipal u, long projectId) {

@@ -125,6 +125,31 @@ test("a 신규 table's rename waits under dev1's 영향확인 대기, grouped by
   await d.context().close()
 })
 
+test('a 연결 note opens the links it holds, by the item each landed on, each end opening its item', async ({ browser }) => {
+  const t = Date.now()
+  const code = `TLN${t}`
+  const table = await create(ba1, 'TABLE', { code, name: `연결 테이블 ${t}`, origin: 'NEW' })
+  const programs = [await create(ba1, 'PROGRAM', { code: `PLN${t}1`, name: `연결 프로그램 1`, owner: 'dev1' }),
+    await create(ba1, 'PROGRAM', { code: `PLN${t}2`, name: `연결 프로그램 2`, owner: 'dev1' })]
+  await readAll(dev1)
+  for (const program of programs) await ba1.post('/api/links', { type: 'USES', fromId: program, toId: table, attrs: { crud: 'R' } })
+  await expect.poll(async () => ((await dev1.get(`/api/projects/${projectId}/notifications`)) as { items: { kind: string; read: boolean; changes: string | null }[] })
+    .items.some((x) => x.kind === 'LINKED' && !x.read && (x.changes ?? '').includes(`PLN${t}2 사용 추가: ${code}`))).toBe(true)
+
+  const d = await signedIn(browser, 'dev1')
+  const panel = await openBell(d)
+  await panel.getByText(/^김민준님이 연결 \d+건을 바꿨습니다/).click()
+  await expect(d).toHaveURL(/\/notes\/\d+$/)
+  for (const n of [1, 2]) {
+    const group = d.locator('section').filter({ has: d.getByRole('heading', { level: 3, name: `PLN${t}${n} 연결 프로그램 ${n}` }) })
+    await expect(group.getByRole('listitem')).toHaveText([`사용 추가: ${code} 연결 테이블 ${t}`])
+  }
+  await d.screenshot({ path: test.info().outputPath('linked-note.png') })
+  await d.getByRole('link', { name: code, exact: true }).first().click()
+  await expect(d).toHaveURL(new RegExp(`/items/${table}$`))
+  await d.context().close()
+})
+
 test('after the browser was offline the count is right again', async ({ browser }) => {
   const t = Date.now()
   await readAll(biz1)

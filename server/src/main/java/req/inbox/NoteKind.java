@@ -24,7 +24,7 @@ public enum NoteKind {
      * A link added, removed or changed on an item the user is told of ({@link Ask#linked}): one unread row per person who
      * linked, its lines naming each item, so a link setup made one link at a time is one note per person, not one per item.
      */
-    LINKED(Repeat.ADD_COUNT, Per.ACTOR, Opens.HISTORY, Opens.HISTORY);
+    LINKED(Repeat.ADD_COUNT, Per.ACTOR, Opens.LINKS, Opens.LINKS);
 
     /**
      * NEW_ROW: every note is its own row. ADD_COUNT: one unread row counts the repeats. REPLACE_COUNT: one unread row
@@ -40,10 +40,10 @@ public enum NoteKind {
 
     /**
      * ITEM: the item's page; COMMENTS: its 댓글 tab; HISTORY: its 변경 이력 tab; RECHECK: the bell's 영향확인 대기 list; MY_ITEMS:
-     * the home's 내 담당 항목.
+     * the home's 내 담당 항목; LINKS: the note's own page, its links by item ({@link LinkedNote}).
      */
     public enum Opens {
-        ITEM("item"), COMMENTS("comments"), HISTORY("history"), RECHECK("recheck"), MY_ITEMS("my-items");
+        ITEM("item"), COMMENTS("comments"), HISTORY("history"), RECHECK("recheck"), MY_ITEMS("my-items"), LINKS("links");
 
         public final String wire;
 

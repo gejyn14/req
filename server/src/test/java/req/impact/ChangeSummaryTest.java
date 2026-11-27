@@ -189,6 +189,57 @@ class ChangeSummaryTest extends IntegrationTest {
                 .isEqualTo(name + "님이 " + code(second) + " 연결을 바꿨습니다");
     }
 
+    /**
+     * L1 concern 1: a link note opens what it holds, by the item each link landed on (a 컬럼's on its 테이블), each line
+     * with the item at its other end; the first 50 lines, then how many more.
+     */
+    @Test
+    void aLinkNoteListsItsLinksByItem() {
+        long second = create(admin, new NewItem(ItemType.PROGRAM, null, null, Map.of("name", "주문 취소", "biz", biz, "owner", dev.id())));
+        long owned = create(admin, new NewItem(ItemType.TABLE, null, null, Map.of("name", "고객", "biz", biz, "origin", "NEW", "owner", dev.id())));
+        long column = create(admin, new NewItem(ItemType.TABLE_COLUMN, owned, null, Map.of("code", "C0", "name", "고객 번호")));
+        long req = create(ba, new NewItem(ItemType.BA_REQ, null, null, Map.of("name", "주문 한도", "biz", biz)));
+        List<NewItem> many = new ArrayList<>();
+        for (int i = 0; i < 53; i++) many.add(new NewItem(ItemType.PROGRAM, null, null, Map.of("name", "조회 " + i, "biz", biz, "owner", dev.id())));
+        List<Long> programs = items.apply(admin, p, new Batch(many, List.of(), List.of(), List.of(), List.of())).createdIds();
+        drain();
+        readAll(dev);
+        links.add(ba, LinkType.REQ_ITEM, req, program, Map.of());
+        links.add(ba, LinkType.USES, program, owned, Map.of());
+        links.add(ba, LinkType.REQ_ITEM, req, column, Map.of());
+        links.add(ba, LinkType.REQ_ITEM, req, second, Map.of());
+        drain();
+
+        TestSession s = session(dev);
+        JsonNode note = unread(dev, "LINKED");
+        assertThat(note.path("opens").asString()).isEqualTo("links");
+        JsonNode list = s.get("/api/notifications/" + note.path("id").asLong() + "/links").json();
+        assertThat(list.path("summary").asString()).isEqualTo(note.path("summary").asString());
+        List<String> groups = new ArrayList<>();
+        for (JsonNode g : list.path("groups")) {
+            StringBuilder line = new StringBuilder(g.path("item").path("code").asString() + ":");
+            for (JsonNode l : g.path("lines")) line.append(" ").append(l.path("what").asString()).append(" ").append(l.path("other").path("code").asString());
+            groups.add(line.toString());
+        }
+        assertThat(groups).containsExactly(
+                code(program) + ": 관련 요구사항 추가 " + code(req) + " 사용 추가 " + code(owned),
+                code(owned) + ": C0 관련 요구사항 추가 " + code(req),
+                code(second) + ": 관련 요구사항 추가 " + code(req));
+        assertThat(list.path("groups").get(0).path("item").path("id").asLong()).isEqualTo(program);
+        assertThat(list.path("groups").get(0).path("lines").get(1).path("other").path("id").asLong()).isEqualTo(owned);
+        assertThat(list.path("more").asInt()).isZero();
+        assertThat(session(ba).get("/api/notifications/" + note.path("id").asLong() + "/links").status()).as("not theirs").isEqualTo(404);
+
+        links.addTargets(ba, LinkType.REQ_ITEM, req, programs);
+        drain();
+        JsonNode full = s.get("/api/notifications/" + unread(dev, "LINKED").path("id").asLong() + "/links").json();
+        int shown = 0;
+        for (JsonNode g : full.path("groups")) shown += g.path("lines").size();
+        assertThat(shown).isEqualTo(50);
+        assertThat(full.path("groups").size()).isEqualTo(3 + 50 - 4);
+        assertThat(full.path("more").asInt()).isEqualTo(4 + 53 - 50);
+    }
+
     /** Finding 1: one batch of links to items one person owns is one note to them, naming each item. */
     @Test
     void oneBatchOfLinksIsOneNoteToEachPerson() {

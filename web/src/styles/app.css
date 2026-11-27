@@ -1533,12 +1533,35 @@ a.mchip[href]:hover {
   overflow-wrap: anywhere;
 }
 .tracepage,
+.notepage,
 .itempage {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-height: 0;
   flex: 1;
+}
+
+/* 연결 알림 (/notes/:id) */
+.notepage {
+  max-width: 1080px;
+}
+.notepage h3 {
+  font-size: 15px;
+}
+.notelinks {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: 13px;
+}
+.notelinks li {
+  padding: 3px 0;
+  border-top: 1px solid var(--surface-2);
+  overflow-wrap: anywhere;
+}
+.notelinks li:first-child {
+  border-top: 0;
 }
 
 /* 엑셀 가져오기 */
