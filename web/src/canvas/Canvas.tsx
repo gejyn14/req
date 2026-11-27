@@ -437,6 +437,8 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
 
   // Fitted once from the stored places, not after every box is measured: past MANY_BOXES only boxes in view ever are.
   const fitted = useRef(false)
+  /** A box focus() was asked for before that first fit, which centers it instead of initialFocus. */
+  const asked = useRef<number | null>(null)
   useEffect(() => {
     if (fitted.current) return
     if (settled && boxes.length === 0) {
@@ -446,7 +448,8 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
     if (nodes.length === 0 || !rf.viewportInitialized) return
     fitted.current = true
     const size = (n: BoxNode) => ({ width: n.width ?? n.measured?.width ?? GUESS.width, height: n.height ?? n.measured?.height ?? GUESS.height })
-    const at = initialFocus != null ? nodes.find((n) => n.id === String(initialFocus)) : undefined
+    const want = asked.current ?? initialFocus
+    const at = want != null ? nodes.find((n) => n.id === String(want)) : undefined
     if (at) {
       setNodes((ns) => ns.map((n) => (n.selected === (n === at) ? n : { ...n, selected: n === at })))
       const s = size(at)
@@ -465,6 +468,10 @@ function CanvasInner(props: CanvasProps<unknown, unknown>) {
     redo,
     fit: () => void rf.fitView({ duration: 200, maxZoom: 1 }),
     focus: (id) => {
+      if (!fitted.current) {
+        asked.current = id
+        return
+      }
       const key = String(id)
       setNodes((ns) => ns.map((n) => (n.selected === (n.id === key) ? n : { ...n, selected: n.id === key })))
       void rf.fitView({ nodes: [{ id: key }], duration: 200, maxZoom: 1 })

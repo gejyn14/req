@@ -162,8 +162,14 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
   }, [diagramId, projectId, biz, spec.type])
 
   const onMap = useCallback((id: number) => navigate(`/erd/${spec.other}?focus=${id}`), [navigate, spec.other])
+  /** A code asked for while the view loads, answered once it has. */
+  const findWaiting = useRef<{ code: string; done: (found: boolean) => void } | null>(null)
   /** A box of this view is chosen where it is; another 업무's opens that 업무's view on it. False: no such code. */
   const findCode = useCallback(async (code: string): Promise<boolean> => {
+    if (!snap.loaded && !snap.error && !openError) {
+      findWaiting.current?.done(false)
+      return new Promise<boolean>((done) => (findWaiting.current = { code, done }))
+    }
     const same = (c: string) => c.toLowerCase() === code.toLowerCase()
     const here = snap.items.find((i) => same(i.code))
     if (here) {
@@ -175,7 +181,13 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
     const hit = r.items.find((h) => same(h.item.code))
     if (hit) navigate(`/erd/${kind}?focus=${hit.item.id}`)
     return !!hit
-  }, [snap.items, projectId, spec.type, navigate, kind])
+  }, [snap.loaded, snap.error, openError, snap.items, projectId, spec.type, navigate, kind])
+  useEffect(() => {
+    const w = findWaiting.current
+    if (!w || (!snap.loaded && !snap.error && !openError)) return
+    findWaiting.current = null
+    findCode(w.code).then(w.done, () => w.done(false))
+  }, [snap.loaded, snap.error, openError, findCode])
   const mapsOf = useMemo(() => {
     const out = new Map<number, MapEnd[]>()
     for (const l of snap.links) {
@@ -464,7 +476,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
         )}
         {store && snap.loaded && !snap.live && <span className="connstate" role="status">연결이 끊겨 다른 사람의 변경이 늦게 보입니다</span>}
         <span className="meta">{spec.noun} {snap.items.length.toLocaleString('ko-KR')}개</span>
-        <CodeFind key={view} noun={spec.noun} onFind={findCode} />
+        <CodeFind noun={spec.noun} onFind={findCode} />
         <div className="grow" />
         {canArrange && (
           <div className="erdtools" role="toolbar" aria-label="다이어그램 도구">

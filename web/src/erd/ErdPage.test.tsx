@@ -376,6 +376,27 @@ describe('ErdPage', () => {
     expect(await screen.findByText('엔터티에 없는 코드입니다: ENT-404')).toBeTruthy()
   })
 
+  it('a code typed in 코드로 찾기 before the view has loaded chooses its box once it loads', async () => {
+    const search = vi.spyOn(searchApi, 'searchProject').mockResolvedValue({ items: [], comments: [] })
+    let release = () => {}
+    const held = new Promise<void>((done) => (release = done))
+    const get = api.get as unknown as { getMockImplementation: () => (path: string) => Promise<unknown> }
+    const loaded = get.getMockImplementation()
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/api/diagrams/50') await held
+      return loaded(path)
+    })
+    open()
+    const find = await screen.findByRole('searchbox', { name: '코드로 찾기' })
+    fireEvent.change(find, { target: { value: 'ent-2' } })
+    fireEvent.keyDown(find, { key: 'Enter' })
+    release()
+    await canvas()
+    await waitFor(() => expect(box('주문').classList.contains('selected')).toBe(true))
+    expect(search).not.toHaveBeenCalled()
+    expect(screen.getByTestId('where').textContent).toBe('/erd/logical')
+  })
+
   it('the 물리 테이블 button follows a rename made in the 테이블 list', async () => {
     open()
     await canvas()
