@@ -64,7 +64,7 @@ test('ba1 comments on a cell with Shift+F2, mentioning dev1; dev1 sees the corne
   const pick = drawer.getByRole('listbox', { name: '사용자 선택' })
   await expect(pick.getByRole('option', { name: /박개발/ })).toBeVisible()
   await a.keyboard.press('Enter')
-  await expect(box).toHaveValue(/@\[박개발\]\(user:\d+\) $/)
+  await expect(box).toHaveValue(/@박개발 $/)
   await a.keyboard.press('ControlOrMeta+Enter')
   const threadA = drawer.getByRole('article', { name: '댓글 스레드 · 화면명' })
   await expect(threadA).toContainText('화면명 확인 부탁드립니다')
