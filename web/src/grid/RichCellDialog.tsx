@@ -9,7 +9,7 @@ import type { ColumnDef } from './columns'
 export interface RichCellDialogProps {
   col: ColumnDef
   item: ItemDto
-  /** Opened by typing: takes what was typed, which goes at the end of the body once it has the focus. */
+  /** Opened by typing: reads what was typed, which goes at the end of the body once it has the focus. */
   typed?: () => string
   /** Puts a picture among the item's files (absent for a row not saved yet). */
   upload?: (file: File) => Promise<number>

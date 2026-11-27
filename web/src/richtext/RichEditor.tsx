@@ -42,7 +42,10 @@ export interface RichEditorProps {
   /** Files pasted or dropped on the body that are not pictures: the caller attaches them. Without it, the user is told where they go. */
   onFiles?: (files: File[]) => void
   autoFocus?: boolean
-  /** Text typed before the body had the focus (a grid cell's first keys): taken once it has, and put at its end. */
+  /**
+   * Text typed before the body had the focus (a grid cell's first keys): read once it has, and put at its end. Every
+   * editor made for this body reads it, so one made again while the body first loads still gets it.
+   */
   typed?: () => string
   /** What a picture whose file cannot be shown reads as instead of a broken image (a copy kept after its files went). */
   pictureGone?: string
@@ -250,14 +253,14 @@ export function RichEditor(p: RichEditorProps) {
       },
     },
     onCreate: ({ editor: ed }) => {
-      const take = latest.current.typed
-      if (!take) return
+      const read = latest.current.typed
+      if (!read) return
       // after the focus has moved here, so an IME composition the old place held is finished and in its text
       setTimeout(() => {
         if (ed.isDestroyed) return
         ed.commands.focus('end')
         setTimeout(() => {
-          const text = take()
+          const text = read()
           if (text && !ed.isDestroyed) ed.chain().focus('end').insertContent(text).run()
         }, 0)
       }, 0)

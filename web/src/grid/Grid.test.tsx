@@ -575,11 +575,11 @@ describe('Grid', () => {
       const dialog = await screen.findByRole('dialog', { name: '요구 내용' })
       const box = await within(dialog).findByRole('textbox', { name: '요구 내용' })
       await vi.waitFor(() => expect(box.textContent).toBe('월말'))
-      expect(sink.value).toBe('')
       expect(sink.className).not.toContain('on')
       fireEvent.click(within(dialog).getByRole('button', { name: '저장' }))
       expect(store.applied[0].edits![0].value).toEqual({ doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '월말' }] }] },
         text: '월말' })
+      expect(sink.value).toBe('')
     })
 
     it('what is typed on a written body goes at its end; 취소 drops it with the rest', async () => {
@@ -591,6 +591,7 @@ describe('Grid', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: '취소' }))
       expect(screen.queryByRole('dialog')).toBeNull()
       expect(store.applied).toEqual([])
+      expect(sink.value).toBe('')
     })
 
     it('저장 sends what was written as {doc, text}; unchanged, it sends nothing', async () => {

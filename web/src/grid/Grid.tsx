@@ -164,7 +164,8 @@ export function Grid({
   const [editing, setEditingState] = useState<Editing | null>(null)
   /**
    * A rich text cell open in its dialog: the row and column as they were when it opened, and (opened by typing) what was
-   * typed, which the dialog takes once its body has the focus.
+   * typed, which the dialog reads once its body has the focus. The sink keeps it until the dialog closes: an editor the
+   * body makes again while it loads (a first, cold load) reads it too.
    */
   const [rich, setRichState] = useState<{ item: ItemDto; col: ColumnDef; typed?: () => string } | null>(null)
   const richRef = useRef(rich)
@@ -311,12 +312,7 @@ export function Grid({
     sink.style.height = ''
   }
 
-  /** The text typed into the sink, which leaves it. */
-  const takeSink = () => {
-    const text = sinkRef.current?.value ?? ''
-    clearSink()
-    return text
-  }
+  const sinkText = () => sinkRef.current?.value ?? ''
 
   const beginEdit = (mode: Editing['mode'], fromSink: boolean): boolean => {
     const { rows: rs, dataCols: cols, ctx: cx } = latest.current
@@ -334,7 +330,7 @@ export function Grid({
     if (kind === 'rich') { // a body is not a line of text: what is typed (and typed on while it opens) goes to the dialog
       if (!fromSink) clearSink()
       setSel(single(f.r, f.c))
-      setRich({ item, col, typed: fromSink ? takeSink : undefined })
+      setRich({ item, col, typed: fromSink ? sinkText : undefined })
       return true
     }
     const initial = initialText(col, item, cx)
@@ -536,7 +532,7 @@ export function Grid({
       else grow()
       return
     }
-    if (richRef.current) return // typed on while the dialog opens: it takes the sink's text
+    if (richRef.current) return // typed on while the dialog opens: it reads the sink's text
     if ((e.nativeEvent as InputEvent).isComposing) return // compositionstart decided; a read-only cell clears at its end
     if (lostEdit.blocked() || !beginEdit('enter', true)) clearSink()
   }

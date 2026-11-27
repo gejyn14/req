@@ -154,6 +154,14 @@ describe('RichEditor', () => {
     expect(onCommit.mock.calls[0][0].content.map((n: RichNode) => n.content?.[0]?.text)).toEqual(['마지막', '남의 수정'])
   })
 
+  it('reads what a grid cell typed once the body is shown, and puts it at its end', async () => {
+    const read = vi.fn(() => '월말')
+    render(<RichEditor doc={BODY} label="요구 내용" editable typed={read} />)
+    const box = screen.getByRole('textbox', { name: '요구 내용' })
+    await waitFor(() => expect(box.textContent).toMatch(/월말$/))
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
   describe('what is typed is kept without leaving the body', () => {
     const typed = async (onCommit: (d: RichNode) => void, onDirty?: (d: boolean) => void) => {
       render(<RichEditor doc={BODY} label="요구 내용" editable onCommit={onCommit} onDirty={onDirty} />)
