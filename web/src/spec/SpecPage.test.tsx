@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/http'
+import { AuthProvider } from '../auth/AuthContext'
 import type { DevSpec, FieldDef, ItemDto, ResolvedTemplate } from '../api/types'
 import { BizProvider } from '../biz/BizContext'
 import * as lookups from '../lookups'
@@ -129,6 +130,32 @@ describe('SpecPage', () => {
     const print = vi.spyOn(platform, 'print').mockImplementation(() => {})
     fireEvent.click(screen.getByRole('button', { name: '인쇄' }))
     expect(print).toHaveBeenCalledOnce()
+  })
+
+  it('새 단위테스트 makes a test of the 프로그램 in its 업무, linked, and opens it', async () => {
+    const get = api.get as unknown as ReturnType<typeof vi.fn>
+    const inner = get.getMockImplementation() as (path: string) => Promise<unknown>
+    get.mockImplementation(async (path: string) => (path === '/api/auth/me'
+      ? { id: 50, login: 'dev1', displayName: '박개발', role: 'DEV', roleLabel: '개발자', bizIds: [MG], mustChangePassword: false }
+      : inner(path)))
+    const made = item(43, 'UNIT_TEST', 'UT-43')
+    const post = vi.spyOn(api, 'post').mockImplementation((async (path: string) =>
+      path === '/api/projects/2/batch' ? { batchId: 'b', createdIds: [43], rejected: [], changed: [made] } : {}) as typeof api.post)
+    render(
+      <MemoryRouter initialEntries={['/items/7/spec']}>
+        <AuthProvider>
+          <BizProvider>
+            <Routes>
+              <Route path="/items/:id/spec" element={<SpecPage />} />
+              <Route path="/items/:id" element={<p>열린 항목</p>} />
+            </Routes>
+          </BizProvider>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '새 단위테스트' }))
+    expect(await screen.findByText('열린 항목')).toBeTruthy()
+    expect(post.mock.calls[1]).toEqual(['/api/links', { type: 'TESTS', fromId: 7, toId: 43, attrs: {} }])
   })
 
   it('says so when the item is gone', async () => {

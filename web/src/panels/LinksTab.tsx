@@ -12,6 +12,9 @@ import type { Meta } from '../meta'
 import { canCreate, canEdit } from '../permissions'
 import { attrEditors, CARDINALITIES, CRUD, itemLinks, linkOptions, withAttr, withCrud, type ItemLink, type LinkOption } from './linkOptions'
 import { useSuggestions, WHY, type LinkSuggestion } from './linkSuggest'
+import { seenBefore } from './seen'
+import { quickFor } from './makeLinked'
+import { QuickMake } from './QuickMake'
 import { attrText, TraceTree } from './TraceTree'
 import { useTrace, type TrailStep } from './useTrace'
 
@@ -134,9 +137,14 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
       setError(errorText(e))
     }
   }
+  const quick = quickFor(item, me)
 
   return (
     <section className="linkedit" aria-label="연결 편집">
+      <OwnLinks mine={mine} editable={editable} removable={removable}
+        onAttrs={(l, attrs) => void run(() => api.patch(`/api/links/${l.link.id}`, { attrs }))}
+        onRemove={(l) => void run(() => api.del(`/api/links/${l.link.id}`))} />
+      {quick && <div className="linkquick"><QuickMake projectId={projectId} item={item} quick={quick} onMade={onOpen} /></div>}
       {!editable ? null : options.length === 0 ? <p className="meta">이 항목에 걸 수 있는 연결이 없습니다.</p> : (
         <div className="linkadd">
           <select className="sel" aria-label="연결 종류" value={option?.key ?? ''} onChange={(e) => {
@@ -165,10 +173,24 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
         </div>
       )}
       {editable && option && (
-        <Suggestions itemId={item.id} option={option} meta={meta} bizList={bizList} taken={taken} busy={busy}
+        <Suggestions key={option.key} itemId={item.id} option={option} meta={meta} bizList={bizList} taken={taken} busy={busy}
           again={mine.map((l) => l.link.id).join(',')} onLink={link} />
       )}
       {error && <p className="error" role="alert">{error}</p>}
+    </section>
+  )
+}
+
+/** The item's links, before anything to add: what is already joined is what one comes to the tab to see (F20). */
+function OwnLinks({ mine, editable, removable, onAttrs, onRemove }: {
+  mine: ItemLink[]
+  editable: boolean
+  removable: (linkId: number) => boolean
+  onAttrs: (l: ItemLink, attrs: Record<string, unknown>) => void
+  onRemove: (l: ItemLink) => void
+}) {
+  return (
+    <>
       {mine.length === 0 ? <p className="meta">연결이 없습니다.</p> : (
         <ul className="linklist" aria-label="이 항목의 연결">
           {mine.map((l) => (
@@ -179,11 +201,11 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
               <ErdLink item={l.other} />
               {editable && (
                 <>
-                  <AttrEditor l={l} onSave={(attrs) => void run(() => api.patch(`/api/links/${l.link.id}`, { attrs }))} />
+                  <AttrEditor l={l} onSave={(attrs) => onAttrs(l, attrs)} />
                   <div className="grow" />
                   {removable(l.link.id) && (
                     <button type="button" className="btn ghost sm" aria-label={`${l.other.code} 연결 삭제`}
-                      onClick={() => void run(() => api.del(`/api/links/${l.link.id}`))}>삭제</button>
+                      onClick={() => onRemove(l)}>삭제</button>
                   )}
                 </>
               )}
@@ -191,7 +213,7 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
           ))}
         </ul>
       )}
-    </section>
+    </>
   )
 }
 
@@ -264,6 +286,9 @@ function AttrEditor({ l, onSave }: { l: ItemLink; onSave: (attrs: Record<string,
  * 추천 under 연결 추가: the likely other ends of the chosen link, each with why (req.search.LinkRanking), one click to link.
  * One just linked leaves the list at once; the list is asked again when the item's links change (`again`).
  */
+/** How many suggestions show before 더 보기. */
+const SUGGESTED = 3
+
 function Suggestions({ itemId, option, meta, bizList, taken, busy, again, onLink }: {
   itemId: number
   option: LinkOption
@@ -275,9 +300,20 @@ function Suggestions({ itemId, option, meta, bizList, taken, busy, again, onLink
   onLink: (other: ItemRef) => Promise<boolean>
 }) {
   const { list, error, drop } = useSuggestions(itemId, option, again)
+  const [all, setAll] = useState(false)
+  // F20: the item seen just before is most often the one to join, so it leads when it fits the link.
+  const [seen] = useState(() => {
+    const s = seenBefore(itemId)
+    return s && s.type === option.otherType ? s : null
+  })
   const typeLabel = (type: string) => meta.itemTypes.find((t) => t.code === type)?.label ?? type
   const bizName = (id: number | null) => bizList.find((b) => b.id === id)?.name
-  const shown = (list ?? []).filter((s) => !taken.has(s.item.id))
+  const found = (list ?? []).filter((s) => !taken.has(s.item.id))
+  const lead = list !== null && seen && !taken.has(seen.id) ? seen : null
+  const ordered: (LinkSuggestion & { seen?: boolean })[] = lead
+    ? [{ item: lead, score: 1, why: found.find((s) => s.item.id === lead.id)?.why ?? [], seen: true }, ...found.filter((s) => s.item.id !== lead.id)]
+    : found
+  const shown = all ? ordered : ordered.slice(0, SUGGESTED)
   const pick = async (s: LinkSuggestion) => {
     if (await onLink(s.item)) drop(s.item.id)
   }
@@ -286,7 +322,7 @@ function Suggestions({ itemId, option, meta, bizList, taken, busy, again, onLink
       <h4>추천</h4>
       {error && <p className="error" role="alert">{error}</p>}
       {!error && list === null && <p className="meta">추천을 찾는 중…</p>}
-      {!error && list !== null && shown.length === 0 && <p className="meta">추천할 항목이 없습니다. 위에서 코드나 이름으로 찾으세요.</p>}
+      {!error && list !== null && ordered.length === 0 && <p className="meta">추천할 항목이 없습니다. 위에서 코드나 이름으로 찾으세요.</p>}
       {shown.length > 0 && (
         <ul className="suggestlist" aria-label="추천 항목">
           {shown.map((s) => (
@@ -294,11 +330,14 @@ function Suggestions({ itemId, option, meta, bizList, taken, busy, again, onLink
               <span className="pill">{typeLabel(s.item.type)}</span>
               <span className="tcode">{s.item.code}</span>
               <span className="tname">{s.item.name}</span>
-              <span className="nmeta">{[bizName(s.item.bizId), ...s.why.map((w) => WHY[w])].filter(Boolean).join(' · ')}</span>
+              <span className="nmeta">{[s.seen && '방금 본 항목', bizName(s.item.bizId), ...s.why.map((w) => WHY[w])].filter(Boolean).join(' · ')}</span>
               <button type="button" className="btn sm" aria-label={`${s.item.code} 연결`} disabled={busy} onClick={() => void pick(s)}>연결</button>
             </li>
           ))}
         </ul>
+      )}
+      {!all && ordered.length > SUGGESTED && (
+        <button type="button" className="btn ghost sm" onClick={() => setAll(true)}>더 보기 ({ordered.length - SUGGESTED})</button>
       )}
     </section>
   )

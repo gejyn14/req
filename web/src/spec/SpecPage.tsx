@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { DevSpec } from '../api/types'
+import { useSignedIn } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
+import { quickFor } from '../panels/makeLinked'
+import { QuickMake } from '../panels/QuickMake'
 import { loadMeta, type Meta } from '../meta'
 import { useNames, useRefs } from '../useLookups'
 import { DevSpecView, specRefIds } from './DevSpecView'
@@ -15,6 +18,8 @@ export function SpecPage() {
 
 function SpecBody({ itemId }: { itemId: number }) {
   const { project, bizList } = useBiz()
+  const me = useSignedIn()
+  const navigate = useNavigate()
   const [meta, setMeta] = useState<Meta | null>(null)
   const [spec, setSpec] = useState<DevSpec | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -43,5 +48,9 @@ function SpecBody({ itemId }: { itemId: number }) {
 
   if (error) return <p className="error page" role="alert">{error}</p>
   if (!spec || !meta) return <p className="meta">불러오는 중…</p>
-  return <DevSpecView spec={spec} meta={meta} lookups={lookups} />
+  const quick = projectId === undefined ? null : quickFor(spec.root.item, me)
+  const make = quick && projectId !== undefined
+    ? <QuickMake projectId={projectId} item={spec.root.item} quick={quick} onMade={(made) => navigate(`/items/${made.id}`)} />
+    : null
+  return <DevSpecView spec={spec} meta={meta} lookups={lookups} actions={make} />
 }

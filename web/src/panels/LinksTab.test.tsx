@@ -7,6 +7,7 @@ import type { ItemDto, SessionUser } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import { gridItem, testUser } from '../grid/testing'
 import { LinksTab } from './LinksTab'
+import { rememberSeen } from './seen'
 import type { LinkSuggestion } from './linkSuggest'
 import { link, ref, TEST_META } from './testing'
 
@@ -25,6 +26,7 @@ function setup(me: SessionUser | null) {
 
 describe('LinksTab', () => {
   beforeEach(() => {
+    sessionStorage.clear()
     vi.spyOn(api, 'get').mockReturnValue(new Promise(() => {})) // 연결 보기 stays loading: not what these tests look at
   })
   afterEach(() => {
@@ -86,6 +88,46 @@ describe('LinksTab', () => {
     expect(within(edit).queryAllByRole('button')).toEqual([])
     expect(within(edit).queryAllByRole('checkbox')).toEqual([])
     expect(within(edit).queryAllByRole('textbox')).toEqual([])
+  })
+
+  describe('made from here in one step', () => {
+    const made = (id: number, type: string, name: string) => gridItem(id, { type, code: `X-${id}`, name, bizId: 3 })
+    function mount(item: ItemDto, me: SessionUser, created: ItemDto) {
+      vi.spyOn(api, 'get').mockImplementation(((path: string) =>
+        path.includes('/link-suggestions') ? Promise.resolve([]) : new Promise(() => {})) as typeof api.get)
+      const post = vi.spyOn(api, 'post').mockImplementation((async (path: string) =>
+        path === '/api/projects/1/batch' ? { batchId: 'b', createdIds: [created.id], rejected: [], changed: [created] } : {}) as typeof api.post)
+      const onOpen = vi.fn()
+      render(
+        <MemoryRouter>
+          <LinksTab item={item} links={[]} meta={TEST_META} projectId={1} me={me} onOpen={onOpen} />
+        </MemoryRouter>,
+      )
+      return { post, onOpen }
+    }
+
+    it('BA 요구사항 만들기 on a 현업 요구사항 copies its name and 업무, links the two and opens the new one', async () => {
+      const biz = gridItem(5, { type: 'BIZ_REQ', code: 'REQ-H-5', name: '증거금 한도 알림', bizId: 3, createdBy: 9 })
+      const { post, onOpen } = mount(biz, testUser(7, 'BA', [3]), made(42, 'BA_REQ', '증거금 한도 알림'))
+      fireEvent.click(screen.getByRole('button', { name: 'BA 요구사항 만들기' }))
+      await waitFor(() => expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 42, type: 'BA_REQ' })))
+      expect(post.mock.calls).toEqual([
+        ['/api/projects/1/batch', { creates: [{ type: 'BA_REQ', values: { name: '증거금 한도 알림', biz: 3 } }] }],
+        ['/api/links', { type: 'REFINES', fromId: 5, toId: 42, attrs: {} }],
+      ])
+    })
+
+    it('새 단위테스트 on a 프로그램 makes one that tests it', async () => {
+      const { post, onOpen } = mount(PGM, testUser(8, 'DEV', [3]), made(43, 'UNIT_TEST', 'PGM-1 단위테스트'))
+      fireEvent.click(screen.getByRole('button', { name: '새 단위테스트' }))
+      await waitFor(() => expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 43, type: 'UNIT_TEST' })))
+      expect(post.mock.calls[1]).toEqual(['/api/links', { type: 'TESTS', fromId: 1, toId: 43, attrs: {} }])
+    })
+
+    it('one who may not make the other end is not offered it', () => {
+      mount(gridItem(5, { type: 'BIZ_REQ', bizId: 3 }), testUser(9, 'BUSINESS'), made(42, 'BA_REQ', ''))
+      expect(screen.queryByRole('button', { name: 'BA 요구사항 만들기' })).toBeNull()
+    })
   })
 
   it('on 반영 항목 (프로세스명세서), 새 프로세스명세서 makes one named as typed, in the item\'s 업무, links it and opens it', async () => {
@@ -195,6 +237,36 @@ describe('LinksTab', () => {
       expect(await screen.findByRole('button', { name: 'SCR-7 연결' })).toBeTruthy()
       expect(get.mock.calls.filter(([p]) => p === PATH).length).toBe(asked + 1)
       expect(screen.queryByRole('button', { name: 'SCR-5 연결' })).toBeNull()
+    })
+
+    it('the item\'s own links come before 연결 추가 and 추천', async () => {
+      answer([suggestion(5, 'SCR-5', ['NAME'])])
+      show([link(30, 'REQ_ITEM', ref(20, 'BA_REQ', 'REQ-B-20'), ref(9, 'SCREEN', 'SCR-9'))])
+      const own = screen.getByRole('list', { name: '이 항목의 연결' })
+      const add = screen.getByRole('combobox', { name: '연결 종류' })
+      const suggested = await screen.findByRole('region', { name: '추천' })
+      expect(own.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(own.compareDocumentPosition(suggested) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('추천 shows three, and 더 보기 the rest', async () => {
+      answer([5, 6, 7, 8, 9].map((id) => suggestion(id, `SCR-${id}`, ['NAME'])))
+      show()
+      const list = await screen.findByRole('list', { name: '추천 항목' })
+      expect(within(list).getAllByRole('listitem')).toHaveLength(3)
+      fireEvent.click(screen.getByRole('button', { name: '더 보기 (2)' }))
+      expect(within(list).getAllByRole('listitem')).toHaveLength(5)
+      expect(screen.queryByRole('button', { name: /더 보기/ })).toBeNull()
+    })
+
+    it('the item seen just before leads 추천 when it fits the link, once', async () => {
+      rememberSeen(ref(9, 'SCREEN', 'SCR-9', { name: '잔고 조회', bizId: 3 }))
+      rememberSeen(ref(20, 'BA_REQ', 'REQ-B-20'))
+      answer([suggestion(5, 'SCR-5', ['NAME']), suggestion(9, 'SCR-9', ['SAME_BIZ'])])
+      show()
+      const rows = within(await screen.findByRole('list', { name: '추천 항목' })).getAllByRole('listitem')
+      expect(rows.map((r) => r.querySelector('.tcode')?.textContent)).toEqual(['SCR-9', 'SCR-5'])
+      expect(rows[0].textContent).toContain('방금 본 항목')
     })
 
     it('a link refused stays suggested, with the reason', async () => {

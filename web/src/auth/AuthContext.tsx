@@ -55,6 +55,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
+/** The signed-in user where there may be no AuthProvider (a page shown on its own): null then, or while unknown. */
+export function useSignedIn(): SessionUser | null {
+  return useContext(AuthContext)?.user ?? null
+}
+
 export function useAuth(): AuthState {
   const ctx = useContext(AuthContext)
   if (!ctx) throw new Error('useAuth outside AuthProvider')

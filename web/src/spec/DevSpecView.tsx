@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { erdLink } from '../erd/erdLink'
 import type { DevSpec, ImpactReason, ItemDto, ItemLabel, SpecItem, SpecSection, SpecVia } from '../api/types'
@@ -123,7 +123,7 @@ const [, , , OWNER] = FACTS
  * shows its 구분, status, open 영향확인 (reasons on hover) and open comments. Read-only: a code opens that item's 명세,
  * 열기 the item itself.
  */
-export function DevSpecView({ spec, meta, lookups }: { spec: DevSpec; meta: Meta; lookups: SpecLookups }) {
+export function DevSpecView({ spec, meta, lookups, actions }: { spec: DevSpec; meta: Meta; lookups: SpecLookups; actions?: ReactNode }) {
   const m = useMemo(() => specModel(spec, meta, lookups), [spec, meta, lookups])
   useEffect(() => {
     if (performance.getEntriesByName('spec:first-section').length === 0) {
@@ -138,6 +138,7 @@ export function DevSpecView({ spec, meta, lookups }: { spec: DevSpec; meta: Meta
       <div className="specbar">
         <span className="meta">개발 명세</span>
         <div className="grow" />
+        {actions}
         <Link className="btn ghost sm" to={`/items/${root.id}/trace`}>연결 보기</Link>
         <Link className="btn ghost sm" to={`/items/${root.id}`}>열기</Link>
         <button type="button" className="btn sm" onClick={() => platform.print()}>인쇄</button>

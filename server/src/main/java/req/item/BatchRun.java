@@ -28,6 +28,7 @@ import req.auth.UserPrincipal;
 import req.change.Cause;
 import req.change.Change;
 import req.change.ChangeLog;
+import req.change.Origin;
 import req.item.FieldAddress.Core;
 import req.item.ItemRepository.HistoryRow;
 import req.mention.MentionIndex;
@@ -358,6 +359,10 @@ final class BatchRun {
             } catch (FieldValueException e) {
                 cellErrors.add(new Rejection(index, null, field, e.code(), e.getMessage()));
             }
+        }
+        // F15: a row someone makes is theirs to look after until handed on; a 현업 요구사항's is the BA's who takes it up.
+        if (!values.containsKey(Core.OWNER.address) && type != ItemType.BIZ_REQ && writer instanceof Writer.Person w && w.origin() == Origin.USER) {
+            r.ownerId = actor;
         }
         Long parentId = r.parentId;
         r.code = code != null ? code : numbering.next(type, c -> automaticTaken(taken, type, parentId, c));

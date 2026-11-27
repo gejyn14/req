@@ -194,7 +194,8 @@ class NotifyReactorTest extends IntegrationTest {
         assertThat(notes(biz1)).as("the author of the 현업 요구사항 it refines").containsExactly(note("CHANGE", req, ba, 1, Map.of()));
         assertThat(notes(dev)).as("its owner").containsExactly(note("ASSIGNED", req, ba, 1, Map.of()), note("CHANGE", req, ba, 1, Map.of()));
         assertThat(notes(ba)).as("its creator made the change").isEmpty();
-        assertThat(notes(admin)).as("the screen's creator is linked by REQ_ITEM, not REFINES").isEmpty();
+        assertThat(notes(admin)).as("the screen's maker, its owner (F15), is linked by REQ_ITEM, not REFINES: 영향확인, no CHANGE")
+                .containsExactly(note("IMPACT", req, ba, 1, Map.of()));
     }
 
     @Test

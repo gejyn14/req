@@ -1,4 +1,4 @@
-import { Suspense, useRef, useSyncExternalStore } from 'react'
+import { Suspense, useEffect, useRef, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { erdLink } from '../erd/erdLink'
 import type { ItemRef } from '../api/types'
@@ -24,6 +24,7 @@ import { CommentsTab, type CommentCompose } from './CommentsTab'
 import { HistoryTab } from './HistoryTab'
 import { InfoTab } from './InfoTab'
 import { LinksTab } from './LinksTab'
+import { rememberSeen } from './seen'
 import { OriginPill } from './TraceTree'
 import { usePanelCells } from './usePanelCells'
 
@@ -80,6 +81,11 @@ export function DetailPanel({
   const { user } = useAuth()
   const { bizList } = useBiz()
   const item = snap.byId.get(itemId)
+  const loaded = item !== undefined
+  useEffect(() => {
+    const it = loaded ? store.getSnapshot().byId.get(itemId) : undefined
+    if (it) rememberSeen(it)
+  }, [itemId, loaded, store])
   const typeMeta = meta.itemTypes.find((t) => t.code === (item?.type ?? store.type))
   const erd = item ? erdLink(item) : null
   const childType = meta.itemTypes.find((t) => t.parent === typeMeta?.code)
