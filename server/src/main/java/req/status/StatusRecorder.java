@@ -38,6 +38,8 @@ public class StatusRecorder {
     private final JsonMapper json;
     private final Clock clock;
     private final TransactionTemplate snapshot;
+    /** A 기준선's record in a savepoint of the 기준선's transaction, so a failure there leaves the 기준선 to commit. */
+    private final TransactionTemplate savepoint;
     /** False when the cron is "-" (the tests): no night's run, and none at start either. */
     private final boolean scheduled;
 
@@ -50,6 +52,8 @@ public class StatusRecorder {
         this.snapshot = new TransactionTemplate(tx);
         snapshot.setReadOnly(true);
         snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.savepoint = new TransactionTemplate(tx);
+        savepoint.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
         this.scheduled = !"-".equals(cron);
     }
 
@@ -89,10 +93,20 @@ public class StatusRecorder {
         return written;
     }
 
-    /** In the 기준선's transaction, so its numbers are those of the copy it took. */
+    /**
+     * In the 기준선's transaction, so its numbers are those of the copy it took. A record that fails is logged and the
+     * 기준선 is taken without it: the 기준선 is what the user asked for.
+     */
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
     void onBaseline(BaselineCreatedEvent e) {
-        StatusNumbers numbers = status.numbers(e.projectId());
-        repo.insertBaseline(e.projectId(), e.baselineId(), LocalDate.ofInstant(e.at(), SeoulWeek.SEOUL), e.at(), json.writeValueAsString(numbers));
+        try {
+            savepoint.executeWithoutResult(s -> {
+                StatusNumbers numbers = status.numbers(e.projectId());
+                repo.insertBaseline(e.projectId(), e.baselineId(), LocalDate.ofInstant(e.at(), SeoulWeek.SEOUL), e.at(),
+                        json.writeValueAsString(numbers));
+            });
+        } catch (RuntimeException x) {
+            log.error("현황 record of 기준선 {} of project {} not kept; the 기준선 is taken without it", e.baselineId(), e.projectId(), x);
+        }
     }
 }
