@@ -1,6 +1,8 @@
 package req.status;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 
 import ch.qos.logback.classic.Level;
@@ -48,9 +50,9 @@ class BaselineRecordFailureTest extends IntegrationTest {
         long p = projects.createProject("F" + UUID.randomUUID().toString().substring(0, 8), "기준선 실패", null);
         var admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
         // a failed statement aborts the 기준선's own transaction, as a real read failure would
-        doAnswer(i -> jdbc.sql("select 1 / 0").query(Integer.class).single()).when(status).numbers(p);
+        doAnswer(i -> jdbc.sql("select 1 / 0").query(Integer.class).single()).when(status).numbers(eq(p), any());
 
-        BaselineView b = baselines.create(admin, p, "현황 없이", null);
+        BaselineView b = baselines.create(admin, p, "현황 없이", null, null);
 
         assertThat(jdbc.sql("select count(*) from baseline where id = ?").param(b.id()).query(Long.class).single()).isOne();
         assertThat(jdbc.sql("select count(*) from status_record where baseline_id = ?").param(b.id()).query(Long.class).single()).isZero();
