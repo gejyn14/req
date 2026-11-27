@@ -146,6 +146,17 @@ class SearchServiceTest extends IntegrationTest {
     }
 
     @Test
+    void aShortCodeFindsTheCodeItsNumberIsPaddedIn_first() {
+        String prefix = tag.toUpperCase() + "-";
+        long nine = screen(prefix + "0009", "아홉");
+        long ninety = screen(prefix + "0090", "아흔");
+        long other = screen("X" + prefix + "9", "다른 코드에 " + prefix + "9가 든 이름");
+        assertThat(ids(search.search(p, prefix + "9", Set.of(), 50))).as("exact once padded, then the text").containsExactly(nine, other);
+        assertThat(ids(search.search(p, prefix.toLowerCase() + "90", Set.of(), 50))).containsExactly(ninety);
+        assertThat(ids(search.search(p, prefix + "9", Set.of(ItemType.PROGRAM), 50))).as("only the types asked for").isEmpty();
+    }
+
+    @Test
     void wildcardsAreLiteral() {
         long pct = screen(null, tag + "100%달성");
         long plain = screen(null, tag + "100달성");

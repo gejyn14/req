@@ -4,7 +4,7 @@ import type { ItemLabel } from '../api/types'
 import { MentionText } from '../comments/MentionText'
 import { useDocSearch, type DocHit } from '../doc/useDocSearch'
 import { homeApi, type Marks } from '../home/api'
-import { isImeKey, keymap, matches } from '../keymap'
+import { isImeKey, keyLabel, keymap, matches } from '../keymap'
 import { loadMeta, type Meta } from '../meta'
 import { useNames } from '../useLookups'
 import type { CommentHit, ItemHit } from './api'
@@ -19,6 +19,9 @@ type Row =
   | { kind: 'head'; label: string; key: string }
 
 const LIMIT = 20
+/** 요구사항 get a search of their own, so the IO 항목 that share their words cannot push every one out of the 20. */
+const REQ_TYPES = ['BIZ_REQ', 'BA_REQ']
+const REQ_LIMIT = 5
 
 /**
  * The top bar's search over the project's items and comments. Mod+K focuses it; while it is blank it lists the user's
@@ -34,7 +37,16 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
   const [hi, setHi] = useState(0)
   const [meta, setMeta] = useState<Meta | null>(null)
   const { users } = useNames(projectId)
-  const { result, pending, error } = useSearch(projectId, query, { enabled: open, limit: LIMIT })
+  const all = useSearch(projectId, query, { enabled: open, limit: LIMIT })
+  const reqs = useSearch(projectId, query, { enabled: open, limit: REQ_LIMIT, types: REQ_TYPES, comments: false })
+  const pending = all.pending || reqs.pending
+  const error = all.error ?? reqs.error
+  const result = useMemo(() => {
+    if (!all.result) return null
+    const items = [...(reqs.result?.items ?? []), ...all.result.items]
+    const seen = new Set<number>()
+    return { ...all.result, items: items.filter((h) => !seen.has(h.item.id) && !!seen.add(h.item.id)) }
+  }, [all.result, reqs.result])
   const docs = useDocSearch(projectId, query, open)
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
@@ -117,7 +129,7 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
     <div className="searchbox">
       <input ref={input} className="inp" type="search" role="combobox" aria-label="검색" aria-expanded={listed} aria-controls={listId}
         aria-autocomplete="list" aria-activedescendant={open && current ? `sb-${current.key}` : undefined}
-        placeholder="검색 (코드, 이름, 내용, 댓글)" value={query} autoComplete="off"
+        placeholder={`검색 ${keyLabel(keymap.search as string)} · 코드, 이름, 내용, 댓글`} value={query} autoComplete="off"
         onChange={(e) => {
           setQuery(e.target.value)
           setOpen(true)

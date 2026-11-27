@@ -1,9 +1,12 @@
 package req.search;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -14,7 +17,8 @@ import req.meta.LinkType;
 
 /**
  * Substring search over live items (code, name and text fields, through {@code item.search_text}) and live comments.
- * Everyone who is signed in may search (spec 6.13). Items order by exact code, then code prefix, then (three or more
+ * Everyone who is signed in may search (spec 6.13). Items order by a short code's padded forms ({@link #padded}), then
+ * exact code, then code prefix, then (three or more
  * characters) closeness of the text, then code. Three or more characters use the pg_trgm GIN indexes; one or two
  * characters cannot, so they skip closeness, which would be worked out for every match, and take each part of that order
  * in code order up to the limit ({@link SearchRepository#shortItems}). So does a query more than {@link #SCORED_MATCHES}
@@ -59,14 +63,20 @@ public class SearchService {
         String like = "%" + escaped + "%";
 
         boolean brief = text.codePointCount(0, text.length()) < SHORT;
+        List<String> padded = padded(text);
         Rows rows = tx.execute(s -> {
             repo.planForTheseValues();
             boolean byCode = brief || repo.matchesMoreThan(projectId, like, only, SCORED_MATCHES);
-            return new Rows(byCode ? repo.shortItems(projectId, like, text, escaped + "%", only, n) : repo.items(projectId, like, text, escaped + "%", text,
-                    only, n), withComments ? repo.comments(projectId, like, only, n) : List.of());
+            List<SearchRepository.ItemRow> found = new ArrayList<>(repo.byCodes(projectId, padded, only));
+            found.addAll(byCode ? repo.shortItems(projectId, like, text, escaped + "%", only, n) : repo.items(projectId, like, text, escaped + "%", text,
+                    only, n));
+            return new Rows(found, withComments ? repo.comments(projectId, like, only, n) : List.of());
         });
         List<ItemHit> items = new ArrayList<>();
-        for (SearchRepository.ItemRow r : rows.items()) items.add(new ItemHit(r.item(), r.parentCode(), itemSnippet(r, text)));
+        Set<Long> seen = new HashSet<>();
+        for (SearchRepository.ItemRow r : rows.items()) {
+            if (items.size() < n && seen.add(r.item().id())) items.add(new ItemHit(r.item(), r.parentCode(), itemSnippet(r, text)));
+        }
         List<CommentHit> comments = new ArrayList<>();
         for (SearchRepository.CommentRow r : rows.comments()) {
             int at = Snippets.indexOutsideMentions(r.body(), text);
@@ -74,6 +84,20 @@ public class SearchService {
                     Snippets.aroundKeepingMentions(r.body(), at, text.length())));
         }
         return new SearchResult(items, comments);
+    }
+
+    private static final Pattern SHORT_CODE = Pattern.compile("(.+-)(\\d{1,7})");
+
+    /**
+     * A code typed without its zeros (pgm-9): the codes it stands for, its number padded to each width up to the 8 digits a
+     * code is numbered in (CodeGenerator pads to 4), so PGM-0009 is found first, as its exact code would be.
+     */
+    static List<String> padded(String text) {
+        Matcher m = SHORT_CODE.matcher(text);
+        if (!m.matches()) return List.of();
+        List<String> out = new ArrayList<>();
+        for (int width = m.group(2).length() + 1; width <= 8; width++) out.add(m.group(1) + "0".repeat(width - m.group(2).length()) + m.group(2));
+        return out;
     }
 
     /** The most {@link #similar} gives. */

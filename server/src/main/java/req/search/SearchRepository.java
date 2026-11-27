@@ -116,6 +116,15 @@ class SearchRepository {
         return out;
     }
 
+    /** The live items of the types whose lower-cased code is one of {@code codes}, by code (item_project_lower_code). */
+    List<ItemRow> byCodes(long projectId, List<String> codes, Set<ItemType> types) {
+        if (codes.isEmpty()) return List.of();
+        return rows(jdbc.sql("select i.id, i.item_type, i.code, i.name, i.origin, i.status, i.biz_id, p.code as parent_code, i.fields::text as fields,"
+                        + " i.search_text from item i left join item p on p.id = i.parent_id where i.project_id = ? and lower(i.code) = any(?) and "
+                        + LIVE + typeFilter(types) + " order by i.code")
+                .param(projectId).param(codes.toArray(String[]::new)));
+    }
+
     /** Whether more than {@code n} live items of the types match; it reads at most {@code n + 1} of them. */
     boolean matchesMoreThan(long projectId, String like, Set<ItemType> types, int n) {
         return jdbc.sql("select count(*) from (select 1 from item i left join item p on p.id = i.parent_id where i.project_id = ?"

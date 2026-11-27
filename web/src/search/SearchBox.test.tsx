@@ -5,6 +5,7 @@ import { api } from '../api/http'
 import { homeApi, type Marks } from '../home/api'
 import * as lookups from '../lookups'
 import * as metaModule from '../meta'
+import { keyLabel, keymap } from '../keymap'
 import { SearchBox } from './SearchBox'
 
 const ref = (id: number, type: string, code: string) => ({ id, type, code, name: `이름${id}`, origin: 'CURRENT', status: null, bizId: null })
@@ -18,7 +19,9 @@ const answer = {
 
 /** What the 문서 part of the search answers (GET /api/projects/{p}/documents/search). */
 let docAnswer: unknown[] = []
-const searches = () => vi.mocked(api.get).mock.calls.filter(([path]) => !path.includes('/documents/'))
+/** The main search's requests: not the 문서 part, nor the 요구사항 one beside it. */
+const searches = () => vi.mocked(api.get).mock.calls.filter(([path]) => !path.includes('/documents/') && !path.includes(REQ_TYPES))
+const REQ_TYPES = `types=${encodeURIComponent('BIZ_REQ,BA_REQ')}`
 
 function Where() {
   const l = useLocation()
@@ -65,6 +68,20 @@ describe('SearchBox', () => {
     expect(screen.getByRole('option', { name: /TMP-SCR-0001 › SIO-1/ })).toBeTruthy()
     expect(screen.getByText('@김현재')).toBeTruthy() // the user's current name, not the one in the token
     expect(document.querySelector('mark')?.textContent).toBe('화면')
+  })
+
+  it('a 요구사항 the 20 hits leave out still comes first, from a search of its own; the box names its shortcut', async () => {
+    vi.mocked(metaModule.loadMeta).mockResolvedValue({
+      itemTypes: [{ code: 'BIZ_REQ', label: '현업 요구사항' }, { code: 'SCREEN', label: '화면' }, { code: 'SCREEN_IO', label: '화면 IO 항목' }],
+    } as unknown as metaModule.Meta)
+    const req = { item: ref(7, 'BIZ_REQ', 'REQ-H-0001'), parentCode: null, snippet: '정산 내역 조회' }
+    vi.mocked(api.get).mockImplementation(async (path: string) =>
+      (path.includes('/documents/search') ? [] : path.includes(REQ_TYPES) ? { items: [req], comments: [] } : answer) as never)
+    const box = setup()
+    expect(box.getAttribute('placeholder')).toContain(keyLabel(keymap.search as string))
+    await typeAndWait(box, '정산 내역')
+    await waitFor(() => expect(screen.getAllByRole('presentation').map((g) => g.textContent)).toEqual(['현업 요구사항', '화면', '화면 IO 항목', '댓글']))
+    expect(vi.mocked(api.get).mock.calls.some(([path]) => path.includes(REQ_TYPES) && path.includes('limit=5') && path.includes('comments=false'))).toBe(true)
   })
 
   it('moves with the arrow keys and Enter opens /items/:id', async () => {
