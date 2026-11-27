@@ -671,7 +671,33 @@ describe('Grid', () => {
     })
   })
 
-  it('a chip in a partly hidden cell opens on the first press: nothing moves under the pointer until the press ends', () => {
+  it('a link cell is picked by its first click, chips and all, to type codes; a chip of the picked cell opens 연결 보기', () => {
+    sizeGrids(600, 400)
+    const onChip = vi.fn()
+    const p1 = { id: 2, type: 'PROGRAM', code: 'P1', name: 'P1 이름', origin: 'CURRENT' as const, status: null, bizId: null }
+    const meta = {
+      itemTypes: [], roles: [], fieldTypes: [], build: 'dev',
+      linkTypes: [{ code: 'USES', pairs: [['SCREEN', 'PROGRAM']], forwardLabel: '사용', reverseLabel: '사용처', lateral: false, maxIncomingPerTarget: null, attrKeys: [] }],
+    } satisfies Meta
+    const links = [{ id: 9, type: 'USES', from: { ...p1, id: 1, type: 'SCREEN', code: 'S1', name: null }, to: p1, attrs: {} }]
+    const ctx = makeCellContext({ kind: 'DELIVERABLE', meta, links, bizList: [], onChip })
+    const uses: ColumnDef = { key: 'link:USES:out', label: '사용', kind: 'link', readOnly: false, required: false, width: 100 }
+    const { grid } = renderWith([gridItem(1, { code: 'S1' })], { columns: [...COLUMNS.slice(0, 2), uses], ctx })
+    const chip = within(grid).getByRole('button', { name: 'P1' })
+
+    fireEvent.mouseDown(chip, { button: 0 })
+    fireEvent.mouseUp(chip, { button: 0 })
+    fireEvent.click(chip)
+    expect(onChip).not.toHaveBeenCalled()
+    expect(grid.dataset.active).toBe('0:link:USES:out')
+
+    fireEvent.mouseDown(chip, { button: 0 })
+    fireEvent.mouseUp(chip, { button: 0 })
+    fireEvent.click(chip)
+    expect(onChip).toHaveBeenCalledWith(1, p1)
+  })
+
+  it('a chip in a partly hidden cell opens on the press after the one that picks it: nothing moves under the pointer until a press ends', () => {
     sizeGrids(600, 400)
     const onChip = vi.fn()
     const p1 = { id: 2, type: 'PROGRAM', code: 'P1', name: 'P1 이름', origin: 'CURRENT' as const, status: null, bizId: null }
@@ -692,9 +718,15 @@ describe('Grid', () => {
     expect(grid.scrollLeft).toBe(0)
     fireEvent.mouseUp(chip, { button: 0 })
     fireEvent.click(chip)
-    expect(onChip).toHaveBeenCalledWith(1, p1)
+    expect(onChip).not.toHaveBeenCalled()
     expect(grid.dataset.active).toBe('0:link:USES:out')
     // once the press is over, the cell comes whole into view, as a key would bring it
+    expect(grid.scrollLeft).toBe(100)
+
+    fireEvent.mouseDown(chip, { button: 0 })
+    fireEvent.mouseUp(chip, { button: 0 })
+    fireEvent.click(chip)
+    expect(onChip).toHaveBeenCalledWith(1, p1)
     expect(grid.scrollLeft).toBe(100)
   })
 

@@ -76,7 +76,10 @@ test('a USES link added in 연결 shows as a chip; the chip opens 연결 보기 
   const chip = (await cell(page, 0, '사용')).getByRole('button', { name: p1 })
   await expect(chip).toBeVisible()
 
-  // The chip opens the row's page on 연결, its trace rooted at the chip's item.
+  // The first click picks the cell (to type codes); a chip of the picked cell opens the row's page on 연결, its trace
+  // rooted at the chip's item.
+  await chip.click()
+  await expect(grid).toHaveAttribute('data-active', /^0:link:USES:out$/)
   await chip.click()
   await expect(drawer).toBeVisible()
   await expect(drawer.getByRole('tab', { name: '연결' })).toHaveAttribute('aria-selected', 'true')

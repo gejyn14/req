@@ -79,7 +79,7 @@ describe('help sections', () => {
 
   it('목록 → 연결 칸 says a cell is the whole set, what a paste removes and how to undo it; 가져오기 says an empty cell is left alone', () => {
     const cell = HELP.find((s) => s.id === 'list')!.items.find((i) => i.term === '연결 칸')!.text
-    for (const w of ['쉼표나 줄바꿈', '지운 코드는 끊깁니다', '되돌리기', '바뀌지 않고']) expect(cell).toContain(w)
+    for (const w of ['쉼표나 줄바꿈', '지운 코드는 끊깁니다', '되돌리기', '바뀌지 않고', '칸을 고른 뒤 코드를 누르면']) expect(cell).toContain(w)
     const excel = HELP.find((s) => s.id === 'excel')!.items.map((i) => i.text).join(' ')
     for (const w of ['연결 열', '빈 칸은 연결을 그대로', '연결 추가와 삭제']) expect(excel).toContain(w)
   })

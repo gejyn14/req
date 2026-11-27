@@ -656,6 +656,10 @@ export function Grid({
     return el ? { r: Number(el.dataset.r), c: Number(el.dataset.c) } : null
   }
 
+  // A link cell is picked by its first click, chips and all, so codes can be typed into it; a chip opens 연결 보기 only
+  // from the picked cell.
+  const quietChip = useRef(false)
+
   const onMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return
     const rowHeader = (e.target as HTMLElement).closest?.<HTMLElement>('[data-rh]')
@@ -673,9 +677,12 @@ export function Grid({
       return
     }
     e.preventDefault()
+    const s0 = getSel()
+    const picked = s0.anchor.r === cell.r && s0.anchor.c === cell.c && s0.focus.r === cell.r && s0.focus.c === cell.c
+    quietChip.current = !picked && !!(e.target as HTMLElement).closest('.chip')
     if (editRef.current) commit()
     lostEdit.unblock()
-    setSel(moveTo(getSel(), cell, e.shiftKey, latest.current.bounds))
+    setSel(moveTo(s0, cell, e.shiftKey, latest.current.bounds))
     dragging.current = 'cells'
     focusSink()
   }
@@ -769,7 +776,11 @@ export function Grid({
         data-active={rows[cur.focus.r] ? `${cur.focus.r}:${dataCols[cur.focus.c]?.key ?? ''}` : ''} data-movable={!sorted || undefined}
         data-lines={rowLines}
         style={{ '--row-h': `${rowHeight}px`, '--frozen-w': `${frozenWidth}px` } as React.CSSProperties}
-        onMouseDown={onMouseDown} onMouseOver={onMouseOver} onDoubleClick={onDoubleClick}>
+        onMouseDown={onMouseDown} onMouseOver={onMouseOver} onDoubleClick={onDoubleClick}
+        onClickCapture={(e) => {
+          if (quietChip.current && (e.target as HTMLElement).closest('.chip')) e.stopPropagation()
+          quietChip.current = false
+        }}>
         <div className="ginner" style={{ width: contentWidth, height: HEADER_HEIGHT + rowV.getTotalSize() }}>
           <HeaderRow columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead} width={totalWidth}
             height={HEADER_HEIGHT} scrollRef={scrollRef} controls={header} bizName={(id) => ctx.bizById.get(id)?.name} />
