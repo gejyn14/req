@@ -4,6 +4,20 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  position: relative;
+}
+/* N행 선택: over the grid's bottom right corner, clear of its scrollbars. */
+.selcount {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 6;
+  padding: 1px 8px;
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--accent-weak);
+  border-radius: 4px;
+  pointer-events: none;
 }
 /*
  * Horizontal scrolling that stops near a column start settles on it just after the frozen columns, so a column is

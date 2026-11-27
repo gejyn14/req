@@ -482,6 +482,15 @@ export function Grid({
       e.preventDefault()
       const s0 = getSel()
       select(moveTo(s0, { r: s0.focus.r, c: e.key === 'Home' ? 0 : latest.current.bounds.cols - 1 }, e.shiftKey, latest.current.bounds))
+    } else if (matches(ne, keymap.toFirstRow) || matches(ne, keymap.toLastRow) || matches(ne, keymap.toFirstCell) || matches(ne, keymap.toLastCell)) {
+      e.preventDefault()
+      const s0 = getSel()
+      const b = latest.current.bounds
+      const last = { r: Math.max(0, b.rows - 1), c: Math.max(0, b.cols - 1) }
+      const to = matches(ne, keymap.toFirstRow) ? { r: 0, c: s0.focus.c }
+        : matches(ne, keymap.toLastRow) ? { r: last.r, c: s0.focus.c }
+        : matches(ne, keymap.toFirstCell) ? { r: 0, c: 0 } : last
+      select(moveTo(s0, to, e.shiftKey, b))
     } else if ((e.key === 'PageDown' || e.key === 'PageUp') && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault()
       const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight ?? 0) - HEADER_HEIGHT) / latest.current.rowHeight) - 1)
@@ -699,6 +708,8 @@ export function Grid({
   // ---- render
 
   const cur = toSel(pos, ix)
+  const curRange = range(cur)
+  const selRows = curRange.r2 - curRange.r1 + 1
   const rng = range(cur)
   const multiCell = rng.r1 !== rng.r2 || rng.c1 !== rng.c2
   const vCols = colV.getVirtualItems()
@@ -752,6 +763,7 @@ export function Grid({
           focusSink()
         }} />
       )}
+      {selRows > 1 && <div className="selcount" role="status" aria-label="선택한 행">{selRows.toLocaleString()}행 선택</div>}
       <div ref={scrollRef} className="grid" role="grid" aria-label={label} aria-rowcount={disp.count + 1} aria-colcount={columns.length}
         data-active={rows[cur.focus.r] ? `${cur.focus.r}:${dataCols[cur.focus.c]?.key ?? ''}` : ''} data-movable={!sorted || undefined}
         data-lines={rowLines}

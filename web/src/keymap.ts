@@ -4,7 +4,7 @@ export type KeyAction =
   | 'undo' | 'redo' | 'fillDown'
   | 'copy' | 'paste' | 'selectAll'
   | 'openDetail' | 'openDetailWindow'
-  | 'insertRow' | 'deleteRow'
+  | 'insertRow' | 'deleteRow' | 'toFirstRow' | 'toLastRow' | 'toFirstCell' | 'toLastCell'
   | 'search' | 'searchTrace' | 'comment' | 'commentSubmit' | 'commentCancel' | 'editCell' | 'clearCells'
   | 'find' | 'replace' | 'findNext' | 'findPrevious' | 'columnMenu'
   | 'closePanel' | 'closeViewer' | 'drawerStep' | 'drawerStepLarge' | 'drawerReset'
@@ -24,6 +24,11 @@ export const keymap: Record<KeyAction, string | string[]> = {
   openDetailWindow: 'Mod+Shift+Enter',
   insertRow: 'Mod+Shift+=',
   deleteRow: 'Mod+-',
+  /** In a list: the first or last row of the column, or the first or last cell; with Shift, selecting what lies between. */
+  toFirstRow: ['Mod+ArrowUp', 'Mod+Shift+ArrowUp'],
+  toLastRow: ['Mod+ArrowDown', 'Mod+Shift+ArrowDown'],
+  toFirstCell: ['Mod+Home', 'Mod+Shift+Home'],
+  toLastCell: ['Mod+End', 'Mod+Shift+End'],
   /** Focuses the search box of the top bar. */
   search: 'Mod+K',
   /** In the search box: 연결 보기 of the highlighted hit (Enter alone opens it). */

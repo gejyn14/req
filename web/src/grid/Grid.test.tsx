@@ -322,6 +322,31 @@ describe('Grid', () => {
     expect([...row.children].every((c) => c.getAttribute('role') === 'gridcell' || c.getAttribute('role') === 'rowheader')).toBe(true)
   })
 
+  it('Mod+↓/↑ go to the last and first row, Mod+End/Home to the last and first cell, Shift selects the rows between, and N행 선택 says how many', () => {
+    sizeGrids(1200, 400)
+    vi.spyOn(platform, 'isMac').mockReturnValue(false)
+    const rows = Array.from({ length: 300 }, (_, i) => gridItem(i + 1, { name: `행 ${i + 1}` }))
+    const { grid, key } = renderWith(rows)
+    const count = () => screen.queryByRole('status', { name: '선택한 행' })?.textContent ?? null
+    key('ArrowRight')
+    key('ArrowDown', { ctrlKey: true })
+    expect(grid.dataset.active).toBe(`299:${COLUMNS[2].key}`)
+    expect(count()).toBeNull()
+    key('ArrowUp', { ctrlKey: true, shiftKey: true })
+    expect(grid.dataset.active).toBe(`0:${COLUMNS[2].key}`)
+    expect(count()).toBe('300행 선택')
+    key('ArrowDown')
+    key('ArrowDown', { ctrlKey: true, shiftKey: true })
+    expect(count()).toBe('299행 선택')
+    key('End', { ctrlKey: true })
+    expect(grid.dataset.active).toBe(`299:${COLUMNS.at(-1)!.key}`)
+    key('Home', { ctrlKey: true, shiftKey: true })
+    expect(grid.dataset.active).toBe(`0:${COLUMNS[1].key}`)
+    expect(count()).toBe('300행 선택')
+    key('ArrowDown', { metaKey: true })
+    expect(grid.dataset.active).toBe(`0:${COLUMNS[1].key}`) // ⌘ is not Mod off a Mac
+  })
+
   it('End scrolls the last column in whole, with a column starting right at the frozen edge', () => {
     sizeGrids(600, 400)
     const wide: ColumnDef[] = [...COLUMNS, ...Array.from({ length: 30 }, (_, i): ColumnDef =>
