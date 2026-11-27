@@ -131,7 +131,7 @@ describe('DetailPanel', () => {
     expect(opened).toHaveBeenCalledWith('/items/5')
     const big = within(screen.getByLabelText('항목 상세')).getByRole('link', { name: '크게 보기' })
     expect(big.getAttribute('href')).toBe('/items/5')
-    expect(big.getAttribute('title')).toBe('이 항목을 페이지로 엽니다. Ctrl을 누르고 누르면 새 탭으로 엽니다.')
+    expect(big.getAttribute('title')).toBe('이 항목을 페이지로 엽니다. Ctrl을 누른 채 누르면 새 탭으로 엽니다.')
     expect(screen.queryByRole('button', { name: '새 창' })).toBeNull()
     fireEvent.click(big)
     expect(screen.getByTestId('where').textContent).toBe('/items/5')

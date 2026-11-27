@@ -181,8 +181,10 @@ for (const width of [1024, 1100, 1280, 1440]) {
     await shot('list')
     await page.addStyleTag({ content: WIDE_GLYPHS })
     await headHolds(page, 'BIZ_REQ, wide glyphs')
-    await openDrawer(page, page.getByRole('grid', { name: '현업 요구사항' }))
+    const drawer = await openDrawer(page, page.getByRole('grid', { name: '현업 요구사항' }))
     await headHolds(page, 'BIZ_REQ, wide glyphs, drawer open')
+    expect(await lines(drawer.locator('header.dhead .dname')), 'drawer title').toBeLessThanOrEqual(2)
+    await expect(drawer.getByRole('button', { name: '링크 복사' })).toBeInViewport({ ratio: 1 })
     await shot('wide-drawer')
   })
 }

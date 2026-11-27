@@ -559,6 +559,7 @@ main > .meta {
 }
 .dhead {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 6px;
   padding: 10px 12px 8px;
@@ -567,6 +568,17 @@ main > .meta {
 .dtitle {
   flex: 1;
   min-width: 0;
+}
+/* The item's title keeps room for its name: in a narrow drawer the buttons go to a line of their own below it. */
+.detail .dtitle {
+  flex-basis: 18em;
+}
+.dacts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
 }
 .dhead h3 {
   display: flex;
