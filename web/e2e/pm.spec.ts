@@ -87,8 +87,12 @@ test('a PM lands on 현황, registers a team with two people, copies 업무 3\'s
   await expect(history.getByRole('listitem').first()).toContainText(`${SOURCE}에서 복사`)
   await shot(page, 'k5-pm-copied')
 
-  // ...and undone: only what the copy changed goes back.
-  await history.getByRole('button', { name: '되돌리기' }).click()
+  // ...and undone, after it says what leaves the lists: only what the copy changed goes back.
+  await history.getByRole('button', { name: '되돌리기', exact: true }).click()
+  const ask = history.getByRole('group')
+  await expect(ask).toContainText(RULE)
+  await expect(ask).toContainText('목록에서 빠집니다. 값이 있는 항목 0개.')
+  await history.getByRole('button', { name: '그래도 되돌리기' }).click()
   await expect(page.getByRole('checkbox', { name: '업무번호 숨김' })).not.toBeChecked()
   await expect(history.getByRole('listitem').first()).toContainText('되돌림')
 
