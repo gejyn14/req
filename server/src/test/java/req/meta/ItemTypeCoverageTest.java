@@ -28,7 +28,8 @@ import tools.jackson.databind.JsonNode;
  * Every item type through every place that lists types, so a new {@link ItemType} one of them does not know fails here:
  * /api/meta, the default templates, the 추적표 and 누락 점검, 현황, 개발 명세, search, 연결 보기, the link suggestions of
  * every link pair, the Excel export and 기준선. One item of each type in a project of its own, a child under an item of
- * its parent type; one BA 요구사항 names every 산출물 and child, under a 현업 요구사항 and a 원장 목표.
+ * its parent type; one BA 요구사항 names every 산출물 and child, under a 현업 요구사항 and a 원장 목표, and so does one IT 요건,
+ * under the same 원장 목표 and beside that BA 요구사항.
  */
 class ItemTypeCoverageTest extends IntegrationTest {
 
@@ -53,7 +54,14 @@ class ItemTypeCoverageTest extends IntegrationTest {
         long ba = one.get(ItemType.BA_REQ);
         links.add(admin, LinkType.GOAL_REQ, one.get(ItemType.GOAL), one.get(ItemType.BIZ_REQ), Map.of());
         links.add(admin, LinkType.REFINES, one.get(ItemType.BIZ_REQ), ba, Map.of());
-        for (ItemType t : ItemType.values()) if (t.kind() != ItemType.Kind.REQUIREMENT) links.add(admin, LinkType.REQ_ITEM, ba, one.get(t), Map.of());
+        long it = one.get(ItemType.IT_REQ);
+        links.add(admin, LinkType.GOAL_IT, one.get(ItemType.GOAL), it, Map.of());
+        links.add(admin, LinkType.IT_BA, it, ba, Map.of());
+        for (ItemType t : ItemType.values()) {
+            if (t.kind() == ItemType.Kind.REQUIREMENT) continue;
+            links.add(admin, LinkType.REQ_ITEM, ba, one.get(t), Map.of());
+            links.add(admin, LinkType.REQ_ITEM, it, one.get(t), Map.of());
+        }
     }
 
     private long create(ItemType type, Long parent, Long biz) {
@@ -88,19 +96,25 @@ class ItemTypeCoverageTest extends IntegrationTest {
     }
 
     @Test
-    void theTraceMatrixShowsEvery산출물ABaRequirementNamesAndEveryGapListAnswersForEveryType() {
+    void theTraceMatrixShowsEvery산출물ABaRequirementOrAnItRequirementNamesAndEveryGapListAnswersForEveryType() {
         TestSession s = admin();
         JsonNode m = ok(s.get("/api/projects/" + p + "/trace-matrix"), "trace-matrix").json();
         List<String> columns = m.path("columns").valueStream().map(c -> c.path("type").asString()).toList();
-        JsonNode row = m.path("rows").valueStream().filter(r -> r.path("ba").asLong() == one.get(ItemType.BA_REQ)).findFirst().orElseThrow();
+        JsonNode row = m.path("rows").valueStream().filter(r -> r.path("req").asLong() == one.get(ItemType.BA_REQ)).findFirst().orElseThrow();
         assertThat(row.path("goal").asLong()).isEqualTo(one.get(ItemType.GOAL));
         assertThat(row.path("biz").asLong()).isEqualTo(one.get(ItemType.BIZ_REQ));
+        JsonNode itRow = m.path("rows").valueStream().filter(r -> r.path("req").asLong() == one.get(ItemType.IT_REQ)).findFirst().orElseThrow();
+        assertThat(itRow.path("goal").asLong()).isEqualTo(one.get(ItemType.GOAL));
+        assertThat(itRow.path("biz").isNull()).isTrue();
         for (ItemType t : ItemType.values()) {
-            if (t.kind() == ItemType.Kind.REQUIREMENT) continue;
-            long id = one.get(t);
-            String column = (t.parent() == null ? t : t.parent()).name();
-            boolean inCell = columns.contains(column) && ids(row.path("cells").path(column)).contains(id);
-            assertThat(inCell || ids(row.path("tests")).contains(id)).as(t + " in its row").isTrue();
+            if (t.kind() != ItemType.Kind.REQUIREMENT) {
+                long id = one.get(t);
+                String column = (t.parent() == null ? t : t.parent()).name();
+                for (JsonNode r : List.of(row, itRow)) {
+                    boolean inCell = columns.contains(column) && ids(r.path("cells").path(column)).contains(id);
+                    assertThat(inCell || ids(r.path("tests")).contains(id)).as(t + " in its row").isTrue();
+                }
+            }
             for (Gap g : Gap.values()) ok(s.get("/api/projects/" + p + "/status/gaps/" + g.name() + "?type=" + t.name()), g + " " + t);
         }
         ok(s.get("/api/projects/" + p + "/status"), "현황");
@@ -120,10 +134,16 @@ class ItemTypeCoverageTest extends IntegrationTest {
             ok(s.post("/api/projects/" + p + "/export", Map.of("type", t.name(), "itemIds", List.of(id), "columns", List.of("code", "name"),
                     "widths", Map.of())), t + " export");
         }
-        JsonNode baSpec = s.get("/api/items/" + one.get(ItemType.BA_REQ) + "/spec").json();
-        List<String> below = baSpec.path("sections").valueStream().filter(x -> x.path("part").asString().equals("BELOW"))
+        for (ItemType req : List.of(ItemType.BA_REQ, ItemType.IT_REQ)) {
+            JsonNode spec = s.get("/api/items/" + one.get(req) + "/spec").json();
+            List<String> below = spec.path("sections").valueStream().filter(x -> x.path("part").asString().equals("BELOW"))
+                    .map(x -> x.path("type").asString()).toList();
+            for (ItemType t : ItemType.values()) if (t.kind() != ItemType.Kind.REQUIREMENT) assertThat(below).as(req + " spec").contains(t.name());
+        }
+        JsonNode programSpec = s.get("/api/items/" + one.get(ItemType.PROGRAM) + "/spec").json();
+        List<String> above = programSpec.path("sections").valueStream().filter(x -> x.path("part").asString().equals("ABOVE"))
                 .map(x -> x.path("type").asString()).toList();
-        for (ItemType t : ItemType.values()) if (t.kind() != ItemType.Kind.REQUIREMENT) assertThat(below).as("BA spec").contains(t.name());
+        assertThat(above).as("개발 명세 of a 산출물: its IT 요건 right after its BA 요구사항").containsSubsequence("BA_REQ", "IT_REQ");
     }
 
     @Test
