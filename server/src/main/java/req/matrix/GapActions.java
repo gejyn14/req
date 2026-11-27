@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -36,6 +38,7 @@ public class GapActions {
     /** At most this many items per request: 요구사항 없는 신규 항목 of the whole 50,050-item project is about 7,000. */
     public static final int MAX_ITEMS = 10_000;
     public static final int MAX_REASON = 200;
+    private static final Logger log = LoggerFactory.getLogger(GapActions.class);
 
     public record Linked(int linked) {}
 
@@ -66,12 +69,16 @@ public class GapActions {
         if (baId == null) throw invalid("BA 요구사항을 골라 주세요.");
         Set<Long> ids = checked(itemIds);
         return tx.execute(s -> {
+            long t0 = System.nanoTime();
             Set<Long> all = new TreeSet<>(ids);
             all.add(baId);
             Map<Long, Target> found = locked(projectId, all);
             if (found.get(baId).type() != ItemType.BA_REQ) throw invalid("BA 요구사항을 골라 주세요.");
             List<Long> targets = ids.stream().filter(id -> found.get(id).parentId() == null || !ids.contains(found.get(id).parentId())).toList();
-            return new Linked(links.addTargets(u, LinkType.REQ_ITEM, baId, targets));
+            long t1 = System.nanoTime();
+            int n = links.addTargets(u, LinkType.REQ_ITEM, baId, targets);
+            log.debug("gap link {} items: lock {} ms, link {} ms", ids.size(), ms(t1 - t0), ms(System.nanoTime() - t1));
+            return new Linked(n);
         });
     }
 
@@ -83,13 +90,19 @@ public class GapActions {
         if (why.length() > MAX_REASON) throw invalid("사유는 " + MAX_REASON + "자까지 쓸 수 있습니다.");
         Set<Long> ids = checked(itemIds);
         return tx.execute(s -> {
+            long t0 = System.nanoTime();
             allowed(u, locked(projectId, ids).values());
+            long t1 = System.nanoTime();
             Map<Long, String> was = repo.reasons(ids);
             List<Long> changed = ids.stream().filter(id -> !why.equals(was.get(id))).toList();
+            long t2 = System.nanoTime();
             if (changed.isEmpty()) return new Changed(0);
             Instant now = clock.instant();
             repo.put(projectId, changed, why, u.id(), now);
+            long t3 = System.nanoTime();
             items.recordEvents(u.id(), now, changed.stream().map(id -> event(id, was.get(id), why)).toList());
+            log.debug("not applicable {} items, {} changed: lock and check {} ms, read {} ms, write {} ms, history {} ms", ids.size(), changed.size(),
+                    ms(t1 - t0), ms(t2 - t1), ms(t3 - t2), ms(System.nanoTime() - t3));
             return new Changed(changed.size());
         });
     }
@@ -106,6 +119,10 @@ public class GapActions {
             items.recordEvents(u.id(), clock.instant(), events);
             return new Changed(was.size());
         });
+    }
+
+    private static String ms(long nanos) {
+        return "%.1f".formatted(nanos / 1e6);
     }
 
     private static HistoryEvent event(long itemId, String from, String to) {

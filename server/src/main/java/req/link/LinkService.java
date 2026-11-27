@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -42,6 +44,8 @@ public class LinkService {
     private static final Set<String> CRUD_CHARS = Set.of("C", "R", "U", "D");
     private static final Set<String> CARDINALITIES = Set.of("1:1", "1:N", "N:M");
     private static final int MAX_LABEL = 100;
+
+    private static final Logger log = LoggerFactory.getLogger(LinkService.class);
 
     private final LinkRepository repo;
     private final Permissions permissions;
@@ -104,6 +108,7 @@ public class LinkService {
         Set<Long> targets = new TreeSet<>(toIds);
         if (targets.contains(fromId)) throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH", "자기 자신과는 연결할 수 없습니다.");
         Integer added = tx.execute(status -> {
+            long t0 = System.nanoTime();
             Set<Long> all = new TreeSet<>(targets);
             all.add(fromId);
             Map<Long, Endpoint> ends = new LinkedHashMap<>();
@@ -128,13 +133,20 @@ public class LinkService {
                 tos.add(to);
             }
             Instant now = clock.instant();
+            long t1 = System.nanoTime();
             Map<Long, Long> linkOf = repo.insertTargets(from.projectId(), type, fromId, targets, u.id(), now);
+            long t2 = System.nanoTime();
             if (linkOf.isEmpty()) return 0;
             List<Endpoint> linked = tos.stream().filter(t -> linkOf.containsKey(t.id())).toList();
             repo.insertTargetsHistory(UUID.randomUUID(), u.id(), now, type, from, linked);
+            long t3 = System.nanoTime();
             changes.append(from.projectId(), Cause.user(u, now),
                     linked.stream().map(t -> new Change.Linked(type, fromId, t.id(), Change.LinkKind.ADDED)).toList());
+            long t4 = System.nanoTime();
             publishAfterCommit(changed(from.projectId(), repo.views(linkOf.values()), List.of()));
+            long t5 = System.nanoTime();
+            log.debug("addTargets {} links: lock and check {} ms, insert {} ms, history {} ms, change log {} ms, event {} ms", linkOf.size(),
+                    ms(t1 - t0), ms(t2 - t1), ms(t3 - t2), ms(t4 - t3), ms(t5 - t4));
             return linkOf.size();
         });
         return added;
@@ -264,6 +276,10 @@ public class LinkService {
         List<LinkView> all = new ArrayList<>(added);
         all.addAll(removed);
         return new LinksChangedEvent(projectId, added, removed, repo.labels(LinkView.ends(all)));
+    }
+
+    private static String ms(long nanos) {
+        return "%.1f".formatted(nanos / 1e6);
     }
 
     private void publishAfterCommit(LinksChangedEvent e) {
