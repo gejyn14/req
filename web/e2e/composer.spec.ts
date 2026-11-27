@@ -59,6 +59,9 @@ test('biz1 writes on 요구사항 쓰기: the requirement like it shows as the n
   })) as { createdIds: number[]; rejected: unknown[] }
   expect(made.rejected).toEqual([])
   const existingCode = ((await ba1.get(`/api/items/${made.createdIds[0]}`)) as Item).code
+  // another person's 작성중 is no one's requirement yet and stays out of 비슷한 요구사항: this one is asked of biz1
+  const biz1Id = ((await biz1.get('/api/auth/me')) as { id: number }).id
+  await ba1.post(`/api/items/${made.createdIds[0]}/flow`, { action: 'REQUEST_CONFIRM', seenStatus: null, recipients: [biz1Id] })
 
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE_URL })
@@ -76,7 +79,7 @@ test('biz1 writes on 요구사항 쓰기: the requirement like it shows as the n
   await expect(hit).toBeVisible()
   await expect(hit).toContainText(existing)
   await expect(hit).toContainText('BA 요구사항')
-  await expect(hit).toContainText('작성중 · 증거금')
+  await expect(hit).toContainText('확인요청 · 증거금')
 
   // The similar one opens in 상세 beside the editor; 닫기 brings the list back.
   await hit.click()

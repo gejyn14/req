@@ -66,8 +66,8 @@ test('WINGS 전체화면목록: upload, preset, preview 3 CREATE rows, apply, an
 
   await filterCodes(page, 'IM01')
   const grid = page.getByRole('grid', { name: '화면' })
-  // "3건" on a fresh server, "3 / N건" when other screens are there
-  await expect(page.getByLabel('건수')).toHaveText(/^3( \/ [\d,]+)?건$/)
+  // "3건" on a fresh server, "… 3건 (전체 N건)" when other screens are there
+  await expect(page.getByLabel('건수')).toHaveText(/(^| )3건( \(전체 [\d,]+건\))?$/)
   for (const [code, name] of [['IM0110', '가져오기 화면 하나'], ['IM0120', '가져오기 화면 둘'], ['IM0130', '가져오기 화면 셋']]) {
     const row = grid.getByRole('row').filter({ hasText: code })
     await expect(row.locator('[data-col=name]')).toHaveText(name)

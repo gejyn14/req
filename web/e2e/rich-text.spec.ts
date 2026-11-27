@@ -87,7 +87,8 @@ test('a 현업 writes a body with a heading, a list and a pasted screenshot: it 
 
   await expect.poll(async () => ((await biz1.get(`/api/items/${id}`)) as Item).fields.content?.text).toBe(`증거금 한도\n1회 ${word} 1억 원`)
   const doc = ((await biz1.get(`/api/items/${id}`)) as Item).fields.content!.doc
-  expect(doc.content!.map((n) => n.type)).toEqual(['heading', 'bulletList', 'image'])
+  // the line after a pasted screenshot, where more text goes (F33)
+  expect(doc.content!.map((n) => n.type)).toEqual(['heading', 'bulletList', 'image', 'paragraph'])
   const src = String(nodes(doc).find((n) => n.type === 'image')!.attrs!.src)
   expect(src).toMatch(/^attachment:\d+$/)
   const fileId = Number(src.slice('attachment:'.length))

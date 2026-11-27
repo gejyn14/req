@@ -52,7 +52,7 @@ test('header sorts, the column menu filters and groups, and a saved view brings 
   await page.getByRole('combobox', { name: '조건' }).selectOption('contains')
   await page.getByRole('textbox', { name: '값' }).fill(tag.toUpperCase())
   await page.getByRole('button', { name: '적용' }).click()
-  await expect(page.getByLabel('건수')).toContainText(/^4 \/ /)
+  await expect(page.getByLabel('건수')).toContainText(/ 4건 \(전체 /)
   await expect(header(page, '화면명').locator('.ghfilter')).toHaveCount(1)
 
   // A click sorts ascending (Korean order, numbers in text as numbers), a second click descending.

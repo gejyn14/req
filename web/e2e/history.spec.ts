@@ -4,15 +4,18 @@ import { apiAs, loginAs, type ApiClient } from './support'
 test.describe.configure({ mode: 'serial' })
 
 let ba1: ApiClient
+let admin: ApiClient
 let projectId: number
 
 test.beforeAll(async () => {
   ba1 = await apiAs('ba1')
+  admin = await apiAs('admin')
   projectId = ((await ba1.get('/api/projects')) as { id: number }[])[0].id
 })
 
 const batch = (b: unknown) => ba1.post(`/api/projects/${projectId}/batch`, b) as Promise<{ createdIds: (number | null)[]; rejected: unknown[] }>
-const rename = (id: number, name: string) => batch({ edits: [{ itemId: id, field: 'name', value: name }] })
+const rename = (id: number, name: string, as = ba1) =>
+  as.post(`/api/projects/${projectId}/batch`, { edits: [{ itemId: id, field: 'name', value: name }] })
 
 async function openScreens(page: Page): Promise<Locator> {
   await page.goto('/lists/SCREEN')
@@ -42,7 +45,8 @@ test('이력: the name changed twice, 되돌리기 on the first change brings th
   const id = r.createdIds[0]!
   await batch({ moves: [{ itemId: id, afterId: null }] })
   await rename(id, `둘째 ${t}`)
-  await rename(id, `셋째 ${t}`)
+  // by another person: one person's edits of one field within 10 minutes are one history row
+  await rename(id, `셋째 ${t}`, admin)
 
   await loginAs(page, 'ba1')
   await openScreens(page)
