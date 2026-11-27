@@ -157,18 +157,18 @@ class WorkflowServiceTest extends IntegrationTest {
     void aRejectedBizReqSaysWhoRejectedItWhenAndWhy_untilItIsResubmitted() {
         long req = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
         act(biz1, req, Action.SUBMIT);
-        assertThat(workflow.view(biz1, req).rejection()).isNull();
+        assertThat(workflow.view(biz1, req).progress().rejection()).isNull();
         act(ba, req, Action.REJECT, "  예전 사유 ");
         act(biz1, req, Action.RESUBMIT);
         act(ba, req, Action.REJECT, "  범위 밖입니다. \n 다음 차수에 넣으세요. ");
-        FlowView.Rejection r = workflow.view(biz1, req).rejection();
+        FlowView.Rejection r = workflow.view(biz1, req).progress().rejection();
         assertThat(r.by().id()).isEqualTo(ba.id());
         assertThat(r.by().name()).isEqualTo(ba.displayName());
         assertThat(r.at()).isEqualTo(clock.instant());
         assertThat(r.reason()).isEqualTo("범위 밖입니다. \n 다음 차수에 넣으세요.");
 
         act(biz1, req, Action.RESUBMIT);
-        assertThat(workflow.view(biz1, req).rejection()).isNull();
+        assertThat(workflow.view(biz1, req).progress().rejection()).isNull();
     }
 
     @Test

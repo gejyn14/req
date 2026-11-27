@@ -42,7 +42,6 @@ import req.item.StatusWrite;
 import req.impact.ImpactService;
 import req.impact.ImpactView;
 import req.meta.BaReqStatus;
-import req.meta.BizReqStatus;
 import req.meta.ItemType;
 import req.project.Permissions;
 import req.template.FieldDef;
@@ -63,6 +62,7 @@ public class WorkflowService {
     private static final Logger log = LoggerFactory.getLogger(WorkflowService.class);
 
     private final FlowRepository repo;
+    private final ProgressReader progress;
     private final ItemService items;
     private final CommentService comments;
     private final ImpactService impact;
@@ -73,9 +73,11 @@ public class WorkflowService {
     private final Clock clock;
     private final TransactionTemplate tx;
 
-    public WorkflowService(FlowRepository repo, ItemService items, CommentService comments, ImpactService impact, Permissions permissions,
-            TemplateService templates, ChangeLog changes, ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager) {
+    public WorkflowService(FlowRepository repo, ProgressReader progress, ItemService items, CommentService comments, ImpactService impact,
+            Permissions permissions, TemplateService templates, ChangeLog changes, ApplicationEventPublisher events, Clock clock,
+            PlatformTransactionManager txManager) {
         this.repo = repo;
+        this.progress = progress;
         this.items = items;
         this.comments = comments;
         this.impact = impact;
@@ -89,7 +91,7 @@ public class WorkflowService {
 
     /** Any item, deleted or not; 404 when there is none. */
     public FlowView view(UserPrincipal u, long itemId) {
-        return tx.execute(s -> snapshot(u, repo.find(itemId).orElseThrow(WorkflowService::notFound), null).view(impact.view(u, itemId)));
+        return tx.execute(s -> viewOf(u, snapshot(u, repo.find(itemId).orElseThrow(WorkflowService::notFound), null)));
     }
 
     /**
@@ -126,10 +128,10 @@ public class WorkflowService {
             if (Flow.holds(action, s.facts)) return null;
             if (seenStatus != null && !seenStatus.equals(it.label())) {
                 throw new ApiException(HttpStatus.CONFLICT, "STALE", "그 사이에 상태가 바뀌었습니다(" + display(it.label()) + ").",
-                        Map.of("view", s.view(impact.view(u, itemId))));
+                        Map.of("view", viewOf(u, s)));
             }
             if (seenVersion != null && Flow.answers(action) && seenVersion != it.version()) {
-                throw new ApiException(HttpStatus.CONFLICT, "STALE", TEXT_CHANGED, Map.of("view", s.view(impact.view(u, itemId))));
+                throw new ApiException(HttpStatus.CONFLICT, "STALE", TEXT_CHANGED, Map.of("view", viewOf(u, s)));
             }
             Flow.refusal(action, s.facts).ifPresent(why -> {
                 throw new ApiException(HttpStatus.CONFLICT, "REFUSED", why.reason(),
@@ -250,18 +252,20 @@ public class WorkflowService {
 
     // ---- what the user may do now
 
+    private FlowView viewOf(UserPrincipal u, Snapshot s) {
+        long id = s.item().id();
+        return s.view(impact.view(u, id), s.item().type() == ItemType.BIZ_REQ ? progress.of(List.of(id)).get(id) : null);
+    }
+
     /** The item as one user sees it: the facts that decide each action, the latest round, and what it refines when asked. */
     private record Snapshot(FlowItem item, Facts facts, Optional<RoundRow> round, List<RecipientRow> recipients, FlowRepository repo,
             List<FlowView.Origin> origins, List<FlowView.UserRef> wouldAsk, List<String> changed) {
 
-        FlowView view(ImpactView impact) {
+        FlowView view(ImpactView impact, Progress progress) {
             boolean workflow = item.type().hasWorkflow();
             List<FlowView.ActionView> actions = workflow ? Flow.offered(facts) : List.of();
-            FlowView.Rejection rejection = item.type() == ItemType.BIZ_REQ && BizReqStatus.REJECTED.label().equals(item.label())
-                    ? repo.lastComment(item.id(), Action.REJECT.comment("")).orElse(null)
-                    : null;
             FlowView.Ask ask = actions.stream().anyMatch(a -> a.action() == Action.REQUEST_CONFIRM) ? new FlowView.Ask(wouldAsk) : null;
-            return new FlowView(item.id(), item.status(), actions, round.map(this::roundView).orElse(null), impact, rejection, origins, ask,
+            return new FlowView(item.id(), item.status(), actions, round.map(this::roundView).orElse(null), impact, progress, origins, ask,
                     changed);
         }
 

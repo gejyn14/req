@@ -7,10 +7,10 @@ import req.impact.ImpactView;
 /**
  * What one item asks of the user now: its status, its workflow actions (none for the types without a workflow), for a
  * BA 요구사항 its latest confirmation round, and for any item its open 영향확인 flags. The client shows it as it comes; it
- * holds no copy of the rules. {@code rejection}: for a 현업 요구사항 at 반려, the last 반려 with its reason; else null.
+ * holds no copy of the rules. {@code progress}: for a 현업 요구사항, where it has got to and who has it; else null.
  * {@code origins}: for a BA 요구사항 whose latest round asks the user, the live 현업 요구사항 it refines, to read beside it.
  */
-public record FlowView(long itemId, String status, List<ActionView> actions, RoundView round, ImpactView impact, Rejection rejection,
+public record FlowView(long itemId, String status, List<ActionView> actions, RoundView round, ImpactView impact, Progress progress,
         List<Origin> origins, Ask ask, List<String> changed) {
 
     /**

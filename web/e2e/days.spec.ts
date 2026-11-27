@@ -149,7 +149,7 @@ test('현업 day: first login, a screenshot then more text, leave and come back,
   await context.close()
 })
 
-test('링크 복사 stays in the header of a rejected 현업 요구사항 beside its 반려 사유, and on the thread a mention alert opens', async ({ browser }) => {
+test('링크 복사 stays in the header of a rejected 현업 요구사항 beside its 반려 사유 in the 진행 줄, and on the thread a mention alert opens', async ({ browser }) => {
   const name = `범위 밖 요청 ${t}`
   const req = (await batch(biz1, { creates: [{ type: 'BIZ_REQ', values: { biz: bizId, name, 'fields.content': '모든 화면을 새로 그려 주세요.' } }] }))
     .createdIds[0]
@@ -163,7 +163,7 @@ test('링크 복사 stays in the header of a rejected 현업 요구사항 beside
   const page = await context.newPage()
   await loginAs(page, 'biz1')
   await page.goto(`/items/${req}`)
-  await expect(page.getByRole('group', { name: '반려 사유' })).toContainText('이번 범위 밖입니다')
+  await expect(page.getByRole('group', { name: '진행 줄' })).toContainText('반려했습니다. 사유: 이번 범위 밖입니다')
   await page.locator('.dhead').getByRole('button', { name: '링크 복사' }).click()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${BASE_URL}/items/${req}`)
   await shot(page, 'w2c-int-copylink-rejected')

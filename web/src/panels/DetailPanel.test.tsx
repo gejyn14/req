@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
@@ -230,5 +231,33 @@ describe('DetailPanel', () => {
     await waitFor(() => expect(within(panel).getByRole('tab', { name: '연결' }).getAttribute('aria-selected')).toBe('true'))
     await act(async () => fireEvent.paste(within(panel).getByRole('tab', { name: '첨부' }), clip(shot())))
     expect(upload).not.toHaveBeenCalled()
+  })
+
+  it('the 담당 BA named in a 현업 요구사항\'s 진행 줄 opens 댓글 with a new comment that @-names them', async () => {
+    const req: ItemDto = { ...ITEM, type: 'BIZ_REQ', code: 'REQ-H-5', name: '마감 알림', status: '분석중', createdBy: 8 }
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/api/auth/me') return structuredClone({ ...ME, role: 'BUSINESS' })
+      if (path === '/api/items/5/flow') {
+        return {
+          itemId: 5, status: '분석중', actions: [], round: null, impact: { reasons: [], canAck: false }, progress: {
+            itemId: 5, status: '분석중', submittedAt: '2026-11-20T01:00:00Z', statusAt: '2026-11-21T01:00:00Z',
+            analyst: { user: { id: 3, name: 'd1ba006' }, since: '2026-11-21T01:00:00Z' }, ba: [], rejection: null, changedAt: '2026-11-21T01:00:00Z',
+          },
+        }
+      }
+      return []
+    })
+    vi.spyOn(homeApi, 'seen').mockResolvedValue({ pinned: false })
+    vi.spyOn(homeApi, 'pinned').mockResolvedValue({ pinned: false })
+    function Panel() {
+      const [tab, setTab] = useState<DetailTab | null>('info')
+      return <DetailPanel store={fakeStore(0, req)} itemId={5} meta={TEST_META} projectId={1} mode="page" tab={tab} onTab={setTab} onOpen={() => {}} />
+    }
+    render(<MemoryRouter><AuthProvider><BizProvider><Panel /></BizProvider></AuthProvider></MemoryRouter>)
+    const line = await screen.findByRole('group', { name: '진행 줄' })
+    fireEvent.click(within(line).getByRole('button', { name: 'd1ba006' }))
+    expect(screen.getByRole('tab', { name: '댓글' }).getAttribute('aria-selected')).toBe('true')
+    const box = (await screen.findByRole('textbox', { name: '새 댓글' })) as HTMLTextAreaElement
+    expect(box.value).toBe('@d1ba006 ')
   })
 })

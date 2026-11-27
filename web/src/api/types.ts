@@ -278,8 +278,8 @@ export interface FlowView {
   round: FlowRound | null
   /** The item's open 영향확인 flags, any type. */
   impact: ImpactView
-  /** A 현업 요구사항 at 반려: who rejected it, when, and why; null otherwise. */
-  rejection?: FlowRejection | null
+  /** A 현업 요구사항: where it has got to and who has it (its 진행 줄); null for other types. */
+  progress?: Progress | null
   /** A BA 요구사항 whose latest round asks the user: the live 현업 요구사항 it refines, as written. */
   origins?: FlowOrigin[]
   /** When the user may take 확인요청: whom it asks unless others are chosen. */
@@ -300,6 +300,23 @@ export interface FlowRejection {
   by: { id: number; name: string }
   at: string
   reason: string
+}
+
+/**
+ * Where one 현업 요구사항 has got to (req.flow.Progress): the facts its 진행 줄 is told from. `submittedAt`: its last 제출;
+ * `statusAt`: when it reached its status; `analyst`: its 담당 BA, `since` when they started its 분석 (null when they are its
+ * 담당 by another rule); `ba`: the live BA 요구사항 refining it, counted by status; `rejection`: at 반려, who, when, why;
+ * `changedAt`: the newest change of it or of those BA 요구사항, the home's order. A time the history does not hold is null.
+ */
+export interface Progress {
+  itemId: number
+  status: string
+  submittedAt: string | null
+  statusAt: string | null
+  analyst: { user: { id: number; name: string }; since: string | null } | null
+  ba: { status: string; count: number }[]
+  rejection: FlowRejection | null
+  changedAt: string
 }
 
 /** Open 영향확인 flags, the newest first, and whether the user may clear them (req.impact.ImpactView). */

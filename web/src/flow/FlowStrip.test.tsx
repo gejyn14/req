@@ -59,15 +59,42 @@ describe('FlowStrip', () => {
     expect(api.get).toHaveBeenCalledWith('/api/items/1/flow')
   })
 
-  it('a 현업 요구사항 at 반려 shows who rejected it, when and why, beside 재제출', async () => {
+  it('a 현업 요구사항 at 반려 says in its 진행 줄 who rejected it, when and why, beside 재제출', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({
       itemId: 1, status: '반려', actions: [{ action: 'RESUBMIT', label: '재제출', needsText: false, refusal: null }], round: null,
-      impact: NO_FLAGS, rejection: { by: { id: 3, name: '박BA' }, at: '2026-11-25T01:00:00Z', reason: '범위 밖입니다.\n다음 차수에 넣으세요.' },
+      impact: NO_FLAGS, progress: {
+        itemId: 1, status: '반려', submittedAt: '2026-11-24T01:00:00Z', statusAt: '2026-11-25T01:00:00Z', analyst: null, ba: [],
+        rejection: { by: { id: 3, name: '박BA' }, at: '2026-11-25T01:00:00Z', reason: '범위 밖입니다.\n다음 차수에 넣으세요.' },
+        changedAt: '2026-11-25T01:00:00Z',
+      },
     } satisfies FlowView)
     render(<FlowStrip item={gridItem(1, { type: 'BIZ_REQ', status: '반려' })} workflow again="" />)
-    const why = await screen.findByRole('group', { name: '반려 사유' })
-    expect(why.textContent).toBe('반려 · 박BA · 2026-11-25범위 밖입니다.\n다음 차수에 넣으세요.')
+    const line = await screen.findByRole('group', { name: '진행 줄' })
+    expect(line.textContent).toBe('11/24 제출. 박BA님이 11/25에 반려했습니다. 사유: 범위 밖입니다.\n다음 차수에 넣으세요.')
     expect(screen.getByRole('button', { name: '재제출' })).toBeTruthy()
+  })
+
+  it('a 현업 요구사항 names its 담당 BA in its 진행 줄, who is asked in a comment, not by phone', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      itemId: 1, status: '분석중', actions: [], round: null, impact: NO_FLAGS, progress: {
+        itemId: 1, status: '분석중', submittedAt: '2026-11-20T01:00:00Z', statusAt: '2026-11-21T01:00:00Z',
+        analyst: { user: { id: 3, name: 'd1ba006' }, since: '2026-11-21T01:00:00Z' },
+        ba: [{ status: '작성중', count: 1 }, { status: '확인요청', count: 1 }], rejection: null, changedAt: '2026-11-21T01:00:00Z',
+      },
+    } satisfies FlowView)
+    const onMention = vi.fn()
+    render(<FlowStrip item={gridItem(1, { type: 'BIZ_REQ', status: '분석중' })} workflow again="" onMention={onMention} />)
+    const line = await screen.findByRole('group', { name: '진행 줄' })
+    expect(line.textContent).toBe('11/20 제출. d1ba006님이 11/21에 분석을 시작했습니다. BA 요구사항 2건 중 1건 확인 대기, 1건 작성중.')
+    fireEvent.click(within(line).getByRole('button', { name: 'd1ba006' }))
+    expect(onMention).toHaveBeenCalledWith({ id: 3, name: 'd1ba006' })
+  })
+
+  it('a BA 요구사항 has no 진행 줄', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(requested)
+    render(<FlowStrip item={item} workflow again="" />)
+    await screen.findByRole('button', { name: '확인' })
+    expect(screen.queryByRole('group', { name: '진행 줄' })).toBeNull()
   })
 
   it('확인 asks once, saying it can be taken back; 닫기 sends nothing', async () => {

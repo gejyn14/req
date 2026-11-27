@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import type { FlowOrigin, FlowRejection, FlowRound, FlowView, ImpactView, ItemDto } from '../api/types'
+import type { FlowOrigin, FlowRound, FlowView, ImpactView, ItemDto } from '../api/types'
 import { HelpMark } from '../help/HelpLink'
 import { RichBody } from '../richtext/RichBody'
 import { docOf, textOf } from '../richtext/value'
 import { seoulText } from '../time'
+import type { Person as LinePerson } from './progress'
+import { ASK_TITLE, ProgressLine } from './ProgressLine'
 import { Recipients, type Person } from './Recipients'
 import { TextDialog } from './TextDialog'
 import { useFlow } from './useFlow'
@@ -26,15 +28,18 @@ export interface FlowStripProps {
   watch?: (cb: (itemId: number) => void) => () => void
   /** Changes when what decides who a 확인요청 asks changes (the item's REFINES links): the view loads again. */
   again: string
+  /** A person of the 진행 줄 pressed: ask them in a comment on the item. */
+  onMention?: (p: LinePerson) => void
 }
 
 /**
  * 진행, under the detail header. For a 현업 or BA 요구사항: its status, the actions the user may take now (one refused is
- * disabled with the reason as its title), and the latest confirmation round with each recipient's answer; 반려 and
- * 보완요청 ask for a text first, which becomes a comment on the row. For any item: its open 영향확인 flags, each the
+ * disabled with the reason as its title); for a 현업 요구사항 its 진행 줄 (where it is, who has it, a 반려's reason), for a
+ * BA 요구사항 the latest confirmation round with each recipient's answer; 반려 and 보완요청 ask for a text first, which
+ * becomes a comment on the row. For any item: its open 영향확인 flags, each the
  * change that raised it, and 확인 to clear them for a user who may.
  */
-export function FlowStrip({ item, workflow, watch, again }: FlowStripProps) {
+export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStripProps) {
   const flow = useFlow(item.id, item.version, watch, again)
   const [asking, setAsking] = useState<ActionView | null>(null)
   const { view, error, busy } = flow
@@ -52,7 +57,12 @@ export function FlowStrip({ item, workflow, watch, again }: FlowStripProps) {
           <HelpMark at="detail-flow" what="진행" />
         </div>
       )}
-      {workflow && view?.rejection && <RejectionLine rejection={view.rejection} />}
+      {workflow && view?.progress && (
+        <ProgressLine progress={view.progress} className={`flowprogress${view.progress.status === '반려' ? ' rejected' : ''}`}
+          person={(p) => (onMention
+            ? <button type="button" className="linkbtn" title={ASK_TITLE(p)} onClick={() => onMention(p)}>{p.name}</button>
+            : p.name)} />
+      )}
       {workflow && view?.origins && view.origins.length > 0 && <Origins origins={view.origins} />}
       {workflow && view?.round && <RoundLine round={view.round} changed={view.round.open ? view.changed ?? [] : []} />}
       {view && view.impact.reasons.length > 0 && <ImpactLine impact={view.impact} busy={busy !== null} onAck={flow.acknowledge} />}
@@ -88,16 +98,6 @@ function Origins({ origins }: { origins: FlowOrigin[] }) {
         </details>
       ))}
     </section>
-  )
-}
-
-/** Why a 현업 요구사항 came back: who rejected it, when, and the reason, so what to fix shows where 재제출 is. */
-function RejectionLine({ rejection }: { rejection: FlowRejection }) {
-  return (
-    <div className="flowreject" role="group" aria-label="반려 사유">
-      <span className="meta">반려 · {rejection.by.name} · {seoulText(rejection.at).slice(0, 10)}</span>
-      <p>{rejection.reason}</p>
-    </div>
   )
 }
 

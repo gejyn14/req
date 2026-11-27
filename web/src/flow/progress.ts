@@ -1,26 +1,11 @@
-import type { FlowRejection } from '../api/types'
+import type { Progress } from '../api/types'
 import { seoulMonthDay } from '../time'
+
+export type { Progress }
 
 export interface Person {
   id: number
   name: string
-}
-
-/**
- * Where one 현업 요구사항 has got to (req.flow.Progress): the facts its 진행 줄 is told from. `submittedAt`: its last 제출;
- * `statusAt`: when it reached its status; `analyst`: its 담당 BA, `since` when they started its 분석 (null when they are its
- * 담당 by another rule); `ba`: the live BA 요구사항 refining it, counted by status; `changedAt`: the newest change of it or
- * of them, the home's order.
- */
-export interface Progress {
-  itemId: number
-  status: string
-  submittedAt: string | null
-  statusAt: string | null
-  analyst: { user: Person; since: string | null } | null
-  ba: { status: string; count: number }[]
-  rejection: FlowRejection | null
-  changedAt: string
 }
 
 /** A piece of the line: words, or a person to open. */

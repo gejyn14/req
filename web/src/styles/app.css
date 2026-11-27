@@ -638,14 +638,15 @@ main > .meta {
   color: var(--muted);
   cursor: pointer;
 }
-.flowreject {
+/* 진행 줄: where a 현업 요구사항 is and who has it; a 반려 keeps its reason's lines, beside 재제출. */
+.flowprogress {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.flowprogress.rejected {
   border-left: 3px solid var(--warn);
   padding: 2px 8px;
   background: var(--warn-weak);
-}
-.flowreject p {
-  margin: 2px 0 0;
-  white-space: pre-wrap;
 }
 .flowstrip .tstatus.impact {
   color: var(--warn);

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useSyncExternalStore } from 'react'
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { erdLink } from '../erd/erdLink'
 import type { ItemRef } from '../api/types'
@@ -9,6 +9,7 @@ import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { canResume } from '../compose/draft'
 import { FlowStrip } from '../flow/FlowStrip'
+import { mentionText } from '../flow/ProgressLine'
 import { DOC_THREAD, openOnRow } from '../grid/commentMarks'
 import { originLabel } from '../grid/columns'
 import { useSeenAndPinned } from '../home/useSeen'
@@ -112,6 +113,15 @@ export function DetailPanel({
 
   const [pinned, togglePin] = useSeenAndPinned(itemId, mode === 'drawer')
 
+  // A person of the 진행 줄: 댓글 of this item, with them @-named. The newer of this and the caller's composer opens.
+  const [asked, setAsked] = useState<{ itemId: number; compose: CommentCompose } | null>(null)
+  const mine = asked?.itemId === itemId ? asked.compose : undefined
+  const compose = mine && (!comment || mine.key > comment.key) ? mine : comment
+  const mention = (p: { id: number; name: string }) => {
+    setAsked({ itemId, compose: { field: null, key: Date.now(), initial: mentionText(p) } })
+    onTab('comments')
+  }
+
   // 첨부: a paste anywhere in the panel attaches (a click leaves the focus on the tab button, or on the panel itself
   // where buttons take none), except one into a text field. The tab handles pastes inside it itself.
   const attach = useRef<AttachmentsTabHandle>(null)
@@ -164,7 +174,7 @@ export function DetailPanel({
           me={user ?? null} bizList={bizList} traceRoot={traceRoot} onOpen={onOpen} />
       case 'comments':
         return <CommentsTab key={item.id} item={item} columns={columns} watch={store.watchComments} projectId={projectId}
-          me={user ?? null} compose={comment} />
+          me={user ?? null} compose={compose} />
       case 'attachments':
         return <AttachmentsTab key={item.id} ref={attach} item={item} projectId={projectId} watch={store.watchAttachments}
           me={user ?? null} />
@@ -215,7 +225,7 @@ export function DetailPanel({
         {onClose && <button type="button" className="btn sm" onClick={onClose}>닫기</button>}
       </header>
       {item && (typeMeta?.workflow || flagged) && (
-        <FlowStrip key={item.id} item={item} workflow={!!typeMeta?.workflow} watch={store.watchFlow} again={refines} />
+        <FlowStrip key={item.id} item={item} workflow={!!typeMeta?.workflow} watch={store.watchFlow} again={refines} onMention={mention} />
       )}
       <div className="dtabs" role="tablist" aria-label="상세 탭">
         {tabs.map((t) => (

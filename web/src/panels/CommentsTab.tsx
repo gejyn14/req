@@ -10,10 +10,14 @@ import type { ColumnDef } from '../grid/columns'
 import { canEdit } from '../permissions'
 import { useNames } from '../useLookups'
 
-/** A new thread to start: on `field` (null: the row); a new `key` opens and focuses the composer again. */
+/**
+ * A new thread to start: on `field` (null: the row); a new `key` opens and focuses the composer again. `initial`: its
+ * first text, such as a person @-named from the 진행 줄.
+ */
 export interface CommentCompose {
   field: string | null
   key: number
+  initial?: string
 }
 
 export interface CommentsTabProps {
@@ -83,6 +87,7 @@ export function CommentsTab({ item, columns, watch, projectId, me, compose }: Co
             </select>
           </label>
           <Composer key={draft.key} label="새 댓글" submitLabel="등록" placeholder="댓글을 입력하세요" autoFocus attachments itemId={item.id}
+            initial={draft.initial}
             onCancel={() => setDraft(null)}
             onSubmit={async (body) => (await commentApi.create(item.id, draft.field, body)).comments[0]?.id}
             onSaved={() => {
