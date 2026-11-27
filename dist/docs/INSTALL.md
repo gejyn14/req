@@ -194,7 +194,7 @@ journalctl -u req -f
 
 로그는 journal 과 `logs/req.log` 양쪽에 남습니다.
 
-`systemctl restart req` 로 다시 시작해도 사용자는 다시 로그인하지 않습니다. 서버가 멈출 때 로그인 세션을 `data/sessions` 에 두었다가 시작할 때 읽기 때문입니다(`config/application.yml` 의 `server.servlet.session.persistent`). 열려 있던 화면과 문서는 서버가 돌아오면 저절로 다시 연결되고, 그동안 쓴 내용은 그때 저장됩니다. 리허설에서는 서버가 4초 만에 돌아왔고, 500명의 연결과 열린 문서 133개가 그 뒤 2초 안에 모두 다시 붙었습니다.
+`systemctl restart req` 로 다시 시작해도 사용자는 다시 로그인하지 않습니다. 서버가 멈출 때 로그인 세션을 `data/sessions` 에 두었다가 시작할 때 읽기 때문입니다(`config/application.yml` 의 `server.servlet.session.persistent`). 열려 있던 화면과 문서는 서버가 돌아오면 저절로 다시 연결되고, 그동안 쓴 내용은 그때 저장됩니다. 출시 리허설에서는 서버가 3.5초 만에 돌아왔고, 500명의 연결과 열린 문서 133개가 그 뒤 2초쯤 지나 모두 다시 붙었습니다. 다시 붙는 그 몇 초 동안은 문서 열기와 알림 수가 평소보다 느립니다(1초 안팎).
 
 ### Windows: 작업 스케줄러 "시작할 때"
 
