@@ -108,6 +108,10 @@ class SimilarTimingTest extends IntegrationTest {
                 update item set search_text = lower(code || ' ' || coalesce(name, '') || ' '
                   || coalesce((select string_agg(value, ' ') from jsonb_each_text(fields)), ''))
                 where project_id = ?""").param(p).update();
+        // half past 작성중, as in a project at work; the rest are another person's drafts, which the walk passes over
+        jdbc.sql("""
+                update item set status = case item_type when 'BIZ_REQ' then '제출' else '확인요청' end
+                where project_id = ? and item_type in ('BIZ_REQ', 'BA_REQ') and id % 2 = 0""").param(p).update();
     }
 
     private static String path(long p, String name, String text) {
