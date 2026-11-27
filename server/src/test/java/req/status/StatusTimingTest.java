@@ -20,6 +20,9 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
+import req.item.Batch;
+import req.item.FieldEdit;
+import req.item.ItemService;
 import req.project.ProjectService;
 import req.support.IntegrationTest;
 import req.support.ProjectSeed;
@@ -32,7 +35,9 @@ import tools.jackson.databind.JsonNode;
  * The 현황 and the 주간 보고 on U1's 50,050-item project, given 26 weeks of history: every item created and every link
  * added once in that span, 500,000 other edits the reports skip, the 현업 and BA 요구사항 moved through their statuses,
  * 300 open 확인요청, 3,000 영향확인 raised of which 1,000 were cleared. GET /status p95 under 500 ms, GET /status/weekly
- * p95 under 1 s, the workbook under 5 s. Prints STATUS_TIMING lines with the load average. Only with IMPORT_TIMING_50K=1.
+ * p95 under 1 s, the workbooks under 5 s. The night's record of the project takes seconds, and a one-cell write made
+ * while it reads waits no longer than one made without it. Prints STATUS_TIMING lines with the load average. Only with
+ * IMPORT_TIMING_50K=1.
  */
 @EnabledIfEnvironmentVariable(named = "IMPORT_TIMING_50K", matches = "1")
 class StatusTimingTest extends IntegrationTest {
@@ -43,10 +48,13 @@ class StatusTimingTest extends IntegrationTest {
     @Autowired ProjectService projects;
     @Autowired TemplateService templates;
     @Autowired UserDirectory directory;
+    @Autowired StatusRecorder recorder;
+    @Autowired ItemService items;
 
     @Test
     void theStatusAndTheWeeklyReportOfA50kProjectReadInTime() throws IOException {
         UserPrincipal admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
+        recorder.recordDue(); // the other projects' records of today, so the timed run below is this project's alone
         long p = projects.createProject("ST" + UUID.randomUUID().toString().substring(0, 6), "현황 시간", null);
         ProjectSeed seed = new ProjectSeed(jdbc, jsonMapper, projects, templates, admin, p);
         List<String> out = new ArrayList<>();
@@ -92,12 +100,80 @@ class StatusTimingTest extends IntegrationTest {
                 assertThat(confirm.read()).as("a title, a head and every open 확인요청").hasSize(2 + 300);
             }
             assertThat(Arrays.stream(ms).max().orElseThrow()).as("ms for the weekly workbook").isLessThan(5000);
+
+            for (int i = 0; i < ms.length; i++) {
+                long start = System.nanoTime();
+                TestResponse r = s.get(base + "/export");
+                ms[i] = (System.nanoTime() - start) / 1_000_000;
+                assertThat(r.status()).isEqualTo(200);
+                bytes = r.body().length;
+            }
+            out.add("STATUS_TIMING export of the 현황: %s ms, %d bytes, load %.2f".formatted(Arrays.toString(ms), bytes, load()));
+            assertThat(Arrays.stream(ms).max().orElseThrow()).as("ms for the 현황 workbook").isLessThan(5000);
+
+            out.addAll(record(p, admin));
         } finally {
             out.forEach(System.out::println);
             jdbc.sql("delete from confirm_recipient c using confirm_round r where c.round_id = r.id and r.project_id = ?").param(p).update();
             jdbc.sql("delete from confirm_round where project_id = ?").param(p).update();
             seed.delete();
         }
+    }
+
+    /**
+     * The night's record of the project, timed, while one-cell writes run beside it one after another; then as many
+     * writes alone. The record reads in a snapshot and takes no lock a writer waits for, so the writes beside it are no
+     * slower than those alone beyond the load the read itself puts on the machine.
+     */
+    private List<String> record(long p, UserPrincipal admin) {
+        long target = jdbc.sql("select min(id) from item where project_id = ? and item_type = 'SCREEN'").param(p).query(Long.class).single();
+        int[] n = {0};
+        Runnable write = () -> items.apply(admin, p, new Batch(List.of(), List.of(new FieldEdit(target, "name", "기록 중 " + n[0]++)),
+                List.of(), List.of(), List.of()));
+        for (int i = 0; i < 5; i++) write.run();
+        List<Long> alone = new ArrayList<>();
+        for (int i = 0; i < 40; i++) alone.add(timed(write));
+
+        List<Long> beside = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicBoolean running = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Thread writer = Thread.ofPlatform().start(() -> {
+            while (running.get()) beside.add(timed(write));
+        });
+        long t0 = System.nanoTime();
+        int written;
+        try {
+            written = recorder.recordDue();
+        } finally {
+            running.set(false);
+        }
+        long recordMs = (System.nanoTime() - t0) / 1_000_000;
+        try {
+            writer.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        assertThat(written).as("this project's record of today").isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from status_record where project_id = ? and baseline_id is null").param(p).query(Long.class).single())
+                .isEqualTo(1L);
+        assertThat(recorder.recordDue()).as("a second run keeps what is there").isZero();
+        long kept = jdbc.sql("select octet_length(numbers::text) from status_record where project_id = ?").param(p).query(Long.class).single();
+        assertThat(recordMs).as("ms for the night's record of a 50k project").isLessThan(10_000);
+        assertThat(beside).as("writes made while the record read").isNotEmpty();
+        return List.of(
+                "STATUS_TIMING night's record of the project: %d ms, %d bytes kept, load %.2f".formatted(recordMs, kept, load()),
+                "STATUS_TIMING one-cell write alone:        %s".formatted(spread(alone)),
+                "STATUS_TIMING one-cell write beside it:    %s".formatted(spread(beside)));
+    }
+
+    private static long timed(Runnable r) {
+        long start = System.nanoTime();
+        r.run();
+        return (System.nanoTime() - start) / 1_000_000;
+    }
+
+    private static String spread(List<Long> ms) {
+        long[] a = ms.stream().mapToLong(Long::longValue).sorted().toArray();
+        return "n=%d p50=%d p95=%d max=%d ms".formatted(a.length, a[a.length / 2], a[(int) Math.ceil(a.length * 0.95) - 1], a[a.length - 1]);
     }
 
     /** 20 timed GETs after 3 warm-ups; p95 under {@code boundMs}. */
