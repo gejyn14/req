@@ -14,6 +14,7 @@ import {
   canResume, canWrite, changed, draftOf, DRAFT_STATUS, emptyDraft, PARTS, partAt, required, shows, similarQuery, TYPE,
   type Draft, type DraftKey,
 } from './draft'
+import { ComposeFiles, type ComposeFilesHandle } from './ComposeFiles'
 import { ItemDrawer } from './ItemDrawer'
 import { DraftSaver } from './saver'
 import { SimilarList, useSimilar } from './SimilarList'
@@ -68,6 +69,8 @@ function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onC
   const [errors, setErrors] = useState<string[]>([])
   const [lacking, setLacking] = useState<string[]>([])
   const [uploading, setUploading] = useState(0)
+  const [filesUp, setFilesUp] = useState(0)
+  const filesRef = useRef<ComposeFilesHandle>(null)
   const [open, setOpen] = useState<SimilarItem | null>(null)
   const loaded = useRef<{ itemId: number | null; saved: Draft }>({ itemId: opened, saved: draft })
   const saver = useRef<DraftSaver | null>(null)
@@ -195,12 +198,13 @@ function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onC
     }
   }
 
-  // The first picture needs the requirement to exist: it goes up as one of its files.
-  const upload = async (file: File) => {
+  // The first picture or file needs the requirement to exist: it goes up as one of its files.
+  const saved = async (what: string): Promise<number> => {
     const s = saverOf()
-    if (!s || (s.itemId === null && !(await save()))) throw new ApiError(0, 'NOT_SAVED', '저장하지 못해 그림을 넣을 수 없습니다.')
-    return (await attachmentApi.toItem(s.itemId!, file)).id
+    if (!s || (s.itemId === null && !(await save()))) throw new ApiError(0, 'NOT_SAVED', `저장하지 못해 ${what} 넣을 수 없습니다.`)
+    return s.itemId!
   }
+  const upload = async (file: File) => (await attachmentApi.toItem(await saved('그림을'), file)).id
 
   if (!user || projectId === undefined || (phase === 'loading' && errors.length === 0)) return <p className="meta page">불러오는 중…</p>
   if (opened === null && !canWrite(user)) return <p className="error page" role="alert">요구사항을 쓸 권한이 없습니다.</p>
@@ -265,13 +269,14 @@ function Composer({ openedId, onCreated, onNew }: { openedId: number | null; onC
             <div className={flagged('body') ? 'wfield wbody rejected' : 'wfield wbody'}>
               <span className="ilabel">요구 내용{mark('body')}</span>
               <RichBody doc={draft.body} text={query.text} label="요구 내용" editable upload={upload} onChange={(doc) => update({ body: doc })}
-                onUploading={setUploading} onError={(t) => setErrors([t])} />
+                onUploading={setUploading} onError={(t) => setErrors([t])} onFiles={(f) => filesRef.current?.add(f)} />
             </div>
+            <ComposeFiles ref={filesRef} projectId={projectId} itemId={itemId} me={user.id} ensure={() => saved('파일을')} onBusy={setFilesUp} />
             {errors.length > 0 && <p className="error" role="alert">{errors.join(' ')}</p>}
             <div className="wactions">
               <span className="meta grow" role="status">{status}</span>
               <button type="button" className="btn" disabled={!dirty || busy !== null} onClick={() => void onSave()}>저장</button>
-              <button type="button" className="btn primary" disabled={busy !== null || uploading > 0} onClick={() => void onSubmit()}>
+              <button type="button" className="btn primary" disabled={busy !== null || uploading > 0 || filesUp > 0} onClick={() => void onSubmit()}>
                 {busy === 'submit' ? '제출 중…' : '제출'}
               </button>
             </div>

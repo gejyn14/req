@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { Slice } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -256,6 +257,43 @@ describe('ComposePage', () => {
     expect(upload.mock.calls[0][0]).toBe(12)
     expect(batches(post)).toHaveLength(1)
     expect(await screen.findByRole('img')).toHaveProperty('src', expect.stringContaining('/api/attachments/90'))
+  })
+
+  it('a file put in 첨부 before the first save saves first, then goes up to the new requirement and is listed', async () => {
+    const post = mockApi()
+    const sheet = { id: 91, fileName: '정산표.xlsx', contentType: 'application/vnd.ms-excel', size: 2048, uploadedBy: 8, uploadedAt: '2026-11-27T01:00:00Z' }
+    const upload = vi.spyOn(attachmentApi, 'toItem').mockResolvedValue(sheet as unknown as AttachmentView)
+    vi.spyOn(attachmentApi, 'forItem').mockResolvedValue([sheet as unknown as AttachmentView])
+    mount()
+    await ready()
+    fireEvent.change(field('요구사항 이름'), { target: { value: '정산표 첨부' } })
+    const zone = screen.getByRole('region', { name: '첨부' })
+    const file = new File([new Uint8Array([80, 75, 3, 4])], '정산표.xlsx', { type: 'application/vnd.ms-excel' })
+    fireEvent.change(within(zone).getByLabelText('파일 선택'), { target: { files: [file] } })
+    await waitFor(() => expect(upload).toHaveBeenCalledOnce())
+    expect(upload.mock.calls[0]).toEqual([12, file])
+    expect(batches(post)).toHaveLength(1)
+    expect(await within(zone).findByText('정산표.xlsx')).toBeTruthy()
+  })
+
+  it('a file that is not a picture dropped on the body goes to 첨부, not into the text', async () => {
+    mockApi()
+    const upload = vi.spyOn(attachmentApi, 'toItem').mockResolvedValue({ id: 92 } as AttachmentView)
+    vi.spyOn(attachmentApi, 'forItem').mockResolvedValue([])
+    mount()
+    await ready()
+    fireEvent.change(field('요구사항 이름'), { target: { value: '끌어 놓기' } })
+    const file = new File([new Uint8Array([80, 75, 3, 4])], '내역.xlsx', { type: 'application/vnd.ms-excel' })
+    const event = new Event('drop', { bubbles: true, cancelable: true }) as DragEvent
+    Object.defineProperty(event, 'dataTransfer', { value: { files: [file], items: [{ kind: 'file', type: file.type, getAsFile: () => file }], types: ['Files'] } })
+    // jsdom has no layout, so ProseMirror cannot place a drop and never asks the editor: ask its handleDrop as it would.
+    const view = body().editor.view
+    act(() => {
+      view.someProp('handleDrop', (f) => f(view, event, Slice.empty, false))
+    })
+    await waitFor(() => expect(upload).toHaveBeenCalledOnce())
+    expect(upload.mock.calls[0]).toEqual([12, file])
+    expect(screen.queryByRole('img')).toBeNull()
   })
 
   it('/write/:id goes on writing a 작성중 requirement of the user\'s, and asks the similar list without it', async () => {

@@ -52,6 +52,9 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
+.wfiles .dropzone {
+  min-height: 56px;
+}
 .wbody .rtbody {
   min-height: 260px;
 }

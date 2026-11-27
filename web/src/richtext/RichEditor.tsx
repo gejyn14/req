@@ -39,6 +39,8 @@ export interface RichEditorProps {
   onUploading?: (count: number) => void
   /** Why a picture could not be added. */
   onError?: (text: string) => void
+  /** Files pasted or dropped on the body that are not pictures: the caller attaches them. Without it, the user is told where they go. */
+  onFiles?: (files: File[]) => void
   autoFocus?: boolean
   /** Text typed before the body had the focus (a grid cell's first keys): taken once it has, and put at its end. */
   typed?: () => string
@@ -181,6 +183,13 @@ export function RichEditor(p: RichEditorProps) {
   }
 
   /** Uploads the pictures in order and puts each where it was dropped (null: at the cursor), one after another. */
+  /** The files of a paste or a drop that are not pictures go to the caller, or the user is told where they go. */
+  const others = (all: File[], pics: File[]) => {
+    const rest = all.filter((f) => !pics.includes(f))
+    if (!rest.length) return
+    if (latest.current.onFiles) latest.current.onFiles(rest)
+    else latest.current.onError?.('본문에는 그림만 넣습니다. 다른 파일은 첨부 탭에 넣으세요.')
+  }
   const add = async (files: File[], at: number | null, pasted: boolean) => {
     const upload = latest.current.upload
     if (!upload) {
@@ -200,17 +209,21 @@ export function RichEditor(p: RichEditorProps) {
     editorProps: {
       attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': p.label, class: 'rtbody' },
       handlePaste: (view, event) => {
-        const files = pictures(filesOf(event.clipboardData))
-        if (!files.length) return pasteMarkdown(view, event, () => editorRef.current)
+        const all = filesOf(event.clipboardData)
+        const files = pictures(all)
+        others(all, files)
+        if (!files.length) return all.length > 0 || pasteMarkdown(view, event, () => editorRef.current)
         void add(files, null, true)
         return true
       },
       handleDrop: (view, event, _slice, moved) => {
         if (moved) return false
-        const files = pictures(filesOf(event.dataTransfer, false))
-        if (!files.length) return false
+        const all = filesOf(event.dataTransfer, false)
+        if (!all.length) return false
         event.preventDefault()
-        void add(files, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? null, false)
+        const files = pictures(all)
+        others(all, files)
+        if (files.length) void add(files, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? null, false)
         return true
       },
       handleKeyDown: (_view, event) => {
