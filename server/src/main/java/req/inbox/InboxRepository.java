@@ -42,9 +42,9 @@ class InboxRepository {
 
     /** The predicate of the partial unique index notification_coalesce, from the kinds that coalesce. */
     private static final String COALESCING = kinds(NoteKind::coalesces);
-    /** The last column of notification_coalesce, Note#about, written as V47 writes it: otherwise no index matches the upsert. */
+    /** The last column of notification_coalesce, Note#about, written as V50 writes it: otherwise no index matches the upsert. */
     private static final String ABOUT = "case when " + kinds(k -> k.per() == NoteKind.Per.ACTOR) + " then actor_id else item_id end";
-    /** The second column of notification_coalesce, Note#row, written as V47 writes it. */
+    /** The second column of notification_coalesce, Note#row, written as V50 writes it. */
     private static final String ROW = "case when kind = 'CHANGE' and detail->>'reset' is null then 'IMPACT' else kind end";
     private static final String[] REPLACING = Arrays.stream(NoteKind.values()).filter(k -> k.repeat() == NoteKind.Repeat.REPLACE_COUNT)
             .map(Enum::name).toArray(String[]::new);
