@@ -100,6 +100,9 @@ test('a 현업 요구사항 is reflected within 1 s of the last 확인 of its BA
 
   const stripOfA = (await openDrawer(a2, baOfA, baName)).getByRole('region', { name: '진행' })
   await stripOfA.getByRole('button', { name: '확인요청', exact: true }).click()
+  const ask = a2.getByRole('dialog', { name: '확인요청' })
+  await expect(ask.getByRole('button', { name: '최현업 빼기' })).toBeVisible() // asked first: whom (F30)
+  await ask.getByRole('button', { name: '확인요청', exact: true }).click()
   await expect(stripOfA.getByLabel('상태')).toHaveText('확인요청')
   await expect(stripOfA.getByRole('listitem')).toHaveText(['최현업 대기'])
   await expect(baStatus).toHaveText('확인요청')
@@ -108,8 +111,10 @@ test('a 현업 요구사항 is reflected within 1 s of the last 확인 of its BA
   await b.goto(`/items/${baId}`)
   const confirm = b.getByRole('region', { name: '진행' }).getByRole('button', { name: '확인', exact: true })
   await expect(confirm).toBeEnabled()
-  const t0 = Date.now()
   await confirm.click()
+  const once = b.getByRole('dialog', { name: '확인할까요?' }) // asked once (F24)
+  const t0 = Date.now()
+  await once.getByRole('button', { name: '확인', exact: true }).click()
   await expect(bizStatus).toHaveText('반영완료', { timeout: 1000 })
   const gate = Date.now() - t0
   console.log(`GATE: 반영완료 in ba1's list ${gate} ms after biz1's 확인`)
