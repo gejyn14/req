@@ -13,7 +13,8 @@ describe('help sections', () => {
 
   it('say what the screen is for, then the things people do there: 2 to 4, or the parts of 목록 and 상세', () => {
     const terms = (id: string) => HELP.find((s) => s.id === id)!.items.map((i) => i.term)
-    expect(terms('list')).toEqual(['편집', '붙여넣기', '구분', '채우기', '찾기·바꾸기', '열', '저장된 보기', '내 것만', '링크 복사', '휴지통', '프로세스명세서'])
+    expect(terms('list')).toEqual(['편집', '붙여넣기', '연결 칸', '구분', '채우기', '찾기·바꾸기', '열', '저장된 보기', '내 것만', '링크 복사', '휴지통',
+      '프로세스명세서'])
     expect(terms('detail')).toEqual(['너비', '정보', '문서', '진행', '연결', '언급', '댓글', '첨부', '이력', '기준선 비교'])
     for (const s of HELP) {
       expect(s.about, s.id).not.toBe('')
@@ -74,6 +75,13 @@ describe('help sections', () => {
   it('상세 → 문서 says what 가져오기 and 내보내기 take and give', () => {
     const doc = HELP.find((s) => s.id === 'detail')!.items.find((i) => i.term === '문서')!.text
     for (const w of ['가져오기', '.md', 'zip', '끝에 붙이기', '바꾸기', '내보내기', '문서 내보내기']) expect(doc).toContain(w)
+  })
+
+  it('목록 → 연결 칸 says a cell is the whole set, what a paste removes and how to undo it; 가져오기 says an empty cell is left alone', () => {
+    const cell = HELP.find((s) => s.id === 'list')!.items.find((i) => i.term === '연결 칸')!.text
+    for (const w of ['쉼표나 줄바꿈', '지운 코드는 끊깁니다', '되돌리기', '바뀌지 않고']) expect(cell).toContain(w)
+    const excel = HELP.find((s) => s.id === 'excel')!.items.map((i) => i.text).join(' ')
+    for (const w of ['연결 열', '빈 칸은 연결을 그대로', '연결 추가와 삭제']) expect(excel).toContain(w)
   })
 
   it('상세 → 연결 says what 추천 lists and that one click links', () => {
