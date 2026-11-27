@@ -147,7 +147,7 @@ class ChangeLogTest extends IntegrationTest {
         new TransactionTemplate(txManager).executeWithoutResult(t ->
                 items.applyFlow(Cause.user(admin, now), p, List.of(new StatusWrite(ba, "확인완료", "AUTO:ALL_CONFIRMED")), List.of()));
 
-        Change s = new Change.Status(screen, ItemType.SCREEN, "작성중", "검토중"), b = new Change.Status(ba, ItemType.BA_REQ, "작성중", "확인완료");
+        Change s = new Change.Status(screen, ItemType.SCREEN, "작성중", "검토중"), b = new Change.Status(ba, ItemType.BA_REQ, "작성중", "확인완료", "AUTO:ALL_CONFIRMED");
         assertThat(drained()).isEqualTo(lanes(List.of(b), List.of(), List.of(s, b)));
     }
 

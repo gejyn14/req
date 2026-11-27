@@ -817,7 +817,8 @@ final class BatchRun {
                         case CONTENT -> {
                             if (content.add(r.id)) out.add(new Change.Content(r.id, r.type, r.parentId, continued.contains(r.id), said.get(r.id)));
                         }
-                        case STATUS -> out.add(new Change.Status(r.id, r.type, (String) h.oldValue(), (String) h.newValue()));
+                        case STATUS -> out.add(new Change.Status(r.id, r.type, (String) h.oldValue(), (String) h.newValue(),
+                                h.cause() != null && h.cause().startsWith("AUTO:") ? h.cause() : null));
                         case OWNER -> assigned(out, r, h.newValue());
                         case PLACEMENT -> { }
                     }

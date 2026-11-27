@@ -65,17 +65,20 @@ class NotifyReactor implements LaneHandler {
 
         Set<Long> linkedItems = new HashSet<>();
         Set<Long> ownedItems = new HashSet<>();
+        Set<Long> writtenItems = new HashSet<>();
         Set<Long> threads = new HashSet<>();
         for (Pending x : pending) {
             switch (x.ask().to()) {
                 case Audience.Linked l -> linkedItems.add(l.itemId());
                 case Audience.Item i -> ownedItems.add(i.itemId());
+                case Audience.Author w -> writtenItems.add(w.itemId());
                 case Audience.Thread t -> threads.add(t.threadId());
                 case Audience.Users u -> { }
             }
         }
         Map<Long, Set<Long>> linked = recipients.linked(linkedItems);
         Map<Long, Set<Long>> owners = recipients.ownerAndAuthor(ownedItems);
+        Map<Long, Set<Long>> authors = recipients.authors(writtenItems);
         Map<Long, Set<Long>> people = recipients.threadPeople(threads);
 
         // Per event, (user, item) and family: the note that outranks the others. A thread's note and the item's are two
@@ -86,6 +89,7 @@ class NotifyReactor implements LaneHandler {
             Iterable<Long> users = switch (a.to()) {
                 case Audience.Linked l -> linked.getOrDefault(l.itemId(), Set.of());
                 case Audience.Item i -> owners.getOrDefault(i.itemId(), Set.of());
+                case Audience.Author w -> authors.getOrDefault(w.itemId(), Set.of());
                 case Audience.Thread t -> people.getOrDefault(t.threadId(), Set.of());
                 case Audience.Users u -> u.ids();
             };

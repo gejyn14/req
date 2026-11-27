@@ -61,6 +61,19 @@ class Recipients {
         return out;
     }
 
+    /** By item id: who wrote it, for those not imported. */
+    Map<Long, Set<Long>> authors(Collection<Long> itemIds) {
+        Map<Long, Set<Long>> out = new HashMap<>();
+        if (itemIds.isEmpty()) return out;
+        jdbc.sql("select i.id, x.user_id from item i cross join lateral (values (%s)) x(user_id) where i.id = any(?) and x.user_id is not null"
+                        .formatted(author("i")))
+                .param(ids(itemIds))
+                .query(rs -> {
+                    out.computeIfAbsent(rs.getLong(1), k -> new TreeSet<>()).add(rs.getLong(2));
+                });
+        return out;
+    }
+
     /** By thread id: who started it and who wrote a comment in it that is not deleted. */
     Map<Long, Set<Long>> threadPeople(Collection<Long> threadIds) {
         Map<Long, Set<Long>> out = new HashMap<>();

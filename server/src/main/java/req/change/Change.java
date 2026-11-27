@@ -47,7 +47,13 @@ public sealed interface Change {
         }
     }
 
-    record Status(long itemId, ItemType type, String from, String to) implements Change {}
+    /** {@code rule}: the automatic rule that wrote it (O4's {@code AUTO:<name>}), or null for a person's. */
+    record Status(long itemId, ItemType type, String from, String to, String rule) implements Change {
+
+        public Status(long itemId, ItemType type, String from, String to) {
+            this(itemId, type, from, to, null);
+        }
+    }
 
     /** A live item was soft-deleted; children deleted with their parent come as their own Deleted. {@code summary} as Content's. */
     record Deleted(long itemId, ItemType type, Long parentId, Summary summary) implements Change {

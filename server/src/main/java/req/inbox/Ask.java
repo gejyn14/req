@@ -24,11 +24,16 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail, 
         /** The item's owner and creator, and a child's parent's. */
         record Item(long itemId) implements Audience {}
 
+        /** Who wrote the item (none for an imported one). */
+        record Author(long itemId) implements Audience {}
+
         /** Who started the thread or wrote a live comment in it. */
         record Thread(long threadId) implements Audience {}
 
         record Users(List<Long> ids) implements Audience {}
     }
+
+    private static final String ROLLUP = "AUTO:ROLLUP";
 
     static List<Ask> of(Change c) {
         return switch (c) {
@@ -38,7 +43,9 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail, 
                     : change(x.parentId(), Map.of("childId", x.itemId()), x.summary()));
             case Change.Deleted x -> List.of(x.parentId() == null ? change(x.itemId(), Map.of("deleted", true), x.summary())
                     : change(x.parentId(), Map.of("childId", x.itemId()), x.summary()));
-            case Change.Status x -> List.of(new Ask(NoteKind.STATUS, x.itemId(), new Audience.Linked(x.itemId()),
+            // P2's roll-up is news to who wrote the 현업 요구사항; the BA whose 요구사항 moved it hears of that one
+            case Change.Status x -> List.of(new Ask(NoteKind.STATUS, x.itemId(),
+                    ROLLUP.equals(x.rule()) ? new Audience.Author(x.itemId()) : new Audience.Linked(x.itemId()),
                     Map.of("from", x.from() == null ? "" : x.from(), "to", x.to() == null ? "" : x.to())));
             case Change.Commented x -> commented(x);
             case Change.RoundOpened x -> List.of(new Ask(NoteKind.CONFIRM_REQUEST, x.itemId(), new Audience.Users(x.recipients()),

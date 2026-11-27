@@ -334,6 +334,55 @@ class NotifyReactorTest extends IntegrationTest {
     }
 
     @Test
+    void undoingA확인ThatTakesA현업요구사항BackTo분석중StillSendsTheBaOneAlert() {
+        long biz = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
+        edit(admin, biz, "owner", ba.id());
+        act(biz1, biz, Action.SUBMIT);
+        long req = create(ba, ItemType.BA_REQ, "BA 요구사항");
+        links.add(ba, LinkType.REFINES, biz, req, Map.of());
+        drain();
+        act(ba, req, Action.REQUEST_CONFIRM);
+        act(biz1, req, Action.CONFIRM);
+        drain();
+        drain();
+        assertThat(statusOf(biz)).isEqualTo("반영완료");
+        jdbc.sql("update notification set read_at = now() where project_id = ?").param(p).update();
+        int before = notes(ba).size();
+        int beforeAuthor = notes(biz1).size();
+
+        act(biz1, req, Action.UNCONFIRM);
+        drain();
+        drain();
+        assertThat(statusOf(req)).isEqualTo("확인요청");
+        assertThat(statusOf(biz)).as("the 현업 요구사항 follows its BA 요구사항 back").isEqualTo("분석중");
+        assertThat(notes(ba).subList(before, notes(ba).size())).extracting(N::kind, N::item)
+                .as("the BA hears of the 확인 taken back, not of the 현업 요구사항 that followed it as well")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("CONFIRM_RESULT", req));
+        assertThat(notes(biz1)).as("who took it back is told nothing").hasSize(beforeAuthor);
+
+        act(biz1, req, Action.CONFIRM);
+        drain();
+        drain();
+        long other = create(biz2, ItemType.BIZ_REQ, "현업 2");
+        act(biz2, other, Action.SUBMIT);
+        links.add(ba, LinkType.REFINES, other, req, Map.of());
+        drain();
+        drain();
+        jdbc.sql("update notification set read_at = now() where project_id = ?").param(p).update();
+        before = notes(biz2).size();
+        act(biz1, req, Action.UNCONFIRM);
+        drain();
+        drain();
+        assertThat(notes(biz2).subList(before, notes(biz2).size())).extracting(N::kind, N::item)
+                .as("a 현업 whose 요구사항 another's undo moved hears of it")
+                .contains(org.assertj.core.groups.Tuple.tuple("STATUS", other));
+    }
+
+    private String statusOf(long id) {
+        return jdbc.sql("select status from item where id = ?").param(id).query(String.class).single();
+    }
+
+    @Test
     void aContentChangeDuringTheRoundTellsWhoHadAnsweredThatTheirConfirmationWasReset() {
         long req = refinedBa(biz1);
         long other = create(biz2, ItemType.BIZ_REQ, "현업 2");
