@@ -12,7 +12,8 @@ public enum Action {
     REQUEST_CONFIRM(ItemType.BA_REQ, "확인요청", false),
     CANCEL_REQUEST(ItemType.BA_REQ, "요청 취소", false),
     CONFIRM(ItemType.BA_REQ, "확인", false),
-    ASK_REVISION(ItemType.BA_REQ, "보완요청", true);
+    ASK_REVISION(ItemType.BA_REQ, "보완요청", true),
+    UNCONFIRM(ItemType.BA_REQ, "확인 취소", false);
 
     private final ItemType type;
     private final String label;

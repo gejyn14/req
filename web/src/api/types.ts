@@ -266,7 +266,7 @@ export interface HistoryEntry {
 
 export type FlowAction =
   | 'SUBMIT' | 'WITHDRAW' | 'START_ANALYSIS' | 'REJECT' | 'RESUBMIT'
-  | 'REQUEST_CONFIRM' | 'CANCEL_REQUEST' | 'CONFIRM' | 'ASK_REVISION'
+  | 'REQUEST_CONFIRM' | 'CANCEL_REQUEST' | 'CONFIRM' | 'ASK_REVISION' | 'UNCONFIRM'
 
 /** What one item asks of the user now (req.flow.FlowView): the client shows it as it comes and holds no copy of the rules. */
 export interface FlowView {
@@ -280,6 +280,16 @@ export interface FlowView {
   impact: ImpactView
   /** A 현업 요구사항 at 반려: who rejected it, when, and why; null otherwise. */
   rejection?: FlowRejection | null
+  /** A BA 요구사항 whose latest round asks the user: the live 현업 요구사항 it refines, as written. */
+  origins?: FlowOrigin[]
+}
+
+export interface FlowOrigin {
+  id: number
+  code: string
+  name: string
+  /** Its 요구 내용 as stored. */
+  content: unknown
 }
 
 export interface FlowRejection {

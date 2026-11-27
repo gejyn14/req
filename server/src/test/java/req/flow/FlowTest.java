@@ -200,7 +200,7 @@ class FlowTest {
         assertThat(Flow.offered(recipient(Answer.WAITING, true))).extracting(FlowView.ActionView::action)
                 .containsExactly(Action.CONFIRM, Action.ASK_REVISION);
         assertThat(Flow.offered(recipient(Answer.CONFIRMED, true))).extracting(FlowView.ActionView::action)
-                .containsExactly(Action.ASK_REVISION);
+                .as("one who confirmed may still ask for changes, or take the 확인 back").containsExactly(Action.ASK_REVISION, Action.UNCONFIRM);
         assertThat(Flow.offered(recipient(Answer.REVISION, false))).isEmpty();
     }
 

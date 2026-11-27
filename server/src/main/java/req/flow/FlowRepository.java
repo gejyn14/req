@@ -161,6 +161,25 @@ class FlowRepository {
                 .param(answer.name()).param(utc(at)).param(commentId).param(roundId).param(userId).update();
     }
 
+    /** The user's answer goes back to waiting. */
+    void unanswer(long roundId, long userId) {
+        jdbc.sql("update confirm_recipient set answer = null, answered_at = null, comment_id = null where round_id = ? and user_id = ?")
+                .param(roundId).param(userId).update();
+    }
+
+    /** A round that ended opens again. */
+    void reopen(long roundId) {
+        jdbc.sql("update confirm_round set outcome = null, closed_at = null where id = ?").param(roundId).update();
+    }
+
+    /** The live 현업 요구사항 the BA 요구사항 refines, by id. */
+    List<Long> liveRefined(long baId) {
+        return jdbc.sql("""
+                select l.from_id from link l join item h on h.id = l.from_id
+                where l.link_type = 'REFINES' and l.to_id = ? and h.deleted_at is null order by l.from_id""")
+                .param(baId).query(Long.class).list();
+    }
+
     /** P3a: every answer of the round goes back to waiting; the users whose answer was cleared, by id. */
     List<Long> clearAnswers(long roundId) {
         return jdbc.sql("""

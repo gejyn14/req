@@ -35,6 +35,7 @@ import req.flow.FlowRepository.RecipientRow;
 import req.flow.FlowRepository.RoundRow;
 import req.item.BatchResult;
 import req.item.HistoryEvent;
+import req.item.ItemDto;
 import req.item.ItemService;
 import req.item.StatusWrite;
 import req.impact.ImpactService;
@@ -174,6 +175,15 @@ public class WorkflowService {
                 why = outcome.map(o -> o == Outcome.CONFIRMED ? Auto.ALL_CONFIRMED.cause() : Auto.CHANGES_REQUESTED.cause()).orElse(why);
                 queued.add(new Change.Answered(it.id(), open.id(), open.requestedBy(), confirmed, outcome.isPresent()));
             }
+            case UNCONFIRM -> {
+                RoundRow latest = s.round.orElseThrow();
+                repo.unanswer(latest.id(), u.id());
+                if (!latest.open()) {
+                    repo.reopen(latest.id());
+                    to = BaReqStatus.REQUESTED.label();
+                }
+                history.add(new HistoryEvent(it.id(), HistoryEvent.Kind.ANSWER, null, answerEvent(latest.seq(), u.id(), Answer.WAITING), why));
+            }
         }
         List<StatusWrite> writes = to == null ? List.of() : List.of(new StatusWrite(it.id(), to, why));
         write(items, cause, it.projectId(), writes, history);
@@ -220,8 +230,9 @@ public class WorkflowService {
 
     // ---- what the user may do now
 
-    /** The item as one user sees it: the facts that decide each action, and the latest round. */
-    private record Snapshot(FlowItem item, Facts facts, Optional<RoundRow> round, List<RecipientRow> recipients, FlowRepository repo) {
+    /** The item as one user sees it: the facts that decide each action, the latest round, and what it refines when asked. */
+    private record Snapshot(FlowItem item, Facts facts, Optional<RoundRow> round, List<RecipientRow> recipients, FlowRepository repo,
+            List<FlowView.Origin> origins) {
 
         FlowView view(ImpactView impact) {
             boolean workflow = item.type().hasWorkflow();
@@ -229,7 +240,7 @@ public class WorkflowService {
             FlowView.Rejection rejection = item.type() == ItemType.BIZ_REQ && BizReqStatus.REJECTED.label().equals(item.label())
                     ? repo.lastComment(item.id(), Action.REJECT.comment("")).orElse(null)
                     : null;
-            return new FlowView(item.id(), item.status(), actions, round.map(this::roundView).orElse(null), impact, rejection);
+            return new FlowView(item.id(), item.status(), actions, round.map(this::roundView).orElse(null), impact, rejection, origins);
         }
 
         private FlowView.RoundView roundView(RoundRow r) {
@@ -259,7 +270,11 @@ public class WorkflowService {
                 : List.of();
         Facts f = new Facts(it.type(), it.label(), it.live(), admin, it.createdBy() == u.id(), u.role() == Role.BA && editing, rewriter,
                 roundOpen, mine, wouldAsk, blank);
-        return new Snapshot(it, f, round, recipients, repo);
+        List<FlowView.Origin> origins = mine == null ? List.of() : repo.liveRefined(it.id()).stream().map(id -> {
+            ItemDto o = items.get(id);
+            return new FlowView.Origin(o.id(), o.code(), o.name(), o.fields().get("content"));
+        }).toList();
+        return new Snapshot(it, f, round, recipients, repo, origins);
     }
 
     private static String display(String label) {

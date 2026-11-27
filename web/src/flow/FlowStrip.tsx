@@ -1,12 +1,18 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import type { FlowRejection, FlowRound, FlowView, ImpactView, ItemDto } from '../api/types'
+import type { FlowOrigin, FlowRejection, FlowRound, FlowView, ImpactView, ItemDto } from '../api/types'
 import { HelpMark } from '../help/HelpLink'
+import { RichBody } from '../richtext/RichBody'
+import { docOf, textOf } from '../richtext/value'
 import { seoulText } from '../time'
 import { TextDialog } from './TextDialog'
 import { useFlow } from './useFlow'
 
 type ActionView = FlowView['actions'][number]
+
+/** The actions asked once before they are taken: those that take a text, and 확인, which hands the text on. */
+const asks = (a: ActionView) => a.needsText || a.action === 'CONFIRM'
+export const CONFIRM_NOTE = 'BA 요구사항을 이대로 받아들입니다. BA가 고치거나 다음 일을 하기 전에는 확인 취소로 되돌릴 수 있습니다.'
 
 export interface FlowStripProps {
   item: ItemDto
@@ -35,7 +41,7 @@ export function FlowStrip({ item, workflow, watch, again }: FlowStripProps) {
           <span className="tstatus" aria-label="상태">{view?.status ?? item.status ?? ''}</span>
           {view?.actions.map((a) => (
             <button key={a.action} type="button" className="btn sm" disabled={a.refusal !== null || busy !== null}
-              title={a.refusal ?? undefined} onClick={() => (a.needsText ? setAsking(a) : void flow.act(a.action))}>
+              title={a.refusal ?? undefined} onClick={() => (asks(a) ? setAsking(a) : void flow.act(a.action))}>
               {a.label}
             </button>
           ))}
@@ -43,14 +49,36 @@ export function FlowStrip({ item, workflow, watch, again }: FlowStripProps) {
         </div>
       )}
       {workflow && view?.rejection && <RejectionLine rejection={view.rejection} />}
+      {workflow && view?.origins && view.origins.length > 0 && <Origins origins={view.origins} />}
       {workflow && view?.round && <RoundLine round={view.round} />}
       {view && view.impact.reasons.length > 0 && <ImpactLine impact={view.impact} busy={busy !== null} onAck={flow.acknowledge} />}
       {error && !asking && <p className="error" role="alert">{error}</p>}
-      {asking && (
+      {asking && !asking.needsText && (
+        <TextDialog title={`${asking.label}할까요?`} note={CONFIRM_NOTE} submitLabel={asking.label}
+          onSubmit={async () => {
+            await flow.act(asking.action) // a refusal shows in the strip, with the view it came with
+            return null
+          }} onClose={() => setAsking(null)} />
+      )}
+      {asking?.needsText && (
         <TextDialog title={asking.label} label={asking.action === 'REJECT' ? '반려 사유' : '보완할 내용'}
           note="이 내용은 이 요구사항의 댓글로 남습니다." submitLabel={asking.label}
           onSubmit={(text) => flow.act(asking.action, text)} onClose={() => setAsking(null)} />
       )}
+    </section>
+  )
+}
+
+/** The 현업 요구사항 a BA 요구사항 refines, as written, for the one asked to confirm it to read beside the BA's text. */
+function Origins({ origins }: { origins: FlowOrigin[] }) {
+  return (
+    <section className="floworigins" aria-label="원래 현업 요구사항">
+      {origins.map((o) => (
+        <details key={o.id} open={origins.length === 1}>
+          <summary><span className="meta">원래 현업 요구사항</span> <Link to={`/items/${o.id}`}>{o.code}</Link> {o.name}</summary>
+          <RichBody doc={docOf(o.content)} text={textOf(o.content)} label={`${o.code} 요구 내용`} editable={false} />
+        </details>
+      ))}
     </section>
   )
 }

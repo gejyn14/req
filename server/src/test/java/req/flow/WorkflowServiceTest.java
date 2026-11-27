@@ -330,7 +330,7 @@ class WorkflowServiceTest extends IntegrationTest {
         refines(h2, req);
         act(ba, req, Action.REQUEST_CONFIRM);
         act(biz1, req, Action.CONFIRM);
-        assertThat(workflow.view(biz1, req).actions()).extracting(FlowView.ActionView::action).containsExactly(Action.ASK_REVISION);
+        assertThat(workflow.view(biz1, req).actions()).extracting(FlowView.ActionView::action).containsExactly(Action.ASK_REVISION, Action.UNCONFIRM);
         int rows = history.list(req).size();
 
         FlowView again = act(biz1, req, Action.CONFIRM);

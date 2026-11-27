@@ -28,7 +28,7 @@ final class Flow {
     private Flow() {}
 
     /** Who may take an action. */
-    enum Who { AUTHOR_OR_ADMIN, EDITING_BA_OR_ADMIN, REWRITER, WAITING_RECIPIENT, RECIPIENT }
+    enum Who { AUTHOR_OR_ADMIN, EDITING_BA_OR_ADMIN, REWRITER, WAITING_RECIPIENT, RECIPIENT, CONFIRMED_RECIPIENT }
 
     /** Whether the item must have an open confirmation round. */
     enum Round { ANY, NONE_OPEN, OPEN }
@@ -104,7 +104,10 @@ final class Flow {
                     Who.REWRITER, NONE_OPEN),
             new Rule(Action.CANCEL_REQUEST, Set.of(BaReqStatus.REQUESTED), BaReqStatus.DRAFT, Who.REWRITER, ANY),
             new Rule(Action.CONFIRM, Set.of(BaReqStatus.REQUESTED), null, Who.WAITING_RECIPIENT, OPEN),
-            new Rule(Action.ASK_REVISION, Set.of(BaReqStatus.REQUESTED), BaReqStatus.REVISION, Who.RECIPIENT, OPEN));
+            new Rule(Action.ASK_REVISION, Set.of(BaReqStatus.REQUESTED), BaReqStatus.REVISION, Who.RECIPIENT, OPEN),
+            // Until the BA acts: a content change sends the answers back to waiting or opens a new round, so the answer is
+            // the latest round's only while nothing has moved past it; a 확인완료 it brought about goes back to 확인요청.
+            new Rule(Action.UNCONFIRM, Set.of(BaReqStatus.REQUESTED, BaReqStatus.CONFIRMED), null, Who.CONFIRMED_RECIPIENT, ANY));
 
     static final String NO_RECIPIENT = "확인할 현업 요구사항 작성자가 없습니다. 이 요구사항을 현업 요구사항에 연결하세요.";
     static final String BLANK = "필수 항목이 비어 있습니다: ";
@@ -175,6 +178,7 @@ final class Flow {
         return switch (a) {
             case CONFIRM -> f.mine() == Answer.CONFIRMED;
             case ASK_REVISION -> f.mine() == Answer.REVISION;
+            case UNCONFIRM -> f.mine() == Answer.WAITING;
             case REQUEST_CONFIRM -> f.roundOpen() && f.label().equals(BaReqStatus.REQUESTED.label());
             default -> f.label().equals(RULES.get(a).to().label());
         };
@@ -217,6 +221,7 @@ final class Flow {
             case REWRITER -> f.rewriter();
             case WAITING_RECIPIENT -> f.mine() == Answer.WAITING;
             case RECIPIENT -> f.mine() == Answer.WAITING || f.mine() == Answer.CONFIRMED;
+            case CONFIRMED_RECIPIENT -> f.mine() == Answer.CONFIRMED;
         };
     }
 
@@ -227,6 +232,7 @@ final class Flow {
             case REWRITER -> "이 요구사항을 고칠 수 있는 사람만 할 수 있습니다.";
             case WAITING_RECIPIENT -> f.mine() == Answer.CONFIRMED ? "이미 확인했습니다." : "확인을 요청받은 사람만 답할 수 있습니다.";
             case RECIPIENT -> "확인을 요청받은 사람만 답할 수 있습니다.";
+            case CONFIRMED_RECIPIENT -> "확인한 사람만 취소할 수 있습니다.";
         };
     }
 }

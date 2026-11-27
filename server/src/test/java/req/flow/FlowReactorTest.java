@@ -162,6 +162,48 @@ class FlowReactorTest extends IntegrationTest {
     }
 
     @Test
+    void aRecipientReadsTheBizReqItRefines_andTakesAConfirmationBackUntilTheBaActs() {
+        long h = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
+        act(biz1, h, Action.SUBMIT);
+        long one = create(ba, ItemType.BA_REQ, "하나");
+        refines(h, one);
+        drain();
+        act(ba, one, Action.REQUEST_CONFIRM);
+        assertThat(workflow.view(biz1, one).origins()).singleElement().satisfies(o -> {
+            assertThat(o.id()).isEqualTo(h);
+            assertThat(o.code()).isNotBlank();
+            assertThat(o.name()).isEqualTo("현업 요구사항");
+            assertThat(String.valueOf(o.content())).contains("현업 요구사항의 내용");
+        });
+        assertThat(workflow.view(ba, one).origins()).as("not asked").isEmpty();
+
+        act(biz1, one, Action.CONFIRM);
+        drain();
+        assertThat(status(one)).isEqualTo("확인완료");
+        assertThat(status(h)).isEqualTo("반영완료");
+        assertThat(workflow.view(biz1, one).actions()).extracting(FlowView.ActionView::action).containsExactly(Action.UNCONFIRM);
+        assertThat(workflow.view(biz2, one).actions()).as("not asked").isEmpty();
+
+        act(biz1, one, Action.UNCONFIRM);
+        FlowView back = workflow.view(biz1, one);
+        assertThat(back.status()).isEqualTo("확인요청");
+        assertThat(back.round().seq()).isEqualTo(1);
+        assertThat(back.round().open()).isTrue();
+        assertThat(back.round().recipients()).singleElement().satisfies(r -> assertThat(r.answer()).isNull());
+        assertThat(back.actions()).extracting(FlowView.ActionView::action).containsExactly(Action.CONFIRM, Action.ASK_REVISION);
+        drain();
+        assertThat(status(h)).isEqualTo("분석중");
+        assertThat(statusCauses(one)).containsExactly("확인요청 REQUEST_CONFIRM", "확인완료 AUTO:ALL_CONFIRMED", "확인요청 UNCONFIRM");
+
+        act(biz1, one, Action.CONFIRM);
+        drain();
+        rename(ba, one, "하나, 고침");
+        drain();
+        assertThat(workflow.view(biz1, one).round().seq()).as("the BA acted: round 2").isEqualTo(2);
+        assertThat(workflow.view(biz1, one).actions()).extracting(FlowView.ActionView::action).doesNotContain(Action.UNCONFIRM);
+    }
+
+    @Test
     void theBizReqIsReflectedOnceEveryLiveBaReqIsConfirmedAndGoesBackOtherwise() {
         long h = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
         act(biz1, h, Action.SUBMIT);

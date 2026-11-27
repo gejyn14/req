@@ -2,7 +2,7 @@ import type { FlowAction, HistoryEntry } from '../api/types'
 
 const ACTIONS: Record<FlowAction, string> = {
   SUBMIT: '제출', WITHDRAW: '회수', START_ANALYSIS: '분석 시작', REJECT: '반려', RESUBMIT: '재제출',
-  REQUEST_CONFIRM: '확인요청', CANCEL_REQUEST: '요청 취소', CONFIRM: '확인', ASK_REVISION: '보완요청',
+  REQUEST_CONFIRM: '확인요청', CANCEL_REQUEST: '요청 취소', CONFIRM: '확인', ASK_REVISION: '보완요청', UNCONFIRM: '확인 취소',
 }
 
 /** req.flow.Auto: the automatic transitions. */
@@ -15,7 +15,7 @@ const AUTO: Record<string, string> = {
 }
 
 const REASONS: Record<string, string> = { REQUEST: '확인요청', CONTENT_CHANGED: '내용 변경' }
-const ANSWERS: Record<string, string> = { CONFIRMED: '확인', REVISION: '보완요청' }
+const ANSWERS: Record<string, string> = { CONFIRMED: '확인', REVISION: '보완요청', WAITING: '확인 취소' }
 
 /** What moved a workflow status or wrote an event: the action a person took, or 자동 · its rule; null for any other row. */
 export function causeLabel(cause: string | null | undefined): string | null {

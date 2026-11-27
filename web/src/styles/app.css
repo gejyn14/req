@@ -556,6 +556,18 @@ main > .meta {
   color: var(--accent);
   background: var(--accent-weak);
 }
+.floworigins details {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 8px;
+}
+.floworigins summary {
+  cursor: pointer;
+}
+.floworigins .rtbody {
+  max-height: 240px;
+  overflow: auto;
+}
 .flowreject {
   border-left: 3px solid var(--warn);
   padding: 2px 8px;
