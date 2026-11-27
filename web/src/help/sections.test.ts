@@ -49,6 +49,13 @@ describe('help sections', () => {
     for (const w of ['왼쪽 끝을 끌어', '두 번 누르면', '[drawerStep]', '[drawerStepLarge]', '[drawerReset]']) expect(width).toContain(w)
   })
 
+  it('상세 → 진행 and 내 할 일 say what the 진행 줄 tells, who the 담당 BA is, that the name asks them in a comment, and who 확인 취소 tells', () => {
+    const flow = HELP.find((s) => s.id === 'detail')!.items.find((i) => i.term === '진행')!.text
+    for (const w of ['진행 줄', '담당 BA', '분석을 시작한 BA', '가장 먼저 연결된', '댓글', '반려한 사람', '확인 취소', '알림']) expect(flow).toContain(w)
+    const home = HELP.find((s) => s.id === 'home')!.items.map((i) => i.text).join(' ')
+    for (const w of ['내 요구사항 진행', '진행 줄', '최근에 바뀐', '담당 BA']) expect(home).toContain(w)
+  })
+
   it('상세 → 언급 says # names an item, @ calls a person, and where a mention shows', () => {
     const mention = HELP.find((s) => s.id === 'detail')!.items.find((i) => i.term === '언급')!.text
     for (const w of ['#', '@', '알림', '언급된 곳']) expect(mention).toContain(w)
