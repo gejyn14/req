@@ -29,6 +29,7 @@ final class Lanes {
             case Change.Resolved x -> lanes(false);
             case Change.RoundOpened x -> lanes(false, Lane.NOTIFY);
             case Change.Answered x -> lanes(false, Lane.NOTIFY);
+            case Change.Unconfirmed x -> lanes(false, Lane.NOTIFY);
             case Change.AnswersReset x -> lanes(false, Lane.NOTIFY);
             case Change.RecipientLeft x -> lanes(true);
             case Change.Assigned x -> lanes(false, Lane.NOTIFY);

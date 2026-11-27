@@ -205,6 +205,7 @@ public class WorkflowService {
                     to = BaReqStatus.REQUESTED.label();
                 }
                 history.add(new HistoryEvent(it.id(), HistoryEvent.Kind.ANSWER, null, answerEvent(latest.seq(), u.id(), Answer.WAITING), why));
+                queued.add(new Change.Unconfirmed(it.id(), latest.id(), latest.requestedBy()));
             }
         }
         List<StatusWrite> writes = to == null ? List.of() : List.of(new StatusWrite(it.id(), to, why));

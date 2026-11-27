@@ -305,6 +305,35 @@ class NotifyReactorTest extends IntegrationTest {
     }
 
     @Test
+    void undoingA확인TellsTheBaWhoAskedForIt_inOneAlertSayingWhoUndidWhat() {
+        long req = refinedBa(biz1);
+        long other = create(biz2, ItemType.BIZ_REQ, "현업 2");
+        links.add(admin, LinkType.REFINES, other, req, Map.of());
+        act(ba, req, Action.REQUEST_CONFIRM);
+        act(biz1, req, Action.CONFIRM);
+        drain();
+        int before = notes(ba).size();
+
+        act(biz1, req, Action.UNCONFIRM);
+        drain();
+        List<N> told = notes(ba).subList(before, notes(ba).size());
+        assertThat(told).extracting(N::kind, N::item, N::actor).as("the round is still open: no status changed")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("CONFIRM_RESULT", req, biz1.id()));
+        assertThat(newest(ba)).isEqualTo(biz1.displayName() + "님이 " + code(req) + " 확인을 취소했습니다");
+
+        act(biz1, req, Action.CONFIRM);
+        act(biz2, req, Action.CONFIRM);
+        drain();
+        before = notes(ba).size();
+        act(biz2, req, Action.UNCONFIRM);
+        drain();
+        assertThat(notes(ba).subList(before, notes(ba).size())).extracting(N::kind, N::actor)
+                .as("확인완료 went back to 확인요청: still one alert, not a status one beside it")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("CONFIRM_RESULT", biz2.id()));
+        assertThat(newest(ba)).isEqualTo(biz2.displayName() + "님이 " + code(req) + " 확인을 취소했습니다");
+    }
+
+    @Test
     void aContentChangeDuringTheRoundTellsWhoHadAnsweredThatTheirConfirmationWasReset() {
         long req = refinedBa(biz1);
         long other = create(biz2, ItemType.BIZ_REQ, "현업 2");

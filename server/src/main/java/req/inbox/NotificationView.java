@@ -42,7 +42,8 @@ public record NotificationView(long id, NoteKind kind, ItemLabel item, String su
             case REPLY -> actor + "님이 답글을 달았습니다" + said;
             case COMMENT -> actor + "님이 댓글을 달았습니다" + said;
             case CONFIRM_REQUEST -> actor + "님이 확인을 요청했습니다" + said;
-            case CONFIRM_RESULT -> !yes(d, "confirmed") ? actor + "님이 보완을 요청했습니다"
+            case CONFIRM_RESULT -> yes(d, "undone") ? actor + "님이 " + code + " 확인을 취소했습니다"
+                    : !yes(d, "confirmed") ? actor + "님이 보완을 요청했습니다"
                     : yes(d, "closed") ? actor + "님이 확인했습니다 (확인 완료)" : actor + "님이 확인했습니다";
             case TEXT_MENTION -> actor + (inDocument(kind, d) ? "님이 문서에서 언급했습니다" : "님이 본문에서 언급했습니다");
             case ASSIGNED -> count > 1 ? actor + "님이 담당자로 지정한 항목 " + count + "개" : code + " 담당자로 지정됨 · " + actor;

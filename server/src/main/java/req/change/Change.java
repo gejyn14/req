@@ -21,6 +21,7 @@ import req.meta.LinkType;
         @JsonSubTypes.Type(value = Change.Resolved.class, name = "Resolved"),
         @JsonSubTypes.Type(value = Change.RoundOpened.class, name = "RoundOpened"),
         @JsonSubTypes.Type(value = Change.Answered.class, name = "Answered"),
+        @JsonSubTypes.Type(value = Change.Unconfirmed.class, name = "Unconfirmed"),
         @JsonSubTypes.Type(value = Change.AnswersReset.class, name = "AnswersReset"),
         @JsonSubTypes.Type(value = Change.RecipientLeft.class, name = "RecipientLeft"),
         @JsonSubTypes.Type(value = Change.Assigned.class, name = "Assigned"),
@@ -78,6 +79,9 @@ public sealed interface Change {
 
     /** A recipient answered 확인 ({@code confirmed}) or 보완요청; {@code roundClosed}: the answer ended the round. */
     record Answered(long itemId, long roundId, long requestedBy, boolean confirmed, boolean roundClosed) implements Change {}
+
+    /** A recipient took their 확인 back (확인 취소) on the round {@code requestedBy} opened. */
+    record Unconfirmed(long itemId, long roundId, long requestedBy) implements Change {}
 
     /** P3a: the content changed while the round was open, so the 확인 of {@code users} no longer counts. */
     record AnswersReset(long itemId, long roundId, List<Long> users) implements Change {
