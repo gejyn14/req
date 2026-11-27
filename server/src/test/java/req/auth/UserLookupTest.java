@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import req.item.Batch;
+import req.item.BatchResult;
 import req.item.ItemService;
 import req.item.NewItem;
 import req.meta.ItemType;
@@ -101,6 +102,33 @@ class UserLookupTest extends IntegrationTest {
         assertThat(ranked.status()).isEqualTo(200);
         assertThat(ids(ranked.json())).containsExactly(wrote, sameBiz, rest, otherBiz);
         assertThat(ids(user(Role.VIEWER).get("/api/users?q=" + tok).json())).as("without an item, by name").containsExactly(rest, sameBiz, wrote, otherBiz);
+    }
+
+    @Test
+    void whoImportedTheItemIsNotWhoWroteOnIt_whoWroteInItsDocumentIs() {
+        String tok = uniqueLogin().substring(1, 9);
+        long p = projects.createProject("U" + UUID.randomUUID().toString().substring(0, 8), "사람 찾기", null);
+        long ul = projects.createBiz(p, "UL", "찾기").id();
+        long sameBiz = insertUser("b" + tok, "나 " + tok, true);
+        long commented = insertUser("c" + tok, "다 " + tok, true);
+        long importer = insertUser("e" + tok, "마 " + tok, true);
+        long docWriter = insertUser("f" + tok, "바 " + tok, true);
+        projects.assignBiz(sameBiz, Set.of(ul));
+        projects.assignBiz(importer, Set.of(ul));
+        directory.invalidate(importer);
+        BatchResult imported = items.applyImport(directory.principal(importer), p, new Batch(List.of(new NewItem(ItemType.SCREEN, null, null,
+                Map.of("name", "가져온 화면", "biz", "UL"))), List.of(), List.of(), List.of(), List.of()));
+        long item = imported.createdIds().getFirst();
+        jdbc.sql("insert into import_batch (batch_id, project_id, user_id, at) values (?, ?, ?, now())").param(imported.batchId()).param(p)
+                .param(importer).update();
+        long thread = jdbc.sql("insert into comment_thread (project_id, item_id, created_by) values (?, ?, ?) returning id")
+                .param(p).param(item).param(commented).query(Long.class).single();
+        jdbc.sql("insert into comment (thread_id, author_id, body) values (?, ?, '봐 주세요')").param(thread).param(commented).update();
+        jdbc.sql("insert into doc (item_id) values (?)").param(item).update();
+        jdbc.sql("insert into doc_update (item_id, seq, data, user_id, at) values (?, 1, '\\x00'::bytea, ?, now())").param(item).param(docWriter).update();
+
+        TestResponse ranked = user(Role.VIEWER).get("/api/users?q=" + tok + "&item=" + item);
+        assertThat(ids(ranked.json())).as("the importer ranks as one of the 업무's people").containsExactly(commented, docWriter, sameBiz, importer);
     }
 
     private static List<Long> ids(JsonNode list) {

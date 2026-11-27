@@ -72,8 +72,9 @@ public class UserRepository {
     }
 
     /**
-     * Active users matching login or name. With {@code itemId}, the people who wrote on that item come first (its author
-     * and owner, who changed it, who commented on it), then those assigned its 업무, then the rest; by name within each.
+     * Active users matching login or name. With {@code itemId}, the people who wrote on that item come first (its owner,
+     * who wrote or changed it in the app, who wrote in its document, who commented on it), then those assigned its 업무,
+     * then the rest; by name within each. An Excel import writes nothing on the importer's part.
      */
     public List<UserRef> searchActive(String q, Long itemId, int limit) {
         return jdbc.sql("""
@@ -81,8 +82,11 @@ public class UserRepository {
                   left join item i on i.id = :item
                 where u.active and (strpos(lower(u.login), lower(:q)) > 0 or strpos(lower(u.display_name), lower(:q)) > 0)
                 order by case
-                  when u.id in (i.created_by, i.owner_id)
-                    or exists (select 1 from item_history h where h.item_id = i.id and h.changed_by = u.id)
+                  when u.id = i.owner_id
+                    or exists (select 1 from item_history h where h.item_id = i.id and h.changed_by = u.id
+                      and not exists (select 1 from import_batch b where b.batch_id = h.batch_id))
+                    or exists (select 1 from doc_update d where d.item_id = i.id and d.user_id = u.id)
+                    or exists (select 1 from doc_snapshot s where s.item_id = i.id and u.id = any(s.people))
                     or exists (select 1 from comment_thread t join comment c on c.thread_id = t.id
                       where t.item_id = i.id and c.author_id = u.id and c.deleted_at is null) then 0
                   when exists (select 1 from user_biz b where b.user_id = u.id and b.biz_id = i.biz_id) then 1
