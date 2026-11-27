@@ -79,7 +79,7 @@ test('admin takes 현행 기준선; after ba1 renames a 화면, the baseline\'s 
   const compare = drawer.getByRole('table', { name: '기준선 비교' })
   await expect(compare.getByRole('row', { name: '화면명' }).getByRole('cell')).toHaveText(['기준 화면', '바뀐 기준 화면'])
   await expect(compare.getByRole('row', { name: '화면명' })).toContainText('변경')
-  await expect(drawer.getByRole('status')).toHaveText('기준선 이후 1개 값이 바뀌었습니다.')
+  await expect(drawer.getByRole('status').filter({ hasText: /^기준선/ })).toHaveText('기준선 이후 1개 값이 바뀌었습니다.')
   await page.screenshot({ path: info.outputPath('baseline-compare.png') })
 
   // 5. admin deletes it after the dialog that names it.
@@ -224,7 +224,7 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     const drawer = m.getByRole('region', { name: '항목 상세' })
     await drawer.getByRole('tab', { name: '기준선 비교' }).click()
     await expect(drawer.getByLabel('비교할 기준선')).toHaveValue(String(baseline.id))
-    await expect(drawer.getByRole('status')).toHaveText('기준선 이후 1개 값과 문서가 바뀌었습니다.')
+    await expect(drawer.getByRole('status').filter({ hasText: /^기준선/ })).toHaveText('기준선 이후 1개 값과 문서가 바뀌었습니다.')
     const compare = drawer.getByRole('table', { name: '기준선 비교' })
     await expect(compare.getByRole('row', { name: '화면명' }).getByRole('cell')).toHaveText([`계좌 조회 ${t}`, `고객 계좌 조회 ${t}`])
     const doc = drawer.getByRole('region', { name: '문서 비교' })
@@ -262,7 +262,7 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     await m.keyboard.press('ControlOrMeta+Enter')
     const detail = m.getByLabel('항목 상세', { exact: true })
     await detail.getByRole('tab', { name: '기준선 비교' }).click()
-    await expect(detail.getByRole('status')).toHaveText('기준선 이후 컬럼 1건과 연결 1건이 바뀌었습니다.')
+    await expect(detail.getByRole('status').filter({ hasText: /^기준선/ })).toHaveText('기준선 이후 컬럼 1건과 연결 1건이 바뀌었습니다.')
     const columns = detail.getByRole('region', { name: '컬럼 비교' })
     await expect(columns.getByRole('listitem')).toHaveCount(1)
     await expect(columns.getByRole('listitem')).toContainText('계좌번호')

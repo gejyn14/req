@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, BASE_URL, loginAs, type ApiClient } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -80,6 +80,7 @@ test('ba1 filters the 현황 to one 업무, and a status count opens the list of
 
 test('a 누락 점검 count opens the list of that gap in that 업무', async ({ page }) => {
   await openStatus(page)
+  await page.getByRole('group', { name: '누락 점검 목록' }).getByRole('button', { name: /^문서화 미완료 / }).click()
   await page.getByRole('link', { name: `${here.name} 문서화 미완료 화면 1` }).click()
   await expect(page).toHaveURL(new RegExp(`/lists/SCREEN\\?biz=${here.id}&gap=UNDOCUMENTED$`))
   const grid = page.getByRole('grid', { name: '화면' })
@@ -116,6 +117,93 @@ test("ba1 reads this week's 주간 보고 for the 업무 and downloads it as one
   expect(mine.map((r) => [r.A, r.B])).toEqual([['새 현업 요구사항', codes.h2], ['새 현업 요구사항', codes.h1], ['제출', codes.h1]])
 })
 
+test("the PM's Monday: 업무 7's 화면 완료율, its 미완료 rows with the empty cells marked, and the 현황 and the week as workbooks", async ({ page, context }) => {
+  const seven = (await admin.post(`/api/admin/projects/${projectId}/biz`, { code: `M${t}`, name: `업무7 ${t}` })) as { id: number; name: string }
+  const screen = (n: number, name: string, fields: Record<string, string>) =>
+    ({ type: 'SCREEN', values: { code: `SCR-${t}-7${n}`, name, biz: seven.id, ...fields } })
+  const made = (await admin.post(`/api/projects/${projectId}/batch`, { creates: [
+    screen(1, '월요 다 쓴 화면', { 'fields.screen_type': '조회', 'fields.content': '한도를 조회한다' }),
+    screen(2, '월요 내용 없는 화면', { 'fields.screen_type': '등록' }),
+    screen(3, '월요 새 화면', { origin: 'NEW' }),
+    { type: 'BIZ_REQ', values: { code: `REQ-${t}-7`, name: '월요 요구사항', biz: seven.id } },
+  ] })) as { rejected: unknown[] }
+  expect(made.rejected).toEqual([])
+  const shots = process.env.STATUS_SHOTS
+  await page.setViewportSize({ width: 1440, height: 1100 })
+
+  // 조회 opens the 현황, picks 업무 7 and 화면, and reads its 완료율 and how it is counted.
+  await loginAs(page, 'viewer1')
+  await page.getByRole('navigation', { name: '목록' }).getByRole('link', { name: '현황', exact: true }).click()
+  await page.getByRole('group', { name: '업무' }).getByRole('button', { name: seven.name, exact: true }).click()
+  await page.getByRole('group', { name: '문서화 산출물 종류' }).getByRole('button', { name: '화면 33%', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/status\\?biz=${seven.id}&doc=SCREEN$`))
+  const doc = page.getByRole('table', { name: '화면 문서화' })
+  await expect(doc.getByLabel(`${seven.name} 화면 완료율`)).toHaveText('33%')
+  await expect(doc.getByRole('link', { name: `${seven.name} 화면 신규 1` })).toBeVisible()
+  await expect(doc.getByRole('link', { name: `${seven.name} 화면 현행 2` })).toBeVisible()
+  await expect(page.getByText(/필수 칸\(화면유형, 화면 내용\) 중 하나라도 빈 항목이 미완료입니다\./)).toBeVisible()
+  await expect(page.getByText(/확인율 = 확인완료 ÷ \(확인요청 \+ 확인완료 \+ 보완요청\)/)).toBeVisible()
+  await expect(page.getByLabel('기록 시작')).toHaveText(/^기록 시작: \d{4}-\d{2}-\d{2}$/)
+  if (shots) await page.screenshot({ path: join(shots, 'monday-status-1440.png'), fullPage: true })
+
+  // Its 미완료 count opens those rows: the cells to fill come first, and the empty ones are marked though 조회 cannot edit.
+  await doc.getByRole('link', { name: `${seven.name} 화면 미완료 2` }).click()
+  await expect(page).toHaveURL(new RegExp(`/lists/SCREEN\\?biz=${seven.id}&gap=UNDOCUMENTED$`))
+  const grid = page.getByRole('grid', { name: '화면' })
+  await expect(page.getByLabel('건수')).toContainText(/^2 \/ /)
+  const order = await page.locator('.ghead [role=columnheader]').evaluateAll((hs) => hs.map((h) => h.getAttribute('data-col')))
+  expect(order.slice(0, 5)).toEqual(['rowNum', 'code', 'name', 'fields.screen_type', 'fields.content'])
+  const cell = async (n: number, col: string) => {
+    const r = await grid.locator('[role=gridcell][data-col="code"]', { hasText: `SCR-${t}-7${n}` }).getAttribute('data-r')
+    return grid.locator(`[role=gridcell][data-r="${r}"][data-col="${col}"]`)
+  }
+  await expect(await cell(2, 'fields.content')).toHaveClass(/\bmissing\b/)
+  await expect(await cell(2, 'fields.screen_type')).not.toHaveClass(/\bmissing\b/)
+  await expect(await cell(3, 'fields.screen_type')).toHaveClass(/\bmissing\b/)
+  await expect(await cell(3, 'fields.content')).toHaveClass(/\bmissing\b/)
+  await expect(await cell(3, 'fields.content')).toHaveClass(/\bro\b/)
+  if (shots) await page.screenshot({ path: join(shots, 'monday-undocumented-list-1440.png') })
+
+  // 링크 복사 hands the same rows to a 팀장.
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE_URL })
+  await page.getByRole('button', { name: '링크 복사' }).click()
+  await expect(page.getByRole('status').filter({ hasText: '복사했습니다.' })).toBeVisible()
+  if (shots) await page.screenshot({ path: join(shots, 'monday-copy-link-1440.png'), clip: { x: 0, y: 0, width: 1440, height: 160 } })
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url())
+
+  // The 현황 as a workbook: a sheet per table, numbers only, the conditions on top.
+  await page.goBack()
+  await expect(page.getByRole('table', { name: '화면 문서화' })).toBeVisible()
+  let download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '엑셀로 내려받기' }).click()
+  let file = await download
+  expect(file.suggestedFilename()).toMatch(/_현황_\d{8}\.xlsx$/)
+  let parts = unzip(readFileSync((await file.path())!))
+  expect([...parts.get('xl/workbook.xml')!.matchAll(/<sheet name="([^"]*)"/g)].map(([, name]) => xmlText(name)))
+    .toEqual(['현업 요구사항', 'BA 요구사항', '문서화', '누락 점검', '주별 추이'])
+  const docs = rowsOf(parts.get('xl/worksheets/sheet3.xml')!)
+  expect(docs[0].A).toMatch(new RegExp(`^현황 · 업무 ${seven.name} · .* 기준$`))
+  expect(docs[1]).toMatchObject({ A: '업무', B: '화면' })
+  expect(docs[2]).toMatchObject({ B: '전체', C: '미완료', D: '완료율', E: '신규', F: '변경', G: '현행' })
+  expect(docs[3]).toMatchObject({ A: seven.name, B: '3', C: '2', E: '1', F: '0', G: '2' })
+  expect(Number(docs[3].D)).toBeCloseTo(1 / 3)
+
+  // The week's workbook counts the same 업무, and its 요약 holds the 현황's tables.
+  await page.goto(`/status/weekly?week=${thisMonday()}&biz=${seven.id}`)
+  download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '엑셀 내보내기' }).click()
+  file = await download
+  parts = unzip(readFileSync((await file.path())!))
+  expect([...parts.get('xl/workbook.xml')!.matchAll(/<sheet name="([^"]*)"/g)].map(([, name]) => xmlText(name)))
+    .toEqual(['요약', seven.name, '확인요청 대기', '영향확인 대기'])
+  const summary = rowsOf(parts.get('xl/worksheets/sheet1.xml')!)
+  expect(summary[2]).toMatchObject({ A: seven.name, B: '1' })
+  const firsts = summary.map((r) => r.A ?? '')
+  expect(firsts.some((a) => a.startsWith('현황 · '))).toBe(true)
+  expect(firsts).toEqual(expect.arrayContaining(['현업 요구사항', 'BA 요구사항', '문서화', '누락 점검', '주별 추이']))
+  expect(summary[firsts.indexOf('문서화') + 3]).toMatchObject({ A: seven.name, B: '3', C: '2' })
+})
+
 test('screenshots of the 현황 and the 주간 보고', async ({ page }) => {
   const dir = process.env.STATUS_SHOTS
   test.skip(!dir, 'STATUS_SHOTS names the folder')
@@ -129,6 +217,11 @@ test('screenshots of the 현황 and the 주간 보고', async ({ page }) => {
     await expect(page.getByRole('table', { name: '주간 변경' })).toBeVisible()
     await page.screenshot({ path: join(dir!, `weekly-${width}.png`), fullPage: true })
   }
+  await loginAs(page, 'admin')
+  await page.setViewportSize({ width: 1440, height: 1600 })
+  await page.goto('/admin/usage')
+  await expect(page.getByRole('table', { name: '업무별 접속' })).toBeVisible()
+  await page.screenshot({ path: join(dir!, 'usage-1440.png'), fullPage: true })
 })
 
 /** The parts of a zip (an xlsx is one) as text, read through its central directory. */
