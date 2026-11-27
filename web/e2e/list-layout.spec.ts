@@ -6,8 +6,10 @@ test.describe.configure({ mode: 'serial' })
 test.beforeAll(async () => {
   const admin = await apiAs('admin')
   const projectId = ((await admin.get('/api/projects')) as { id: number }[])[0].id
+  // in ba1's own 업무, which ba1's lists open on
+  const mg = ((await admin.get(`/api/projects/${projectId}/biz`)) as { id: number; code: string }[]).find((b) => b.code === 'MG')!.id
   const r = (await admin.post(`/api/projects/${projectId}/batch`, {
-    creates: [{ type: 'BIZ_REQ', values: { name: `너비 요구사항 ${Date.now()}` } }],
+    creates: [{ type: 'BIZ_REQ', values: { name: `너비 요구사항 ${Date.now()}`, biz: mg } }],
   })) as { createdIds: number[]; rejected: unknown[] }
   expect(r.rejected).toEqual([])
   await admin.post(`/api/projects/${projectId}/batch`, { moves: [{ itemId: r.createdIds[0], afterId: null }] })
@@ -144,24 +146,42 @@ const lines = (el: Locator) => el.evaluate((e) => {
   return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size
 })
 
-// F16: the title and 건수 never break, and the toolbar wraps instead of running past the edge, with two condition chips.
-for (const width of [1280, 1440]) {
+// F16: the title and 건수 never break, and the toolbar wraps instead of running past the edge, with two condition chips,
+// from 1024 px up (Windows at 125%), with the drawer open, and with glyphs wider than this machine's (as Malgun Gothic).
+async function headHolds(page: Page, what: string): Promise<void> {
+  const head = page.locator('header.listhead')
+  await expect(head.getByRole('button', { name: /조건 지우기$/ })).toHaveCount(2)
+  expect(await lines(head.locator('h2')), `${what} title`).toBe(1)
+  expect(await lines(head.getByLabel('건수')), `${what} 건수`).toBe(1)
+  const edge = await page.evaluate(() => document.documentElement.clientWidth)
+  for (const el of await head.locator(':scope > *').all()) {
+    const box = await el.boundingBox()
+    if (box) expect(box.x + box.width, `${what}: ${await el.textContent()}`).toBeLessThanOrEqual(edge + 0.5)
+  }
+  await expect(head.getByRole('link', { name: '엑셀 가져오기' })).toBeInViewport({ ratio: 1 })
+}
+
+const WIDE_GLYPHS = 'body, body * { letter-spacing: 0.1em !important; }'
+
+for (const width of [1024, 1100, 1280, 1440]) {
   test(`at ${width} px with two condition chips, the title and 건수 keep one line and the toolbar stays inside`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await loginAs(page, 'ba1')
+    const shot = (name: string) => page.screenshot({
+      path: process.env.SHOTS_DIR ? `${process.env.SHOTS_DIR}/f16-${name}-${width}.png` : test.info().outputPath(`f16-${name}-${width}.png`),
+    })
     for (const type of ['BIZ_REQ', 'SCREEN', 'PROGRAM']) {
       await page.goto(`/lists/${type}?status=${encodeURIComponent('작성중')}&biz=all`)
       await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
-      const head = page.locator('header.listhead')
-      await expect(head.getByRole('button', { name: /조건 지우기$/ })).toHaveCount(2)
-      expect(await lines(head.locator('h2')), `${type} title`).toBe(1)
-      expect(await lines(head.getByLabel('건수')), `${type} 건수`).toBe(1)
-      const edge = await page.evaluate(() => document.documentElement.clientWidth)
-      for (const el of await head.locator(':scope > *').all()) {
-        const box = await el.boundingBox()
-        if (box) expect(box.x + box.width, `${type}: ${await el.textContent()}`).toBeLessThanOrEqual(edge + 0.5)
-      }
-      await expect(head.getByRole('link', { name: '엑셀 가져오기' })).toBeInViewport({ ratio: 1 })
+      await headHolds(page, type)
     }
+    await page.goto(`/lists/BIZ_REQ?status=${encodeURIComponent('작성중')}&biz=all`)
+    await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
+    await shot('list')
+    await page.addStyleTag({ content: WIDE_GLYPHS })
+    await headHolds(page, 'BIZ_REQ, wide glyphs')
+    await openDrawer(page, page.getByRole('grid', { name: '현업 요구사항' }))
+    await headHolds(page, 'BIZ_REQ, wide glyphs, drawer open')
+    await shot('wide-drawer')
   })
 }
