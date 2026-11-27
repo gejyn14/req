@@ -45,6 +45,7 @@ import req.item.ItemService;
 import req.item.NewItem;
 import req.link.LinkService;
 import req.matrix.Gap;
+import req.matrix.GapActions;
 import req.meta.FieldType;
 import req.meta.ItemType;
 import req.meta.LinkType;
@@ -70,6 +71,7 @@ class StatusTest extends IntegrationTest {
     @Autowired ProjectService projects;
     @Autowired TemplateService templates;
     @Autowired StatusRecorder recorder;
+    @Autowired GapActions gapActions;
     @Autowired UserDirectory directory;
     @Autowired List<LaneHandler> lanes;
     @Autowired ApplicationContext context;
@@ -349,7 +351,7 @@ class StatusTest extends IntegrationTest {
     private JsonNode numbersNow() {
         JsonNode v = get(admin, "/api/projects/" + p + "/status");
         var out = jsonMapper.createObjectNode();
-        for (String k : List.of("statuses", "gaps", "documents")) out.set(k, v.path(k));
+        for (String k : List.of("statuses", "gaps", "notApplicable", "documents")) out.set(k, v.path(k));
         return out;
     }
 
@@ -390,6 +392,32 @@ class StatusTest extends IntegrationTest {
 
         assertThat(session(admin).delete("/api/projects/" + p + "/baselines/" + baseline, null).status()).isEqualTo(204);
         assertThat(jdbc.sql("select count(*) from status_record where baseline_id = ?").param(baseline).query(Long.class).single()).isZero();
+    }
+
+    /** "업무 count" per 해당 없음 count, sorted. */
+    private List<String> notApplicable(JsonNode v) {
+        List<String> out = new ArrayList<>();
+        v.path("notApplicable").forEach(n -> out.add(bizName(n.path("bizId")) + " " + n.path("count").asInt()));
+        return out.stream().sorted().toList();
+    }
+
+    @Test
+    void theNightAndA기준선KeepEach업무s해당없음BesideIts누락() {
+        assertThat(gapActions.setAside(ba, p, List.of(ids.get("t1")), "기술 테이블").changed()).isEqualTo(1);
+        JsonNode now = numbersNow();
+        assertThat(notApplicable(now)).containsExactly("SA 1");
+
+        recorder.recordDue();
+        JsonNode night = jsonMapper.readTree(nights().getFirst().substring(11));
+        assertThat(night).as("what the 현황 showed").isEqualTo(now);
+        assertThat(notApplicable(night)).containsExactly("SA 1");
+        assertThat(gaps(night)).as("t1 left 요구사항 없는 신규 항목").noneMatch(g -> g.startsWith("NEW_WITHOUT_REQ "));
+
+        TestResponse r = session(admin).post("/api/projects/" + p + "/baselines", Map.of("name", "해당 없음 " + UUID.randomUUID()));
+        assertThat(r.status()).isEqualTo(200);
+        String kept = jdbc.sql("select numbers::text from status_record where baseline_id = ?").param(r.json().path("id").asLong())
+                .query(String.class).single();
+        assertThat(notApplicable(jsonMapper.readTree(kept))).containsExactly("SA 1");
     }
 
     // ---- 주간 보고

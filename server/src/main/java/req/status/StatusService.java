@@ -120,17 +120,13 @@ public class StatusService {
         // The trend's history read goes beside the gap lists' build, most of the time: one after the other, they took the
         // 현황 to 558 ms at p95 in R1's launch day (docs/perf/phase4.md, 리허설).
         CompletableFuture<List<Week>> trend = CompletableFuture.supplyAsync(() -> trend(projectId, scope, weeks, at), BESIDE);
-        GapFacts facts = gapFacts(projectId);
-        StatusNumbers n = numbers(projectId, scope, facts);
-        Map<Long, Integer> setAside = new LinkedHashMap<>();
-        for (GapItem g : facts.notApplicable()) if (scope.holds(g.bizId(), g.systemId())) setAside.merge(g.bizId(), 1, Integer::sum);
-        List<NotApplicableCount> notApplicable = setAside.entrySet().stream().map(e -> new NotApplicableCount(e.getKey(), e.getValue())).toList();
+        StatusNumbers n = numbers(projectId, scope, gapFacts(projectId));
         Set<Long> counted = new HashSet<>();
         n.statuses().forEach(s -> counted.add(s.bizId()));
         n.gaps().forEach(g -> counted.add(g.bizId()));
-        notApplicable.forEach(c -> counted.add(c.bizId()));
+        n.notApplicable().forEach(c -> counted.add(c.bizId()));
         n.documents().forEach(d -> counted.add(d.bizId()));
-        return new StatusView(at, places(projectId, scope, counted), n.statuses(), n.gaps(), notApplicable, n.documents(), GAP_LABELS, GAP_RULES,
+        return new StatusView(at, places(projectId, scope, counted), n.statuses(), n.gaps(), n.notApplicable(), n.documents(), GAP_LABELS, GAP_RULES,
                 templates.requiredRules(projectId), joined(trend), repo.recordedSince(projectId).orElse(null));
     }
 
@@ -150,6 +146,9 @@ public class StatusService {
         }
         List<GapCount> gaps = byPlace.entrySet().stream().map(e -> new GapCount(e.getKey().gap(), e.getKey().bizId(), e.getKey().type(), e.getValue()))
                 .toList();
+        Map<Long, Integer> setAside = new LinkedHashMap<>();
+        for (GapItem g : facts.notApplicable()) if (scope.holds(g.bizId(), g.systemId())) setAside.merge(g.bizId(), 1, Integer::sum);
+        List<NotApplicableCount> notApplicable = setAside.entrySet().stream().map(e -> new NotApplicableCount(e.getKey(), e.getValue())).toList();
         Map<DocPlace, int[]> byType = new TreeMap<>(DocPlace.ORDER);
         for (ItemTally t : facts.tally()) {
             if (!scope.holds(t.bizId(), t.systemId())) continue;
@@ -164,7 +163,7 @@ public class StatusService {
                 .map(e -> new DocCount(e.getKey().bizId(), e.getKey().type(), e.getValue()[0], e.getValue()[1], e.getValue()[2], e.getValue()[3],
                         e.getValue()[4]))
                 .toList();
-        return new StatusNumbers(statuses, gaps, documents);
+        return new StatusNumbers(statuses, gaps, notApplicable, documents);
     }
 
     private static <T> T joined(CompletableFuture<T> read) {
