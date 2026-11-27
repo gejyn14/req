@@ -39,7 +39,8 @@ import tools.jackson.databind.JsonNode;
  * 300 open 확인요청, 3,000 영향확인 raised of which 1,000 were cleared. GET /status p95 under 500 ms, GET /status/weekly
  * p95 under 1 s, the workbooks under 5 s. The night's record of the project takes seconds, and a one-cell write made
  * while it reads waits no longer than one made without it. Beside 지난주's record or a 기준선's (K4), GET /status stays
- * under 500 ms and its workbook under 5 s; a 기준선 of 2 of the 10 업무 takes less time than one of all. Prints
+ * under 500 ms and its workbook under 5 s; a 기준선 of 2 of the 10 업무 takes less time than one of all, and the largest
+ * list compared with it, where most rows are 기준선 밖, reads under 1 s. Prints
  * STATUS_TIMING lines with the load average. Only with IMPORT_TIMING_50K=1.
  */
 @EnabledIfEnvironmentVariable(named = "IMPORT_TIMING_50K", matches = "1")
@@ -215,7 +216,14 @@ class StatusTimingTest extends IntegrationTest {
                 (some ? scoped : full).add(took);
                 out.add("STATUS_TIMING 기준선 of %s: %d ms, %d items, %d links, %d documents, load %.2f to %.2f".formatted(some ? "2 업무" : "every 업무",
                         took, b.path("itemCount").asInt(), b.path("linkCount").asInt(), b.path("documentCount").asInt(), before, load()));
-                if (run == 1 && some) out.add(time(s, "GET /status?compare=baseline (2 업무)", base + "?compare=baseline-" + b.path("id").asLong(), 500));
+                if (run == 1) {
+                    long id = b.path("id").asLong();
+                    if (some) out.add(time(s, "GET /status?compare=baseline (2 업무)", base + "?compare=baseline-" + id, 500));
+                    // 화면 IO, the largest list: against 2 업무, 8 of 10 업무's rows are 기준선 밖.
+                    String changes = "/api/projects/" + p + "/baselines/changes?type=SCREEN_IO&against=" + id;
+                    out.add(time(s, "GET 화면 IO against the 기준선 of " + (some ? "2 업무" : "every 업무"), changes, 1000));
+                    out.add("STATUS_TIMING   rows marked: " + s.get(changes).json().path("rows").size());
+                }
                 assertThat(s.delete("/api/projects/" + p + "/baselines/" + b.path("id").asLong(), null).status()).isEqualTo(204);
             }
         }
