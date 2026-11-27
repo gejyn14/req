@@ -42,6 +42,8 @@ test('dev1 opens a 프로그램\'s 명세 from its detail and reads the BA 요�
 
   await expect(below).toContainText(`TB${t}`)
   await expect(below).toContainText('사용 · R')
+  // a 테이블 card is folded to its head line until opened
+  await below.getByRole('button', { name: `TB${t} 펼치기` }).click()
   const columns = below.getByRole('table', { name: `TB${t} 컬럼` })
   await expect(columns.getByRole('row')).toHaveCount(3)
   await expect(columns.getByRole('row').nth(1)).toContainText('GRADE_CD')
