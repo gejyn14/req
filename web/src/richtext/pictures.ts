@@ -24,7 +24,8 @@ export async function putPictures(editor: () => Editor | null, files: File[], at
       const ed = editor()
       if (!ed || ed.isDestroyed) continue
       const image = { type: 'image', attrs: { src: attachmentSrc(id), alt: file.name } }
-      if (pos === null) ed.commands.insertContent(image)
+      // At the cursor the picture takes a line of its own, and what is typed next goes on the line below it.
+      if (pos === null) ed.commands.insertContent([image, { type: 'paragraph' }])
       else ed.commands.insertContentAt(Math.min(pos, ed.state.doc.content.size), image)
       pos = null
     } catch (e) {

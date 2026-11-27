@@ -81,6 +81,23 @@ describe('RichEditor', () => {
     expect(screen.getAllByRole('img').map((i) => i.getAttribute('src'))).toContain('/api/attachments/41')
   })
 
+  it('text typed after a pasted screenshot goes on a line below it', async () => {
+    const upload = vi.fn().mockResolvedValue(41)
+    const onCommit = vi.fn()
+    const first: RichNode = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '지금 화면입니다.' }] }] }
+    render(<RichEditor doc={first} label="요구 내용" editable upload={upload} onCommit={onCommit} />)
+    const box = screen.getByRole('textbox', { name: '요구 내용' }) as HTMLElement & { editor: Editor }
+    box.editor.commands.focus('end')
+    pasteImage(box, new File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' }))
+    await waitFor(() => expect(box.querySelector('img')).not.toBeNull())
+    box.editor.commands.insertContent('조회 기간을 늘려 주세요.')
+    expect((box.editor.getJSON() as RichNode).content!.map((n) => [n.type, n.content?.map((t) => t.text).join('') ?? n.attrs?.src])).toEqual([
+      ['paragraph', '지금 화면입니다.'],
+      ['image', 'attachment:41'],
+      ['paragraph', '조회 기간을 늘려 주세요.'],
+    ])
+  })
+
   it('a paste with text is a paste of text: no upload', () => {
     const upload = vi.fn().mockResolvedValue(41)
     render(<RichEditor doc={BODY} label="요구 내용" editable upload={upload} />)
