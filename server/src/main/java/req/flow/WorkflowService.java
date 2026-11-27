@@ -58,7 +58,7 @@ public class WorkflowService {
 
     static final String NOT_FOUND = "항목을 찾을 수 없습니다.";
     static final String TEXT_CHANGED = "그 사이에 내용이 바뀌었습니다. 바뀐 내용을 읽고 다시 답해 주세요.";
-    /** The longest 한마디 of a 확인요청 (V35). */
+    /** The longest 한마디 of a 확인요청 (V36). */
     static final int NOTE_MAX = 2000;
     private static final Logger log = LoggerFactory.getLogger(WorkflowService.class);
 
