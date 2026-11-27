@@ -53,6 +53,17 @@ describe('FlowStrip', () => {
     expect(api.get).toHaveBeenCalledWith('/api/items/1/flow')
   })
 
+  it('a 현업 요구사항 at 반려 shows who rejected it, when and why, beside 재제출', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      itemId: 1, status: '반려', actions: [{ action: 'RESUBMIT', label: '재제출', needsText: false, refusal: null }], round: null,
+      impact: NO_FLAGS, rejection: { by: { id: 3, name: '박BA' }, at: '2026-11-25T01:00:00Z', reason: '범위 밖입니다.\n다음 차수에 넣으세요.' },
+    } satisfies FlowView)
+    render(<FlowStrip item={gridItem(1, { type: 'BIZ_REQ', status: '반려' })} workflow again="" />)
+    const why = await screen.findByRole('group', { name: '반려 사유' })
+    expect(why.textContent).toBe('반려 · 박BA · 2026-11-25범위 밖입니다.\n다음 차수에 넣으세요.')
+    expect(screen.getByRole('button', { name: '재제출' })).toBeTruthy()
+  })
+
   it('a refused action is disabled with the reason as its title', async () => {
     const why = '확인할 현업 요구사항 작성자가 없습니다.'
     vi.spyOn(api, 'get').mockResolvedValue({

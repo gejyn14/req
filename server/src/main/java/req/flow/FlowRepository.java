@@ -115,6 +115,18 @@ class FlowRepository {
                 .param(bizId).param(baId).query(Boolean.class).single();
     }
 
+    /** The item's last live row comment that starts with {@code prefix}: who wrote it, when, and the text after it. */
+    Optional<FlowView.Rejection> lastComment(long itemId, String prefix) {
+        return jdbc.sql("""
+                select c.author_id, u.display_name, c.created_at, c.body from comment_thread t join comment c on c.thread_id = t.id
+                  join app_user u on u.id = c.author_id
+                where t.item_id = ? and t.field is null and c.deleted_at is null and starts_with(c.body, ?) order by c.id desc limit 1""")
+                .param(itemId).param(prefix)
+                .query((rs, n) -> new FlowView.Rejection(new FlowView.UserRef(rs.getLong(1), rs.getString(2)), rs.getTimestamp(3).toInstant(),
+                        rs.getString(4).substring(prefix.length())))
+                .optional();
+    }
+
     Optional<RoundRow> latestRound(long itemId) {
         return jdbc.sql("select " + ROUND_COLS + " from confirm_round r where r.item_id = ? order by r.seq desc limit 1")
                 .param(itemId).query(FlowRepository::round).optional();

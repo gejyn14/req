@@ -154,6 +154,24 @@ class WorkflowServiceTest extends IntegrationTest {
     }
 
     @Test
+    void aRejectedBizReqSaysWhoRejectedItWhenAndWhy_untilItIsResubmitted() {
+        long req = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
+        act(biz1, req, Action.SUBMIT);
+        assertThat(workflow.view(biz1, req).rejection()).isNull();
+        act(ba, req, Action.REJECT, "  예전 사유 ");
+        act(biz1, req, Action.RESUBMIT);
+        act(ba, req, Action.REJECT, "  범위 밖입니다. \n 다음 차수에 넣으세요. ");
+        FlowView.Rejection r = workflow.view(biz1, req).rejection();
+        assertThat(r.by().id()).isEqualTo(ba.id());
+        assertThat(r.by().name()).isEqualTo(ba.displayName());
+        assertThat(r.at()).isEqualTo(clock.instant());
+        assertThat(r.reason()).isEqualTo("범위 밖입니다. \n 다음 차수에 넣으세요.");
+
+        act(biz1, req, Action.RESUBMIT);
+        assertThat(workflow.view(biz1, req).rejection()).isNull();
+    }
+
+    @Test
     void theAuthorOrAdminSubmitsAndAnEditingBaOrAdminAnalyzes() {
         long req = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
         String byAuthor = "작성자나 관리자만 할 수 있습니다.", byBa = "이 업무를 맡은 BA나 관리자만 할 수 있습니다.";

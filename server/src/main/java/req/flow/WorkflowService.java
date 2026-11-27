@@ -40,6 +40,7 @@ import req.item.StatusWrite;
 import req.impact.ImpactService;
 import req.impact.ImpactView;
 import req.meta.BaReqStatus;
+import req.meta.BizReqStatus;
 import req.meta.ItemType;
 import req.project.Permissions;
 import req.template.TemplateService;
@@ -225,7 +226,10 @@ public class WorkflowService {
         FlowView view(ImpactView impact) {
             boolean workflow = item.type().hasWorkflow();
             List<FlowView.ActionView> actions = workflow ? Flow.offered(facts) : List.of();
-            return new FlowView(item.id(), item.status(), actions, round.map(this::roundView).orElse(null), impact);
+            FlowView.Rejection rejection = item.type() == ItemType.BIZ_REQ && BizReqStatus.REJECTED.label().equals(item.label())
+                    ? repo.lastComment(item.id(), Action.REJECT.comment("")).orElse(null)
+                    : null;
+            return new FlowView(item.id(), item.status(), actions, round.map(this::roundView).orElse(null), impact, rejection);
         }
 
         private FlowView.RoundView roundView(RoundRow r) {

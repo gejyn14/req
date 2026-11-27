@@ -556,6 +556,15 @@ main > .meta {
   color: var(--accent);
   background: var(--accent-weak);
 }
+.flowreject {
+  border-left: 3px solid var(--warn);
+  padding: 2px 8px;
+  background: var(--warn-weak);
+}
+.flowreject p {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+}
 .flowstrip .tstatus.impact {
   color: var(--warn);
   background: var(--warn-weak);

@@ -278,6 +278,14 @@ export interface FlowView {
   round: FlowRound | null
   /** The item's open 영향확인 flags, any type. */
   impact: ImpactView
+  /** A 현업 요구사항 at 반려: who rejected it, when, and why; null otherwise. */
+  rejection?: FlowRejection | null
+}
+
+export interface FlowRejection {
+  by: { id: number; name: string }
+  at: string
+  reason: string
 }
 
 /** Open 영향확인 flags, the newest first, and whether the user may clear them (req.impact.ImpactView). */

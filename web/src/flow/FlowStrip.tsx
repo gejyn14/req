@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import type { FlowRound, FlowView, ImpactView, ItemDto } from '../api/types'
+import type { FlowRejection, FlowRound, FlowView, ImpactView, ItemDto } from '../api/types'
 import { HelpMark } from '../help/HelpLink'
 import { seoulText } from '../time'
 import { TextDialog } from './TextDialog'
@@ -42,6 +42,7 @@ export function FlowStrip({ item, workflow, watch, again }: FlowStripProps) {
           <HelpMark at="detail-flow" what="진행" />
         </div>
       )}
+      {workflow && view?.rejection && <RejectionLine rejection={view.rejection} />}
       {workflow && view?.round && <RoundLine round={view.round} />}
       {view && view.impact.reasons.length > 0 && <ImpactLine impact={view.impact} busy={busy !== null} onAck={flow.acknowledge} />}
       {error && !asking && <p className="error" role="alert">{error}</p>}
@@ -51,6 +52,16 @@ export function FlowStrip({ item, workflow, watch, again }: FlowStripProps) {
           onSubmit={(text) => flow.act(asking.action, text)} onClose={() => setAsking(null)} />
       )}
     </section>
+  )
+}
+
+/** Why a 현업 요구사항 came back: who rejected it, when, and the reason, so what to fix shows where 재제출 is. */
+function RejectionLine({ rejection }: { rejection: FlowRejection }) {
+  return (
+    <div className="flowreject" role="group" aria-label="반려 사유">
+      <span className="meta">반려 · {rejection.by.name} · {seoulText(rejection.at).slice(0, 10)}</span>
+      <p>{rejection.reason}</p>
+    </div>
   )
 }
 
