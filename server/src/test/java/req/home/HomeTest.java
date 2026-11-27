@@ -204,20 +204,29 @@ class HomeTest extends IntegrationTest {
         assertThat(row.path("note").asString()).isEqualTo("조회 기간은 @" + dev.displayName() + "와 정했나요?");
         assertThat(row.path("thread").asLong()).isEqualTo(thread);
         assertThat(section(home(ba), "TO_ANSWER").path("count").asInt()).as("the asker waits; it is not theirs to answer").isZero();
-        assertThat(section(home(dev), "TO_ANSWER").path("count").asInt()).as("named on another's item: the bell tells them").isZero();
+        assertThat(rowItems(section(home(dev), "TO_ANSWER"))).as("named on another's item: theirs to answer too").containsExactly(req);
 
         clock.advance(Duration.ofSeconds(1));
         comments.reply(biz, thread, "3개월입니다");
         drain();
         assertThat(section(home(biz), "TO_ANSWER").path("count").asInt()).as("answered").isZero();
         assertThat(section(home(ba), "TO_ANSWER").path("count").asInt()).as("the reply is in the asker's bell, not on their item").isZero();
+        assertThat(rowItems(section(home(dev), "TO_ANSWER"))).as("someone else answered; the one named has not").containsExactly(req);
 
         clock.advance(Duration.ofSeconds(1));
-        comments.reply(ba, thread, "12개월로 하면 어떨까요?");
+        comments.reply(dev, thread, "네, 3개월로 정했습니다");
+        drain();
+        assertThat(section(home(dev), "TO_ANSWER").path("count").asInt()).as("the one named answered").isZero();
+        assertThat(section(home(biz), "TO_ANSWER").path("count").asInt()).as("the last word is the 개발자's, on the 현업's item").isEqualTo(1);
+
+        clock.advance(Duration.ofSeconds(1));
+        comments.reply(ba, thread, "@[" + dev.displayName() + "](user:" + dev.id() + ") 12개월로 하면 어떨까요?");
         drain();
         assertThat(section(home(biz), "TO_ANSWER").path("count").asInt()).isEqualTo(1);
+        assertThat(rowItems(section(home(dev), "TO_ANSWER"))).as("named again after answering").containsExactly(req);
         comments.resolve(ba, thread);
         assertThat(section(home(biz), "TO_ANSWER").path("count").asInt()).as("resolved").isZero();
+        assertThat(section(home(dev), "TO_ANSWER").path("count").asInt()).as("resolved").isZero();
 
         long screen = create(ba, ItemType.SCREEN, "HA", Map.of("owner", ba.id()));
         long io = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.SCREEN_IO, screen, null, Map.of("name", "조회 기간"))), List.of(),

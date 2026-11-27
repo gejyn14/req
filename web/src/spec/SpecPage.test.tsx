@@ -253,6 +253,33 @@ describe('SpecPage', () => {
     expect(print).toHaveBeenCalledOnce()
   })
 
+  it('질문 on an item the asker owns says to @ the BA, since only the asker would hear (W1 개발자 v2 finding 6)', async () => {
+    const get = api.get as unknown as ReturnType<typeof vi.fn>
+    const inner = get.getMockImplementation() as (path: string) => Promise<unknown>
+    get.mockImplementation(async (path: string) => (path === '/api/auth/me'
+      ? { id: 40, login: 'dev1', displayName: '김민준', role: 'DEV', roleLabel: '개발자', bizIds: [MG], mustChangePassword: false, capabilities: [] }
+      : inner(path)))
+    render(
+      <MemoryRouter initialEntries={['/items/7/spec']}>
+        <AuthProvider>
+          <BizProvider>
+            <Routes>
+              <Route path="/items/:id/spec" element={<SpecPage />} />
+            </Routes>
+          </BizProvider>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    const root = await screen.findByRole('region', { name: 'PGM-1 한도 조회 프로그램' })
+    fireEvent.click(within(root).getByRole('button', { name: 'PGM-1 소스 위치 질문' }))
+    const mine = await screen.findByRole('dialog', { name: 'PGM-1 소스 위치 질문' })
+    expect(mine.textContent).toContain('BA에게 물으려면 @로 부르세요.')
+    fireEvent.click(within(mine).getByRole('button', { name: '취소' }))
+    fireEvent.click(within(screen.getByRole('region', { name: '테이블' })).getByRole('button', { name: 'TB_LIMIT 질문' }))
+    const theirs = await screen.findByRole('dialog', { name: 'TB_LIMIT 질문' })
+    expect(theirs.textContent).not.toContain('@로 부르세요')
+  })
+
   it('새 단위테스트 makes a test of the 프로그램 in its 업무, linked, and opens it', async () => {
     const get = api.get as unknown as ReturnType<typeof vi.fn>
     const inner = get.getMockImplementation() as (path: string) => Promise<unknown>

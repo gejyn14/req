@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router'
 import { erdLink } from '../erd/erdLink'
 import type { DevSpec, ImpactReason, ItemDto, ItemLabel, SpecItem, SpecSection, SpecVia } from '../api/types'
+import { useSignedIn } from '../auth/AuthContext'
 import { StoredDrawing } from '../drawing/Stage'
 import type { Element as DrawingElement } from '../drawing/model'
 import type { BizItem } from '../biz/BizContext'
@@ -195,7 +196,7 @@ export function DevSpecView({ spec, meta, lookups, actions, onAsked }: {
           <div className="specline">
             <p className="meta">{m.type(root.type)?.label ?? root.type}</p>
             <div className="grow" />
-            <Ask target={{ itemId: root.id, code: root.code, field: null, label: null }} open={m.threads(root.id, null)} />
+            <Ask target={{ ...askOf(root), field: null, label: null }} open={m.threads(root.id, null)} />
           </div>
           <h2><span className="tcode">{root.code}</span> {root.name}</h2>
           <div className="specline">
@@ -241,11 +242,16 @@ interface AskTarget {
   field: string | null
   /** The field's label, for the title; null for the item. */
   label: string | null
+  /** Who hears of a new thread without @: the item's 담당 and the one who made it. */
+  ownerId: number | null
+  createdBy: number
 }
 
 const AskContext = createContext<((t: AskTarget) => void) | null>(null)
 
 const askName = (t: AskTarget) => `${t.code}${t.label ? ` ${t.label}` : ''} 질문`
+
+const askOf = (item: ItemDto) => ({ itemId: item.id, code: item.code, ownerId: item.ownerId, createdBy: item.createdBy })
 
 /**
  * 질문: starts a comment thread on the item or the field, from the page (F27). Where threads are open already it says how
@@ -263,11 +269,15 @@ function Ask({ target, open }: { target: AskTarget; open: number }) {
 /** The question as a new comment thread: the item's owner and creator hear of it, as of any new thread. */
 function AskDialog({ target, onClose, onAsked }: { target: AskTarget; onClose: () => void; onAsked: () => void }) {
   const titleId = useId()
+  const me = useSignedIn()
+  const heardByMeOnly = me !== null && (target.ownerId === me.id || target.createdBy === me.id)
   return createPortal(
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog card" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <h3 id={titleId}>{askName(target)}</h3>
-        <p className="meta">이 {target.field ? '칸' : '항목'}의 댓글로 남습니다. 항목을 만든 사람과 담당자에게 알림이 갑니다.</p>
+        <p className="meta">
+          이 {target.field ? '칸' : '항목'}의 댓글로 남습니다. 항목을 만든 사람과 담당자에게 알림이 갑니다.{heardByMeOnly && ' BA에게 물으려면 @로 부르세요.'}
+        </p>
         <Composer label="질문" submitLabel="질문 남기기" placeholder="무엇이 궁금한지 적습니다" autoFocus itemId={target.itemId}
           onCancel={onClose}
           onSubmit={async (body) => {
@@ -398,7 +408,7 @@ function Head({ si, m, fold }: { si: SpecItem; m: SpecModel; fold?: Fold | null 
       {si.via.length > 0 && <span className="specvia">{si.via.map((v) => m.via(v)).join(', ')}</span>}
       {fold && !fold.open && childType && <span className="meta">{childType} {si.children.length.toLocaleString('ko-KR')}</span>}
       <div className="grow" />
-      <Ask target={{ itemId: item.id, code: item.code, field: null, label: null }} open={m.threads(item.id, null)} />
+      <Ask target={{ ...askOf(item), field: null, label: null }} open={m.threads(item.id, null)} />
       {erd && <Link className="btn ghost sm" to={erd} aria-label={`${item.code} ERD에서 보기`}>ERD에서 보기</Link>}
       <Link className="btn ghost sm" to={`/items/${item.id}`} aria-label={`${item.code} 열기`}>열기</Link>
     </div>
@@ -450,7 +460,7 @@ function Fields({ item, m, root }: { item: ItemDto; m: SpecModel; root?: boolean
           <dt>
             {c.label}
             {commentField(c) !== null && (
-              <Ask target={{ itemId: item.id, code: item.code, field: commentField(c), label: c.label }} open={m.threads(item.id, commentField(c))} />
+              <Ask target={{ ...askOf(item), field: commentField(c), label: c.label }} open={m.threads(item.id, commentField(c))} />
             )}
           </dt>
           <dd><Value col={c} item={item} m={m} blank="—" /></dd>
