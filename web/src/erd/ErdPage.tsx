@@ -11,6 +11,7 @@ import type { Move } from '../canvas/history'
 import { layoutAll, placeNew, type Pair as LayoutPair } from '../canvas/layout'
 import { canCreate, canEdit } from '../permissions'
 import { useNotify, useSync } from '../sync/SyncContext'
+import { searchProject } from '../search/api'
 import { diagramApi, ERD, type Cardinality, type Diagram, type ErdKind } from './api'
 import { DiagramStore, type DiagramSnapshot, type DiagramSocket } from './DiagramStore'
 import { AddBoxDialog, ConfirmDialog, ConnectDialog, NameDialog, PickItemsDialog, reason, RelationDialog, type Pair } from './dialogs'
@@ -161,6 +162,20 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
   }, [diagramId, projectId, biz, spec.type])
 
   const onMap = useCallback((id: number) => navigate(`/erd/${spec.other}?focus=${id}`), [navigate, spec.other])
+  /** A box of this view is chosen where it is; another 업무's opens that 업무's view on it. False: no such code. */
+  const findCode = useCallback(async (code: string): Promise<boolean> => {
+    const same = (c: string) => c.toLowerCase() === code.toLowerCase()
+    const here = snap.items.find((i) => same(i.code))
+    if (here) {
+      handle.current?.focus(here.id)
+      return true
+    }
+    if (projectId === undefined) return false
+    const r = await searchProject(projectId, code, { types: [spec.type], limit: 5, comments: false })
+    const hit = r.items.find((h) => same(h.item.code))
+    if (hit) navigate(`/erd/${kind}?focus=${hit.item.id}`)
+    return !!hit
+  }, [snap.items, projectId, spec.type, navigate, kind])
   const mapsOf = useMemo(() => {
     const out = new Map<number, MapEnd[]>()
     for (const l of snap.links) {
@@ -449,6 +464,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
         )}
         {store && snap.loaded && !snap.live && <span className="connstate" role="status">연결이 끊겨 다른 사람의 변경이 늦게 보입니다</span>}
         <span className="meta">{spec.noun} {snap.items.length.toLocaleString('ko-KR')}개</span>
+        <CodeFind key={view} noun={spec.noun} onFind={findCode} />
         <div className="grow" />
         {canArrange && (
           <div className="erdtools" role="toolbar" aria-label="다이어그램 도구">
@@ -537,4 +553,28 @@ function markDrawn() {
 
 function renderBox({ data }: { data: BoxData }) {
   return <EntityBox {...data} />
+}
+
+/** 코드로 찾기: Enter goes to the box of that code; a code nobody has says so beside the box. */
+function CodeFind({ noun, onFind }: { noun: string; onFind: (code: string) => Promise<boolean> }) {
+  const [code, setCode] = useState('')
+  const [missing, setMissing] = useState<string | null>(null)
+  const go = () => {
+    const c = code.trim()
+    if (!c) return
+    onFind(c).then((found) => setMissing(found ? null : c), () => setMissing(c))
+  }
+  return (
+    <>
+      <input type="search" className="inp sm erdfind" aria-label="코드로 찾기" placeholder="코드로 찾기" value={code}
+        onChange={(e) => {
+          setCode(e.target.value)
+          setMissing(null)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) go()
+        }} />
+      <span className="meta" role="status">{missing && `${noun}에 없는 코드입니다: ${missing}`}</span>
+    </>
+  )
 }

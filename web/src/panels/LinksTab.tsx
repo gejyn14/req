@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { erdLink } from '../erd/erdLink'
 import { api, ApiError } from '../api/http'
 import type { ResolvedLink } from '../api/links'
 import type { BatchResult, ItemDto, ItemRef, SessionUser } from '../api/types'
@@ -175,6 +176,7 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
               <span className="tvia">{l.label}{!editable && attrText(l.link.attrs ?? {})}</span>
               <span className="tcode">{l.other.code}</span>
               {l.other.name && <span className="tname">{l.other.name}</span>}
+              <ErdLink item={l.other} />
               {editable && (
                 <>
                   <AttrEditor l={l} onSave={(attrs) => void run(() => api.patch(`/api/links/${l.link.id}`, { attrs }))} />
@@ -191,6 +193,12 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
       )}
     </section>
   )
+}
+
+/** ERD에서 보기 on a linked 테이블 or 엔터티. */
+function ErdLink({ item }: { item: { id: number; type: string; code: string } }) {
+  const to = erdLink(item)
+  return to && <Link className="btn ghost sm" to={to} aria-label={`${item.code} ERD에서 보기`}>ERD</Link>
 }
 
 /**

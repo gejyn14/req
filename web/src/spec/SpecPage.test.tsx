@@ -103,6 +103,7 @@ describe('SpecPage', () => {
     const flag = within(below).getByText('영향확인 1')
     expect(flag.getAttribute('title')).toContain('REQ-B-1')
 
+    expect(within(below).getByRole('link', { name: 'TB_LIMIT ERD에서 보기' }).getAttribute('href')).toBe('/erd/physical?focus=8')
     const columns = within(below).getByRole('table', { name: 'TB_LIMIT 컬럼' })
     expect(within(columns).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['컬럼 물리명', '컬럼 논리명', '구분', '데이터 타입', 'PK', '상태'])
     const [g, a] = within(columns).getAllByRole('row').slice(1)

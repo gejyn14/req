@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { Link } from 'react-router'
+import { erdLink } from '../erd/erdLink'
 import type { DevSpec, ImpactReason, ItemDto, ItemLabel, SpecItem, SpecSection, SpecVia } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import { cellText, isEmpty, makeCellContext, rawValue, type CellContext } from '../grid/cells'
@@ -205,6 +206,7 @@ function Card({ si, m }: { si: SpecItem; m: SpecModel }) {
 
 function Head({ si, m }: { si: SpecItem; m: SpecModel }) {
   const { item } = si
+  const erd = erdLink(item)
   return (
     <div className="spechead">
       <Link className="tcode" to={`/items/${item.id}/spec`}>{item.code}</Link>
@@ -212,6 +214,7 @@ function Head({ si, m }: { si: SpecItem; m: SpecModel }) {
       <Badges item={item} m={m} />
       {si.via.length > 0 && <span className="specvia">{si.via.map((v) => m.via(v)).join(', ')}</span>}
       <div className="grow" />
+      {erd && <Link className="btn ghost sm" to={erd} aria-label={`${item.code} ERD에서 보기`}>ERD에서 보기</Link>}
       <Link className="btn ghost sm" to={`/items/${item.id}`} aria-label={`${item.code} 열기`}>열기</Link>
     </div>
   )

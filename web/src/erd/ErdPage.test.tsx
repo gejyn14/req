@@ -7,6 +7,7 @@ import { AuthProvider } from '../auth/AuthContext'
 import { BizProvider } from '../biz/BizContext'
 import { FakeBoardSocket, mockFlowDom } from '../canvas/testing'
 import type { Diagram, DiagramPayload } from './api'
+import * as searchApi from '../search/api'
 import { ErdPage } from './ErdPage'
 
 const P = 1
@@ -349,6 +350,30 @@ describe('ErdPage', () => {
     expect(within(picker).queryByRole('option', { name: '테이블 주제' })).toBeNull()
     act(() => socket.emit({ t: 'diagrams', project: P, type: 'ENTITY', parent: null, diagram: named('고객 영역'), deleted: true }))
     await waitFor(() => expect(within(picker).queryByRole('option', { name: '고객 영역' })).toBeNull())
+  })
+
+  it('a code typed in 코드로 찾기 chooses its box on this view, or opens the 업무 view that has it, or says it is not found', async () => {
+    const search = vi.spyOn(searchApi, 'searchProject').mockImplementation(async (_p, q) => ({
+      items: q === 'ENT-77' ? [{ item: { id: 177, type: 'ENTITY', code: 'ENT-77', name: '다른 업무 엔터티', origin: 'NEW', status: null, bizId: 99 }, parentCode: null, snippet: '' }] : [],
+      comments: [],
+    }))
+    open()
+    await canvas()
+    await waitFor(() => expect(box('주문')).toBeTruthy())
+    const find = screen.getByRole('searchbox', { name: '코드로 찾기' })
+    fireEvent.change(find, { target: { value: 'ent-2' } })
+    fireEvent.keyDown(find, { key: 'Enter' })
+    await waitFor(() => expect(box('주문').classList.contains('selected')).toBe(true))
+    expect(search).not.toHaveBeenCalled()
+
+    fireEvent.change(find, { target: { value: 'ENT-77' } })
+    fireEvent.keyDown(find, { key: 'Enter' })
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/erd/logical?focus=177'))
+    expect(search).toHaveBeenCalledWith(P, 'ENT-77', { types: ['ENTITY'], limit: 5, comments: false })
+
+    fireEvent.change(find, { target: { value: 'ENT-404' } })
+    fireEvent.keyDown(find, { key: 'Enter' })
+    expect(await screen.findByText('엔터티에 없는 코드입니다: ENT-404')).toBeTruthy()
   })
 
   it('the 물리 테이블 button follows a rename made in the 테이블 list', async () => {

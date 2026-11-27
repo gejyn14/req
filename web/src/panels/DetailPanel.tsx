@@ -1,5 +1,6 @@
 import { Suspense, useRef, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
+import { erdLink } from '../erd/erdLink'
 import type { ItemRef } from '../api/types'
 import { filesOf } from '../attachments/files'
 import { BaselineCompare } from '../baseline/BaselineCompare'
@@ -79,6 +80,7 @@ export function DetailPanel({
   const { bizList } = useBiz()
   const item = snap.byId.get(itemId)
   const typeMeta = meta.itemTypes.find((t) => t.code === (item?.type ?? store.type))
+  const erd = item ? erdLink(item) : null
   const childType = meta.itemTypes.find((t) => t.parent === typeMeta?.code)
   const { columns, ctx, document: hasDocument } = usePanelCells(meta, projectId, item, snap.links, snap.templateVersion)
   const baselines = useBaselines(projectId)
@@ -189,6 +191,7 @@ export function DetailPanel({
           title="고정한 항목은 내 할 일과 빈 검색창 맨 위에 보입니다">고정</button>
         {item && canResume(user, item) && <Link className="btn ghost sm" to={`/write/${itemId}`} title="요구사항 쓰기에서 이어서 씁니다">작성 계속</Link>}
         <Link className="btn ghost sm" to={`/items/${itemId}/spec`} title="개발 명세">명세</Link>
+        {erd && <Link className="btn ghost sm" to={erd} title="ERD에서 이 항목의 상자를 가운데 둡니다">ERD에서 보기</Link>}
         {mode === 'drawer' && (
           <>
             <Link className="btn ghost sm" to={`/items/${itemId}`} title="이 항목을 페이지로 엽니다. Ctrl을 누르고 누르면 새 탭으로 엽니다.">크게 보기</Link>

@@ -141,6 +141,17 @@ describe('DetailPanel', () => {
     expect(within(screen.getByLabelText('항목 상세')).queryByRole('button', { name: '새 탭으로 열기' })).toBeNull()
   })
 
+  it('a 테이블 shows ERD에서 보기 in the header, to its box on the 물리 ERD; an 엔터티 to the 논리 ERD; a 화면 none', async () => {
+    setup('info', 'drawer', 0, false, { ...ITEM, type: 'TABLE', code: 'TBL-5' })
+    expect(within(screen.getByLabelText('항목 상세')).getByRole('link', { name: 'ERD에서 보기' }).getAttribute('href')).toBe('/erd/physical?focus=5')
+    cleanup()
+    setup('info', 'page', 0, false, { ...ITEM, type: 'ENTITY', code: 'ENT-5' })
+    expect(within(screen.getByLabelText('항목 상세')).getByRole('link', { name: 'ERD에서 보기' }).getAttribute('href')).toBe('/erd/logical?focus=5')
+    cleanup()
+    setup('info')
+    expect(within(screen.getByLabelText('항목 상세')).queryByRole('link', { name: 'ERD에서 보기' })).toBeNull()
+  })
+
   it('명세 in the header opens the item\'s 개발 명세, in the drawer and on the item page', async () => {
     setup('info')
     fireEvent.click(within(screen.getByLabelText('항목 상세')).getByRole('link', { name: '명세' }))

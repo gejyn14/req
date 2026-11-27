@@ -13,6 +13,9 @@
 .erdhead h2 {
   margin: 0;
 }
+.erdfind {
+  inline-size: 11rem;
+}
 .erdtools {
   display: flex;
   flex-wrap: wrap;

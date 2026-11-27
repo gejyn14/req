@@ -40,6 +40,11 @@ describe('LinksTab', () => {
     expect(within(edit).getByRole('checkbox', { name: 'TBL-2 C' })).toBeTruthy()
   })
 
+  it('a linked 테이블 is shown on the 물리 ERD from its row, to anyone', () => {
+    const edit = setup(testUser(20, 'VIEWER'))
+    expect(within(edit).getByRole('link', { name: 'TBL-2 ERD에서 보기' }).getAttribute('href')).toBe('/erd/physical?focus=2')
+  })
+
   it('a 현업 sees 삭제 only on the links they made; until that is known, on none', async () => {
     const req: ItemDto = gridItem(5, { type: 'BIZ_REQ', code: 'REQ-H-5', bizId: 3, createdBy: 8 })
     const links = [
