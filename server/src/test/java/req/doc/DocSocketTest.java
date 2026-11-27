@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.locks.LockSupport;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
@@ -571,6 +572,43 @@ class DocSocketTest extends IntegrationTest {
         assertThat(notes(devId, item)).as("the person who typed the @, not the sender").containsExactly("TEXT_MENTION:" + aId);
         assertThat(notes(bId, item)).as("named while their own browser sent the copy").containsExactly("TEXT_MENTION:" + aId);
         assertThat(notes(aId, item)).isEmpty();
+    }
+
+    @Test
+    void aClaimOutlivesItsRoom_forgottenByARestartOrALongEmptyRoomItStillCreditsWhoPutTheAtIn() {
+        long item = screen();
+        TestSession sa = writer();
+        TestSession sb = writer();
+        TestSession dev = user(Role.DEV, biz);
+        long aId = idOf(sa);
+        long bId = idOf(sb);
+        long devId = idOf(dev);
+        TestDocWs a = open(sa, item);
+        a.poll(Synced.class, WAIT);
+        drain();
+        a.send(YProtocol.mentions(List.of(devId)));
+        write(a, log(0));
+        a.close();
+        forget(item); // what a restart does to the room, and the sweep to a room left empty
+
+        TestDocWs b = open(sb, item);
+        b.poll(Synced.class, WAIT);
+        b.send(YProtocol.readable(new Readable(1, document(chip("userMention", devId, "개발")))));
+        write(b, log(1));
+        drain();
+        assertThat(notes(devId, item)).as("the person who typed the @, not the sender after the restart").containsExactly("TEXT_MENTION:" + aId);
+        assertThat(notes(bId, item)).isEmpty();
+        assertThat(jdbc.sql("select count(*) from doc_claim where item_id = ?").param(item).query(Long.class).single())
+                .as("used by the copy that holds it: gone").isZero();
+    }
+
+    /** Waits for the room's last socket to be gone, then forgets the room. */
+    private void forget(long item) {
+        for (int i = 0; i < 200 && rooms.open(item); i++) {
+            rooms.evictEmpty();
+            if (rooms.open(item)) LockSupport.parkNanos(10_000_000);
+        }
+        assertThat(rooms.open(item)).isFalse();
     }
 
     @Test

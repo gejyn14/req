@@ -105,6 +105,32 @@ class DocRepository {
                 .param(itemId).param(seq).param(data).param(userId).param(utc(at)).update();
     }
 
+    /** Claims kept per document; past it the oldest go, and their chips credit the copy's sender. */
+    static final int MAX_CLAIMS = 10_000;
+
+    /** {@code actor} put in @chips of {@code users} with the update stored as {@code seq} (or one stored before it). */
+    void claim(long itemId, long seq, long actor, List<Long> users) {
+        jdbc.sql("insert into doc_claim (item_id, seq, actor, users) values (?, ?, ?, ?::bigint[])")
+                .param(itemId).param(seq).param(actor).param(arrayText(users)).update();
+        jdbc.sql("""
+                delete from doc_claim where item_id = ? and id <= (select id from doc_claim where item_id = ? order by id desc offset ? limit 1)""")
+                .param(itemId).param(itemId).param(MAX_CLAIMS).update();
+    }
+
+    /** Who claimed each person named up to {@code seq}: the oldest claim naming them. */
+    Map<Long, Long> claimed(long itemId, long seq) {
+        Map<Long, Long> out = new java.util.HashMap<>();
+        jdbc.sql("select c.actor, u.id from doc_claim c cross join unnest(c.users) as u(id) where c.item_id = ? and c.seq <= ? order by c.id")
+                .param(itemId).param(seq).query((rs, n) -> Map.entry(rs.getLong(2), rs.getLong(1))).list()
+                .forEach(e -> out.putIfAbsent(e.getKey(), e.getValue()));
+        return out;
+    }
+
+    /** A readable copy up to {@code seq} holds what these claims named, or their chips went again: they are done. */
+    void dropClaims(long itemId, long seq) {
+        jdbc.sql("delete from doc_claim where item_id = ? and seq <= ?").param(itemId).param(seq).update();
+    }
+
     /** Updates after {@code afterSeq} up to {@code upToSeq}, oldest first. */
     List<Logged> updates(long itemId, long afterSeq, long upToSeq) {
         return jdbc.sql("select seq, data, user_id, at from doc_update where item_id = ? and seq > ? and seq <= ? order by seq")

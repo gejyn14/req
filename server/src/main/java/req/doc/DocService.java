@@ -108,6 +108,11 @@ public class DocService {
         repo.append(itemId, seq, update, userId, at);
     }
 
+    /** {@code actor} put in @chips of {@code users} with the update stored as {@code seq}: kept until a copy holds it. */
+    void claim(long itemId, long seq, long actor, Set<Long> users) {
+        repo.claim(itemId, seq, actor, List.copyOf(users));
+    }
+
     /**
      * Keeps {@code state} as the snapshot at {@code seq} when it holds every struct and every delete of the stored state
      * up to there (the latest snapshot and the updates after it) and its state vector is the one it claims. The updates
@@ -159,7 +164,7 @@ public class DocService {
      * bell follow it. The document's row lock keeps two copies of one document from replacing its
      * rows at once.
      */
-    void saveReadable(long itemId, long projectId, long seq, String json, long userId, Map<Long, Long> claimed, Instant at) {
+    void saveReadable(long itemId, long projectId, long seq, String json, long userId, Instant at) {
         Map<String, Object> value;
         String markdown;
         String drawing;
@@ -176,6 +181,8 @@ public class DocService {
         String text = (String) value.get("text");
         tx.executeWithoutResult(s -> {
             ReadableRow before = repo.lockReadable(itemId).orElse(null);
+            Map<Long, Long> claimed = repo.claimed(itemId, seq);
+            repo.dropClaims(itemId, seq);
             if (before == null || seq < before.seq()) return;
             // a drawing alone (P4b) is a change of the Y.Doc; the first copy it brings is of a document nobody wrote in
             boolean same = before.json() == null ? blank(value.get("doc")) : Objects.equals(JSON.readTree(before.json()), JSON.readTree(doc));

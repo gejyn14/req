@@ -1,10 +1,8 @@
 package req.doc;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
@@ -48,9 +46,6 @@ final class DocRoom {
     /** A whole state asked of one member, said to hold every update up to {@code seq}. */
     record Grant(Member member, long seq, long bytes, int count, long atNanos) {}
 
-    /** {@code actor} put in @chips of {@code users} with the update stored as {@code seq} (or one stored before it). */
-    record Claim(long seq, long actor, Set<Long> users) {}
-
     /** The latest awareness state of one Yjs client, already stamped with its user. */
     record Presence(Member owner, long clock, String state) {}
 
@@ -79,8 +74,6 @@ final class DocRoom {
     long readableStored;
     /** The member last asked for the readable copy; null once it left. */
     Member readableFrom;
-    /** Claims no readable copy has held yet, oldest first. */
-    final List<Claim> claims = new ArrayList<>();
     Grant grant;
     long nextGrantNanos;
     long emptySinceNanos;

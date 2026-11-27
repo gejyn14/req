@@ -3,7 +3,6 @@ package req.doc;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,7 +21,6 @@ import org.springframework.web.socket.CloseStatus;
 import req.auth.UserPrincipal;
 import req.doc.DocRepository.Facts;
 import req.doc.DocRepository.Stored;
-import req.doc.DocRoom.Claim;
 import req.doc.DocRoom.Grant;
 import req.doc.DocRoom.Member;
 import req.doc.DocRoom.Presence;
@@ -57,9 +55,6 @@ public class DocRooms {
     static final String READ_ONLY = "이 문서는 읽기만 할 수 있습니다.";
     /** Yjs client ids one socket may speak for in awareness: a page makes one, a reload of the editor another. */
     private static final int CLIENTS_PER_SOCKET = 4;
-    /** Claims kept between readable copies; past it the oldest go, and their chips credit the copy's sender. */
-    private static final int MAX_CLAIMS = 10_000;
-
     private final DocService docs;
     private final Clock clock;
     private final ConcurrentHashMap<Long, DocRoom> rooms = new ConcurrentHashMap<>();
@@ -406,24 +401,18 @@ public class DocRooms {
         DocRoom room = m.room;
         if (!docs.canWrite(u, room.facts)) return;
         long head;
-        Map<Long, Long> claimed = new HashMap<>();
         room.lock.lock();
         try {
             head = room.head;
-            for (Claim c : room.claims) {
-                if (c.seq() > r.seq()) continue;
-                for (long user : c.users()) claimed.putIfAbsent(user, c.actor());
-            }
         } finally {
             room.lock.unlock();
         }
         if (r.seq() > head) return; // it cannot hold an update not stored yet
-        docs.saveReadable(room.itemId, room.facts.projectId(), r.seq(), r.json(), u.id(), claimed, clock.instant());
+        docs.saveReadable(room.itemId, room.facts.projectId(), r.seq(), r.json(), u.id(), clock.instant());
         room.lock.lock();
         try {
             room.readableAsked = Math.max(room.readableAsked, r.seq());
             room.readableStored = Math.max(room.readableStored, r.seq());
-            room.claims.removeIf(c -> c.seq() <= r.seq());
         } finally {
             room.lock.unlock();
         }
@@ -431,12 +420,14 @@ public class DocRooms {
 
     // ---- under the room's lock
 
-    /** The member's pending claim belongs to the room's latest update, which holds what it names. */
-    private static void settleClaim(DocRoom room, Member m) {
+    /**
+     * The member's pending claim belongs to the room's latest update, which holds what it names. Stored (doc_claim), so a
+     * restart or a room forgotten while empty does not hand the mention to whoever sends the next copy.
+     */
+    private void settleClaim(DocRoom room, Member m) {
         if (m.claim.isEmpty()) return;
-        room.claims.add(new Claim(room.head, m.userId, Set.copyOf(m.claim)));
+        docs.claim(room.itemId, room.head, m.userId, Set.copyOf(m.claim));
         m.claim.clear();
-        if (room.claims.size() > MAX_CLAIMS) room.claims.removeFirst();
     }
 
     private static void relay(DocRoom room, Member except, byte[] message) {
@@ -565,6 +556,11 @@ public class DocRooms {
         } finally {
             room.lock.unlock();
         }
+    }
+
+    /** Whether the document has a room in memory. */
+    boolean open(long itemId) {
+        return rooms.containsKey(itemId);
     }
 
     /** Forgets every room whose sockets are all gone, as the sweep does after a while. */
