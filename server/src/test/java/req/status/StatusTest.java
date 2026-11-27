@@ -42,12 +42,14 @@ import req.item.FieldEdit;
 import req.item.ItemService;
 import req.item.NewItem;
 import req.link.LinkService;
+import req.meta.FieldType;
 import req.meta.ItemType;
 import req.meta.LinkType;
 import req.project.ProjectService;
 import req.support.IntegrationTest;
 import req.support.TestResponse;
 import req.support.TestSession;
+import req.template.TemplateService;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -63,6 +65,8 @@ class StatusTest extends IntegrationTest {
     @Autowired WorkflowService workflow;
     @Autowired ImpactService impact;
     @Autowired ProjectService projects;
+    @Autowired TemplateService templates;
+    @Autowired StatusRecorder recorder;
     @Autowired UserDirectory directory;
     @Autowired List<LaneHandler> lanes;
     @Autowired ApplicationContext context;
@@ -242,6 +246,47 @@ class StatusTest extends IntegrationTest {
                 "UNTESTED SA TABLE 1");
     }
 
+    /** "업무 TYPE items undocumented 신규 변경 현행" per 산출물 type of an 업무, sorted. */
+    private List<String> documents(JsonNode v) {
+        List<String> out = new ArrayList<>();
+        v.path("documents").forEach(d -> out.add(bizName(d.path("bizId")) + " " + d.path("type").asString() + " " + d.path("items").asInt() + " "
+                + d.path("undocumented").asInt() + " " + d.path("added").asInt() + " " + d.path("changed").asInt() + " " + d.path("kept").asInt()));
+        return out.stream().sorted().toList();
+    }
+
+    @Test
+    void theStatusCountsEach산출물TypeOfEach업무_whatIsUndocumented_andIts구분() {
+        assertThat(documents(get(admin, "/api/projects/" + p + "/status"))).as("requirements are not 산출물").containsExactly(
+                "SA PROGRAM 1 1 0 0 1",
+                "SA SCREEN 3 2 0 1 2",
+                "SA TABLE 1 0 1 0 0",
+                "SB PROGRAM 1 1 0 0 1");
+        assertThat(documents(get(admin, "/api/projects/" + p + "/status?biz=" + sb))).containsExactly("SB PROGRAM 1 1 0 0 1");
+        assertThat(documents(get(admin, "/api/projects/" + p + "/status?system=" + system))).containsExactly("SA SCREEN 1 1 0 0 1");
+    }
+
+    @Test
+    void theStatusSaysWhichRequiredFieldsCount_andWhich업무HideOrAddSome() {
+        templates.setHidden(admin, p, ItemType.SCREEN, sb, Set.of("content"));
+        templates.addBizField(admin, p, ItemType.SCREEN, sa, "검토자", FieldType.TEXT, Map.of(), true);
+        JsonNode rules = get(admin, "/api/projects/" + p + "/status").path("rules");
+        JsonNode screen = rule(rules, "SCREEN");
+        assertThat(screen.path("fields").valueStream().map(JsonNode::asString).toList()).containsExactly("화면유형", "화면 내용");
+        assertThat(screen.path("document").asBoolean()).isFalse();
+        List<String> biz = new ArrayList<>();
+        screen.path("biz").forEach(b -> biz.add(bizName(b.path("bizId")) + " hides " + b.path("hidden").valueStream().map(JsonNode::asString).toList()
+                + " adds " + b.path("added").valueStream().map(JsonNode::asString).toList()));
+        assertThat(biz).containsExactlyInAnyOrder("SA hides [] adds [검토자]", "SB hides [화면 내용] adds []");
+        assertThat(rule(rules, "PROCESS").path("document").asBoolean()).as("an empty document is 미완료").isTrue();
+        assertThat(rule(rules, "TABLE").path("fields")).as("no required field").isEmpty();
+        assertThat(rule(rules, "PROGRAM").path("biz")).isEmpty();
+    }
+
+    private static JsonNode rule(JsonNode rules, String type) {
+        for (JsonNode r : rules) if (r.path("type").asString().equals(type)) return r;
+        throw new AssertionError("no rule for " + type + " in " + rules);
+    }
+
     @Test
     void the업무AndSystemFiltersNarrowEveryCount_andAnUnknownOneIsRefused() {
         JsonNode onlyB = get(admin, "/api/projects/" + p + "/status?biz=" + sb);
@@ -287,6 +332,61 @@ class StatusTest extends IntegrationTest {
         assertThat(list.status()).isEqualTo(200);
         assertThat(list.json().path("items").findValuesAsString("code")).hasSize(3);
         assertThat(session(viewer).get("/api/projects/" + p + "/status/weekly?week=" + monday).status()).isEqualTo(200);
+    }
+
+    // ---- the record
+
+    /** The project's nightly records: "day numbers-json", oldest first. */
+    private List<String> nights() {
+        return jdbc.sql("select day, numbers::text from status_record where project_id = ? and baseline_id is null order by day").param(p)
+                .query((rs, n) -> rs.getObject(1, LocalDate.class) + " " + rs.getString(2)).list();
+    }
+
+    /** The 현황's numbers as the page reads them, in the record's JSON shape. */
+    private JsonNode numbersNow() {
+        JsonNode v = get(admin, "/api/projects/" + p + "/status");
+        var out = jsonMapper.createObjectNode();
+        for (String k : List.of("statuses", "gaps", "documents")) out.set(k, v.path(k));
+        return out;
+    }
+
+    @Test
+    void theNightKeepsEvery업무sNumbersOnceADay_andTheStatusSaysWhenTheRecordBegan() {
+        LocalDate today = LocalDate.ofInstant(clock.instant(), SEOUL);
+        assertThat(get(admin, "/api/projects/" + p + "/status").path("recordedSince").isNull()).isTrue();
+        JsonNode before = numbersNow();
+
+        recorder.recordDue();
+        assertThat(nights()).hasSize(1);
+        assertThat(nights().getFirst()).startsWith(today + " ");
+        assertThat(jsonMapper.readTree(nights().getFirst().substring(11))).as("what the 현황 showed").isEqualTo(before);
+        assertThat(documents(jsonMapper.readTree(nights().getFirst().substring(11)))).contains("SA SCREEN 3 2 0 1 2");
+
+        String kept = nights().getFirst();
+        assertThat(items.apply(ba, p, new Batch(List.of(), List.of(new FieldEdit(ids.get("screen2"), "fields.content", "채운 화면 내용"),
+                new FieldEdit(ids.get("screen2"), "fields.screen_type", "조회")), List.of(), List.of(), List.of())).rejected()).isEmpty();
+        recorder.recordDue();
+        assertThat(nights()).as("one record a day, the first one kept").containsExactly(kept);
+
+        clock.advance(Duration.ofDays(1));
+        recorder.recordDue();
+        assertThat(nights()).hasSize(2);
+        assertThat(documents(jsonMapper.readTree(nights().getLast().substring(11)))).contains("SA SCREEN 3 1 0 1 2");
+        assertThat(get(admin, "/api/projects/" + p + "/status").path("recordedSince").asString()).isEqualTo(today.toString());
+    }
+
+    @Test
+    void a기준선KeepsTheNumbersOfItsMoment() {
+        JsonNode before = numbersNow();
+        TestResponse r = session(admin).post("/api/projects/" + p + "/baselines", Map.of("name", "현행 확정 " + UUID.randomUUID()));
+        assertThat(r.status()).isEqualTo(200);
+        long baseline = r.json().path("id").asLong();
+        String kept = jdbc.sql("select numbers::text from status_record where baseline_id = ?").param(baseline).query(String.class).single();
+        assertThat(jsonMapper.readTree(kept)).isEqualTo(before);
+        assertThat(nights()).as("a 기준선's record is not the night's").isEmpty();
+
+        assertThat(session(admin).delete("/api/projects/" + p + "/baselines/" + baseline, null).status()).isEqualTo(204);
+        assertThat(jdbc.sql("select count(*) from status_record where baseline_id = ?").param(baseline).query(Long.class).single()).isZero();
     }
 
     // ---- 주간 보고

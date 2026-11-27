@@ -3,6 +3,7 @@ package req.status;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -49,7 +50,7 @@ class StatusRepository {
         var q = jdbc.sql("""
                 select i.biz_id, i.item_type, i.status, count(*)::int from item i
                 where i.project_id = ? and i.item_type in ('BIZ_REQ', 'BA_REQ') and i.deleted_at is null %s %s
-                group by 1, 2, 3""".formatted(bizIds.isEmpty() ? "" : "and i.biz_id = any(?)", systemId == null ? "" : "and i.system_id = ?"))
+                group by 1, 2, 3 order by 1 nulls last, 2, 3""".formatted(bizIds.isEmpty() ? "" : "and i.biz_id = any(?)", systemId == null ? "" : "and i.system_id = ?"))
                 .param(projectId);
         if (!bizIds.isEmpty()) q = q.param(bizIds.toArray(Long[]::new));
         if (systemId != null) q = q.param(systemId);
@@ -167,6 +168,35 @@ class StatusRepository {
                     instant(rs, "since"), null, "원인: " + rs.getString("sources"));
         }).list();
         return new Waits(rows, total[0]);
+    }
+
+    // ---- the 현황's record (V35)
+
+    /** The projects with no night's record of the day, in id order. */
+    List<Long> projectsWithoutNight(LocalDate day) {
+        return jdbc.sql("""
+                select p.id from project p
+                where not exists (select 1 from status_record r where r.project_id = p.id and r.day = ? and r.baseline_id is null)
+                order by p.id""").param(day).query(Long.class).list();
+    }
+
+    /** The night's record of the day, unless one is there already; whether this one was kept. */
+    boolean insertNight(long projectId, LocalDate day, Instant at, String numbers) {
+        return jdbc.sql("""
+                insert into status_record (project_id, day, taken_at, numbers) values (?, ?, ?, ?::jsonb)
+                on conflict (project_id, day) where baseline_id is null do nothing""")
+                .param(projectId).param(day).param(utc(at)).param(numbers).update() == 1;
+    }
+
+    void insertBaseline(long projectId, long baselineId, LocalDate day, Instant at, String numbers) {
+        jdbc.sql("insert into status_record (project_id, day, baseline_id, taken_at, numbers) values (?, ?, ?, ?, ?::jsonb)")
+                .param(projectId).param(day).param(baselineId).param(utc(at)).param(numbers).update();
+    }
+
+    /** The day of the project's first night's record; none before the first. */
+    Optional<LocalDate> recordedSince(long projectId) {
+        return jdbc.sql("select day from status_record where project_id = ? and baseline_id is null order by day limit 1").param(projectId)
+                .query(LocalDate.class).optional();
     }
 
     /** When the record began (V25's recorded_since). */

@@ -1,6 +1,7 @@
 package req.matrix;
 
 import java.time.Clock;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -31,14 +32,21 @@ public class TraceMatrixService {
         this.json = json;
     }
 
+    /** The 추적표 and the tally of the live 산출물 it was built from, read in one snapshot (the 현황 counts both). */
+    public record Read(TraceMatrixView view, List<ItemTally> tally) {}
+
     public TraceMatrixView view(long projectId) {
+        return read(projectId).view();
+    }
+
+    public Read read(long projectId) {
         var at = clock.instant();
         MatrixSource s = repo.load(projectId, templates.required(projectId));
         long t0 = System.nanoTime();
-        TraceMatrixView v = TraceMatrixBuilder.build(at, s);
-        log.debug("trace-matrix {}: build {} ms ({} rows, {} items named)", projectId, MatrixRepository.ms(t0, System.nanoTime()), v.rows().size(),
-                v.items().size());
-        return v;
+        Read r = TraceMatrixBuilder.read(at, s);
+        log.debug("trace-matrix {}: build {} ms ({} rows, {} items named)", projectId, MatrixRepository.ms(t0, System.nanoTime()),
+                r.view().rows().size(), r.view().items().size());
+        return r;
     }
 
     public GzipJson gzipJson(long projectId) {

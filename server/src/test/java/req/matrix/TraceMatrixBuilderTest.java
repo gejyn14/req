@@ -56,7 +56,7 @@ class TraceMatrixBuilderTest {
     }
 
     private TraceMatrixView build() {
-        return TraceMatrixBuilder.build(AT, new MatrixSource(items, links, undocumented, flagged, notApplicable));
+        return TraceMatrixBuilder.read(AT, new MatrixSource(items, links, undocumented, flagged, notApplicable)).view();
     }
 
     private void setAside(long id, String reason) {

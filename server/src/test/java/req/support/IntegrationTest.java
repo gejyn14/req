@@ -31,11 +31,13 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import({TestcontainersConfig.class, IntegrationTest.TestClockConfig.class})
-@TestPropertySource(properties = {IntegrationTest.NO_LANES, IntegrationTest.NO_THINNING})
+@TestPropertySource(properties = {IntegrationTest.NO_LANES, IntegrationTest.NO_THINNING, IntegrationTest.NO_RECORDING})
 public abstract class IntegrationTest {
 
     public static final String NO_LANES = "req.changes.background=false";
     public static final String NO_THINNING = "req.doc.thin-cron=-";
+    /** Nor is the 현황 recorded at night or at start (req.status.StatusRecorder): a test records its own project. */
+    public static final String NO_RECORDING = "req.status.record-cron=-";
 
     /** Password given to users the helpers create. */
     public static final String PW = "Passw0rd!test1";

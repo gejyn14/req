@@ -6,16 +6,20 @@ import java.util.List;
 import java.util.Map;
 import req.matrix.Gap;
 import req.meta.ItemType;
+import req.template.TemplateService.RequiredRule;
 
 /**
  * GET /api/projects/{p}/status: the 현황 of the chosen 업무 (every 업무 when none is chosen) and 현행 시스템, read at
  * {@code at}. {@code biz}: the rows, in the menu's order. {@code statuses}: the live 현업 and BA 요구사항 by 업무 and
  * status. {@code gaps}: the 추적표's gap items (문서화 미완료 and 영향확인 필요 among them) by kind, 업무 and type, as its
  * 누락 점검 lists them, with {@code gapLabels} in its tab order. {@code notApplicable}: by 업무, the items 요구사항 없는 신규
- * 항목 leaves out for their 해당 없음, as the 추적표 lists them. {@code trend}: the last weeks, this one last.
+ * 항목 leaves out for their 해당 없음, as the 추적표 lists them. {@code documents}: the live 산출물 and their children by
+ * 업무 and type, with how many are 문서화 미완료 and their 구분. {@code rules}: what 문서화 미완료 counts, per type.
+ * {@code trend}: the last weeks, this one last. {@code recordedSince}: the day the nightly record of these numbers
+ * began ({@link StatusRecorder}), null before its first night.
  */
-public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses, List<GapCount> gaps, Map<Gap, String> gapLabels,
-        List<NotApplicableCount> notApplicable, List<Week> trend) {
+public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses, List<GapCount> gaps, List<NotApplicableCount> notApplicable,
+        List<DocCount> documents, Map<Gap, String> gapLabels, List<RequiredRule> rules, List<Week> trend, LocalDate recordedSince) {
 
     /** One 업무; id null: the items with none. */
     public record Place(Long id, String name) {}
@@ -25,6 +29,9 @@ public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses
     public record GapCount(Gap gap, Long bizId, ItemType type, int count) {}
 
     public record NotApplicableCount(Long bizId, int count) {}
+
+    /** One 산출물 type in one 업무: its live items, those 문서화 미완료, and those the 구분 calls 신규, 변경 and 현행. */
+    public record DocCount(Long bizId, ItemType type, int items, int undocumented, int added, int changed, int kept) {}
 
     /**
      * One week from Monday in Asia/Seoul: the 현업 and BA 요구사항 created in it, the 현업 요구사항 submitted, the BA

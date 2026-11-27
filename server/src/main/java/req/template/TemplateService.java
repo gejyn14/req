@@ -95,6 +95,39 @@ public class TemplateService {
         return out;
     }
 
+    /**
+     * What 문서화 미완료 means for one item type, as {@link #required} counts it, in words a reader can repeat: the labels of
+     * the required fields every 업무 shows, whether an empty document counts, and each 업무 whose items see other ones
+     * (the project-wide required fields it hides, the required fields it added).
+     */
+    public record RequiredRule(ItemType type, List<String> fields, boolean document, List<BizFields> biz) {}
+
+    public record BizFields(long bizId, List<String> hidden, List<String> added) {}
+
+    /** One rule per item type, in the menu's order. */
+    @Transactional(readOnly = true)
+    public List<RequiredRule> requiredRules(long projectId) {
+        Map<ItemType, List<FieldRow>> fields = new LinkedHashMap<>();
+        for (var f : repo.requiredFields(projectId)) fields.computeIfAbsent(f.type(), k -> new ArrayList<>()).add(f.field());
+        Map<String, Set<String>> hidden = new LinkedHashMap<>();
+        for (var h : repo.hiddenFields(projectId)) hidden.computeIfAbsent(h.type() + ":" + h.bizId(), k -> new LinkedHashSet<>()).add(h.key());
+        List<Long> bizIds = repo.bizIds(projectId);
+        List<RequiredRule> out = new ArrayList<>();
+        for (ItemType type : ItemType.values()) {
+            List<FieldRow> defs = fields.getOrDefault(type, List.of());
+            List<String> everywhere = defs.stream().filter(f -> f.bizId() == null).map(FieldRow::label).toList();
+            List<BizFields> biz = new ArrayList<>();
+            for (long b : bizIds) {
+                Set<String> hides = hidden.getOrDefault(type + ":" + b, Set.of());
+                List<String> gone = defs.stream().filter(f -> f.bizId() == null && hides.contains(f.key())).map(FieldRow::label).toList();
+                List<String> added = defs.stream().filter(f -> f.bizId() != null && f.bizId() == b).map(FieldRow::label).toList();
+                if (!gone.isEmpty() || !added.isEmpty()) biz.add(new BizFields(b, gone, added));
+            }
+            out.add(new RequiredRule(type, everywhere, type.body() == ItemType.Body.DOCUMENT, biz));
+        }
+        return out;
+    }
+
     @Transactional(readOnly = true)
     public Overrides overrides(UserPrincipal u, long projectId, ItemType type, long bizId) {
         permissions.requireAdmin(u);

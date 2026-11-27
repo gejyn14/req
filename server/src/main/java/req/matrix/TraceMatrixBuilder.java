@@ -77,8 +77,31 @@ final class TraceMatrixBuilder {
         }
     }
 
-    static TraceMatrixView build(Instant at, MatrixSource s) {
-        return new TraceMatrixBuilder(s).view(at, s);
+    /** The 추적표 and the tally of the 산출물 it was built from. */
+    static TraceMatrixService.Read read(Instant at, MatrixSource s) {
+        TraceMatrixBuilder b = new TraceMatrixBuilder(s);
+        return new TraceMatrixService.Read(b.view(at, s), b.tally(s));
+    }
+
+    private record Place(Long bizId, Long systemId, ItemType type) {}
+
+    /** Each live 산출물 and child counted once, by 업무, 현행 시스템 and type, in no order. */
+    private List<ItemTally> tally(MatrixSource s) {
+        Map<Place, int[]> counts = new HashMap<>();
+        for (ItemFact f : live.values()) {
+            if (f.type().kind() == ItemType.Kind.REQUIREMENT) continue;
+            int[] c = counts.computeIfAbsent(new Place(f.bizId(), f.systemId(), f.type()), k -> new int[5]);
+            c[0]++;
+            if (s.undocumented().contains(f.id())) c[1]++;
+            switch (origin(f)) {
+                case "신규" -> c[2]++;
+                case "변경" -> c[3]++;
+                default -> c[4]++;
+            }
+        }
+        List<ItemTally> out = new ArrayList<>(counts.size());
+        counts.forEach((k, c) -> out.add(new ItemTally(k.bizId(), k.systemId(), k.type(), c[0], c[1], c[2], c[3], c[4])));
+        return out;
     }
 
     private TraceMatrixView view(Instant at, MatrixSource s) {

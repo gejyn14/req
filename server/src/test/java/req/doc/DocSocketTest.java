@@ -230,7 +230,7 @@ class DocSocketTest extends IntegrationTest {
         HikariDataSource db = (HikariDataSource) dataSource;
         try (ConfigurableApplicationContext second = SpringApplication.run(ReqApplication.class, "--server.port=0",
                 "--spring.datasource.url=" + db.getJdbcUrl(), "--spring.datasource.username=" + db.getUsername(),
-                "--spring.datasource.password=" + db.getPassword(), "--spring.datasource.hikari.maximum-pool-size=2", "--" + NO_LANES, "--" + NO_THINNING,
+                "--spring.datasource.password=" + db.getPassword(), "--spring.datasource.hikari.maximum-pool-size=2", "--" + NO_LANES, "--" + NO_THINNING, "--" + NO_RECORDING,
                 "--req.storage.dir=" + TempStorage.dir())) {
             int port2 = second.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
             TestSession again = new TestSession(port2, jsonMapper);

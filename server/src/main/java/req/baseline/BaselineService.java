@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -58,12 +59,14 @@ public class BaselineService {
     private final BaselineRepository repo;
     private final TemplateRepository templates;
     private final Permissions permissions;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    BaselineService(BaselineRepository repo, TemplateRepository templates, Permissions permissions, Clock clock) {
+    BaselineService(BaselineRepository repo, TemplateRepository templates, Permissions permissions, ApplicationEventPublisher events, Clock clock) {
         this.repo = repo;
         this.templates = templates;
         this.permissions = permissions;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -71,7 +74,8 @@ public class BaselineService {
      * ADMIN. One REPEATABLE READ transaction copies the live items, then the links between them, then keeps their
      * documents, then reads the names and templates they need, all from the snapshot its first read took: an edit or a
      * document's update that commits meanwhile is wholly left out. No item or document is locked, so editors never wait
-     * for it. {@code stageId} null: the project's first 단계.
+     * for it. {@code stageId} null: the project's first 단계. Its {@link BaselineCreatedEvent} goes out before the commit,
+     * so the 현황's record of the moment reads the same snapshot.
      */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public BaselineView create(UserPrincipal u, long projectId, String name, Long stageId) {
@@ -85,8 +89,9 @@ public class BaselineService {
         long stage = stages.stream().filter(s -> stageId == null || s.id() == stageId).findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_STAGE", "이 프로젝트의 단계를 고르세요.")).id();
         long id;
+        var at = clock.instant();
         try {
-            id = repo.insert(projectId, n, stage, u.id(), clock.instant());
+            id = repo.insert(projectId, n, stage, u.id(), at);
         } catch (DuplicateKeyException e) {
             throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_NAME", "같은 이름의 기준선이 있습니다: " + n);
         }
@@ -105,6 +110,7 @@ public class BaselineService {
         frozen.forEach((type, t) -> t.fields().stream().filter(f -> f.type() == FieldType.USER).forEach(f -> userFields.add(new UserField(type, f.key()))));
         var names = new FrozenNames(repo.bizNames(projectId), repo.systemNames(projectId), repo.userNames(id, userFields));
         repo.finish(id, items, links, documents, new BaselineLabels(names, frozen));
+        events.publishEvent(new BaselineCreatedEvent(projectId, id, at));
         log.info("baseline {} of project {}: items {} ms ({} rows), links {} ms ({} rows), documents {} ms ({}), labels {} ms", id, projectId,
                 ms(t0, t1), items, ms(t1, t2), links, ms(t2, t3), documents, ms(t3, System.nanoTime()));
         return repo.find(projectId, id).orElseThrow();

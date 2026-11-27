@@ -16,7 +16,7 @@ import req.support.IntegrationTest;
 import req.support.TestcontainersConfig;
 
 @SpringBootTest(properties = {"spring.datasource.hikari.maximum-pool-size=" + IntegrationTest.TEST_POOL, IntegrationTest.NO_LANES,
-        IntegrationTest.NO_THINNING})
+        IntegrationTest.NO_THINNING, IntegrationTest.NO_RECORDING})
 @Import(TestcontainersConfig.class)
 class StartupChecksTest {
 
