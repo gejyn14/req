@@ -27,8 +27,13 @@ import org.springframework.web.socket.WebSocketSession;
 import req.inbox.InboxChangedEvent;
 import req.item.BatchResult;
 import req.item.ItemDto;
+import req.item.ItemLabel;
+import req.item.ItemService;
 import req.item.ItemsChangedEvent;
+import req.link.LinkView;
+import req.link.LinksChangedEvent;
 import req.meta.ItemType;
+import req.meta.LinkType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -218,6 +223,27 @@ class ListHubUnitTest {
         }
         assertThat(someoneElse.sent.poll(100, TimeUnit.MILLISECONDS)).isNull();
         assertThat(closed.sent.poll(100, TimeUnit.MILLISECONDS)).isNull();
+    }
+
+    @Test
+    void aPasteOf200ChildLinkCellsReadsTheChildrensParentsOnce() throws Exception {
+        ItemService items = org.mockito.Mockito.mock(ItemService.class);
+        List<Long> ids = java.util.stream.LongStream.rangeClosed(1, 200).boxed().toList();
+        org.mockito.Mockito.when(items.get(org.mockito.ArgumentMatchers.<java.util.Collection<Long>>any()))
+                .thenReturn(ids.stream().map(id -> item(id, ItemType.SCREEN_IO, 900L)).toList());
+        ListHub hub = new ListHub(new SyncMessages(JSON), items, 1000, 100);
+        hubs.add(hub);
+        FakeSession watcher = new FakeSession("w", false);
+        connect(hub, watcher, new ListKey(1, ItemType.SCREEN_IO, 900L));
+        List<ItemLabel> ends = new ArrayList<>(ids.stream().map(id -> new ItemLabel(id, ItemType.SCREEN_IO, "C" + id, null)).toList());
+        ends.add(new ItemLabel(1000, ItemType.BA_REQ, "REQ-B-1", null));
+        List<LinkView> added = ids.stream().map(id -> new LinkView(5000 + id, LinkType.REQ_ITEM, 1000, id, Map.of())).toList();
+
+        hub.onLinks(new LinksChangedEvent(1, added, List.of(), ends));
+
+        assertThat(json(watcher.sent.poll(1, TimeUnit.SECONDS)).path("t").asString()).isEqualTo("links");
+        org.mockito.Mockito.verify(items, org.mockito.Mockito.times(1)).get(org.mockito.ArgumentMatchers.<java.util.Collection<Long>>any());
+        org.mockito.Mockito.verify(items, org.mockito.Mockito.never()).get(org.mockito.ArgumentMatchers.anyLong());
     }
 
     private static JsonNode json(WebSocketMessage<?> m) {

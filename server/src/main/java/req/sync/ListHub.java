@@ -3,6 +3,7 @@ package req.sync;
 import jakarta.annotation.PreDestroy;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,7 +26,6 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import req.attachment.AttachmentsChangedEvent;
 import req.comment.CommentsChangedEvent;
-import req.common.ApiException;
 import req.diagram.Diagram;
 import req.diagram.DiagramListChangedEvent;
 import req.flow.FlowChangedEvent;
@@ -196,7 +196,18 @@ public class ListHub {
     public void onLinks(LinksChangedEvent e) {
         try {
             Set<ListKey> keys = new HashSet<>();
-            for (ItemLabel end : e.ends()) addLists(keys, e.projectId(), end);
+            Map<ItemType, Boolean> byParent = new EnumMap<>(ItemType.class);
+            List<Long> children = new ArrayList<>();
+            for (ItemLabel end : e.ends()) {
+                keys.add(new ListKey(e.projectId(), end.type(), null));
+                if (end.type().parent() != null && byParent.computeIfAbsent(end.type(), t -> watchedByParent(e.projectId(), t))) {
+                    children.add(end.id());
+                }
+            }
+            // A child end's parent's child list too, read for every child at once: a pasted column is hundreds of ends.
+            if (!children.isEmpty()) {
+                for (ItemDto it : items.get(children)) if (it.parentId() != null) keys.add(new ListKey(e.projectId(), it.type(), it.parentId()));
+            }
             if (keys.stream().allMatch(k -> subscriberCount(k) == 0)) return;
             publish(keys, messages.links(e.added(), e.removed().stream().map(LinkView::id).toList(), e.ends()));
         } catch (RuntimeException ex) {
@@ -319,18 +330,6 @@ public class ListHub {
     private static List<ListKey> itemLists(long projectId, ItemType type, Long parentId) {
         ListKey all = new ListKey(projectId, type, null);
         return parentId == null ? List.of(all) : List.of(all, new ListKey(projectId, type, parentId));
-    }
-
-    /** The end's type list, plus its parent's child list when the end is a child someone watches by parent. */
-    private void addLists(Set<ListKey> keys, long projectId, ItemLabel end) {
-        keys.add(new ListKey(projectId, end.type(), null));
-        if (end.type().parent() == null || !watchedByParent(projectId, end.type())) return;
-        try {
-            Long parent = items.get(end.id()).parentId();
-            if (parent != null) keys.add(new ListKey(projectId, end.type(), parent));
-        } catch (ApiException ex) {
-            log.debug("Link end {} is gone: {}", end.id(), ex.getMessage());
-        }
     }
 
     private boolean watchedByParent(long projectId, ItemType type) {
