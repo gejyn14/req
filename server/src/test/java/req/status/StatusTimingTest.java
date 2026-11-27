@@ -2,6 +2,8 @@ package req.status;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -11,6 +13,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import org.dhatim.fastexcel.reader.ReadableWorkbook;
+import org.dhatim.fastexcel.reader.Sheet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,7 +45,7 @@ class StatusTimingTest extends IntegrationTest {
     @Autowired UserDirectory directory;
 
     @Test
-    void theStatusAndTheWeeklyReportOfA50kProjectReadInTime() {
+    void theStatusAndTheWeeklyReportOfA50kProjectReadInTime() throws IOException {
         UserPrincipal admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
         long p = projects.createProject("ST" + UUID.randomUUID().toString().substring(0, 6), "현황 시간", null);
         ProjectSeed seed = new ProjectSeed(jdbc, jsonMapper, projects, templates, admin, p);
@@ -69,6 +73,9 @@ class StatusTimingTest extends IntegrationTest {
             out.add(time(s, "GET /status/gaps/UNDOCUMENTED?type=SCREEN", base + "/gaps/UNDOCUMENTED?type=SCREEN", 500));
             JsonNode week = s.get(base + "/weekly?week=" + lastWeek).json();
             out.add("STATUS_TIMING   last week's totals: " + week.path("totals"));
+            out.add("STATUS_TIMING   waiting: 확인요청 %d of %d shown, 영향확인 %d of %d".formatted(week.path("confirmWaiting").size(),
+                    week.path("confirmWaitingCount").asInt(), week.path("impactWaiting").size(), week.path("impactWaitingCount").asInt()));
+            assertThat(week.path("confirmWaitingCount").asInt()).as("every open 확인요청 counted").isEqualTo(300);
 
             long[] ms = new long[3];
             int bytes = 0;
@@ -80,6 +87,10 @@ class StatusTimingTest extends IntegrationTest {
                 bytes = r.body().length;
             }
             out.add("STATUS_TIMING export of last week: %s ms, %d bytes, load %.2f".formatted(Arrays.toString(ms), bytes, load()));
+            try (ReadableWorkbook wb = new ReadableWorkbook(new ByteArrayInputStream(s.get(base + "/weekly/export?week=" + lastWeek).body()))) {
+                Sheet confirm = wb.getSheets().filter(x -> x.getName().equals("확인요청 대기")).findFirst().orElseThrow();
+                assertThat(confirm.read()).as("a title, a head and every open 확인요청").hasSize(2 + 300);
+            }
             assertThat(Arrays.stream(ms).max().orElseThrow()).as("ms for the weekly workbook").isLessThan(5000);
         } finally {
             out.forEach(System.out::println);

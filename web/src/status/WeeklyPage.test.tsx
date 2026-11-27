@@ -42,6 +42,8 @@ const REPORT: WeeklyReport = {
   ],
   confirmWaiting: [{ item: b2, bizId: GA, since: '2026-11-10T01:00:00Z', by: KIM, note: '확인 대기: 김현업' }],
   impactWaiting: [{ item: pg, bizId: NA, since: '2026-11-18T02:00:00Z', by: null, note: '원인: TBL-1' }],
+  confirmWaitingCount: 1,
+  impactWaitingCount: 1,
   unrecorded: [{ kind: 'IMPACT_RAISED', since: '2026-11-20T01:00:00Z' }],
 }
 
@@ -115,6 +117,15 @@ describe('WeeklyPage', () => {
     expect(within(confirm).getByText('확인 대기: 김현업')).toBeTruthy()
     expect(within(confirm).getByText('16일')).toBeTruthy()
     expect(within(screen.getByRole('table', { name: '영향확인 대기' })).getByText('원인: TBL-1')).toBeTruthy()
+  })
+
+  it('says how many are waiting when it shows only the oldest, and 모두 보기 opens the BA 요구사항 at 확인요청', async () => {
+    read.mockResolvedValue({ ...REPORT, confirmWaitingCount: 300, impactWaitingCount: 1 })
+    open()
+    const head = await screen.findByText('300건 중 오래된 1건')
+    const all = within(head.closest('p')!).getByRole('link', { name: '모두 보기' })
+    expect(all.getAttribute('href')).toBe(`/lists/BA_REQ?status=${encodeURIComponent('확인요청')}&biz=all`)
+    expect(screen.queryByText(/1건 중 오래된/)).toBeNull()
   })
 
   it('moves week by week in the address, with its 업무; no week after this one', async () => {

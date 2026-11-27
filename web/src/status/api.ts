@@ -57,8 +57,11 @@ export interface WeeklyReport {
   counts: { kind: Kind; bizId: number | null; count: number }[]
   totals: Record<Kind, number>
   changes: Change[]
+  /** The oldest open ones only (10); the counts say how many are open. */
   confirmWaiting: Waiting[]
   impactWaiting: Waiting[]
+  confirmWaitingCount: number
+  impactWaitingCount: number
   unrecorded: { kind: Kind; since: string }[]
 }
 

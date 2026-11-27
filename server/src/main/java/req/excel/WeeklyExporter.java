@@ -43,7 +43,8 @@ public class WeeklyExporter {
     private static final Logger log = LoggerFactory.getLogger(WeeklyExporter.class);
 
     private static final DateTimeFormatter AT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(SeoulWeek.SEOUL);
-    private static final int WAITING = 200;
+    /** The workbook holds every open 확인요청 and 영향확인, not the page's first ten. */
+    private static final int WAITING = Integer.MAX_VALUE;
     private static final int MAX_WIDTH = 50;
     private static final int FLUSH_EVERY = 1000;
 

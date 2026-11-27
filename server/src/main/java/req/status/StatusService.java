@@ -38,6 +38,7 @@ import req.status.StatusView.Week;
 import req.status.WeeklyReport.Change;
 import req.status.WeeklyReport.KindCount;
 import req.status.WeeklyReport.Unrecorded;
+import req.status.WeeklyReport.Waits;
 
 /**
  * The 현황 and the 주간 보고, read from req's own data: live requirements by status, the 요구사항추적표's gap lists
@@ -165,9 +166,10 @@ public class StatusService {
 
         List<Unrecorded> unrecorded = repo.recordedSince("impact_raise").filter(since -> since.isAfter(week.from()))
                 .map(since -> List.of(new Unrecorded(Kind.IMPACT_RAISED, since))).orElse(List.of());
+        Waits confirm = repo.confirmWaiting(projectId, scope.bizIds(), waitingShown);
+        Waits impacted = repo.impactWaiting(projectId, scope.bizIds(), waitingShown);
         return new WeeklyReport(week.monday(), week.from(), week.to(), at, KIND_LABELS, places(projectId, scope, counted), counts, totals, changes,
-                repo.confirmWaiting(projectId, scope.bizIds(), waitingShown), repo.impactWaiting(projectId, scope.bizIds(), waitingShown),
-                unrecorded);
+                confirm.rows(), impacted.rows(), confirm.total(), impacted.total(), unrecorded);
     }
 
     /** Created (현업 and BA), submitted, confirmed, per week, the last {@code weeks} weeks to this one. */

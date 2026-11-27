@@ -338,6 +338,24 @@ class StatusTest extends IntegrationTest {
     }
 
     @Test
+    void theWeeklyWaitingListsSayHowManyAreOpenBesideTheOldestTenTheyShow() {
+        for (int i = 0; i < 11; i++) {
+            String key = "w" + i;
+            create(ba, key, ItemType.BA_REQ, "SA", Map.of("fields.content", "대기 " + i));
+            links.add(admin, LinkType.REFINES, ids.get("h2"), ids.get(key), Map.of());
+            drain();
+            act(ba, key, Action.REQUEST_CONFIRM, null);
+        }
+        JsonNode r = get(admin, "/api/projects/" + p + "/status/weekly?week=" + monday);
+        assertThat(r.path("confirmWaiting")).hasSize(StatusService.WAITING_SHOWN);
+        assertThat(r.path("confirmWaiting").get(0).path("item").path("id").asLong()).as("the oldest first").isEqualTo(ids.get("b2"));
+        assertThat(r.path("confirmWaitingCount").asInt()).isEqualTo(12);
+        assertThat(r.path("impactWaitingCount").asInt()).isEqualTo(1);
+        JsonNode onlyB = get(admin, "/api/projects/" + p + "/status/weekly?week=" + monday + "&biz=" + sb);
+        assertThat(onlyB.path("confirmWaitingCount").asInt()).isZero();
+    }
+
+    @Test
     void aChangeAtSunday2359CountsInItsWeek_andOneAtMonday0000InTheNext_inSeoulTime() {
         LocalDate sunday = monday.minusWeeks(3).plusDays(6);
         clock.set(LocalDateTime.of(sunday, java.time.LocalTime.of(23, 59)).atZone(SEOUL).toInstant().minusSeconds(1));

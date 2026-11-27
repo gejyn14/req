@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '../api/http'
 import { useBiz } from '../biz/BizContext'
+import { listLink } from '../grid/listLink'
 import { useHashTarget } from '../hashTarget'
 import { platform } from '../platform'
 import { seoulText } from '../time'
@@ -80,7 +81,7 @@ export function WeeklyPage() {
         <BizPicker bizList={bizList} chosen={biz} onChange={(b) => setParams((p) => writeStatusFilter(p, { biz: b }), { replace: true })} />
       </form>
       {error && <p className="error" role="alert">{error}</p>}
-      {!report ? (!error && <p className="meta">불러오는 중…</p>) : <Report report={report} />}
+      {!report ? (!error && <p className="meta">불러오는 중…</p>) : <Report report={report} biz={biz} />}
     </section>
   )
 }
@@ -91,7 +92,8 @@ const sunday = (monday: string) => {
   return d.toISOString().slice(0, 10)
 }
 
-function Report({ report }: { report: WeeklyReport }) {
+/** `biz`: the 업무 chosen (none: every one), which 모두 보기 keeps. */
+function Report({ report, biz }: { report: WeeklyReport; biz: number[] }) {
   const kinds = Object.entries(report.kinds) as [Kind, string][]
   const count = new Map(report.counts.map((c) => [`${c.kind}|${c.bizId}`, c.count]))
   const changes = new Map<string, Change[]>()
@@ -142,16 +144,28 @@ function Report({ report }: { report: WeeklyReport }) {
       </table>
 
       <h3>확인요청 대기</h3>
-      <p className="meta">지금 열려 있는 확인요청 가운데 오래 기다린 순입니다.</p>
+      <WaitingHead what="확인요청" shown={report.confirmWaiting.length} total={report.confirmWaitingCount}
+        all={listLink('BA_REQ', { status: '확인요청', biz: biz.length ? biz : 'all' })} />
       <WaitingTable label="확인요청 대기" rows={report.confirmWaiting} at={report.at} since="요청 시각" by="요청한 사람" bizName={bizName} />
       <h3>영향확인 대기</h3>
-      <p className="meta">지금 열려 있는 영향확인 가운데 오래 기다린 순입니다.</p>
+      <WaitingHead what="영향확인" shown={report.impactWaiting.length} total={report.impactWaitingCount} />
       <WaitingTable label="영향확인 대기" rows={report.impactWaiting} at={report.at} since="시작" bizName={bizName} />
 
       <h3>업무별 변경</h3>
       {changed.map((b) => <BizChanges key={b.id ?? 'none'} place={b} kinds={kinds} changes={changes} count={count} />)}
       {unchanged.length > 0 && <p className="meta">변경 없음: {unchanged.map((b) => b.name).join(', ')}</p>}
     </div>
+  )
+}
+
+/** What a waiting list shows: all of them, or how many of how many, with where the rest are (`all`). */
+function WaitingHead({ what, shown, total, all }: { what: string; shown: number; total: number; all?: string }) {
+  if (total <= shown) return <p className="meta">지금 열려 있는 {what} 가운데 오래 기다린 순입니다.</p>
+  return (
+    <p className="meta">
+      <b>{number(total)}건 중 오래된 {number(shown)}건</b>입니다. 엑셀 내보내기에는 모두 담깁니다.
+      {all && <> <Link to={all}>모두 보기</Link></>}
+    </p>
   )
 }
 

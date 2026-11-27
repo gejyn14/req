@@ -16,6 +16,7 @@ import req.item.ItemLabel;
 import req.meta.ItemType;
 import req.status.StatusView.StatusCount;
 import req.status.WeeklyReport.Waiting;
+import req.status.WeeklyReport.Waits;
 
 /** The reports' SQL: live requirements by status, the recorded history of a time span, and what waits now. */
 @Repository
@@ -121,9 +122,10 @@ class StatusRepository {
     }
 
     /** The open 확인요청 on live BA 요구사항 of these 업무 (empty: every 업무), the longest open first, with who still has to answer. */
-    List<Waiting> confirmWaiting(long projectId, Collection<Long> bizIds, int limit) {
+    Waits confirmWaiting(long projectId, Collection<Long> bizIds, int limit) {
+        int[] total = {0};
         var q = jdbc.sql("""
-                select i.id, i.item_type, i.code, i.name, i.biz_id, r.requested_at, r.requested_by, u.display_name,
+                select i.id, i.item_type, i.code, i.name, i.biz_id, r.requested_at, r.requested_by, u.display_name, count(*) over () as total,
                   (select '확인 대기: ' || string_agg(w.display_name, ', ' order by w.display_name, w.id) from confirm_recipient c
                      join app_user w on w.id = c.user_id where c.round_id = r.id and c.answer is null and w.active) as note
                 from confirm_round r join item i on i.id = r.item_id join app_user u on u.id = r.requested_by
@@ -131,9 +133,12 @@ class StatusRepository {
                 order by r.requested_at, r.id limit ?""".formatted(bizIds.isEmpty() ? "" : "and i.biz_id = any(?)"))
                 .param(projectId);
         if (!bizIds.isEmpty()) q = q.param(bizIds.toArray(Long[]::new));
-        return q.param(limit).query((rs, n) -> new Waiting(label(rs, rs.getLong("id"), ItemType.valueOf(rs.getString("item_type"))),
-                rs.getObject("biz_id", Long.class), instant(rs, "requested_at"), new Person(rs.getLong("requested_by"), rs.getString("display_name")),
-                rs.getString("note"))).list();
+        List<Waiting> rows = q.param(limit).query((rs, n) -> {
+            total[0] = rs.getInt("total");
+            return new Waiting(label(rs, rs.getLong("id"), ItemType.valueOf(rs.getString("item_type"))), rs.getObject("biz_id", Long.class),
+                    instant(rs, "requested_at"), new Person(rs.getLong("requested_by"), rs.getString("display_name")), rs.getString("note"));
+        }).list();
+        return new Waits(rows, total[0]);
     }
 
     /**
@@ -141,7 +146,8 @@ class StatusRepository {
      * their sources by code. A flag is open since its last raise; one that opened before impact_raise began has none and
      * counts from its newest change.
      */
-    List<Waiting> impactWaiting(long projectId, Collection<Long> bizIds, int limit) {
+    Waits impactWaiting(long projectId, Collection<Long> bizIds, int limit) {
+        int[] total = {0};
         var q = jdbc.sql("""
                 with open as (
                   select f.item_id, s.code as source,
@@ -149,14 +155,18 @@ class StatusRepository {
                   from impact_flag f join item i on i.id = f.item_id left join item p on p.id = i.parent_id join item s on s.id = f.source_id
                   where f.project_id = ? and i.deleted_at is null and (p.id is null or p.deleted_at is null) %s),
                 per as (
-                  select item_id, min(since) as since, string_agg(source, ', ' order by source) as sources from open
+                  select item_id, min(since) as since, string_agg(source, ', ' order by source) as sources, count(*) over () as total from open
                   group by item_id order by min(since), item_id limit ?)
-                select i.id, i.item_type, i.code, i.name, i.biz_id, per.since, per.sources from per join item i on i.id = per.item_id
+                select i.id, i.item_type, i.code, i.name, i.biz_id, per.since, per.sources, per.total from per join item i on i.id = per.item_id
                 order by per.since, per.item_id""".formatted(bizIds.isEmpty() ? "" : "and i.biz_id = any(?)"))
                 .param(projectId);
         if (!bizIds.isEmpty()) q = q.param(bizIds.toArray(Long[]::new));
-        return q.param(limit).query((rs, n) -> new Waiting(label(rs, rs.getLong("id"), ItemType.valueOf(rs.getString("item_type"))),
-                rs.getObject("biz_id", Long.class), instant(rs, "since"), null, "원인: " + rs.getString("sources"))).list();
+        List<Waiting> rows = q.param(limit).query((rs, n) -> {
+            total[0] = rs.getInt("total");
+            return new Waiting(label(rs, rs.getLong("id"), ItemType.valueOf(rs.getString("item_type"))), rs.getObject("biz_id", Long.class),
+                    instant(rs, "since"), null, "원인: " + rs.getString("sources"));
+        }).list();
+        return new Waits(rows, total[0]);
     }
 
     /** When the record began (V25's recorded_since). */
