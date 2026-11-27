@@ -65,8 +65,9 @@ test('a BA changes a 컬럼\'s 길이 and links a requirement to the 테이블; 
   await expect(bell).toHaveAccessibleName(/읽지 않음/, { timeout: 5000 })
   await bell.click()
   const panel = d.getByRole('dialog', { name: '알림' })
-  const note = panel.getByRole('listitem').filter({ hasText: programCode }).first()
-  await expect(note).toContainText(said)
+  // the 영향확인 note says what the 컬럼 change did; the 프로그램's own note, from beforeAll's link, says what the link did
+  await expect(panel.getByRole('listitem').filter({ hasText: '영향확인' }).filter({ hasText: said }).first()).toBeVisible()
+  await expect(panel.getByRole('listitem').filter({ hasText: programCode }).filter({ hasText: `사용 추가: ${tableCode}` })).toHaveCount(1)
   await d.screenshot({ path: shot('d1-bell-1440.png') })
   await d.keyboard.press('Escape')
 
