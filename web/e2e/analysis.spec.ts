@@ -50,13 +50,17 @@ test.afterAll(async () => {
 })
 
 async function upload(page: Page, v: 1 | 2): Promise<Locator> {
-  await page.goto('/analysis')
-  await page.locator('section.analysispage input[type=file]').setInputFiles({
-    name: `analysis-v${v}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(analysis(v))),
-  })
-  const run = page.getByRole('region', { name: '가져오기 결과' })
+  const run = await send(page, `analysis-v${v}.json`, analysis(v))
   await expect(run.getByRole('status')).toHaveText('완료', { timeout: 30_000 })
   return run
+}
+
+async function send(page: Page, name: string, file: unknown): Promise<Locator> {
+  await page.goto('/analysis')
+  await page.locator('section.analysispage input[type=file]').setInputFiles({
+    name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)),
+  })
+  return page.getByRole('region', { name: '가져오기 결과' })
 }
 
 async function openList(page: Page): Promise<Locator> {
@@ -79,6 +83,24 @@ async function cell(page: Page, c: string, label: string): Promise<Locator> {
 }
 
 const badge = (grid: Locator, c: string) => grid.getByRole('row').filter({ hasText: c }).getByLabel('AI 작성 · 검토 전')
+
+test('a file with problems writes nothing and says, for each, the file, the item and the field', async ({ page }) => {
+  const bad = analysis(1)
+  bad.items[1] = { ...bad.items[1], name: '', fields: { ...bad.items[1].fields, 없는필드: 'x' } }
+  ;(bad.items[2] as Record<string, unknown>).links = { 사용: [`E${t}-PGM-없음`] }
+  await loginAs(page, 'ba1')
+  const run = await send(page, 'analysis-bad.json', bad)
+  await expect(run.getByRole('status')).toHaveText('오류')
+  await expect(run.getByRole('alert')).toHaveText('문제 3건이 있어 아무것도 쓰지 않았습니다. 고친 파일을 다시 가져오세요.')
+  const problems = run.getByRole('table', { name: '문제' })
+  await expect(problems.getByRole('row').filter({ hasText: code(2) }).filter({ hasText: 'name' })).toContainText('analysis-bad.json')
+  await expect(problems.getByRole('row').filter({ hasText: '없는필드' })).toContainText(code(2))
+  await expect(problems.getByRole('row').filter({ hasText: 'links.사용' })).toContainText(code(3))
+  await expect(run.getByRole('button', { name: '오류 목록 받기' })).toBeVisible()
+  await shot(page, 'a1-analysis-invalid')
+  const list = (await (await apiAs('ba1')).get(`/api/projects/${projectId}/items?type=SCREEN`)) as { items: { code: string }[] }
+  expect(list.items.filter((i) => i.code.startsWith(`E${t}-`))).toEqual([])
+})
 
 test('a BA imports, sees the marks, confirms two rows and edits a field of a third', async ({ page }) => {
   await loginAs(page, 'ba1')
