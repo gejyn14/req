@@ -138,6 +138,46 @@ class NotifyReactorTest extends IntegrationTest {
         return req;
     }
 
+    // ---- what the bell says
+
+    private String newest(UserPrincipal u) {
+        return inbox.page(u, p, null).items().getFirst().summary();
+    }
+
+    private String code(long id) {
+        return items.get(id).code();
+    }
+
+    @Test
+    void theBellSaysWhoDidWhat_aMentionCarriesTheCommentsFirstLine_andAnAnsweredRequestIsRead() {
+        long screen = create(ba, ItemType.SCREEN, "화면");
+        comments.create(dev, screen, null, "  " + mention(biz1) + "님, 조회 버튼 위치를 #[" + code(screen) + "](item:" + screen + ") 처럼 바꿔도 될까요?\n둘째 줄");
+        drain();
+        assertThat(newest(biz1)).isEqualTo(dev.displayName() + "님이 언급했습니다: @" + biz1.displayName() + "님, 조회 버튼 위치를 #" + code(screen)
+                + " 처럼 바꿔도 될까요?");
+        comments.create(dev, screen, null, mention(biz1) + " " + "가".repeat(100));
+        drain();
+        assertThat(newest(biz1)).as("a long line is cut").isEqualTo(dev.displayName() + "님이 언급했습니다: @" + biz1.displayName() + " "
+                + "가".repeat(59 - biz1.displayName().length() - 2) + "…");
+
+        long h = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
+        act(biz1, h, Action.SUBMIT);
+        act(ba, h, Action.START_ANALYSIS);
+        drain();
+        assertThat(newest(biz1)).isEqualTo(ba.displayName() + "님이 " + code(h) + " 분석을 시작했습니다");
+
+        long req = refinedBa(biz1);
+        act(ba, req, Action.REQUEST_CONFIRM);
+        drain();
+        assertThat(newest(biz1)).isEqualTo(ba.displayName() + "님이 확인을 요청했습니다");
+        int before = inbox.unread(biz1, p);
+        act(biz1, req, Action.CONFIRM);
+        drain();
+        assertThat(jdbc.sql("select read_at is not null from notification where user_id = ? and item_id = ? and kind = 'CONFIRM_REQUEST'")
+                .param(biz1.id()).param(req).query(Boolean.class).list()).containsExactly(true);
+        assertThat(inbox.unread(biz1, p)).isEqualTo(before - 1);
+    }
+
     // ---- who each kind reaches
 
     @Test

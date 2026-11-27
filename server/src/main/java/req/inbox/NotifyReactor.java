@@ -1,5 +1,6 @@
 package req.inbox;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,14 +46,19 @@ class NotifyReactor implements LaneHandler {
     @Override
     public void handle(List<Queued> rows) {
         Map<List<Object>, Pending> asks = new LinkedHashMap<>();
+        Map<Long, Map<Long, Set<Long>>> answered = new HashMap<>();
         for (Queued q : rows) {
             for (Change c : q.changes()) {
+                if (c instanceof Change.Answered x) {
+                    answered.computeIfAbsent(q.projectId(), k -> new HashMap<>()).computeIfAbsent(q.cause().actorId(), k -> new HashSet<>()).add(x.itemId());
+                }
                 for (Ask a : Ask.of(c)) {
                     asks.merge(List.of(q.projectId(), q.cause(), a.kind(), a.itemId(), a.to()), new Pending(q.projectId(), q.cause(), a),
                             NotifyReactor::joinDetail);
                 }
             }
         }
+        answered.forEach((projectId, byUser) -> inbox.done(projectId, NoteKind.CONFIRM_REQUEST, byUser));
         if (asks.isEmpty()) return;
         List<Pending> pending = List.copyOf(asks.values());
 

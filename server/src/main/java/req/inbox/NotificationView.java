@@ -2,6 +2,7 @@ package req.inbox;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.regex.Pattern;
 import req.item.ItemLabel;
 import req.mention.MentionIndex;
 
@@ -14,6 +15,10 @@ import req.mention.MentionIndex;
  */
 public record NotificationView(long id, NoteKind kind, ItemLabel item, String summary, int count, Instant at, boolean read, String opens,
         Long thread) {
+
+    /** A line of a comment as the bell shows it: its chips as their text, cut at {@value #LINE} characters. */
+    static final int LINE = 60;
+    private static final Pattern CHIP = Pattern.compile("([@#])\\[([^\\[\\]\\r\\n]*)]\\((?:user|item):\\d{1,18}\\)");
 
     static NotificationView of(InboxRepository.Row r) {
         return new NotificationView(r.id(), r.kind(), r.item(), summary(r.kind(), r.actorName(), r.item().code(), r.count(), r.detail()), r.count(),
@@ -31,17 +36,18 @@ public record NotificationView(long id, NoteKind kind, ItemLabel item, String su
 
     static String summary(NoteKind kind, String actor, String code, int count, Map<String, Object> d) {
         String times = count > 1 ? " (" + count + "건)" : "";
+        String said = d.get("line") instanceof String s ? said(s) : "";
         return switch (kind) {
-            case MENTION -> actor + "님이 언급했습니다";
-            case REPLY -> actor + "님이 답글을 달았습니다";
-            case COMMENT -> actor + "님이 댓글을 달았습니다";
+            case MENTION -> actor + "님이 언급했습니다" + said;
+            case REPLY -> actor + "님이 답글을 달았습니다" + said;
+            case COMMENT -> actor + "님이 댓글을 달았습니다" + said;
             case CONFIRM_REQUEST -> actor + "님이 확인을 요청했습니다";
             case CONFIRM_RESULT -> !yes(d, "confirmed") ? actor + "님이 보완을 요청했습니다"
                     : yes(d, "closed") ? actor + "님이 확인했습니다 (확인 완료)" : actor + "님이 확인했습니다";
             case TEXT_MENTION -> actor + (inDocument(kind, d) ? "님이 문서에서 언급했습니다" : "님이 본문에서 언급했습니다");
             case ASSIGNED -> count > 1 ? actor + "님이 담당자로 지정한 항목 " + count + "개" : code + " 담당자로 지정됨 · " + actor;
             case IMPACT -> code + " 변경: 내 항목 " + count + "개 영향확인 필요";
-            case STATUS -> code + " 상태: " + label(d.get("from")) + " → " + label(d.get("to")) + times;
+            case STATUS -> actor + "님이 " + code + " " + did(label(d.get("from")), label(d.get("to"))) + times;
             // The edit and the reset it caused are two events (FLOW resets in its own pass): no count for them.
             // A coalesced row keeps the newest change's child: the others may have been other children.
             case CHANGE -> yes(d, "reset") ? code + " 내용이 바뀌어 다시 확인해야 합니다"
@@ -49,6 +55,25 @@ public record NotificationView(long id, NoteKind kind, ItemLabel item, String su
                     : !(d.get("childCode") instanceof String child) ? actor + "님이 " + code + " 내용을 바꿨습니다" + times
                     : count > 1 ? actor + "님이 " + code + " 내용을 바꿨습니다 (" + count + "건, 마지막 " + child + ")"
                     : actor + "님이 " + code + " · " + child + " 내용을 바꿨습니다";
+        };
+    }
+
+    private static String said(String line) {
+        String s = CHIP.matcher(line).replaceAll("$1$2").strip();
+        if (s.isEmpty()) return "";
+        return ": " + (s.length() > LINE ? s.substring(0, LINE - 1) + "…" : s);
+    }
+
+    /** What a person did to move the status, as the 현업 and BA say it; any other move as the two statuses. */
+    private static String did(String from, String to) {
+        return switch (to) {
+            case "제출" -> from.equals("반려") ? "다시 제출했습니다" : "제출했습니다";
+            case "작성중" -> from.equals("제출") ? "제출을 회수했습니다" : "상태를 바꿨습니다: " + from + " → " + to;
+            case "분석중" -> from.equals("제출") ? "분석을 시작했습니다" : "상태를 바꿨습니다: " + from + " → " + to;
+            case "반려" -> "반려했습니다";
+            case "확인요청" -> "확인을 요청했습니다";
+            case "보완요청" -> "보완을 요청했습니다";
+            default -> "상태를 바꿨습니다: " + from + " → " + to;
         };
     }
 

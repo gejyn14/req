@@ -5,9 +5,11 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -65,10 +67,11 @@ class InboxRepository {
 
     private static final String ROW_COLS = """
             n.id, n.kind, n.item_id, i.item_type, i.code, i.name, n.actor_id, u.display_name, n.count, n.detail, n.updated_at,
-            n.read_at is not null as read, ch.code as child_code""";
-    /** The item, the actor, and the child a CHANGE names (detail.childId). */
+            n.read_at is not null as read, ch.code as child_code, split_part(cm.body, E'\\n', 1) as comment_line""";
+    /** The item, the actor, the child a CHANGE names (detail.childId), and the live comment a thread's note is about. */
     private static final String ROW_JOINS = " join item i on i.id = n.item_id join app_user u on u.id = n.actor_id"
-            + " left join item ch on ch.id = (n.detail->>'childId')::bigint";
+            + " left join item ch on ch.id = (n.detail->>'childId')::bigint"
+            + " left join comment cm on cm.id = (n.detail->>'commentId')::bigint and cm.deleted_at is null";
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -157,6 +160,22 @@ class InboxRepository {
                 .param(utc(at)).param(notificationId).param(userId).update();
     }
 
+    /** The users' unread notes of the kind on these items are read; the users whose count changed. */
+    Set<Long> readOf(NoteKind kind, Map<Long, Set<Long>> itemsByUser, Instant at) {
+        List<Long> users = new ArrayList<>();
+        List<Long> itemIds = new ArrayList<>();
+        itemsByUser.forEach((user, ids) -> ids.forEach(id -> {
+            users.add(user);
+            itemIds.add(id);
+        }));
+        if (users.isEmpty()) return Set.of();
+        return new HashSet<>(jdbc.sql("""
+                update notification n set read_at = ? from unnest(?::bigint[], ?::bigint[]) x(user_id, item_id)
+                where n.user_id = x.user_id and n.item_id = x.item_id and n.kind = ? and n.read_at is null returning n.user_id""")
+                .param(utc(at)).param(users.toArray(Long[]::new)).param(itemIds.toArray(Long[]::new)).param(kind.name())
+                .query(Long.class).list());
+    }
+
     int readAll(long userId, long projectId, Instant at) {
         return jdbc.sql("update notification set read_at = ? where user_id = ? and project_id = ? and read_at is null")
                 .param(utc(at)).param(userId).param(projectId).update();
@@ -186,9 +205,11 @@ class InboxRepository {
         ItemLabel item = new ItemLabel(rs.getLong("item_id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"));
         Map<String, Object> detail = json.readValue(rs.getString("detail"), DETAIL);
         String child = rs.getString("child_code");
-        if (child != null) {
+        String line = rs.getString("comment_line");
+        if (child != null || line != null) {
             detail = new HashMap<>(detail);
-            detail.put("childCode", child);
+            if (child != null) detail.put("childCode", child);
+            if (line != null) detail.put("line", line);
         }
         return new Row(rs.getLong("id"), NoteKind.valueOf(rs.getString("kind")), item, rs.getLong("actor_id"), rs.getString("display_name"),
                 rs.getInt("count"), detail, rs.getObject("updated_at", OffsetDateTime.class).toInstant(), rs.getBoolean("read"));

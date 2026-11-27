@@ -226,7 +226,7 @@ class RangeCommentTest extends IntegrationTest {
         JsonNode note = newestNote(ba2);
         assertThat(note.path("kind").asString()).isEqualTo("MENTION");
         assertThat(note.path("item").path("id").asLong()).isEqualTo(screen);
-        assertThat(note.path("summary").asString()).isEqualTo(one.path("displayName").asString() + "님이 언급했습니다");
+        assertThat(note.path("summary").asString()).isEqualTo(one.path("displayName").asString() + "님이 언급했습니다: 확인 부탁드립니다 @" + two.path("displayName").asString());
         assertThat(note.path("opens").asString()).isEqualTo("document");
         assertThat(note.path("thread").asLong()).isEqualTo(id);
 

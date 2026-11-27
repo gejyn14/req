@@ -81,10 +81,10 @@ class InboxTest extends IntegrationTest {
         return r.createdIds().getFirst();
     }
 
-    /** {@code n} mentions of the user by admin, one second apart from {@code from}. */
+    /** {@code n} mentions of the user by admin, one second apart from {@code from}, of comments that are no longer there. */
     private void mentions(UserPrincipal u, int n, Instant from) {
         List<Note> notes = IntStream.range(0, n)
-                .mapToObj(i -> new Note(u.id(), p, NoteKind.MENTION, screen, admin.id(), 1, from.plusSeconds(i), Map.of("threadId", i, "commentId", i)))
+                .mapToObj(i -> new Note(u.id(), p, NoteKind.MENTION, screen, admin.id(), 1, from.plusSeconds(i), Map.of("threadId", i, "commentId", -1 - i)))
                 .toList();
         new TransactionTemplate(txManager).executeWithoutResult(s -> inbox.write(notes));
     }

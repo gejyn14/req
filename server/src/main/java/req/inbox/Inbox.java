@@ -139,6 +139,16 @@ public class Inbox {
         if (repo.recountImpact(userId, projectId, openBySource, clock.instant()) > 0) publishAfterCommit(Map.of(projectId, Set.of(userId)), false);
     }
 
+    /**
+     * In the caller's transaction: what a note asked of its user is done (a 확인요청 answered), so the users' unread notes
+     * of the kind on those items are read.
+     */
+    public void done(long projectId, NoteKind kind, Map<Long, Set<Long>> itemsByUser) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("done needs the caller's transaction");
+        Set<Long> users = repo.readOf(kind, itemsByUser, clock.instant());
+        if (!users.isEmpty()) publishAfterCommit(Map.of(projectId, users), false);
+    }
+
     /** Read notifications older than {@link #KEEP_READ}; the count deleted. */
     @Scheduled(cron = "0 40 3 * * *", zone = "Asia/Seoul")
     public int purge() {
