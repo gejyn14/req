@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { ItemLabel, Role } from '../api/types'
 import { useBiz } from '../biz/BizContext'
 import { WriteButton } from '../compose/WriteButton'
+import { AskLink, ProgressLine } from '../flow/ProgressLine'
 import { listLink } from '../grid/listLink'
 import { useHashTarget } from '../hashTarget'
 import { RecheckGroups } from '../inbox/RecheckGroups'
@@ -28,8 +29,10 @@ interface SectionSpec {
   groupLink?: (g: HomeGroup) => string
   by?: string
   status?: true
-  /** Its rows are drafts: each has 작성 계속, to the composer. */
+  /** A 작성중 row has 작성 계속, to the composer. */
   resume?: true
+  /** Its rows carry their 진행 줄; all of them come, the first ten show until 모두 보기. */
+  progress?: true
   /** Where a row leads, when not to the item. */
   open?: (r: HomeRow) => string
 }
@@ -46,7 +49,10 @@ const SECTIONS: Record<SectionKey, SectionSpec> = {
   CONFIRM: { title: '확인 대기', empty: '확인 대기 없음', more: '/?inbox=confirm', by: '요청' },
   TO_ANSWER: { title: '답할 댓글', empty: '답할 댓글 없음', open: threadLink },
   REJECTED: { title: '반려된 내 요구사항', empty: '반려된 요구사항 없음', more: listLink('BIZ_REQ', { mine: true, status: '반려' }), by: '반려' },
-  MY_REQS: { title: '내 요구사항 진행', empty: '작성한 요구사항 없음', groupLink: (g) => listLink(g.type, { mine: true, status: g.status }), resume: true },
+  MY_REQS: {
+    title: '내 요구사항 진행', empty: '작성한 요구사항 없음', groupLink: (g) => listLink(g.type, { mine: true, status: g.status }), status: true, resume: true,
+    progress: true,
+  },
   TO_ANALYZE: { title: '분석 대기', empty: '분석 대기 없음', more: listLink('BIZ_REQ', { status: '제출' }), by: '제출' },
   REVISION: { title: '보완요청 받음', empty: '보완요청 없음', more: listLink('BA_REQ', { mine: true, status: '보완요청' }), by: '보완요청' },
   MY_REQUESTS: { title: '내 확인요청', empty: '진행 중인 확인요청 없음', more: listLink('BA_REQ', { mine: true, status: '확인요청' }) },
@@ -144,6 +150,12 @@ function Section({ s, role, typeLabel, onOpen, onAck }: {
   onAck: (sourceId: number) => void
 }) {
   const spec = role === 'DEV' && s.key === 'MY_ITEMS' ? { ...SECTIONS.MY_ITEMS, open: specLink } : SECTIONS[s.key]
+  const [all, setAll] = useState(false)
+  const list = useRef<HTMLUListElement>(null)
+  // 모두 보기 goes away when pressed: the focus moves on to the first row it showed.
+  useEffect(() => {
+    if (all) list.current?.querySelectorAll<HTMLAnchorElement>('a.hrow')[FIRST]?.focus()
+  }, [all])
   if (s.key === 'FEEDBACK') {
     return (
       <section id={sectionAnchor(s.key)} className="hsec hline" aria-label={spec.title}>
@@ -177,25 +189,33 @@ function Section({ s, role, typeLabel, onOpen, onAck }: {
       )}
       {s.recheck.length > 0 && <RecheckGroups groups={s.recheck} onOpen={onOpen} onAck={onAck} />}
       {s.rows.length > 0 && (
-        <ul className="hrows">
-          {s.rows.map((r) => <RowLine key={`${r.mark ?? ''}${r.item.id}`} r={r} spec={spec} />)}
+        <ul className="hrows" ref={list}>
+          {(all || !spec.progress ? s.rows : s.rows.slice(0, FIRST)).map((r) => <RowLine key={`${r.mark ?? ''}${r.item.id}`} r={r} spec={spec} />)}
         </ul>
+      )}
+      {spec.progress && !all && s.rows.length > FIRST && (
+        <button type="button" className="btn ghost sm" onClick={() => setAll(true)}>모두 보기 ({s.rows.length})</button>
       )}
     </section>
   )
 }
 
+/** The rows a section with 진행 줄s shows before 모두 보기. */
+const FIRST = 10
+
 function RowLine({ r, spec }: { r: HomeRow; spec: SectionSpec }) {
   const by = r.by && (spec.by ? `${r.by.name} ${spec.by}` : r.by.name)
-  const meta = [spec.status && r.status, by, r.at && seoulText(r.at)].filter(Boolean).join(' · ')
+  // A 진행 줄 says when things happened itself.
+  const meta = [spec.status && r.status, by, !r.progress && r.at && seoulText(r.at)].filter(Boolean).join(' · ')
   return (
     <li>
       <Link to={spec.open ? spec.open(r) : `/items/${r.item.id}`} className="hrow"><span className="tcode">{r.item.code}</span> {r.item.name}</Link>
       {r.mark === 'NEW' && <span className="pill hnew">새로 지정</span>}
       {r.mark === 'PINNED' && <span className="pill">고정</span>}
-      {spec.resume && <Link className="btn ghost sm" to={`/write/${r.item.id}`}>작성 계속</Link>}
+      {spec.resume && r.status === '작성중' && <Link className="btn ghost sm" to={`/write/${r.item.id}`}>작성 계속</Link>}
       {meta && <span className="nmeta">{meta}</span>}
       {r.note && <span className="hnote">{r.note}</span>}
+      {r.progress && <ProgressLine className="hnote" progress={r.progress} person={(p) => <AskLink itemId={r.item.id} person={p} />} />}
     </li>
   )
 }

@@ -2,12 +2,15 @@ package req.home;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import req.auth.Role;
 import req.auth.UserPrincipal;
+import req.flow.Progress;
+import req.flow.ProgressReader;
 import req.home.Home.Group;
 import req.home.Home.Key;
 import req.home.Home.Mark;
@@ -26,13 +29,15 @@ public class HomeService {
     static final int ROWS = 10;
 
     private final HomeRepository repo;
+    private final ProgressReader progress;
     private final TodoService todos;
     private final Marks marks;
     private final Guide guide;
     private final TemplateService templates;
 
-    public HomeService(HomeRepository repo, TodoService todos, Marks marks, Guide guide, TemplateService templates) {
+    public HomeService(HomeRepository repo, ProgressReader progress, TodoService todos, Marks marks, Guide guide, TemplateService templates) {
         this.repo = repo;
+        this.progress = progress;
         this.todos = todos;
         this.marks = marks;
         this.guide = guide;
@@ -56,7 +61,7 @@ public class HomeService {
             }
             case TO_ANSWER -> rows(k, repo.toAnswer(u.id(), p, ROWS));
             case REJECTED -> rows(k, repo.rejected(u.id(), p, ROWS));
-            case MY_REQS -> groups(k, repo.myRequirements(u.id(), p), repo.drafts(u.id(), p, ROWS).rows());
+            case MY_REQS -> groups(k, repo.myRequirements(u.id(), p), progressRows(u.id(), p));
             case TO_ANALYZE -> rows(k, repo.submitted(u.role() == Role.ADMIN && u.bizIds().isEmpty() ? null : u.bizIds(), p, ROWS));
             case REVISION -> rows(k, repo.revisions(u.id(), p, ROWS));
             case MY_REQUESTS -> rows(k, repo.openRequests(u.id(), p, ROWS));
@@ -78,6 +83,19 @@ public class HomeService {
             }
             case REQ_TOTALS -> groups(k, repo.requirementTotals(p), List.of());
         };
+    }
+
+    /** Every live 현업 요구사항 of the user with its 진행, the newest change of it or of its BA 요구사항 first. */
+    private List<Row> progressRows(long userId, long p) {
+        List<Row> mine = repo.mine(userId, p);
+        Map<Long, Progress> of = progress.of(mine.stream().map(r -> r.item().id()).toList());
+        return mine.stream()
+                .map(r -> {
+                    Progress x = of.get(r.item().id());
+                    return new Row(r.item(), r.status(), null, x.changedAt(), null, null, null, false, x);
+                })
+                .sorted(Comparator.comparing(Row::at).reversed().thenComparing(r -> -r.item().id()))
+                .toList();
     }
 
     private static Section rows(Key k, Rows r) {

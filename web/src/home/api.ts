@@ -1,5 +1,5 @@
 import { api } from '../api/http'
-import type { ItemLabel, Role, Todo, TodoPerson } from '../api/types'
+import type { ItemLabel, Progress, Role, Todo, TodoPerson } from '../api/types'
 
 /** A section of 내 할 일 (req.home.Home.Key); which ones a role reads, in order, is the server's Home.LAYOUT. */
 export type SectionKey =
@@ -12,6 +12,7 @@ export const sectionAnchor = (key: SectionKey): string => key.toLowerCase().repl
 /**
  * One item of a section: `by` and `at` who did what put it there and when, `note` a reason, who still waits or the last
  * comment's first line. `thread`: the thread a 답할 댓글 row opens, `document` when it is on the item's document.
+ * `progress`: a 내 요구사항 진행 row's 진행 줄.
  */
 export interface HomeRow {
   item: ItemLabel
@@ -22,6 +23,7 @@ export interface HomeRow {
   mark: 'NEW' | 'PINNED' | null
   thread?: number | null
   document?: boolean
+  progress?: Progress | null
 }
 
 /** A count by type, or by type and status. */
@@ -31,7 +33,10 @@ export interface HomeGroup {
   count: number
 }
 
-/** `count` is all there are; `rows` the first ten, `groups` the counts by type or status, `recheck` 영향확인 대기 by source. */
+/**
+ * `count` is all there are; `rows` the first ten (내 요구사항 진행: all of them), `groups` the counts by type or status,
+ * `recheck` 영향확인 대기 by source.
+ */
 export interface HomeSection {
   key: SectionKey
   count: number

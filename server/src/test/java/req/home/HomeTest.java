@@ -260,9 +260,39 @@ class HomeTest extends IntegrationTest {
         JsonNode mine = section(h, "MY_REQS");
         assertThat(mine.path("count").asInt()).isEqualTo(3);
         assertThat(groups(mine)).containsExactly("BIZ_REQ 작성중 1", "BIZ_REQ 분석중 1", "BIZ_REQ 반려 1");
-        assertThat(rowItems(mine)).as("the drafts, to go on writing").containsExactly(draft);
-        assertThat(mine.path("rows").get(0).path("status").asString()).isEqualTo("작성중");
+        assertThat(rowItems(mine)).as("every one of them, the newest change first").containsExactly(rejected, analysed, draft);
+        assertThat(mine.path("rows").get(2).path("status").asString()).isEqualTo("작성중");
         assertThat(section(home(biz2), "MY_REQS").path("count").asInt()).as("only one's own").isEqualTo(1);
+    }
+
+    @Test
+    void aBusinessUsersRequirementsComeWithTheir진행_theOneWhoseBaRequirementChangedLastFirst() {
+        long older = create(biz, ItemType.BIZ_REQ);
+        long newer = create(biz, ItemType.BIZ_REQ);
+        act(biz, older, Action.SUBMIT, null);
+        act(biz, newer, Action.SUBMIT, null);
+        act(ba, older, Action.START_ANALYSIS, null);
+        long asked = create(ba, ItemType.BA_REQ);
+        long writing = create(ba, ItemType.BA_REQ);
+        refines(older, asked);
+        refines(older, writing);
+        drain();
+        act(ba, asked, Action.REQUEST_CONFIRM, null);
+        act(ba, newer, Action.START_ANALYSIS, null);
+
+        JsonNode mine = section(home(biz), "MY_REQS");
+        assertThat(rowItems(mine)).containsExactly(newer, older);
+        JsonNode progress = mine.path("rows").get(1).path("progress");
+        assertThat(progress.path("status").asString()).isEqualTo("분석중");
+        assertThat(progress.path("analyst").path("user").path("id").asLong()).isEqualTo(ba.id());
+        assertThat(progress.path("analyst").path("since").isNull()).isFalse();
+        List<String> counts = new ArrayList<>();
+        progress.path("ba").forEach(c -> counts.add(c.path("status").asString() + " " + c.path("count").asInt()));
+        assertThat(counts).containsExactlyInAnyOrder("작성중 1", "확인요청 1");
+
+        clock.advance(Duration.ofMinutes(1));
+        edit(ba, writing, "name", "고친 BA 요구사항");
+        assertThat(rowItems(section(home(biz), "MY_REQS"))).as("its BA 요구사항 changed last").containsExactly(older, newer);
     }
 
     // ---- BA and ADMIN

@@ -72,14 +72,12 @@ class HomeRepository {
                 .param(projectId).param(userId).query(HomeRepository::group).list();
     }
 
-    /** The user's live 현업 요구사항 still 작성중, the last changed first: the 작성 계속 rows. */
-    Rows drafts(long userId, long projectId, int limit) {
-        return rows(jdbc.sql("""
-                select i.id, i.item_type, i.code, i.name, i.status, null as by_id, null as by_name, i.updated_at as at, null as note,
-                  null as mark, count(*) over () as total
-                from item i where i.project_id = ? and i.item_type = 'BIZ_REQ' and i.created_by = ? and i.deleted_at is null and i.status = ?
-                order by i.updated_at desc, i.id desc limit ?""")
-                .param(projectId).param(userId).param(BizReqStatus.DRAFT.label()).param(limit), null);
+    /** The user's live 현업 요구사항, each with its status. */
+    List<Row> mine(long userId, long projectId) {
+        return jdbc.sql("""
+                select i.id, i.item_type, i.code, i.name, i.status from item i
+                where i.project_id = ? and i.item_type = 'BIZ_REQ' and i.created_by = ? and i.deleted_at is null""")
+                .param(projectId).param(userId).query((rs, n) -> Row.of(label(rs), rs.getString("status"), null, null, null, null)).list();
     }
 
     /** 제출 현업 요구사항 of these 업무 (null: every 업무), the newest first, each with its author. */
@@ -192,7 +190,7 @@ class HomeRepository {
                     total[0] = rs.getInt("total");
                     rows.add(new Row(label(rs), rs.getString("status"), new Person(rs.getLong("by_id"), rs.getString("by_name")),
                             rs.getObject("at", OffsetDateTime.class).toInstant(), Mentions.firstLine(rs.getString("note")), null,
-                            rs.getLong("thread"), rs.getBoolean("document")));
+                            rs.getLong("thread"), rs.getBoolean("document"), null));
                 });
         return new Rows(total[0], rows);
     }

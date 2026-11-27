@@ -5,6 +5,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import req.auth.Role;
+import req.flow.Progress;
 import req.inbox.Todo;
 import req.item.ItemLabel;
 import req.meta.ItemType;
@@ -19,7 +20,7 @@ public record Home(Role role, boolean guide, List<Section> sections) {
     /**
      * FEEDBACK: the new 의견 (a count only). CONFIRM: 확인 대기. TO_ANSWER: 답할 댓글, the open threads the bell told the user
      * of whose last comment is someone else's. REJECTED: the user's 반려된 현업 요구사항. MY_REQS: the
-     * user's 현업 요구사항 by status, and those still 작성중. TO_ANALYZE: 제출 현업 요구사항 of the user's 업무. REVISION: BA 요구사항 back with
+     * user's 현업 요구사항 by status, and every one of them with its 진행, the newest change first. TO_ANALYZE: 제출 현업 요구사항 of the user's 업무. REVISION: BA 요구사항 back with
      * 보완요청 for the user to rewrite. MY_REQUESTS: the user's open 확인요청. RECHECK: 영향확인 대기. MY_ITEMS: what the
      * user owns, by type. UNDOCUMENTED: the user's items with a required field empty, by type. RECENT: 고정 and 최근 본
      * 항목. REQ_TOTALS: the project's 요구사항 by type and status.
@@ -42,21 +43,22 @@ public record Home(Role role, boolean guide, List<Section> sections) {
 
     /**
      * One section. {@code rows}: its first items ({@link HomeService#ROWS}, or pins and then as many recent ones for
-     * RECENT); {@code groups}: its counts by type and status; {@code recheck}: 영향확인 대기 by source, as the bell shows it.
+     * RECENT, or all of them for MY_REQS); {@code groups}: its counts by type and status; {@code recheck}: 영향확인 대기 by source, as the bell shows it.
      * A section fills the parts it has.
      */
     public record Section(Key key, int count, List<Row> rows, List<Group> groups, List<Todo.Recheck> recheck) {}
 
     /**
      * One item of a section. {@code by} and {@code at}: who did what put it here, and when (the request, the 반려, the
-     * 보완요청, the assignment, the visit, the last comment). {@code note}: the 반려 사유, the 보완요청, who has still to confirm,
-     * or the last comment's first line. {@code thread}: the thread a TO_ANSWER row opens, with {@code document} when it is
-     * on the item's document.
+     * 보완요청, the assignment, the visit, the last comment, a MY_REQS row's last change). {@code note}: the 반려 사유, the
+     * 보완요청, who has still to confirm, or the last comment's first line. {@code thread}: the thread a TO_ANSWER row opens,
+     * with {@code document} when it is on the item's document. {@code progress}: a MY_REQS row's 진행.
      */
-    public record Row(ItemLabel item, String status, Todo.Person by, Instant at, String note, Mark mark, Long thread, boolean document) {
+    public record Row(ItemLabel item, String status, Todo.Person by, Instant at, String note, Mark mark, Long thread, boolean document,
+            Progress progress) {
 
         static Row of(ItemLabel item, String status, Todo.Person by, Instant at, String note, Mark mark) {
-            return new Row(item, status, by, at, note, mark, null, false);
+            return new Row(item, status, by, at, note, mark, null, false, null);
         }
     }
 

@@ -89,7 +89,7 @@ class FakeSocket {
 
 function Where() {
   const l = useLocation()
-  return <p data-testid="at">{l.pathname + l.search}</p>
+  return <p data-testid="at" data-state={JSON.stringify(l.state ?? null)}>{l.pathname + l.search}</p>
 }
 
 function mount(home: Home, at = '/', write?: ReactNode) {
@@ -145,6 +145,39 @@ describe('HomeView', () => {
     const recent = within(region('최근 본 항목')).getAllByRole('listitem')
     expect(recent.map((r) => r.textContent)).toEqual([expect.stringContaining('SCR-9'), expect.stringContaining('SCR-10')])
     expect(within(recent[0]).getByText('고정')).toBeTruthy()
+  })
+
+  it('a 현업\'s 내 요구사항 진행 tells each 요구사항\'s 진행 줄, the first ten and then 모두 보기; its BA opens the item on 댓글, @-named', async () => {
+    const analysing = (id: number): HomeRow => row(label(id, 'BIZ_REQ', `REQ-H-${id}`, `요구 ${id}`), {
+      status: '분석중', at: AT, progress: {
+        itemId: id, status: '분석중', submittedAt: '2026-11-20T01:00:00Z', statusAt: '2026-11-21T01:00:00Z',
+        analyst: { user: { id: 3, name: 'd1ba006' }, since: '2026-11-21T01:00:00Z' },
+        ba: [{ status: '작성중', count: 1 }, { status: '확인요청', count: 1 }], rejection: null, changedAt: AT,
+      },
+    })
+    const draft = row(label(40, 'BIZ_REQ', 'REQ-H-40', '한도 알림'), {
+      status: '작성중', at: AT,
+      progress: { itemId: 40, status: '작성중', submittedAt: null, statusAt: null, analyst: null, ba: [], rejection: null, changedAt: AT },
+    })
+    const rows = [analysing(101), draft, ...Array.from({ length: 10 }, (_, i) => analysing(102 + i))]
+    mount({ ...BUSINESS, sections: [section('MY_REQS', { count: 12, groups: [{ type: 'BIZ_REQ', status: '분석중', count: 11 }], rows })] })
+    const mine = await screen.findByRole('region', { name: '내 요구사항 진행' })
+    let items = within(mine).getAllByRole('listitem').filter((li) => li.querySelector('.hrow'))
+    expect(items).toHaveLength(10)
+    expect(within(items[0]).getByRole('group', { name: '진행 줄' }).textContent)
+      .toBe('11/20 제출. d1ba006님이 11/21에 분석을 시작했습니다. BA 요구사항 2건 중 1건 확인 대기, 1건 작성중.')
+    expect(within(items[1]).getByRole('group', { name: '진행 줄' }).textContent).toBe('아직 제출하지 않았습니다.')
+    expect(within(items[1]).getByRole('link', { name: '작성 계속' }).getAttribute('href')).toBe('/write/40')
+    expect(within(items[0]).queryByRole('link', { name: '작성 계속' })).toBeNull()
+
+    fireEvent.click(within(mine).getByRole('button', { name: '모두 보기 (12)' }))
+    items = within(mine).getAllByRole('listitem').filter((li) => li.querySelector('.hrow'))
+    expect(items).toHaveLength(12)
+    expect(document.activeElement).toBe(within(items[10]).getByRole('link', { name: /REQ-H-110/ }))
+
+    fireEvent.click(within(within(items[0]).getByRole('group', { name: '진행 줄' })).getByRole('link', { name: 'd1ba006' }))
+    expect(screen.getByTestId('at').textContent).toBe('/items/101')
+    expect(JSON.parse(screen.getByTestId('at').dataset.state!)).toEqual({ comment: { field: null, key: 101, initial: '@[d1ba006](user:3) ' } })
   })
 
   it('the head carries the 요구사항 쓰기 it is given, before the rest', async () => {
