@@ -118,7 +118,7 @@ class SearchServiceTest extends IntegrationTest {
     }
 
     @Test
-    void aQueryTooManyItemsMatchComesBackByCodeExactCodeFirst_fewerAreRankedByCloseness() {
+    void aQueryTooManyItemsMatchPutsTheNearestNamesAfterTheCodeMatches_fewerAreRankedByCloseness() {
         long proj = projects.createProject("SM" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(), "많이 맞음", null);
         long uid = admin.id();
         try {
@@ -132,8 +132,9 @@ class SearchServiceTest extends IntegrationTest {
                     .param(proj).param(SearchService.SCORED_MATCHES + 1).param(SearchService.SCORED_MATCHES + 1).param(uid).param(uid)
                     .param(SearchService.SCORED_MATCHES + 1).update();
             jdbc.sql("analyze item").update();
+            // F1: by code alone, the item named just 계좌별 was the last of 1,001
             assertThat(search.search(proj, "계좌별", Set.of(), 3, false).items()).extracting(h -> h.item().code())
-                    .containsExactly("M-00001", "M-00002", "M-00003");
+                    .containsExactly("M-" + String.format("%05d", SearchService.SCORED_MATCHES + 1), "M-00001", "M-00002");
             assertThat(search.search(proj, "m-00500", Set.of(), 2, false).items().getFirst().item().code()).isEqualTo("M-00500");
 
             jdbc.sql("delete from item where project_id = ? and code <> ? and code > 'M-00010'").param(proj)

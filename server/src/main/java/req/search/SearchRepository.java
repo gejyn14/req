@@ -106,15 +106,45 @@ class SearchRepository {
      * statement's before: exact code, code prefix, then code.
      */
     List<ItemRow> shortItems(long projectId, String like, String exact, String prefixLike, Set<ItemType> types, int limit) {
+        return shortItems(projectId, like, exact, prefixLike, null, types, limit);
+    }
+
+    /**
+     * {@code near} not null (three or more characters too many items match): the names nearest it ({@link #nearNames})
+     * between the code prefix and the rest. The rest is asked for the whole limit, since the near ones are among it.
+     */
+    List<ItemRow> shortItems(long projectId, String like, String exact, String prefixLike, String near, Set<ItemType> types, int limit) {
         List<ItemRow> out = new ArrayList<>(rows(jdbc.sql(shortItemSql(Part.EXACT, types, limit)).param(projectId).param(like).param(exact)));
         if (out.size() < limit) {
             out.addAll(rows(jdbc.sql(shortItemSql(Part.PREFIX, types, limit - out.size())).param(projectId).param(like).param(prefixLike)
                     .param(exact)));
         }
+        int coded = out.size();
+        if (near != null && out.size() < limit) out.addAll(nearNames(projectId, near, like, types, limit - out.size()));
         if (out.size() < limit) {
-            out.addAll(rows(jdbc.sql(shortItemSql(Part.REST, types, limit - out.size())).param(projectId).param(like).param(prefixLike)));
+            int rest = near == null ? limit - out.size() : limit - coded;
+            out.addAll(rows(jdbc.sql(shortItemSql(Part.REST, types, rest)).param(projectId).param(like).param(prefixLike)));
         }
         return out;
+    }
+
+    /** How many of the project's names nearest a query {@link #nearNames} reads. */
+    static final int NEAR_NAMES = 300;
+
+    /**
+     * A query too many items match (F1): of the {@value #NEAR_NAMES} live names of the project nearest {@code q} (V48's
+     * index walked in trigram distance order), those that match, nearest first. Parameters: project, q, like pattern, q.
+     */
+    static String nearNamesSql(Set<ItemType> types, int limit) {
+        return "with near as materialized (select i.id from item i where i.project_id = ? and i.deleted_at is null" + typeFilter(types)
+                + " order by i.name <-> ? limit " + NEAR_NAMES + ") select i.id, i.item_type, i.code, i.name, i.origin, i.status, i.biz_id,"
+                + " p.code as parent_code, i.fields::text as fields, i.search_text from near join item i on i.id = near.id"
+                + " left join item p on p.id = i.parent_id where i.search_text ilike ? escape '\\' and " + LIVE
+                + " order by i.name <-> ?, i.code limit " + limit;
+    }
+
+    List<ItemRow> nearNames(long projectId, String q, String like, Set<ItemType> types, int limit) {
+        return rows(jdbc.sql(nearNamesSql(types, limit)).param(projectId).param(q).param(like).param(q));
     }
 
     /** The live items of the types whose lower-cased code is one of {@code codes}, by code (item_project_lower_code). */

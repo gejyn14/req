@@ -22,7 +22,9 @@ import req.meta.LinkType;
  * characters) closeness of the text, then code. Three or more characters use the pg_trgm GIN indexes; one or two
  * characters cannot, so they skip closeness, which would be worked out for every match, and take each part of that order
  * in code order up to the limit ({@link SearchRepository#shortItems}). So does a query more than {@link #SCORED_MATCHES}
- * items match (an item picker's first syllables). The queries run in one read-only transaction that
+ * items match (an item picker's first syllables), with the matching names nearest it between the code prefix and the
+ * rest ({@link SearchRepository#nearNames}): the best match is not lost behind a thousand codes. The queries run in one
+ * read-only transaction that
  * plans them for the text at hand (see {@link SearchRepository#planForTheseValues}).
  */
 @Service
@@ -68,8 +70,8 @@ public class SearchService {
             repo.planForTheseValues();
             boolean byCode = brief || repo.matchesMoreThan(projectId, like, only, SCORED_MATCHES);
             List<SearchRepository.ItemRow> found = new ArrayList<>(repo.byCodes(projectId, padded, only));
-            found.addAll(byCode ? repo.shortItems(projectId, like, text, escaped + "%", only, n) : repo.items(projectId, like, text, escaped + "%", text,
-                    only, n));
+            found.addAll(byCode ? repo.shortItems(projectId, like, text, escaped + "%", brief ? null : text, only, n)
+                    : repo.items(projectId, like, text, escaped + "%", text, only, n));
             return new Rows(found, withComments ? repo.comments(projectId, like, only, n) : List.of());
         });
         List<ItemHit> items = new ArrayList<>();
