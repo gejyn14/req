@@ -284,7 +284,7 @@ export function refIds(items: readonly ItemDto[], cols: readonly ColumnDef[]): n
  * where it is, or is plain text once the item is gone.
  */
 export function OutsideChip({ end, live }: { end: ItemLabel; live: boolean }) {
-  const title = `${end.name ? `${end.name} · ` : ''}기준선 밖 업무 · ${live ? '지금 항목 열기' : '지금은 없는 항목'}`
+  const title = `${end.name ? `${end.name}. ` : ''}이 기준선에 담지 않은 업무의 항목입니다. ${live ? '누르면 지금 항목을 엽니다.' : '지금은 없는 항목입니다.'}`
   return live ? (
     <button type="button" className="chip outside" tabIndex={-1} title={title} onClick={() => platform.openWindow(`/items/${end.id}`)}>{end.code}</button>
   ) : (
@@ -292,25 +292,51 @@ export function OutsideChip({ end, live }: { end: ItemLabel; live: boolean }) {
   )
 }
 
+/** A chip's width in a one-line cell: its code in the 11.5px code font (about 7px a character), padding and gap. */
+const chipWidth = (code: string) => code.length * 7 + 14
+/** Room kept for "외 N건" while codes are left out. */
+const MORE_WIDTH = 44
+
+/** How many of the codes fit in `fit` px, keeping room for "외 N건" while some are left out; at least one. */
+export function chipsThatFit(codes: string[], fit: number): number {
+  let used = 0
+  for (let i = 0; i < codes.length; i++) {
+    used += chipWidth(codes[i])
+    const rest = codes.length - i - 1
+    if (i > 0 && used + (rest > 0 ? MORE_WIDTH : 0) > fit) return i
+  }
+  return codes.length
+}
+
 /**
  * The inside of one cell: link columns as code chips (buttons that open 연결 보기 at that item when the list handles
- * them; the grid keeps the keyboard, so they take no tab stop), everything else as text.
+ * them; the grid keeps the keyboard, so they take no tab stop), everything else as text. `fit`: the width a one-line
+ * cell has for chips; the codes past it read "외 N건", which names them on hover and opens 연결 보기 at the first.
  */
-export function CellContent({ col, item, ctx }: { col: ColumnDef; item: ItemDto; ctx: CellContext }) {
+export function CellContent({ col, item, ctx, fit }: { col: ColumnDef; item: ItemDto; ctx: CellContext; fit?: number }) {
   if (col.kind === 'link') {
     const onChip = ctx.onChip
+    const ends = linkEnds(col, item, ctx)
+    const shown = fit === undefined ? ends.length : chipsThatFit(ends.map((r) => r.code), fit)
+    const rest = ends.slice(shown)
+    const restCodes = rest.map((r) => r.code).join(', ')
     return (
       <>
-        {linkEnds(col, item, ctx).map((r) => {
+        {ends.slice(0, shown).map((r) => {
           const live = ctx.outside?.get(r.id)
           if (live !== undefined) return <OutsideChip key={r.id} end={r} live={live} />
           return onChip ? (
-            <button key={r.id} type="button" className="chip" tabIndex={-1} title={`${r.name ? `${r.name} · ` : ''}연결 보기`}
+            <button key={r.id} type="button" className="chip" tabIndex={-1} title={`${r.name ? `${r.name}. ` : ''}연결 보기를 엽니다.`}
               onClick={() => onChip(item.id, r)}>{r.code}</button>
           ) : (
             <span key={r.id} className="chip" title={r.name ?? undefined}>{r.code}</span>
           )
         })}
+        {rest.length > 0 && (onChip ? (
+          <button type="button" className="chip chipmore" tabIndex={-1} title={restCodes} onClick={() => onChip(item.id, rest[0])}>외 {rest.length}건</button>
+        ) : (
+          <span className="chip chipmore" title={restCodes}>외 {rest.length}건</span>
+        ))}
       </>
     )
   }

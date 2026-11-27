@@ -636,6 +636,12 @@
   color: var(--muted);
 }
 
+/* 외 N건: the codes a one-line cell has no room for. */
+.gcell .chip.chipmore {
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+}
 /* A link chip the list handles: a button that opens 연결 보기 at its item. */
 .gcell button.chip {
   border: 0;
