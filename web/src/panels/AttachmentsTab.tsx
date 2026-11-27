@@ -59,7 +59,7 @@ export function AttachmentsTab({ item, projectId, watch, me, ref }: AttachmentsT
         setRemoved(gone)
         setError(null)
       },
-      (e) => n === asked.current && setError(errorText(e, '첨부 파일을 불러오지 못했습니다.')),
+      (e) => n === asked.current && setError(errorText(e, '첨부 파일을 불러오지 못했습니다. 새로 고쳐 보세요.')),
     )
   }, [item.id, tick, showRemoved])
   useEffect(() => () => void asked.current++, [])
@@ -78,7 +78,7 @@ export function AttachmentsTab({ item, projectId, watch, me, ref }: AttachmentsT
     try {
       await action()
     } catch (e) {
-      setError(errorText(e, '요청을 처리하지 못했습니다.'))
+      setError(errorText(e, '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.'))
     }
     reload()
   }

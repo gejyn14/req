@@ -47,7 +47,7 @@ function FeedbackDialog({ projectId, onClosed }: { projectId?: number; onClosed:
       await api.post('/api/feedback', { projectId: projectId ?? null, page: location.pathname + location.search, buildId, body: text })
       setPhase('sent')
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '의견을 보내지 못했습니다.')
+      setError(err instanceof ApiError ? err.message : '의견을 보내지 못했습니다. 잠시 뒤 다시 해 보세요.')
       setPhase('edit')
     }
   }

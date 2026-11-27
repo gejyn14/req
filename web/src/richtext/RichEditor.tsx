@@ -5,7 +5,7 @@ import { filesOf } from '../attachments/files'
 import { useProjectId } from '../biz/BizContext'
 import { askLabels, noteLabel, searchUsers, type UserRef } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
-import { keyLabel } from '../keymap'
+import { keyLabel, keymap } from '../keymap'
 import { platform } from '../platform'
 import { searchProject, type ItemHit } from '../search/api'
 import { hitCode } from '../search/hits'
@@ -56,10 +56,12 @@ export interface RichEditorProps {
   document?: boolean
   /** A value as it was at this ISO instant (이 시점 보기): its chips name items and people as they were then. */
   asOf?: string
+  /** What the body says while empty and writable; PLACEHOLDER without it. */
+  placeholder?: string
 }
 
 /** What an empty body that can be written in says. */
-export const PLACEHOLDER = '내용을 입력하세요. # 제목, - 목록, 1. 번호 목록, #항목, @사람; 그림은 붙여넣거나 끌어다 놓으세요.'
+export const PLACEHOLDER = `내용을 적으세요. 화면을 캡처해 ${keyLabel(keymap.paste as string)}로 붙여 넣을 수 있습니다.`
 /** The `#` picker shows this many items. */
 const PICK_LIMIT = 8
 /** The open picker as shown: its hits stay while the next ones load, `hi` is the one Enter picks. */
@@ -207,7 +209,7 @@ export function RichEditor(p: RichEditorProps) {
   }
 
   const editor = useEditor({
-    extensions: richExtensions({ placeholder: p.editable ? PLACEHOLDER : undefined, pictureGone: p.pictureGone, mentions: mentions.hooks,
+    extensions: richExtensions({ placeholder: p.editable ? p.placeholder ?? PLACEHOLDER : undefined, pictureGone: p.pictureGone, mentions: mentions.hooks,
       document: p.document }),
     content: p.doc ?? EMPTY_DOC,
     editable: p.editable,

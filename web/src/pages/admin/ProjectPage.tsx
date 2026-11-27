@@ -39,7 +39,7 @@ export function ProjectPage() {
       setUsers(u)
       setAssigned(await api.get<Record<number, number[]>>(`/api/admin/projects/${project.id}/user-biz`))
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다. 새로 고쳐 보세요.')
     }
   }, [project])
 
@@ -52,7 +52,7 @@ export function ProjectPage() {
     try {
       await action()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
     }
   }
 

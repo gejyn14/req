@@ -69,7 +69,7 @@ export function BaselineDocumentPage() {
       if (!live) return y.destroy()
       setDiff(d)
       setDoc(y)
-    }, (e) => live && setError(errorText(e, '기준선 문서를 불러오지 못했습니다.')))
+    }, (e) => live && setError(errorText(e, '기준선 문서를 불러오지 못했습니다. 새로 고쳐 보세요.')))
     return () => {
       live = false
       made?.destroy()

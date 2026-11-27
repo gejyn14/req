@@ -17,7 +17,7 @@ import { QuickMake } from './QuickMake'
 import { attrText, TraceTree } from './TraceTree'
 import { useTrace, type TrailStep } from './useTrace'
 
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
 export interface LinksTabProps {
   item: ItemDto
@@ -110,7 +110,7 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
       const r = await api.post<BatchResult & { changed: ItemDto[] }>(`/api/projects/${projectId}/batch`,
         { creates: [{ type: other.code, values: item.bizId === null ? { name } : { name, biz: item.bizId } }] })
       made = r.changed.find((d) => d.id === r.createdIds[0])
-      if (!made) setError(r.rejected[0]?.message ?? '새 항목을 만들지 못했습니다.')
+      if (!made) setError(r.rejected[0]?.message ?? '새 항목을 만들지 못했습니다. 잠시 뒤 다시 해 보세요.')
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -135,6 +135,11 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
     }
   }
   const quick = quickFor(item, me)
+  const none = !other ? undefined
+    : makes ? `일치하는 항목이 없습니다. 새 ${other.label} 버튼을 누르면 적은 이름으로 만들어 연결합니다.`
+    : quick && option && quick.type === other.code && quick.link === option.type && quick.out === (option.dir === 'out') ? `일치하는 항목이 없습니다. ${quick.label} 버튼을 누르면 새로 만들어 연결합니다.`
+    : me !== null && canCreate(me, other.code, item.bizId) ? `일치하는 항목이 없습니다. ${other.label} 목록에서 행을 추가한 뒤 연결하세요.`
+    : '일치하는 항목이 없습니다.'
 
   return (
     <section className="linkedit" aria-label="연결 편집">
@@ -152,7 +157,7 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
             {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
           </select>
           {option && (
-            <ItemPicker key={option.key} projectId={projectId} types={[option.otherType]} label="연결할 항목"
+            <ItemPicker key={option.key} projectId={projectId} types={[option.otherType]} label="연결할 항목" none={none}
               exclude={(id) => id === item.id || taken.has(id)} query={query}
               onQuery={(q) => {
                 setQuery(q)

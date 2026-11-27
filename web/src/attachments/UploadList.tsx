@@ -2,7 +2,7 @@ import { fileSize } from './api'
 import type { Upload } from './useUploads'
 
 /**
- * Files on their way up: each with its name and size, then 업로드 중…, or why it failed with 다시 시도 (when that can help)
+ * Files on their way up: each with its name and size, then 올리는 중…, or why it failed with 다시 시도 (when that can help)
  * and 빼기; a staged one (a comment not yet sent) with 빼기 alone.
  */
 export function UploadList({ uploads, label, onRetry, onRemove }: {
@@ -18,7 +18,7 @@ export function UploadList({ uploads, label, onRetry, onRemove }: {
         <li key={u.key} className={`upchip ${u.state}`}>
           <span className="upname">{u.file.name}</span>
           <span className="meta">{fileSize(u.file.size)}</span>
-          {u.state === 'uploading' && <span className="meta">업로드 중…</span>}
+          {u.state === 'uploading' && <span className="meta">올리는 중…</span>}
           {u.state === 'failed' && <span className="error">{u.error}</span>}
           {u.state === 'failed' && u.retry && <button type="button" className="btn ghost sm" onClick={() => onRetry(u.key)}>다시 시도</button>}
           {u.state !== 'uploading' && <button type="button" className="btn ghost sm" onClick={() => onRemove(u.key)}>빼기</button>}

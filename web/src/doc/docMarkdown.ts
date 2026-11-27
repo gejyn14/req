@@ -108,7 +108,7 @@ export async function importedDoc(imp: Imported, upload: (file: File) => Promise
     try {
       ids.set(path, await upload(new File([data as BlobPart], baseName(at!), { type })))
     } catch (e) {
-      onError(e instanceof Error && e.message ? e.message : `그림을 올리지 못했습니다: ${baseName(at!)}`)
+      onError(e instanceof Error && e.message ? e.message : `${baseName(at!)} 그림을 올리지 못했습니다. 잠시 뒤 다시 해 보세요.`)
     }
   }
   return fromMarkdown(imp.markdown, { itemOf: (href) => itemIdOfHref(href, location.origin), users, picture: (p) => ids.get(p) ?? null })

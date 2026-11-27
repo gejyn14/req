@@ -31,7 +31,7 @@ export interface ViewPickerProps {
 }
 
 const same = (a: ViewState, b: ViewState) => JSON.stringify(a) === JSON.stringify(b)
-const failed = (e: unknown) => (e instanceof ApiError ? e.message : '보기를 저장하지 못했습니다.')
+const failed = (e: unknown) => (e instanceof ApiError ? e.message : '보기를 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
 /**
  * 보기: the default view, my views and the views shared with an 업무. 저장 writes the changes into the chosen view
@@ -80,7 +80,7 @@ export function ViewPicker({ projectId, type, user, biz, bizList, viewId, view, 
     if (!selected) return
     const v = await api.patch<SavedView>(`/api/views/${selected.id}`, { config: view })
     setViews((list) => list?.map((x) => (x.id === v.id ? v : x)) ?? [v])
-    notify(`'${v.name}' 보기를 저장했습니다`)
+    notify(`'${v.name}' 보기를 저장했습니다.`)
   })
 
   const create = (e: FormEvent) => {
@@ -93,7 +93,7 @@ export function ViewPicker({ projectId, type, user, biz, bizList, viewId, view, 
       setViews((list) => [...(list ?? []), v])
       setNaming(null)
       onPick(v.id, view)
-      notify(`'${v.name}' 보기를 만들었습니다`)
+      notify(`'${v.name}' 보기를 만들었습니다.`)
     })
   }
 
@@ -107,7 +107,7 @@ export function ViewPicker({ projectId, type, user, biz, bizList, viewId, view, 
       await api.del(`/api/views/${selected.id}`)
       setViews((list) => list?.filter((x) => x.id !== selected.id) ?? [])
       onPick(null, view)
-      notify(`'${selected.name}' 보기를 삭제했습니다`)
+      notify(`'${selected.name}' 보기를 삭제했습니다.`)
     })
   }
 

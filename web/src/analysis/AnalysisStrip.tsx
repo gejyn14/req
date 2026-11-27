@@ -41,7 +41,7 @@ export function AnalysisStrip({ projectId, itemId, mark, again, columns, onMark 
   const run = (p: Promise<unknown>, done: string) => {
     setBusy(true)
     setNote(null)
-    p.then(() => setNote(done), (e: unknown) => setNote(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')).finally(() => setBusy(false))
+    p.then(() => setNote(done), (e: unknown) => setNote(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')).finally(() => setBusy(false))
   }
   const proposals = Object.entries(m.proposals)
   return (

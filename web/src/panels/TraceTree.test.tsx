@@ -122,7 +122,7 @@ describe('TraceTree', () => {
 
   it('shows the truncated notice', () => {
     renderTree({ trace: { ...TRACE, truncated: true } })
-    expect(screen.getByRole('status').textContent).toBe('2,000개까지만 표시했습니다')
+    expect(screen.getByRole('status').textContent).toBe('2,000개까지만 표시했습니다.')
   })
 
   it('the trail: ← 이전 goes back one root, a code in the breadcrumb straight to it; the depth selector offers 전체, 1, 2, 3', () => {

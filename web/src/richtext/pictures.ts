@@ -29,7 +29,7 @@ export async function putPictures(editor: () => Editor | null, files: File[], at
       else ed.commands.insertContentAt(Math.min(pos, ed.state.doc.content.size), image)
       pos = null
     } catch (e) {
-      onError?.(e instanceof ApiError ? e.message : `그림을 올리지 못했습니다: ${file.name}`)
+      onError?.(e instanceof ApiError ? e.message : `${file.name} 그림을 올리지 못했습니다. 다시 넣어 보세요.`)
     } finally {
       counted?.(-1)
     }

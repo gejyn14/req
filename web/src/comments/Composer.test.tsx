@@ -62,11 +62,11 @@ describe('Composer', () => {
   it('says the keys that send as this computer names them: ⌘Enter on a Mac, Ctrl+Enter on Windows (W1 개발자 v2 finding 10)', () => {
     const mac = vi.spyOn(platform, 'isMac').mockReturnValue(true)
     setup()
-    expect(screen.getByText(/Enter 등록$/).textContent).toContain('⌘Enter 등록')
+    expect(screen.getByText(/Enter로 등록합니다\.$/).textContent).toContain('⌘Enter로 등록합니다.')
     cleanup()
     mac.mockReturnValue(false)
     setup()
-    expect(screen.getByText(/Enter 등록$/).textContent).toContain('Ctrl+Enter 등록')
+    expect(screen.getByText(/Enter로 등록합니다\.$/).textContent).toContain('Ctrl+Enter로 등록합니다.')
     mac.mockRestore()
   })
 
@@ -151,7 +151,7 @@ describe('Composer', () => {
       fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true })
     })
     expect(box.value).toBe('남는 글')
-    expect(screen.getByRole('alert').textContent).toBe('댓글을 저장하지 못했습니다.')
+    expect(screen.getByRole('alert').textContent).toBe('댓글을 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.')
   })
 })
 

@@ -33,7 +33,10 @@ function xsrfToken(): string | undefined {
   return m ? decodeURIComponent(m[1]) : undefined
 }
 
-async function toError(res: Response): Promise<ApiError> {
+/** What to do after a failure the server did not explain: a read is shown again, anything else is done again. */
+const nextStep = (method: string) => (method === 'GET' ? '새로 고쳐 보세요.' : '잠시 뒤 다시 해 보세요.')
+
+async function toError(res: Response, method: string): Promise<ApiError> {
   let body: Record<string, unknown> = {}
   try {
     body = await res.json()
@@ -44,7 +47,7 @@ async function toError(res: Response): Promise<ApiError> {
   return new ApiError(
     res.status,
     typeof code === 'string' ? code : `HTTP_${res.status}`,
-    typeof message === 'string' ? message : '요청을 처리하지 못했습니다.',
+    typeof message === 'string' ? message : `요청을 처리하지 못했습니다. ${nextStep(method)}`,
     extra,
   )
 }
@@ -67,10 +70,10 @@ async function send(method: string, path: string, body?: unknown, form?: FormDat
   try {
     res = await fetch(path, { method, headers, body: payload, credentials: 'same-origin' })
   } catch {
-    throw new ApiError(0, 'NETWORK', '서버에 연결할 수 없습니다.')
+    throw new ApiError(0, 'NETWORK', `서버에 연결할 수 없습니다. ${nextStep(method)}`)
   }
   if (!res.ok) {
-    const err = await toError(res)
+    const err = await toError(res, method)
     if (err.status === 401 && err.code !== 'BAD_CREDENTIALS') redirect('/login')
     if (err.code === 'PASSWORD_CHANGE_REQUIRED') redirect('/password')
     throw err

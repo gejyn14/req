@@ -5,6 +5,7 @@ import type { ItemDto, ResolvedTemplate } from '../api/types'
 import { attachmentApi } from '../attachments/api'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
+import { keyLabel, keymap } from '../keymap'
 import { loadMeta, type Meta } from '../meta'
 import { canCreate } from '../permissions'
 import { RichBody } from '../richtext/RichBody'
@@ -21,7 +22,8 @@ import { DraftSaver } from './saver'
 import { SimilarList, useSimilar } from './SimilarList'
 import './compose.css'
 
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
+const BODY_PLACEHOLDER = `바라는 점을 적으세요. 지금 화면을 캡처해 ${keyLabel(keymap.paste as string)}로 붙여 넣을 수 있습니다.`
 export const LEFT_NOTE = '작성중으로 저장했습니다. 내 할 일의 작성 계속에서 이어 씁니다.'
 
 /**
@@ -273,7 +275,7 @@ function Composer({ openedId, entry, onCreated, onNew }: {
         </header>
         {phase === 'submitted' ? (
           <section className="wdone" aria-label="제출 완료">
-            <p><b>제출했습니다.</b> BA가 분석합니다. 확인 요청이 오면 내 할 일에 나타납니다.</p>
+            <p><b>제출했습니다.</b> BA가 분석합니다. 확인요청이 오면 내 할 일에 나타납니다.</p>
             <p className="meta"><span className="tcode">{code}</span> {draft.name}</p>
             <div className="wactions">
               <button type="button" className="btn primary" onClick={onNew}>새 요구사항 쓰기</button>
@@ -312,7 +314,7 @@ function Composer({ openedId, entry, onCreated, onNew }: {
             </div>
             <div className={flagged('body') ? 'wfield wbody rejected' : 'wfield wbody'}>
               <span className="ilabel">요구 내용{mark('body')}</span>
-              <RichBody doc={draft.body} text={query.text} label="요구 내용" editable upload={upload} onChange={(doc) => update({ body: doc })}
+              <RichBody doc={draft.body} text={query.text} label="요구 내용" editable placeholder={BODY_PLACEHOLDER} upload={upload} onChange={(doc) => update({ body: doc })}
                 onUploading={setUploading} onError={(t) => setErrors([t])} onFiles={(f) => filesRef.current?.add(f)} />
             </div>
             <ComposeFiles ref={filesRef} projectId={projectId} itemId={itemId} me={user.id} ensure={() => saved('파일을')} onBusy={setFilesUp} />

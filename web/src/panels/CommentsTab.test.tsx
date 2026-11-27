@@ -219,7 +219,7 @@ describe('CommentsPanel', () => {
     vi.restoreAllMocks()
   })
 
-  it('열림 / 해결됨 / 나를 언급; threads of rows not in the list are left out; a click picks the thread', async () => {
+  it('열림 / 해결됨 / 나를 부른 댓글; threads of rows not in the list are left out; a click picks the thread', async () => {
     const gone = { ...thread(8, null, [comment(80, 8, 3, '지운 행')]), item: { id: 99, type: 'SCREEN', code: 'SCR-99', name: '없음' } }
     const open = thread(1, 'name', [comment(11, 1, 3, '@[x](user:4) 확인'), comment(12, 1, 4, '네')])
     const get = routeGets({
@@ -240,7 +240,7 @@ describe('CommentsPanel', () => {
 
     fireEvent.click(within(panel).getByRole('tab', { name: '해결됨' }))
     await within(panel).findByText('댓글이 없습니다.')
-    fireEvent.click(within(panel).getByRole('tab', { name: '나를 언급' }))
+    fireEvent.click(within(panel).getByRole('tab', { name: '나를 부른 댓글' }))
     await within(panel).findByRole('button', { name: /SCR-5/ })
     expect(get).toHaveBeenCalledWith('/api/projects/1/threads?type=SCREEN&mentioned=me')
     fireEvent.click(within(panel).getByRole('button', { name: /SCR-5/ }))

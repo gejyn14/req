@@ -9,7 +9,7 @@ export const ROLES: { value: Role; label: string; staff?: true }[] = [
   { value: 'ADMIN', label: '관리자', staff: true },
   { value: 'PM', label: 'PM', staff: true },
   { value: 'BA', label: 'BA' },
-  { value: 'DEV', label: '설계/개발' },
+  { value: 'DEV', label: '개발자' },
   { value: 'BUSINESS', label: '현업' },
   { value: 'VIEWER', label: '조회' },
 ]

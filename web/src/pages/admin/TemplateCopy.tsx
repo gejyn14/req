@@ -68,7 +68,7 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
   const base = `/api/admin/projects/${projectId}/template-copies`
 
   useEffect(() => {
-    loadMeta().then(setMeta).catch(() => setError('메타 정보를 불러오지 못했습니다.'))
+    loadMeta().then(setMeta).catch(() => setError('기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.'))
   }, [])
 
   const loadHistory = useCallback(async () => {
@@ -78,7 +78,7 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
   useEffect(() => {
     setFrom('')
     setNotice('')
-    loadHistory().catch(() => setError('복사 기록을 불러오지 못했습니다.'))
+    loadHistory().catch(() => setError('복사 기록을 불러오지 못했습니다. 새로 고쳐 보세요.'))
   }, [loadHistory])
 
   useEffect(() => {
@@ -89,7 +89,7 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
       if (!live) return
       setPreview(p)
       setChosen(p.map((c) => c.type))
-    }).catch((e) => setError(e instanceof ApiError ? e.message : '미리보기를 불러오지 못했습니다.'))
+    }).catch((e) => setError(e instanceof ApiError ? e.message : '미리보기를 불러오지 못했습니다. 새로 고쳐 보세요.'))
     return () => { live = false }
   }, [base, from, target])
 
@@ -103,7 +103,7 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
       await loadHistory()
       onCopied()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
     } finally {
       setBusy(false)
     }
@@ -122,7 +122,7 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
     try {
       setAsking({ id: c.id, ask: await api.get<UndoAsk>(`${base}/${c.id}/undo`) })
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '되돌릴 내용을 불러오지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '되돌릴 내용을 불러오지 못했습니다. 새로 고쳐 보세요.')
     }
   }
   useEffect(() => {
@@ -133,8 +133,8 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
     opener.current?.focus()
   }
   const askText = (a: UndoAsk) => a.fields.length === 0
-    ? '되돌리면 숨김과 다시 보임을 복사하기 전으로 돌립니다. 목록에서 빠지는 필드는 없습니다.'
-    : `되돌리면 ${a.fields.map((f) => `${label(f.type)}의 ${f.label}`).join(', ')} 필드가 이 업무의 목록에서 빠집니다. 값이 있는 항목 ${a.filled.toLocaleString('ko-KR')}개. 값은 지우지 않고 남겨 둡니다.`
+    ? '되돌리면 숨김과 다시 보임을 복사하기 전으로 돌립니다. 목록에서 빠지는 칸은 없습니다.'
+    : `되돌리면 ${a.fields.map((f) => `${label(f.type)}의 ${f.label}`).join(', ')} 칸이 이 업무의 목록에서 빠집니다. 값이 있는 항목 ${a.filled.toLocaleString('ko-KR')}개. 값은 지우지 않고 남겨 둡니다.`
 
   const undo = (c: TemplateCopy) => run(async () => {
     setAsking(null)
@@ -155,7 +155,7 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
           {bizList.filter((b) => b.id !== target).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
       </label>
-      <p className="meta">숨긴 공통 필드와 추가한 필드를 그 업무와 같게 맞춥니다. 상태는 프로젝트 공통이라 복사하지 않습니다. 이 업무가 추가한 필드는 지우지 않습니다.</p>
+      <p className="meta">숨긴 공통 칸과 추가한 칸을 그 업무와 같게 맞춥니다. 상태는 프로젝트 공통이라 복사하지 않습니다. 이 업무가 추가한 칸은 지우지 않습니다.</p>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="meta" role="status">{notice}</p>}
       {preview && preview.length === 0 && <p className="meta">이미 같습니다. 복사할 것이 없습니다.</p>}

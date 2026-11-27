@@ -15,7 +15,7 @@ describe('help sections', () => {
     const terms = (id: string) => HELP.find((s) => s.id === id)!.items.map((i) => i.term)
     expect(terms('list')).toEqual(['편집', '붙여넣기', '연결 칸', '구분', '채우기', '찾기·바꾸기', '열', '저장된 보기', '내 것만', '링크 복사', '휴지통',
       '프로세스명세서', 'IT 요건'])
-    expect(terms('detail')).toEqual(['너비', '정보', '문서', '진행', '연결', '언급', '댓글', '첨부', '이력', '기준선 비교'])
+    expect(terms('detail')).toEqual(['너비', '정보', '문서', '진행', '연결', '언급', '서식', '댓글', '첨부', '이력', '기준선 비교'])
     for (const s of HELP) {
       expect(s.about, s.id).not.toBe('')
       if (s.id !== 'list' && s.id !== 'detail') expect(s.items.length, s.id).toBeGreaterThanOrEqual(2)
@@ -25,7 +25,7 @@ describe('help sections', () => {
 
   it('목록 → IT 요건 says who writes one, its statuses, and who sets 확정', () => {
     const it = HELP.find((s) => s.id === 'list')!.items.find((i) => i.term === 'IT 요건')!.text
-    for (const w of ['BA와 개발자', '반영 항목', '원장 목표 하나', '작성중, 검토중, 확정', '그 업무의 BA나 관리자', '읽기만']) expect(it).toContain(w)
+    for (const w of ['BA와 개발자', '산출물 칸', '원장 목표 하나', '작성중, 검토중, 확정', '그 업무의 BA나 관리자', '읽기만']) expect(it).toContain(w)
   })
 
   it('현황 says how to set it beside 지난주, a day or a 기준선, and 기준선 says what one of some 업무 keeps and shows (K4)', () => {

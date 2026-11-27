@@ -75,7 +75,7 @@ export type FilterValue = string | number | boolean | null
 
 export const MIN_WIDTH = 40
 export const MAX_WIDTH = 1200
-const EMPTY_GROUP = '(비어 있음)'
+const EMPTY_GROUP = '(빈 값)'
 const NO_BIZ = '(업무 없음)'
 const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' })
 

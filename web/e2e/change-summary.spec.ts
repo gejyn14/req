@@ -193,7 +193,7 @@ test('a 화면\'s 개발 명세 draws the 화면 그림 its 문서 holds', async
   await d.goto(`/items/${screen.id}/spec`)
   const root = d.getByRole('region', { name: new RegExp(`^${screen.code} `) })
   await expect(root.getByText(`${screen.code} 화면 그림 · 요소 2개`)).toBeVisible()
-  await expect(root.getByText('화면 그림: 화면의 그림 탭에서 봅니다.')).toHaveCount(0)
+  await expect(root.getByText('화면 그림은 화면의 그림 탭에서 봅니다.')).toHaveCount(0)
   const toc = d.getByRole('navigation', { name: '목차' })
   await expect(toc.getByRole('link')).toHaveText([screen.code, '문서', '그림'])
   await toc.getByRole('link', { name: '그림' }).click()

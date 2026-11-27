@@ -181,7 +181,7 @@ describe('Grid', () => {
       const { store, key } = renderWith([gridItem(1)], { rights, notify })
       key('+', { ctrlKey: true, shiftKey: true })
       expect(store.applied).toEqual([])
-      expect(notify).toHaveBeenCalledWith('이 목록에 행을 추가할 권한이 없습니다')
+      expect(notify).toHaveBeenCalledWith('이 목록에 행을 추가할 권한이 없습니다.')
     })
   })
 
@@ -240,7 +240,7 @@ describe('Grid', () => {
       expect(file.type).toBe('image/png')
       expect(store.applied).toEqual([])
       await act(async () => {})
-      expect(notify).toHaveBeenLastCalledWith('첨부했습니다: 스크린샷 2026-11-25 093015.png')
+      expect(notify).toHaveBeenLastCalledWith('스크린샷 2026-11-25 093015.png 파일을 첨부했습니다.')
     })
 
     it('text and an image together paste the text into the cells, attaching nothing', () => {
@@ -253,7 +253,7 @@ describe('Grid', () => {
     })
 
     it('a row not saved yet takes none; a refused upload tells why', async () => {
-      const upload = vi.spyOn(attachmentApi, 'toItem').mockRejectedValue(new ApiError(413, 'FILE_TOO_LARGE', '파일이 너무 큽니다 (최대 200MB).'))
+      const upload = vi.spyOn(attachmentApi, 'toItem').mockRejectedValue(new ApiError(413, 'FILE_TOO_LARGE', '파일이 너무 큽니다. 200MB까지 올릴 수 있습니다.'))
       const { sink, key, notify } = renderGrid([gridItem(-5), gridItem(1)])
       fireEvent.paste(sink, shot(png()))
       expect(upload).not.toHaveBeenCalled()
@@ -262,7 +262,7 @@ describe('Grid', () => {
       fireEvent.paste(sink, shot(png()))
       await act(async () => {})
       expect(upload).toHaveBeenCalledTimes(1)
-      expect(notify).toHaveBeenLastCalledWith('파일이 너무 큽니다 (최대 200MB).')
+      expect(notify).toHaveBeenLastCalledWith('파일이 너무 큽니다. 200MB까지 올릴 수 있습니다.')
     })
 
     it('a created row answered meanwhile takes it under its real id', () => {
@@ -294,7 +294,7 @@ describe('Grid', () => {
     store.set(1, { name: 'someone' })
     key('y', { ctrlKey: true })
     expect(store.applied).toHaveLength(2)
-    expect(notify).toHaveBeenCalledWith('다른 사람이 바꾼 1칸은 되돌리지 않았습니다')
+    expect(notify).toHaveBeenCalledWith('다른 사람이 바꾼 1칸은 되돌리지 않았습니다.')
   })
 
   it('Mod+D fills down and Mod+Shift+= inserts a row, Mod+- deletes the selected rows', () => {
@@ -447,7 +447,7 @@ describe('Grid', () => {
     fireEvent.click(screen.getByRole('button', { name: '모두 바꾸기' }))
     expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: '회계전표 a' }, { itemId: 2, field: 'name', value: '회계전표 b' }] }])
     store.settle('op1', 0)
-    expect(notify).toHaveBeenCalledWith('2칸 바꿈')
+    expect(notify).toHaveBeenCalledWith('2칸을 바꿨습니다.')
     fireEvent.keyDown(replacement, { key: 'Escape' })
     expect(screen.queryByRole('search')).toBeNull()
     expect(document.activeElement).toBe(sink)
@@ -494,7 +494,7 @@ describe('Grid', () => {
     await act(async () => rerender([rows[2], rows[3]]))
     fireEvent.click(screen.getByRole('button', { name: '모두 바꾸기' }))
     expect(store.applied).toHaveLength(1)
-    expect(notify).toHaveBeenCalledWith('바꿀 칸이 없습니다')
+    expect(notify).toHaveBeenCalledWith('바꿀 칸이 없습니다.')
   })
 
   describe('the cursor never moves to another row on its own', () => {

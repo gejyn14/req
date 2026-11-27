@@ -98,7 +98,7 @@ export function useListCompare(projectId: number | undefined, type: string | und
   }
 }
 
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '비교하지 못했습니다.')
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '비교하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
 /** A list's grid inputs as compared: the change columns and marks, the rows only the other point has, and 바뀐 행만. */
 export function useCompared(compare: ListCompare, o: {

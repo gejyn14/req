@@ -31,7 +31,7 @@ export function TrashView({ store, label, rights }: { store: ListStore; label: s
     const parent = store.parent === null ? '' : `&parent=${store.parent}`
     api.get<ListPayload>(`/api/projects/${store.project}/items?type=${encodeURIComponent(store.type)}${parent}&deleted=true`).then(
       (p) => live && setItems([...p.items].sort(byDeletion)),
-      (e) => live && setError(e instanceof ApiError ? e.message : '휴지통을 불러오지 못했습니다.'),
+      (e) => live && setError(e instanceof ApiError ? e.message : '휴지통을 불러오지 못했습니다. 새로 고쳐 보세요.'),
     )
     return () => {
       live = false

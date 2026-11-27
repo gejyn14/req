@@ -22,7 +22,7 @@ const meta: Meta = {
   linkTypes: [
     { code: 'GOAL_REQ', pairs: [['GOAL', 'BIZ_REQ']], forwardLabel: '현업 요구사항', reverseLabel: '원장 목표', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
     { code: 'REFINES', pairs: [['BIZ_REQ', 'BA_REQ']], forwardLabel: 'BA 요구사항', reverseLabel: '현업 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
-    { code: 'REQ_ITEM', pairs: [...DELIVERABLES, ...CHILDREN].map((t) => ['BA_REQ', t] as [string, string]), forwardLabel: '반영 항목', reverseLabel: '관련 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
+    { code: 'REQ_ITEM', pairs: [...DELIVERABLES, ...CHILDREN].map((t) => ['BA_REQ', t] as [string, string]), forwardLabel: '산출물', reverseLabel: '관련 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
     { code: 'USES', pairs: [['SCREEN', 'PROGRAM'], ['PROGRAM', 'PROGRAM'], ['PROGRAM', 'TABLE'], ['PROGRAM', 'INTERFACE']], forwardLabel: '사용', reverseLabel: '사용처', lateral: false, maxIncomingPerTarget: null, attrKeys: ['crud'] },
     { code: 'MAPS', pairs: [['ENTITY', 'TABLE']], forwardLabel: '물리 테이블', reverseLabel: '논리 엔터티', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
     { code: 'TESTS', pairs: DELIVERABLES.filter((t) => t !== 'UNIT_TEST').map((t) => [t, 'UNIT_TEST'] as [string, string]), forwardLabel: '단위테스트', reverseLabel: '테스트 대상', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
@@ -153,7 +153,7 @@ describe('buildColumns', () => {
     expect(cols.find((c) => c.key === 'status')).toMatchObject({ readOnly: false, choices: ['작성중', '검토중', '확정'] })
     expect(keys(cols)).not.toContain('originLabel')
     expect(cols.filter((c) => c.kind === 'link').map((c) => [c.key, c.label])).toEqual([
-      ['link:REQ_ITEM:out', '반영 항목'],
+      ['link:REQ_ITEM:out', '산출물'],
       ['link:GOAL_IT:in', '원장 목표'],
       ['link:IT_BA:out', '관련 BA 요구사항'],
     ])
@@ -164,7 +164,7 @@ describe('buildColumns', () => {
     expect(keys(cols)).not.toContain('originLabel')
     expect(cols.filter((c) => c.kind === 'link').map((c) => [c.key, c.label])).toEqual([
       ['link:REFINES:in', '현업 요구사항'],
-      ['link:REQ_ITEM:out', '반영 항목'],
+      ['link:REQ_ITEM:out', '산출물'],
     ])
   })
 })

@@ -95,7 +95,7 @@ describe('UsagePage', () => {
     expect(share.querySelector('p')?.textContent).toBe('req에서 작성 2건 (40%) · 가져오기 3건 (60%)')
   })
 
-  it('lists each 업무 with its items, 문서화 미완료 and last activity, and the items with no 업무 last', async () => {
+  it('lists each 업무 with its items, 필수 칸 빈 항목 and last activity, and the items with no 업무 last', async () => {
     open()
     const biz = await screen.findByRole('table', { name: '업무별 현황' })
     expect(cells(rowOf(biz, '가업무'))).toEqual(['가업무', '7', '2 (29%)', seoulText('2031-06-14T16:01:00Z')])
@@ -115,6 +115,6 @@ describe('UsagePage', () => {
   it('keeps a place for 확인 응답 시간', async () => {
     open()
     const slot = await screen.findByRole('region', { name: '확인 응답 시간' })
-    expect(within(slot).getByText(/확인 요청과 응답이 쌓이면/)).toBeTruthy()
+    expect(within(slot).getByText(/확인요청에 답하기까지 걸린 시간은 아직 세지 않습니다/)).toBeTruthy()
   })
 })

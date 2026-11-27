@@ -98,7 +98,7 @@ test('a BA writes an IT 요건 in its list, links it to two 프로그램, and fi
 
   // 2. 반영 항목: the two 프로그램 by code, in one cell
   await grid.evaluate((el) => { el.scrollLeft = el.scrollWidth })
-  await expect(page.getByRole('columnheader', { name: '반영 항목', exact: true })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: '산출물', exact: true })).toBeVisible()
   await cell(at, 'link:REQ_ITEM:out').click()
   await page.keyboard.type(`${pgm(0)}, ${pgm(1)}`)
   await page.keyboard.press('Enter')

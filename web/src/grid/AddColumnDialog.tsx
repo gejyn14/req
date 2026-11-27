@@ -46,7 +46,7 @@ export function AddColumnDialog({ projectId, type, biz, field, onDone, onClose }
     try {
       onDone(await f())
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '열을 저장하지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '열을 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.')
       setBusy(false)
     }
   }
@@ -64,10 +64,10 @@ export function AddColumnDialog({ projectId, type, biz, field, onDone, onClose }
     void run(async () => {
       if (field) {
         await api.patch(`${base}/${field.key}?biz=${biz.id}`, { label: label.trim(), options, required })
-        return `'${label.trim()}' 열을 바꿨습니다`
+        return `'${label.trim()}' 열을 바꿨습니다.`
       }
       await api.post(`${base}?biz=${biz.id}`, { label: label.trim(), type: ftype, options, required })
-      return `'${label.trim()}' 열을 추가했습니다`
+      return `'${label.trim()}' 열을 추가했습니다.`
     })
   }
 
@@ -79,7 +79,7 @@ export function AddColumnDialog({ projectId, type, biz, field, onDone, onClose }
     }
     void run(async () => {
       await api.del(`${base}/${field.key}?biz=${biz.id}`)
-      return `'${field.label}' 열을 삭제했습니다`
+      return `'${field.label}' 열을 삭제했습니다.`
     })
   }
 

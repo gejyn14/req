@@ -27,7 +27,7 @@ export const TEST_META: Meta = {
     {
       code: 'REQ_ITEM', pairs: [['BA_REQ', 'ENTITY'], ['BA_REQ', 'SCREEN'], ['BA_REQ', 'SCREEN_IO'], ['BA_REQ', 'PROCESS'], ['BA_REQ', 'PROGRAM'], ['BA_REQ', 'TABLE'],
         ['IT_REQ', 'ENTITY'], ['IT_REQ', 'SCREEN'], ['IT_REQ', 'SCREEN_IO'], ['IT_REQ', 'PROCESS'], ['IT_REQ', 'PROGRAM'], ['IT_REQ', 'TABLE']],
-      forwardLabel: '반영 항목', reverseLabel: '관련 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [],
+      forwardLabel: '산출물', reverseLabel: '관련 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [],
     },
     { code: 'GOAL_IT', pairs: [['GOAL', 'IT_REQ']], forwardLabel: 'IT 요건', reverseLabel: '원장 목표', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
     { code: 'IT_BA', pairs: [['IT_REQ', 'BA_REQ']], forwardLabel: '관련 BA 요구사항', reverseLabel: '관련 IT 요건', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },

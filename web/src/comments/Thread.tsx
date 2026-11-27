@@ -9,7 +9,7 @@ import { Composer } from './Composer'
 import { MentionText } from './MentionText'
 import type { CommentView, ThreadView } from './types'
 
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
 /** The element id of a thread's card, which a link's `#` brings into view. */
 export const threadAnchor = (threadId: number) => `thread-${threadId}`

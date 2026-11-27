@@ -32,7 +32,7 @@ const view: TraceMatrixView = {
   rows: [r1, r2, r3, r4],
   gaps: [
     { gap: 'BIZ_WITHOUT_BA', label: 'BA 요구사항 없는 현업 요구사항', ids: [H2.id] },
-    { gap: 'UNDOCUMENTED', label: '문서화 미완료', ids: [S1.id, H1.id, C1.id, X.id] },
+    { gap: 'UNDOCUMENTED', label: '필수 칸 빈 항목', ids: [S1.id, H1.id, C1.id, X.id] },
   ],
   notApplicable: [],
 }
@@ -65,7 +65,7 @@ describe('filterGaps', () => {
   it('matches 업무 and 현행 시스템 through the gap item itself and keeps every kind', () => {
     expect(filterGaps(view, { ...NONE, bizId: 1 })).toEqual([
       { gap: 'BIZ_WITHOUT_BA', label: 'BA 요구사항 없는 현업 요구사항', ids: [] },
-      { gap: 'UNDOCUMENTED', label: '문서화 미완료', ids: [H1.id, C1.id] },
+      { gap: 'UNDOCUMENTED', label: '필수 칸 빈 항목', ids: [H1.id, C1.id] },
     ])
     expect(filterGaps(view, { ...NONE, bizId: 2 }).map((g) => g.ids)).toEqual([[H2.id], [S1.id]])
     expect(filterGaps(view, { ...NONE, systemId: 20 }).map((g) => g.ids)).toEqual([[], []])

@@ -193,12 +193,12 @@ describe('HomeView', () => {
   it('a BA reads 분석 대기, 보완요청 with its reason, 내 확인요청 with who still waits, and 문서화 미완료 by type', async () => {
     mount(BA)
     await screen.findByRole('region', { name: '분석 대기' })
-    expect(regions()).toEqual(['분석 대기', '보완요청 받음', '내 확인요청', '영향확인 대기', '문서화 미완료', '최근 본 항목'])
+    expect(regions()).toEqual(['분석 대기', '보완요청 받음', '내 확인요청', '영향확인 대기', '필수 칸 빈 항목', '최근 본 항목'])
     expect(region('분석 대기').textContent).toContain('최현업 제출')
     expect(region('분석 대기').querySelector('.nmeta')?.textContent).toMatch(/^최현업 제출 · /)
     expect(region('보완요청 받음').textContent).toContain('금액 단위를 원으로')
     expect(region('내 확인요청').textContent).toContain('확인 대기: 최현업')
-    const undocumented = region('문서화 미완료')
+    const undocumented = region('필수 칸 빈 항목')
     expect(within(undocumented).getByRole('link', { name: '화면 2' }).getAttribute('href')).toBe('/lists/SCREEN?mine=1')
     expect(within(undocumented).getByRole('link', { name: '프로그램 1' }).getAttribute('href')).toBe('/lists/PROGRAM?mine=1')
     expect(within(region('보완요청 받음')).getByRole('link', { name: '더 보기' }).getAttribute('href')).toBe('/lists/BA_REQ?mine=1&status=%EB%B3%B4%EC%99%84%EC%9A%94%EC%B2%AD')
@@ -209,7 +209,7 @@ describe('HomeView', () => {
   it('a developer reads 영향확인 대기 by source first, clears a source with 확인, and sees a new assignment marked', async () => {
     const { get } = mount(DEV)
     const recheck = await screen.findByRole('region', { name: '영향확인 대기' })
-    expect(regions()).toEqual(['영향확인 대기', '내 담당 항목', '문서화 미완료', '최근 본 항목'])
+    expect(regions()).toEqual(['영향확인 대기', '내 담당 항목', '필수 칸 빈 항목', '최근 본 항목'])
     const group = within(recheck).getByRole('group', { name: 'TBL-0012 변경' })
     expect(group.textContent).toContain('내 항목 37개')
     expect(within(group).getByText('C0 길이: 없음 → 20'), 'what the change did, as the bell says it').toBeTruthy()
@@ -286,7 +286,7 @@ describe('HomeView', () => {
     expect(within(line).getByRole('link', { name: '주간 보고' }).getAttribute('href')).toBe('/status/weekly')
     expect(within(line).getByRole('link', { name: '의견' }).getAttribute('href')).toBe('/admin/feedback')
     expect(within(line).getByRole('link', { name: '사용 현황' }).getAttribute('href')).toBe('/admin/usage')
-    expect(regions().slice(1)).toEqual(['분석 대기', '보완요청 받음', '내 확인요청', '문서화 미완료', '할 일 없는 칸'])
+    expect(regions().slice(1)).toEqual(['분석 대기', '보완요청 받음', '내 확인요청', '필수 칸 빈 항목', '할 일 없는 칸'])
     expect(region('할 일 없는 칸').textContent).toBe('지금 할 일 없음: 영향확인 대기, 최근 본 항목')
   })
 

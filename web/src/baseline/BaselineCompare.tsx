@@ -284,7 +284,7 @@ export function BaselineCompare({ itemId, projectId, meta, baselines }: Baseline
     setError('')
     api.get<BaselineDiff>(baselineDiffPath(itemId, baselineId)).then(
       (d) => live && setDiff(d),
-      (e) => live && setError(e instanceof ApiError ? e.message : '기준선과 비교하지 못했습니다.'),
+      (e) => live && setError(e instanceof ApiError ? e.message : '기준선과 비교하지 못했습니다. 새로 고쳐 보세요.'),
     )
     return () => {
       live = false

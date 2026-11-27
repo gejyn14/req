@@ -64,7 +64,7 @@ export function TraceMatrixPage() {
         setView(v)
         setError(null)
       },
-      (e: unknown) => live && setError(e instanceof ApiError ? e.message : '추적표를 불러오지 못했습니다.'),
+      (e: unknown) => live && setError(e instanceof ApiError ? e.message : '요구사항추적표를 불러오지 못했습니다. 새로 고쳐 보세요.'),
     ).finally(() => live && setLoading(false))
     return () => {
       live = false
@@ -120,7 +120,7 @@ export function TraceMatrixPage() {
       })
       await platform.saveFile(fileNameOf(disposition, '요구사항추적표.xlsx'), blob)
     } catch (e) {
-      notify(e instanceof Error && e.message ? e.message : '내보내지 못했습니다.')
+      notify(e instanceof Error && e.message ? e.message : '내보내지 못했습니다. 잠시 뒤 다시 해 보세요.')
     } finally {
       setExporting(false)
     }
@@ -134,7 +134,7 @@ export function TraceMatrixPage() {
       else if (a.kind === 'setAside') await api.post(`/api/projects/${projectId}/not-applicable`, { itemIds: a.ids, reason: a.reason })
       else await api.post(`/api/projects/${projectId}/not-applicable/undo`, { itemIds: a.ids })
     } catch (e) {
-      return e instanceof ApiError ? e.message : '처리하지 못했습니다.'
+      return e instanceof ApiError ? e.message : '처리하지 못했습니다. 잠시 뒤 다시 해 보세요.'
     }
     setView((v) => v && afterAction(v, a, user.displayName, new Date().toISOString()))
     asking?.clear()
@@ -163,7 +163,7 @@ export function TraceMatrixPage() {
           {exporting ? '내보내는 중…' : '엑셀 내보내기'}
         </button>
         <div className="grow" />
-        <form className="mfilters" role="search" aria-label="추적표 필터" onSubmit={(e) => e.preventDefault()}>
+        <form className="mfilters" role="search" aria-label="요구사항추적표 필터" onSubmit={(e) => e.preventDefault()}>
           <label>업무
             <select className="sel sm" value={choice(bizId)} onChange={(e) => setFilter({ bizId: picked(e.target.value) })}>
               <option value="">전체</option>
@@ -187,12 +187,12 @@ export function TraceMatrixPage() {
         </form>
       </header>
       {error && <p className="error" role="alert">{error}</p>}
-      {!view || !rows || !gaps ? (!error && <p className="meta">추적표를 만드는 중…</p>) : (
+      {!view || !rows || !gaps ? (!error && <p className="meta">요구사항추적표를 만드는 중…</p>) : (
         <>
-          <div className="dtabs" role="tablist" aria-label="추적표 보기">
+          <div className="dtabs" role="tablist" aria-label="요구사항추적표 보기">
             <button type="button" role="tab" aria-selected={tab === 'matrix'} className={tab === 'matrix' ? 'on' : undefined}
               onClick={() => setParam('tab', 'matrix')}>
-              추적표 <span className="tcount" aria-label="행 수">{number(rows.length)}</span>
+              요구사항추적표 <span className="tcount" aria-label="행 수">{number(rows.length)}</span>
             </button>
             <button type="button" role="tab" aria-selected={tab === 'gaps'} className={tab === 'gaps' ? 'on' : undefined}
               onClick={() => setParam('tab', 'gaps')}>
@@ -226,7 +226,7 @@ export function TraceMatrixPage() {
                 </div>
               )}
               {gap?.gap === UNDOCUMENTED && gap.ids.length > 0 && (
-                <ul className="bizcounts" aria-label="업무별 문서화 미완료">
+                <ul className="bizcounts" aria-label={`업무별 ${gap.label}`}>
                   {[...undocumentedByBiz(gap.ids, view.items)].map(([biz, n]) => <li key={biz ?? 0}>{bizName(biz)} {number(n)}</li>)}
                 </ul>
               )}

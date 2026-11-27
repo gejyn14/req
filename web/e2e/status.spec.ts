@@ -80,8 +80,8 @@ test('ba1 filters the 현황 to one 업무, and a status count opens the list of
 
 test('a 누락 점검 count opens the list of that gap in that 업무', async ({ page }) => {
   await openStatus(page)
-  await page.getByRole('group', { name: '누락 점검 목록' }).getByRole('button', { name: /^문서화 미완료 / }).click()
-  await page.getByRole('link', { name: `${here.name} 문서화 미완료 화면 1` }).click()
+  await page.getByRole('group', { name: '누락 점검 목록' }).getByRole('button', { name: /^필수 칸 빈 항목 / }).click()
+  await page.getByRole('link', { name: `${here.name} 필수 칸 빈 항목 화면 1` }).click()
   await expect(page).toHaveURL(new RegExp(`/lists/SCREEN\\?biz=${here.id}&gap=UNDOCUMENTED$`))
   const grid = page.getByRole('grid', { name: '화면' })
   await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.screen })).toBeVisible()
@@ -89,7 +89,7 @@ test('a 누락 점검 count opens the list of that gap in that 업무', async ({
   await expect(page.getByLabel('건수')).toContainText(/ 1건 \(전체 /)
   await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.done })).toHaveCount(0)
   await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.away })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '누락 점검 문서화 미완료 조건 지우기' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '필수 칸 빈 항목 조건 지우기' })).toBeVisible()
 })
 
 test("ba1 reads this week's 주간 보고 for the 업무 and downloads it as one workbook", async ({ page }) => {

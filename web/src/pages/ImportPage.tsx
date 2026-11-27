@@ -67,7 +67,7 @@ export function ImportPage() {
     if (projectId === undefined || !typeMeta) return
     let live = true
     api.get<ResolvedTemplate>(`/api/projects/${projectId}/templates/${typeMeta.code}?biz=${defaultBiz ?? ''}`)
-      .then((t) => live && setTemplate(t), (e) => live && setError(message(e, '템플릿을 불러오지 못했습니다.')))
+      .then((t) => live && setTemplate(t), (e) => live && setError(message(e, '템플릿을 불러오지 못했습니다. 새로 고쳐 보세요.')))
     return () => {
       live = false
     }
@@ -88,7 +88,7 @@ export function ImportPage() {
   )
   const labels = useMemo(() => new Map(targets.filter((t) => !t.mark).map((t) => [t.target, t.label])), [targets])
 
-  if (metaFailed) return <p className="error" role="alert">메타 정보를 불러오지 못했습니다.</p>
+  if (metaFailed) return <p className="error" role="alert">기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.</p>
   if (!meta || !user) return null
   if (!typeMeta) return <p className="meta">알 수 없는 목록입니다: {type}</p>
   if (!canImport(user, typeMeta)) return <p className="meta">{typeMeta.label} 목록에 가져올 권한이 없습니다.</p>
@@ -126,32 +126,32 @@ export function ImportPage() {
       setNotices([])
     }
     setStep('sheet')
-  }, '파일을 올리지 못했습니다.')
+  }, '파일을 올리지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
   const doPreset = (preset: PresetName) => run(async () => {
     if (!upload) return
     setRequest(await importApi.preset(upload.importId, preset, Math.max(request.sheet, 0)))
     setNotices([])
-  }, '형식을 적용하지 못했습니다.')
+  }, '형식을 적용하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
   const doSave = (name: string) => run(async () => {
     if (!upload || projectId === undefined) return
     await importApi.saveMapping(upload.importId, name, request)
     setSaved(await importApi.mappings(projectId, typeMeta.code))
     notify(`매핑 '${name}'을(를) 저장했습니다.`)
-  }, '매핑을 저장하지 못했습니다.')
+  }, '매핑을 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
   const doPreview = () => run(async () => {
     if (!upload) return
     setPreview(await importApi.preview(upload.importId, request))
     setStep('preview')
-  }, '미리보기를 만들지 못했습니다.')
+  }, '미리보기를 만들지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
   const doCommit = () => run(async () => {
     if (!upload) return
     setResult(await importApi.commit(upload.importId, request))
     setStep('result') // the upload is gone on the server; its sheet names still name the rows left out
-  }, '반영하지 못했습니다.')
+  }, '반영하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
   const again = () => {
     setUpload(null)

@@ -45,10 +45,10 @@ describe('TemplatesPage', () => {
 
   it('shows a PM the common fields and statuses read-only, with no key', async () => {
     open(me('PM', ['USAGE', 'TAKE_BASELINE', 'REGISTER_TEAM']))
-    const common = await screen.findByRole('table', { name: '공통 필드' })
+    const common = await screen.findByRole('table', { name: '공통 칸' })
     expect(await within(common).findByRole('cell', { name: '화면유형' })).toBeTruthy()
     expect(screen.queryByRole('textbox', { name: '화면유형 이름' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '필드 추가' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '칸 추가' })).toBeNull()
     expect(screen.queryByText('screen_type')).toBeNull()
     expect(document.querySelector('[title="screen_type"]')).toBeNull()
     expect(await screen.findByText('상태: 작성중 · 완료. 상태는 관리자가 정합니다.')).toBeTruthy()

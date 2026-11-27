@@ -38,7 +38,7 @@ export function WeeklyPage() {
         setReport(r)
         setError(null)
       },
-      (e: unknown) => live && setError(e instanceof ApiError ? e.message : '주간 보고를 불러오지 못했습니다.'),
+      (e: unknown) => live && setError(e instanceof ApiError ? e.message : '주간 보고를 불러오지 못했습니다. 새로 고쳐 보세요.'),
     )
     return () => {
       live = false

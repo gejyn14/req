@@ -251,7 +251,7 @@ export class DiagramStore {
       p = await this.o.api.get<DiagramPayload>(diagramId !== null ? `/api/diagrams/${diagramId}` : bizPayloadPath(project, type, bizId!))
     } catch (e) {
       if (gen !== this.gen || this.disposed) return false
-      this.error = e instanceof ApiError ? e.message : '다이어그램을 불러오지 못했습니다.'
+      this.error = e instanceof ApiError ? e.message : '다이어그램을 불러오지 못했습니다. 새로 고쳐 보세요.'
       if (e instanceof ApiError && e.status === 404) this.deleted = true
       this.buffering = false
       this.loaded = true

@@ -19,7 +19,7 @@ export function QuickMake({ projectId, item, quick, onMade }: { projectId: numbe
       if (typeof made === 'string') setError(made)
       else onMade(made)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
     } finally {
       setBusy(false)
     }

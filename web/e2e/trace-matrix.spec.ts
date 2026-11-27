@@ -69,7 +69,7 @@ const bodyRows = (table: Locator) => table.locator('tbody tr:not(.spacer)')
 
 test('a traced chain is one row with each item in its column, and a code opens its item', async ({ page }) => {
   const matrix = await openMatrix(page, `?biz=${here.id}`)
-  await expect(page.getByRole('search', { name: '추적표 필터' }).getByLabel('업무')).toHaveValue(String(here.id))
+  await expect(page.getByRole('search', { name: '요구사항추적표 필터' }).getByLabel('업무')).toHaveValue(String(here.id))
   const row = bodyRows(matrix).filter({ hasText: codes.ba })
   await expect(row).toHaveCount(1)
   const cell = (column: keyof typeof COLUMN) => row.locator('td').nth(COLUMN[column])
@@ -104,11 +104,11 @@ test('a 현업 요구사항 no BA 요구사항 refines is listed under its gap, 
   await expect(bodyRows(gap).first()).toContainText(codes.lone)
   await expect(bodyRows(gap).first()).toContainText(here.name)
 
-  await page.getByRole('search', { name: '추적표 필터' }).getByLabel('업무').selectOption(String(there.id))
+  await page.getByRole('search', { name: '요구사항추적표 필터' }).getByLabel('업무').selectOption(String(there.id))
   await expect(page).toHaveURL(new RegExp(`biz=${there.id}`))
   await expect(bodyRows(gap)).toHaveCount(1)
   await expect(bodyRows(gap).first()).toContainText(codes.elsewhere)
-  await page.getByRole('tab', { name: /^추적표/ }).click()
+  await page.getByRole('tab', { name: /^요구사항추적표/ }).click()
   await expect(bodyRows(matrix)).toHaveCount(1)
   await expect(bodyRows(matrix).first()).toContainText(codes.elsewhere)
 })
@@ -173,8 +173,8 @@ test('엑셀 내보내기 downloads the filtered matrix: its rows, then a sheet 
 
   const parts = unzip(readFileSync((await file.path())!))
   const sheets = [...parts.get('xl/workbook.xml')!.matchAll(/<sheet name="([^"]*)"/g)].map(([, name]) => xmlText(name))
-  expect(sheets).toEqual(['추적표', 'BA 요구사항 없는 현업 요구사항', '산출물 없는 BA 요구사항', '산출물 없는 IT 요건', '해당 없음 (IT 요건)',
-    '요구사항 없는 신규 항목', '해당 없음', '단위테스트 없는 변경·신규 항목', '문서화 미완료', '영향확인 필요'])
+  expect(sheets).toEqual(['요구사항추적표', 'BA 요구사항 없는 현업 요구사항', '산출물 없는 BA 요구사항', '산출물 없는 IT 요건', '해당 없음 (IT 요건)',
+    '요구사항 없는 신규 항목', '해당 없음', '단위테스트 없는 변경·신규 항목', '필수 칸 빈 항목', '영향확인 필요'])
 
   const rows = rowsOf(parts.get('xl/worksheets/sheet1.xml')!)
   expect(rows[0].A).toMatch(new RegExp(`^요구사항추적표 · \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} 기준 · 업무: ${here.name} · 현행 시스템: 전체 · 구분: 전체$`))

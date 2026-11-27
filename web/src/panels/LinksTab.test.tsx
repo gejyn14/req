@@ -130,7 +130,7 @@ describe('LinksTab', () => {
     })
   })
 
-  it('on 반영 항목 (프로세스명세서), 새 프로세스명세서 makes one named as typed, in the item\'s 업무, links it and opens it', async () => {
+  it('on 산출물 (프로세스명세서), 새 프로세스명세서 makes one named as typed, in the item\'s 업무, links it and opens it', async () => {
     const ba: ItemDto = gridItem(20, { type: 'BA_REQ', code: 'REQ-B-20', name: '주문 접수 개선', bizId: 3 })
     vi.spyOn(api, 'get').mockImplementation(((path: string) =>
       path.includes('/link-suggestions') ? Promise.resolve([]) : new Promise(() => {})) as typeof api.get)
@@ -160,6 +160,26 @@ describe('LinksTab', () => {
     expect((screen.getByRole('combobox', { name: '연결할 항목' }) as HTMLInputElement).value).toBe('')
   })
 
+  it('when nothing matches, the list names the button that makes one here, or the list to add it in', async () => {
+    const ba: ItemDto = gridItem(20, { type: 'BA_REQ', code: 'REQ-B-20', bizId: 3 })
+    vi.spyOn(api, 'get').mockImplementation(((path: string) =>
+      path.includes('/search?') ? Promise.resolve({ items: [], comments: [] })
+        : path.includes('/link-suggestions') ? Promise.resolve([]) : new Promise(() => {})) as typeof api.get)
+    render(
+      <MemoryRouter>
+        <LinksTab item={ba} links={[]} meta={TEST_META} projectId={1} me={testUser(7, 'BA', [3])} onOpen={() => {}} />
+      </MemoryRouter>,
+    )
+    const kind = screen.getByRole('combobox', { name: '연결 종류' })
+    fireEvent.change(kind, { target: { value: 'REQ_ITEM:out:PROCESS' } })
+    fireEvent.change(screen.getByRole('combobox', { name: '연결할 항목' }), { target: { value: '없는 이름' } })
+    expect(await screen.findByText('일치하는 항목이 없습니다. 새 프로세스명세서 버튼을 누르면 적은 이름으로 만들어 연결합니다.')).toBeTruthy()
+
+    fireEvent.change(kind, { target: { value: 'REQ_ITEM:out:SCREEN' } })
+    fireEvent.change(screen.getByRole('combobox', { name: '연결할 항목' }), { target: { value: '없는 이름' } })
+    expect(await screen.findByText('일치하는 항목이 없습니다. 화면 목록에서 행을 추가한 뒤 연결하세요.')).toBeTruthy()
+  })
+
   it('a 프로세스명세서 refused is not linked, and the reason shows', async () => {
     const ba: ItemDto = gridItem(20, { type: 'BA_REQ', code: 'REQ-B-20', bizId: 3 })
     const post = vi.spyOn(api, 'post').mockResolvedValue({
@@ -180,7 +200,7 @@ describe('LinksTab', () => {
   })
 
   describe('추천', () => {
-    /** A BA 요구사항 in 업무 3, its link kind set to 반영 항목 (화면). */
+    /** A BA 요구사항 in 업무 3, its link kind set to 산출물 (화면). */
     const BA: ItemDto = gridItem(20, { type: 'BA_REQ', code: 'REQ-B-20', name: '계좌 잔고 엑셀 다운로드', bizId: 3 })
     const BIZ: BizItem[] = [{ id: 3, code: 'B3', name: '수신 업무', active: true }, { id: 4, code: 'B4', name: '여신 업무', active: true }]
     const suggestion = (id: number, code: string, why: LinkSuggestion['why'], bizId = 3): LinkSuggestion =>
@@ -188,7 +208,7 @@ describe('LinksTab', () => {
     const PATH = '/api/items/20/link-suggestions?type=REQ_ITEM&dir=out&other=SCREEN'
 
     /**
-     * api.get answers the suggestions for 반영 항목 (화면) in turn (the last one again after), none for another link kind,
+     * api.get answers the suggestions for 산출물 (화면) in turn (the last one again after), none for another link kind,
      * and leaves 연결 보기 loading.
      */
     function answer(...lists: LinkSuggestion[][]) {
@@ -217,7 +237,7 @@ describe('LinksTab', () => {
       expect(get).toHaveBeenCalledWith(PATH)
       expect(rows.map((r) => r.textContent)).toEqual([
         '화면SCR-5SCR-5 화면수신 업무 · 이름이 비슷함 · 같은 업무연결',
-        '화면SCR-6SCR-6 화면여신 업무 · 이웃이 연결함연결',
+        '화면SCR-6SCR-6 화면여신 업무 · 이어진 항목과 연결됨연결',
       ])
       expect(screen.getByRole('combobox', { name: '연결할 항목' })).toBeTruthy()
       expect(screen.getByRole('button', { name: '연결 추가' })).toBeTruthy()

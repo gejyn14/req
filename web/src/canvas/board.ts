@@ -161,7 +161,7 @@ export class Board {
       const r = await this.http.put<{ nodes: DiagramNode[] }>(`/api/diagrams/${this.id}/nodes`, { nodes: batch })
       if (!this.disposed) this.mergeStored(r.nodes)
     } catch (e) {
-      if (!this.disposed) this.onError(e instanceof ApiError ? e.message : '위치를 저장하지 못했습니다.')
+      if (!this.disposed) this.onError(e instanceof ApiError ? e.message : '위치를 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.')
     } finally {
       this.sending = false
       for (const p of batch) if (this.pending.get(p.itemId) === p) this.pending.delete(p.itemId)

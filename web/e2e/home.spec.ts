@@ -143,7 +143,7 @@ test('admin reads the new 의견 count with its links, then the BA sections', as
   await expect(line).toContainText(/새 의견 \d+건/)
   await expect(line.getByRole('link', { name: '사용 현황' })).toHaveAttribute('href', '/admin/usage')
   // the sections in their order; those with nothing to do are named in one line at the end instead (F18)
-  const order = ['새 의견', '분석 대기', '보완요청 받음', '답할 댓글', '내 확인요청', '영향확인 대기', '내 담당 항목', '문서화 미완료', '최근 본 항목']
+  const order = ['새 의견', '분석 대기', '보완요청 받음', '답할 댓글', '내 확인요청', '영향확인 대기', '내 담당 항목', '필수 칸 빈 항목', '최근 본 항목']
   const regions = a.getByRole('main').getByRole('region')
   await expect(regions.first()).toHaveAttribute('aria-label', '새 의견')
   const names = await regions.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))

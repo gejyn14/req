@@ -52,7 +52,7 @@ export function BaselineListPage() {
     setError('')
     api.get<BaselineList>(baselineItemsPath(projectId, baselineId, typeMeta.code)).then(
       (d) => live && setData(d),
-      (e) => live && setError(e instanceof ApiError ? e.message : '기준선 목록을 불러오지 못했습니다.'),
+      (e) => live && setError(e instanceof ApiError ? e.message : '기준선 목록을 불러오지 못했습니다. 새로 고쳐 보세요.'),
     )
     return () => {
       live = false

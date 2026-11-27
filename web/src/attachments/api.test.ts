@@ -16,7 +16,7 @@ describe('attachmentApi', () => {
     expect(err).toBeInstanceOf(ApiError)
     expect((err as ApiError).status).toBe(413)
     expect((err as ApiError).code).toBe('FILE_TOO_LARGE')
-    expect((err as ApiError).message).toBe('파일이 너무 큽니다 (최대 1KB).')
+    expect((err as ApiError).message).toBe('파일이 너무 큽니다. 1KB까지 올릴 수 있습니다.')
     expect(upload).not.toHaveBeenCalled()
     const ok = new File([new Uint8Array(1024)], 'ok.bin')
     await attachmentApi.toItem(5, ok)

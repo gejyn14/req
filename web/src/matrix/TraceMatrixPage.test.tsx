@@ -43,7 +43,7 @@ function view(over: Partial<TraceMatrixView> = {}): TraceMatrixView {
     ],
     gaps: [
       { gap: 'BIZ_WITHOUT_BA', label: 'BA 요구사항 없는 현업 요구사항', ids: [h2.id] },
-      { gap: 'UNDOCUMENTED', label: '문서화 미완료', ids: [s1.id, p1.id, lone.id] },
+      { gap: 'UNDOCUMENTED', label: '필수 칸 빈 항목', ids: [s1.id, p1.id, lone.id] },
     ],
     notApplicable: [],
     ...over,
@@ -182,7 +182,7 @@ describe('TraceMatrixPage', () => {
   it('narrows rows and gaps by 업무 and keeps the filter in the URL', async () => {
     open()
     await screen.findByRole('table', { name: '요구사항추적표' })
-    const filters = screen.getByRole('search', { name: '추적표 필터' })
+    const filters = screen.getByRole('search', { name: '요구사항추적표 필터' })
     fireEvent.change(within(filters).getByLabelText('업무'), { target: { value: String(AC) } })
 
     expect(where().get('biz')).toBe(String(AC))
@@ -191,13 +191,13 @@ describe('TraceMatrixPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: /누락 점검/ }))
     expect(where().get('tab')).toBe('gaps')
     const kinds = screen.getByRole('tablist', { name: '누락 종류' })
-    expect(within(kinds).getAllByRole('tab').map((t) => t.textContent)).toEqual(['BA 요구사항 없는 현업 요구사항 1', '문서화 미완료 1'])
+    expect(within(kinds).getAllByRole('tab').map((t) => t.textContent)).toEqual(['BA 요구사항 없는 현업 요구사항 1', '필수 칸 빈 항목 1'])
   })
 
   it('keeps the 업무 picked when the tab is picked before the page has drawn that 업무', async () => {
     open()
     await screen.findByRole('table', { name: '요구사항추적표' })
-    const filters = screen.getByRole('search', { name: '추적표 필터' })
+    const filters = screen.getByRole('search', { name: '요구사항추적표 필터' })
     act(() => {
       fireEvent.change(within(filters).getByLabelText('업무'), { target: { value: String(AC) } })
       fireEvent.click(screen.getByRole('tab', { name: /누락 점검/ }))
@@ -208,9 +208,9 @@ describe('TraceMatrixPage', () => {
 
   it('opens on the filter and tab of its URL', async () => {
     open(`/trace-matrix?biz=${MG}&origin=${encodeURIComponent('변경')}&tab=gaps&gap=UNDOCUMENTED`)
-    const gaps = await screen.findByRole('table', { name: '문서화 미완료' })
+    const gaps = await screen.findByRole('table', { name: '필수 칸 빈 항목' })
     expect(bodyRows(gaps).map((r) => within(r).getAllByRole('link')[0].textContent)).toEqual(['SCR-1', 'PGM-1'])
-    expect(within(screen.getByRole('list', { name: '업무별 문서화 미완료' })).getByRole('listitem').textContent).toBe('증거금 2')
+    expect(within(screen.getByRole('list', { name: '업무별 필수 칸 빈 항목' })).getByRole('listitem').textContent).toBe('증거금 2')
     fireEvent.click(screen.getByRole('tab', { name: /추적표/ }))
     expect(bodyRows(screen.getByRole('table', { name: '요구사항추적표' }))).toHaveLength(1)
   })
@@ -218,12 +218,12 @@ describe('TraceMatrixPage', () => {
   it('counts each gap kind and the undocumented items per 업무', async () => {
     open('/trace-matrix?tab=gaps')
     const kinds = await screen.findByRole('tablist', { name: '누락 종류' })
-    expect(within(kinds).getAllByRole('tab').map((t) => t.textContent)).toEqual(['BA 요구사항 없는 현업 요구사항 1', '문서화 미완료 3'])
-    fireEvent.click(within(kinds).getByRole('tab', { name: /문서화 미완료/ }))
+    expect(within(kinds).getAllByRole('tab').map((t) => t.textContent)).toEqual(['BA 요구사항 없는 현업 요구사항 1', '필수 칸 빈 항목 3'])
+    fireEvent.click(within(kinds).getByRole('tab', { name: /필수 칸 빈 항목/ }))
     expect(where().get('gap')).toBe('UNDOCUMENTED')
-    const perBiz = screen.getByRole('list', { name: '업무별 문서화 미완료' })
+    const perBiz = screen.getByRole('list', { name: '업무별 필수 칸 빈 항목' })
     expect(within(perBiz).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['증거금 2', '회계 1'])
-    const table = screen.getByRole('table', { name: '문서화 미완료' })
+    const table = screen.getByRole('table', { name: '필수 칸 빈 항목' })
     expect(within(bodyRows(table)[2]).getByRole('link', { name: 'SCR-9' }).getAttribute('href')).toBe('/items/10')
     expect(bodyRows(table)[2].textContent).toContain('회계')
   })

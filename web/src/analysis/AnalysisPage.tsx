@@ -18,7 +18,7 @@ const SUMMARY: [SummaryKey, string][] = [
 ]
 const POLL_MS = 1000
 
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 const going = (r: AnalysisRun) => r.state === 'QUEUED' || r.state === 'RUNNING'
 
 /**
@@ -102,7 +102,7 @@ export function AnalysisPage() {
     return (
       <section className="page analysispage" aria-label="현행 분석 가져오기">
         <h2>현행 분석 가져오기</h2>
-        <p className="meta">현행 분석은 ADMIN이나 BA가 가져옵니다.</p>
+        <p className="meta">현행 분석은 관리자나 BA가 가져옵니다.</p>
       </section>
     )
   }
@@ -117,8 +117,8 @@ export function AnalysisPage() {
           있으면 아무것도 쓰지 않고 어디가 틀렸는지 보여 줍니다.
         </p>
         <p className="meta">
-          가져온 항목에는 AI 작성 · 검토 전 표시가 붙습니다. 같은 파일을 다시 가져오면 아무것도 바뀌지 않습니다. 다시 가져오면 검토하지 않았고
-          사람이 고치지 않은 칸만 바뀌고, 나머지는 제안으로 남습니다. 형식은 docs/import/analysis.md에 있습니다.
+          가져온 항목에는 AI 작성 · 검토 전 표시가 붙습니다. 같은 파일을 다시 가져오면 아무것도 바뀌지 않습니다. 내용이 바뀐 파일을 가져오면 검토하지
+          않았고 사람이 고치지 않은 칸만 바뀝니다. 나머지는 제안으로 남습니다. 형식은 docs/import/analysis.md에 있습니다.
         </p>
         <div className="apick">
           <label className="btn primary">
@@ -201,7 +201,7 @@ export function RunCard({ run, onResume, onErrors }: { run: AnalysisRun; onResum
           <div><button type="button" className="btn" onClick={onErrors}>오류 목록 받기</button></div>
           <div className="aproblems">
             <table className="tbl" aria-label="문제">
-              <thead><tr><th scope="col">파일</th><th scope="col">항목</th><th scope="col">필드</th><th scope="col">오류</th></tr></thead>
+              <thead><tr><th scope="col">파일</th><th scope="col">항목</th><th scope="col">칸</th><th scope="col">오류</th></tr></thead>
               <tbody>
                 {run.problems.map((p, i) => (
                   <tr key={i}><td>{p.file}</td><td>{p.item}</td><td>{p.field}</td><td>{p.message}</td></tr>

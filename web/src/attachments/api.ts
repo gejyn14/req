@@ -28,7 +28,7 @@ export function fileSize(bytes: number): string {
 
 /** The server's 413 for a file over the limit, made here so the file is never sent. */
 export function tooLarge(max: number): ApiError {
-  return new ApiError(413, 'FILE_TOO_LARGE', `파일이 너무 큽니다 (최대 ${limitText(max)}).`, { maxSize: max })
+  return new ApiError(413, 'FILE_TOO_LARGE', `파일이 너무 큽니다. ${limitText(max)}까지 올릴 수 있습니다.`, { maxSize: max })
 }
 
 /** /api/meta's maxAttachmentSize; null while it is not known (the server checks anyway). */

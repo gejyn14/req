@@ -54,7 +54,7 @@ test('ba1 makes a 프로세스명세서 from a BA 요구사항\'s 연결 추가,
   const page = await person(browser, 'ba1')
   await page.goto(`/items/${ids.ba}`)
   await detail(page).getByRole('tab', { name: '연결' }).click()
-  await detail(page).getByLabel('연결 종류').selectOption({ label: '반영 항목 (프로세스명세서)' })
+  await detail(page).getByLabel('연결 종류').selectOption({ label: '산출물 (프로세스명세서)' })
   await detail(page).getByRole('combobox', { name: '연결할 항목' }).fill(names.process)
   await detail(page).getByRole('button', { name: '새 프로세스명세서' }).click()
 

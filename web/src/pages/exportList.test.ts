@@ -47,14 +47,14 @@ describe('the conditions an export names', () => {
   it('are the top bar 업무, what a link set, and each filter of the view in words; none for the whole list', () => {
     const items = [gridItem(1, { status: '작성중', ownerId: 5 }), gridItem(2, { status: '검토중', ownerId: 6 })]
     const conditions = listConditions({
-      bar: '증거금', scope: ['누락 점검 문서화 미완료', '내 것만'], scopeKeys: new Set(['system']),
+      bar: '증거금', scope: ['필수 칸 빈 항목', '내 것만'], scopeKeys: new Set(['system']),
       filters: [
         { key: 'status', op: 'in', value: ['작성중'] }, { key: 'name', op: 'contains', value: '조회' }, { key: 'owner', op: 'in', value: [6] },
         { key: 'fields.menu_path', op: 'empty' }, { key: 'system', op: 'in', value: [2] }, { key: 'gone', op: 'eq', value: 1 },
       ],
       columns: GRID_COLS, items, cells: gridContext(),
     })
-    expect(conditions).toEqual(['업무 증거금', '누락 점검 문서화 미완료', '내 것만', '상태 작성중', "화면명 '조회' 포함", '담당자 이서연', '메뉴 경로 비어 있음'])
+    expect(conditions).toEqual(['업무 증거금', '필수 칸 빈 항목', '내 것만', '상태 작성중', "화면명 '조회' 포함", '담당자 이서연', '메뉴 경로 비어 있음'])
     expect(listConditions({ bar: null, scope: [], scopeKeys: new Set(), filters: [], columns: GRID_COLS, items, cells: null })).toEqual([])
     expect(exportBody('SCREEN', [{ id: 9 }], cols, undefined, undefined, conditions.slice(0, 1))).toMatchObject({ conditions: ['업무 증거금'] })
     expect(exportBody('SCREEN', [{ id: 9 }], cols, undefined, undefined, [])).not.toHaveProperty('conditions')

@@ -18,7 +18,7 @@ export default function HelpPage() {
   useHashTarget(true)
 
   const guideAgain = () => {
-    homeApi.showGuide().then(() => navigate('/'), () => setError('안내를 다시 켜지 못했습니다.'))
+    homeApi.showGuide().then(() => navigate('/'), () => setError('안내를 다시 켜지 못했습니다. 잠시 뒤 다시 해 보세요.'))
   }
 
   return (

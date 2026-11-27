@@ -99,7 +99,7 @@ test('Ctrl+H replaces 전표 with 회계전표 in the selected 화면명 cells, 
   await bar.getByRole('textbox', { name: '바꿀 내용' }).fill('회계전표')
   await bar.getByRole('button', { name: '모두 바꾸기' }).click()
 
-  await expect(page.locator('.toast', { hasText: '2칸 바꿈' })).toBeVisible()
+  await expect(page.locator('.toast', { hasText: '2칸을 바꿨습니다.' })).toBeVisible()
   await expect(await cell(page, 0, '화면명')).toHaveText(`${tag} 회계전표 입력`)
   await expect(await cell(page, 1, '화면명')).toHaveText(`${tag} 기타 화면`)
   await expect(await cell(page, 2, '화면명')).toHaveText(`${tag} 회계전표 조회 회계전표`)
@@ -156,7 +156,7 @@ test('ba1 adds 결재 단계 with 증거금 selected; dev1 in 증거금 sees it 
   await menuButton(a).click()
   const add = a.getByRole('menuitem', { name: /열 추가/ })
   await expect(add).toHaveAttribute('aria-disabled', 'true')
-  await expect(add).toHaveAttribute('title', '업무를 선택하면 열을 추가할 수 있습니다')
+  await expect(add).toHaveAttribute('title', '업무를 고르면 열을 추가할 수 있습니다.')
   await a.context().close()
   await b.context().close()
 })

@@ -361,7 +361,7 @@ describe('SpecPage', () => {
     expect(within(stage).getByText('주문번호')).toBeTruthy()
     expect(within(stage).getByText('조회')).toBeTruthy()
     expect(within(stage).getByRole('link', { name: '그림 탭에서 열기' }).getAttribute('href')).toBe('/items/11?tab=drawing')
-    expect(screen.queryByText('화면 그림: 화면의 그림 탭에서 봅니다.')).toBeNull()
+    expect(screen.queryByText('화면 그림은 화면의 그림 탭에서 봅니다.')).toBeNull()
   })
 
   it('a 화면 명세\'s 목차 lists its 문서 and its 그림 and goes to each (W1 finding 10)', async () => {

@@ -69,7 +69,7 @@ export const Row = memo(function Row(p: RowProps) {
     if (col.key === ROW_NUM) {
       return (
         <div key={col.key} role="rowheader" data-rh={p.r} className={`gcell grn frozen${p.rowSel ? ' rsel' : ''}`} style={style}>
-          <button type="button" tabIndex={-1} className="grnopen" title="상세 열기 (행 번호를 더블클릭해도 열립니다)" aria-label="상세 열기">
+          <button type="button" tabIndex={-1} className="grnopen" title="상세 열기 (행 번호를 두 번 눌러도 열립니다)" aria-label="상세 열기">
             ↗
           </button>
           {p.ai?.unreviewed && <span className="grnai" title={AI_MARK} aria-label={AI_MARK}>AI</span>}

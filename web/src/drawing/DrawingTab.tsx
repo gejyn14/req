@@ -610,7 +610,7 @@ function FreeForm({ el, editable, itemId, drawing }: { el: FreeElement; editable
               attachmentApi.toItem(itemId, file).then((a) => {
                 drawing.setPicture(el.id, a.id)
                 setNote(null)
-              }, (err: unknown) => setNote(err instanceof Error ? err.message : '그림을 올리지 못했습니다.'))
+              }, (err: unknown) => setNote(err instanceof Error ? err.message : '그림을 올리지 못했습니다. 잠시 뒤 다시 해 보세요.'))
             }} />
           </label>
           {note && <span className="meta" role="status">{note}</span>}

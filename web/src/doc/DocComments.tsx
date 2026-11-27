@@ -70,7 +70,7 @@ export function useRangeThreads(itemId: number, watch: (cb: (itemId: number) => 
         return t
       }))
       setError(null)
-    }, (e) => live && setError(e instanceof ApiError ? e.message : '댓글을 불러오지 못했습니다.'))
+    }, (e) => live && setError(e instanceof ApiError ? e.message : '댓글을 불러오지 못했습니다. 새로 고쳐 보세요.'))
     return () => {
       live = false
     }

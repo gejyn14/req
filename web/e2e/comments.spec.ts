@@ -77,7 +77,7 @@ test('ba1 comments on a cell with Shift+F2, mentioning dev1; dev1 sees the corne
   // dev1: the list's 댓글 panel, 나를 언급; picking the thread selects the cell and opens the drawer on 댓글.
   await b.getByRole('button', { name: '댓글', exact: true }).click()
   const panel = b.getByRole('complementary', { name: '댓글' })
-  await panel.getByRole('tab', { name: '나를 언급' }).click()
+  await panel.getByRole('tab', { name: '나를 부른 댓글' }).click()
   await panel.getByRole('button', { name: new RegExp(name) }).click()
   const drawerB = b.getByRole('complementary', { name: '항목 상세' })
   await expect(drawerB.getByRole('tab', { name: /댓글/ })).toHaveAttribute('aria-selected', 'true')

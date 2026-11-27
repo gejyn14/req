@@ -165,7 +165,7 @@ test('a BA edit during 확인요청 sends a 확인 already given back to 대기 
 
   await drawer.getByRole('tab', { name: '이력' }).click()
   const history = drawer.getByRole('table', { name: '변경 이력' })
-  await expect(history.locator('tbody tr', { hasText: '답변 초기화' })).toContainText('내용이 바뀌어 다시 확인합니다: 최현업')
+  await expect(history.locator('tbody tr', { hasText: '답변 초기화' })).toContainText('내용이 바뀌어 다시 확인할 사람: 최현업')
 })
 
 test('the 상태 of a 현업 요구사항 is read-only in the grid even for an ADMIN who wrote it (P1)', async ({ page }) => {

@@ -98,7 +98,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
     setOpenError(null)
     diagramApi.bizView(projectId, spec.type, biz).then(
       (d) => live && setBizDiagram({ key: `${spec.type}|${biz}`, id: d.id }),
-      (e: unknown) => live && setOpenError(reason(e, '다이어그램을 열지 못했습니다.')),
+      (e: unknown) => live && setOpenError(reason(e, '다이어그램을 열지 못했습니다. 새로 고쳐 보세요.')),
     )
     return () => {
       live = false
@@ -279,7 +279,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
         // the stored view that replaces this store places them
         storeView().catch((e: unknown) => {
           here()
-          notify(reason(e, '다이어그램을 저장하지 못했습니다.'))
+          notify(reason(e, '다이어그램을 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.'))
         })
         return
       }
@@ -354,7 +354,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       await api.post('/api/links', { type: 'ERD_REL', fromId: from, toId: to, attrs: label ? { cardinality, label } : { cardinality } })
       return null
     } catch (e) {
-      return reason(e, '관계를 만들지 못했습니다.')
+      return reason(e, '관계를 만들지 못했습니다. 잠시 뒤 다시 해 보세요.')
     }
   }
   const saveRel = async (link: ResolvedLink, cardinality: Cardinality, label: string) => {
@@ -362,7 +362,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       await api.patch(`/api/links/${link.id}`, { attrs: label ? { cardinality, label } : { cardinality } })
       return null
     } catch (e) {
-      return reason(e, '관계를 고치지 못했습니다.')
+      return reason(e, '관계를 고치지 못했습니다. 잠시 뒤 다시 해 보세요.')
     }
   }
   const deleteRel = async (link: ResolvedLink) => {
@@ -370,7 +370,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       await api.del(`/api/links/${link.id}`)
       return null
     } catch (e) {
-      return reason(e, '관계를 삭제하지 못했습니다.')
+      return reason(e, '관계를 삭제하지 못했습니다. 잠시 뒤 다시 해 보세요.')
     }
   }
   const addBox = async (name: string, code: string) => {
@@ -387,7 +387,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       }
       return null
     } catch (e) {
-      return reason(e, `${spec.noun}을 추가하지 못했습니다.`)
+      return reason(e, `${spec.noun}을 추가하지 못했습니다. 잠시 뒤 다시 해 보세요.`)
     }
   }
   const loadPick = useCallback(async () => {
@@ -441,7 +441,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
         await api.put(`/api/diagrams/${await storeView()}/nodes`, { nodes: placed })
         return null
       } catch (e) {
-        return reason(e, '항목을 넣지 못했습니다.')
+        return reason(e, '항목을 넣지 못했습니다. 잠시 뒤 다시 해 보세요.')
       }
     }
     settling.current = { ids: items.map((i) => i.id), after: store.getSnapshot().reads }
@@ -471,7 +471,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       goTo({ d: String(d.id) })
       return null
     } catch (e) {
-      return reason(e, '다이어그램을 만들지 못했습니다.')
+      return reason(e, '다이어그램을 만들지 못했습니다. 잠시 뒤 다시 해 보세요.')
     }
   }
   const renameNamed = async (name: string) => {
@@ -480,7 +480,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       putNamed(await diagramApi.rename(named, name))
       return null
     } catch (e) {
-      return reason(e, '이름을 바꾸지 못했습니다.')
+      return reason(e, '이름을 바꾸지 못했습니다. 잠시 뒤 다시 해 보세요.')
     }
   }
   const deleteNamed = async () => {
@@ -491,7 +491,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
       goTo(diagram?.bizId ? { biz: String(diagram.bizId) } : {})
       return null
     } catch (e) {
-      return reason(e, '다이어그램을 삭제하지 못했습니다.')
+      return reason(e, '다이어그램을 삭제하지 못했습니다. 잠시 뒤 다시 해 보세요.')
     }
   }
 
@@ -531,7 +531,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
             <button type="button" className="btn sm ghost" onClick={() => setDialog({ t: 'delete' })}>삭제</button>
           </>
         )}
-        {store && snap.loaded && !snap.live && <span className="connstate" role="status">연결이 끊겨 다른 사람의 변경이 늦게 보입니다</span>}
+        {store && snap.loaded && !snap.live && <span className="connstate" role="status">연결이 끊겨 다른 사람의 변경이 늦게 보입니다.</span>}
         <span className="meta">{spec.noun} {snap.items.length.toLocaleString('ko-KR')}개</span>
         <CodeFind noun={spec.noun} onFind={findCode} />
         <div className="grow" />

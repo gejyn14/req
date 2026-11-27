@@ -38,7 +38,7 @@ test('연결 추가 suggests the 화면 named like the BA 요구사항, one clic
   await page.goto(`/items/${ba.id}`)
   const detail = page.getByRole('region', { name: '항목 상세' })
   await detail.getByRole('tab', { name: '연결' }).click()
-  await detail.getByLabel('연결 종류').selectOption({ label: '반영 항목 (화면)' })
+  await detail.getByLabel('연결 종류').selectOption({ label: '산출물 (화면)' })
 
   const suggested = detail.getByRole('list', { name: '추천 항목' }).getByRole('listitem').filter({ hasText: screen.code })
   await expect(suggested).toContainText(name)

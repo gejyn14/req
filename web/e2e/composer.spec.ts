@@ -108,7 +108,7 @@ test('biz1 writes on 요구사항 쓰기: the requirement like it shows as the n
 
   await main.getByRole('button', { name: '제출', exact: true }).click()
   const done = main.getByRole('region', { name: '제출 완료' })
-  await expect(done).toContainText('BA가 분석합니다. 확인 요청이 오면 내 할 일에 나타납니다.')
+  await expect(done).toContainText('BA가 분석합니다. 확인요청이 오면 내 할 일에 나타납니다.')
   await expect(done.getByRole('button', { name: '새 요구사항 쓰기' })).toBeVisible()
 
   const saved = (await biz1.get(`/api/items/${id}`)) as Item

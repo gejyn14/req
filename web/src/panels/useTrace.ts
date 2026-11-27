@@ -43,7 +43,7 @@ export function useTrace(start: number, startTrail: TrailStep[] = [], refresh: u
     setState((s) => ({ ...s, loading: true }))
     api.get<Trace>(`/api/items/${nav.root}/trace?depth=${depth}`).then(
       (trace) => live && setState({ trace, error: null, loading: false }),
-      (e: unknown) => live && setState({ trace: null, error: e instanceof ApiError ? e.message : '연결을 불러오지 못했습니다.', loading: false }),
+      (e: unknown) => live && setState({ trace: null, error: e instanceof ApiError ? e.message : '연결을 불러오지 못했습니다. 새로 고쳐 보세요.', loading: false }),
     )
     return () => {
       live = false

@@ -38,7 +38,7 @@ export class StaleChunkBoundary extends Component<{ children: ReactNode }, State
     if (!(this.state.error instanceof ChunkLoadError)) throw this.state.error
     return (
       <div className="reloadbar" role="status">
-        새 버전이 있습니다 ·{' '}
+        새 버전이 있습니다.{' '}
         <button type="button" className="btn ghost sm" onClick={() => platform.reload()}>
           새로고침
         </button>

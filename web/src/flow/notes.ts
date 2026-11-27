@@ -65,7 +65,7 @@ export function eventNote(h: HistoryEntry, names: ReadonlyMap<number, string>): 
     return { op: '답변', field: `${now.round}차 확인`, text: `${who(now.user)} ${ANSWERS[String(now.answer)] ?? now.answer}` }
   }
   if (h.field === 'answer' && was) {
-    return { op: '답변 초기화', field: `${was.round}차 확인`, text: `내용이 바뀌어 다시 확인합니다: ${list(was.users)}` }
+    return { op: '답변 초기화', field: `${was.round}차 확인`, text: `내용이 바뀌어 다시 확인할 사람: ${list(was.users)}` }
   }
   if (h.field === 'impact' && was) {
     return { op: '영향확인', field: '영향', text: `확인: ${Array.isArray(was.sources) ? was.sources.join(', ') : ''}` }

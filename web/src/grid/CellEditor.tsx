@@ -115,7 +115,7 @@ export function ChoiceList({ choices, highlighted, checked, multi, style, onPick
   return (
     <ul ref={ref} className="gchoices" role="listbox" aria-multiselectable={multi || undefined} style={style}
       onMouseDown={(e) => e.preventDefault()}>
-      {choices.length === 0 && <li className="empty">일치하는 항목이 없습니다</li>}
+      {choices.length === 0 && <li className="empty">일치하는 선택지가 없습니다.</li>}
       {choices.map((c, i) => (
         <li key={c} role="option" aria-selected={checked.includes(c)} className={i === highlighted ? 'hi' : undefined}
           onMouseEnter={() => onHover(i)} onClick={() => onPick(c)}>

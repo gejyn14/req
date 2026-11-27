@@ -20,7 +20,7 @@ function TraceBody({ start, trail }: { start: number; trail: TrailStep[] }) {
     loadMeta().then(setMeta, () => setFailed(true))
   }, [])
   const t = useTrace(start, trail)
-  if (failed) return <p className="error page" role="alert">메타 정보를 불러오지 못했습니다.</p>
+  if (failed) return <p className="error page" role="alert">기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.</p>
   if (!meta) return null
   return (
     <div className="page tracepage">

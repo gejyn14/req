@@ -12,7 +12,7 @@ export interface LinkSuggestion {
   why: Why[]
 }
 
-export const WHY: Record<Why, string> = { MENTION: '본문에서 언급', NAME: '이름이 비슷함', SAME_BIZ: '같은 업무', NEIGHBOUR: '이웃이 연결함' }
+export const WHY: Record<Why, string> = { MENTION: '본문에서 언급', NAME: '이름이 비슷함', SAME_BIZ: '같은 업무', NEIGHBOUR: '이어진 항목과 연결됨' }
 
 export function suggestionsPath(itemId: number, o: Pick<LinkOption, 'type' | 'dir' | 'otherType'>): string {
   return `/api/items/${itemId}/link-suggestions?${new URLSearchParams({ type: o.type, dir: o.dir, other: o.otherType })}`
@@ -30,7 +30,7 @@ export function useSuggestions(itemId: number, option: LinkOption | undefined, a
     let live = true
     api.get<LinkSuggestion[]>(suggestionsPath(itemId, option)).then(
       (list) => live && setGot({ key, list, error: null }),
-      (e) => live && setGot({ key, list: [], error: e instanceof ApiError ? e.message : '추천을 불러오지 못했습니다.' }),
+      (e) => live && setGot({ key, list: [], error: e instanceof ApiError ? e.message : '추천을 불러오지 못했습니다. 새로 고쳐 보세요.' }),
     )
     return () => {
       live = false

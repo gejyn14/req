@@ -105,7 +105,7 @@ export function MappingStep(p: Props) {
           })}
         </tbody>
       </table>
-      <p className="meta">빈 칸은 바꾸지 않습니다. (표시) 항목은 칸에 O·V·● 같은 표시가 있으면 그 선택지를 고릅니다.</p>
+      <p className="meta">빈 칸은 바꾸지 않습니다. (표시)가 붙은 항목은 칸에 O, V, ● 같은 표시가 있으면 그 값을 넣습니다.</p>
       {p.targets.some((t) => t.link) && (
         <p className="meta">연결 열의 칸은 그 항목의 연결 전체입니다. 칸에 없는 코드는 연결이 끊깁니다.</p>
       )}

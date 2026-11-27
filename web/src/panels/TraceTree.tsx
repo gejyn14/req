@@ -110,7 +110,7 @@ export function TraceTree({ trace, meta, trail, depth, onDepth, onReroot, onOpen
             {trace.root.status && <span className="tstatus">{trace.root.status}</span>}
             <span className="meta">{kinds.get(trace.root.type)?.label ?? trace.root.type}</span>
           </div>
-          {trace.truncated && <p className="notice" role="status">2,000개까지만 표시했습니다</p>}
+          {trace.truncated && <p className="notice" role="status">2,000개까지만 표시했습니다.</p>}
           {side('위로', 'up', trace.upstream)}
           {side('아래로', 'down', trace.downstream)}
         </>

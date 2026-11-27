@@ -116,7 +116,7 @@ export function ReloadBar({ socket }: { socket: (StatusSource & Pick<SyncSocket,
   }
   return (
     <div className="reloadbar" role="status">
-      새 버전이 있습니다 ·{' '}
+      새 버전이 있습니다.{' '}
       {saving ? (
         <span className="saving">저장 중…</span>
       ) : (

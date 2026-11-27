@@ -25,7 +25,7 @@ export interface DrawingPreviewProps {
  */
 export function DrawingPreview(props: DrawingPreviewProps) {
   const childType = props.meta.itemTypes.find((t) => t.parent === props.screen.type)
-  if (!childType || !props.doc) return <p className="meta">화면 그림: 화면의 그림 탭에서 봅니다.</p>
+  if (!childType || !props.doc) return <p className="meta">화면 그림은 화면의 그림 탭에서 봅니다.</p>
   return <Live {...props} doc={props.doc} childType={childType} />
 }
 

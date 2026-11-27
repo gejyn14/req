@@ -45,6 +45,16 @@ describe('api', () => {
     expect(err.extra.until).toBe('2026-01-01T00:00:00Z')
   })
 
+  it('a failure the server does not explain says what to do next: refresh after a read, try again after anything else', async () => {
+    const said = (p: Promise<unknown>) => p.then(() => null, (e: ApiError) => e.message)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>', { status: 502 })))
+    expect(await said(api.get('/api/x'))).toBe('요청을 처리하지 못했습니다. 새로 고쳐 보세요.')
+    expect(await said(api.post('/api/x'))).toBe('요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
+    expect(await said(api.get('/api/x'))).toBe('서버에 연결할 수 없습니다. 새로 고쳐 보세요.')
+    expect(await said(api.put('/api/x', {}))).toBe('서버에 연결할 수 없습니다. 잠시 뒤 다시 해 보세요.')
+  })
+
   it('postFile turns a body that breaks off into a Korean ApiError, never the browser message', async () => {
     const res = new Response('x', { status: 200, headers: { 'content-disposition': "attachment; filename*=UTF-8''a.xlsx" } })
     vi.spyOn(res, 'blob').mockRejectedValue(new TypeError('network error'))

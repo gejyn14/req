@@ -32,7 +32,7 @@ export function LoginPage() {
       if (err instanceof ApiError) {
         setError(err.message + (err.code === 'LOCKED' ? untilText(err.extra.until) : ''))
       } else {
-        setError('로그인하지 못했습니다.')
+        setError('로그인하지 못했습니다. 잠시 뒤 다시 해 보세요.')
       }
     } finally {
       setBusy(false)
@@ -44,7 +44,7 @@ export function LoginPage() {
       <form className="card" onSubmit={submit}>
         <div className="brand">
           <span className="logo">req</span>
-          <span className="proj">요구사항·산출물 관리</span>
+          <span className="proj">요구사항 관리</span>
         </div>
         <label className="field">
           <span>아이디</span>

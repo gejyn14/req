@@ -131,12 +131,12 @@ describe('RichEditor', () => {
 
   it('an upload the server refuses says why and leaves the body as it was', async () => {
     const { ApiError } = await import('../api/http')
-    const upload = vi.fn().mockRejectedValue(new ApiError(413, 'FILE_TOO_LARGE', '파일이 너무 큽니다 (최대 200MB).'))
+    const upload = vi.fn().mockRejectedValue(new ApiError(413, 'FILE_TOO_LARGE', '파일이 너무 큽니다. 200MB까지 올릴 수 있습니다.'))
     const onError = vi.fn()
     const onCommit = vi.fn()
     render(<RichEditor doc={BODY} label="요구 내용" editable upload={upload} onError={onError} onCommit={onCommit} />)
     pasteImage(screen.getByRole('textbox', { name: '요구 내용' }), new File([new Uint8Array([1])], 'big.png', { type: 'image/png' }))
-    await waitFor(() => expect(onError).toHaveBeenCalledWith('파일이 너무 큽니다 (최대 200MB).'))
+    await waitFor(() => expect(onError).toHaveBeenCalledWith('파일이 너무 큽니다. 200MB까지 올릴 수 있습니다.'))
     expect(onCommit).not.toHaveBeenCalled()
   })
 

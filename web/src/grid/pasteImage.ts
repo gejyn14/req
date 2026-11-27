@@ -32,7 +32,7 @@ export function attachPastedImage(rowId: number | undefined, image: File, store:
   }
   const file = new File([image], screenshotName(new Date(), image.type), { type: image.type || 'image/png' })
   attachmentApi.toItem(itemId, file).then(
-    () => notify?.(`첨부했습니다: ${file.name}`),
-    (e: unknown) => notify?.(e instanceof ApiError ? e.message : '스크린샷을 첨부하지 못했습니다.'),
+    () => notify?.(`${file.name} 파일을 첨부했습니다.`),
+    (e: unknown) => notify?.(e instanceof ApiError ? e.message : '스크린샷을 첨부하지 못했습니다. 잠시 뒤 다시 해 보세요.'),
   )
 }

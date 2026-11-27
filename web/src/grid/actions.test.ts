@@ -61,7 +61,7 @@ describe('GridActions', () => {
       expect(store.applied).toEqual([{
         edits: [{ itemId: 1, field: 'name', value: 'a' }, { itemId: 1, field: 'biz', value: 'x' }, { itemId: 2, field: 'biz', value: 'y' }],
       }])
-      expect(notices).toEqual(['권한이 없는 1칸은 건너뛰었습니다'])
+      expect(notices).toEqual(['권한이 없는 1칸은 건너뛰었습니다.'])
     })
 
     it('a paste past the end adds no rows when the user may not add any', () => {
@@ -69,7 +69,7 @@ describe('GridActions', () => {
       actions.paste('a\r\nb\r\nc\r\n')
       expect(store.applied).toEqual([])
       expect(created).toEqual([])
-      expect(notices).toEqual(['권한이 없는 1칸은 건너뛰었습니다 · 행을 추가할 권한이 없어 2행은 붙여넣지 않았습니다'])
+      expect(notices).toEqual(['권한이 없는 1칸은 건너뛰었습니다. 행을 추가할 권한이 없어 2행은 붙여 넣지 않았습니다.'])
     })
 
     it('fill, Mod+D and Delete leave out the cells the user may not change', () => {
@@ -83,7 +83,7 @@ describe('GridActions', () => {
         { edits: [{ itemId: 3, field: 'name', value: 'a' }] },
         { edits: [{ itemId: 1, field: 'name', value: null }, { itemId: 3, field: 'name', value: null }] },
       ])
-      expect(notices).toEqual(Array(3).fill('권한이 없는 1칸은 건너뛰었습니다'))
+      expect(notices).toEqual(Array(3).fill('권한이 없는 1칸은 건너뛰었습니다.'))
     })
 
     it('모두 바꾸기 counts the cells it left out with those the server refused', () => {
@@ -91,17 +91,17 @@ describe('GridActions', () => {
       actions.replace([{ itemId: 1, field: 'name', value: 'b' }, { itemId: 2, field: 'name', value: 'b' }])
       expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: 'b' }] }])
       store.settle('op1')
-      expect(notices).toEqual(['1칸 바꿈 · 1칸은 바꾸지 못했습니다'])
+      expect(notices).toEqual(['1칸을 바꿨습니다. 1칸은 바꾸지 못했습니다.'])
       actions.replace([{ itemId: 2, field: 'name', value: 'b' }])
       expect(store.applied).toHaveLength(1)
-      expect(notices.at(-1)).toBe('0칸 바꿈 · 1칸은 바꾸지 못했습니다')
+      expect(notices.at(-1)).toBe('1칸은 바꾸지 못했습니다.')
     })
 
     it('행 추가 adds no row where the user may not add one, and says so', () => {
       const { store, actions, notices } = setup([gridItem(1)], { rights: rights(() => false, false) })
       actions.insertRow()
       expect(store.applied).toEqual([])
-      expect(notices).toEqual(['이 목록에 행을 추가할 권한이 없습니다'])
+      expect(notices).toEqual(['이 목록에 행을 추가할 권한이 없습니다.'])
     })
 
     /** 현업 요구사항 in 업무 3: 1 and 3 by the 현업 (8), 2 by the BA (5). */
@@ -131,7 +131,7 @@ describe('GridActions', () => {
       const { store, actions, notices } = setup(reqs(), { sel: rows(0, 2, 1, 1), rights: listRights(testUser(5, 'BA'), 'BIZ_REQ') })
       actions.deleteRows()
       expect(store.applied).toEqual([{ deletes: [2] }])
-      expect(notices).toEqual(['삭제할 권한이 없는 2행은 건너뛰었습니다'])
+      expect(notices).toEqual(['삭제할 권한이 없는 2행은 건너뛰었습니다.'])
       actions.undo()
       expect(store.applied.at(-1)).toEqual({ restores: [2] })
     })
@@ -140,7 +140,7 @@ describe('GridActions', () => {
       const { store, actions, notices } = setup(reqs(), { sel: rows(0, 2, 1, 1), rights: listRights(testUser(20, 'VIEWER'), 'BIZ_REQ') })
       actions.deleteRows()
       expect(store.applied).toEqual([])
-      expect(notices).toEqual(['삭제할 권한이 없는 3행은 건너뛰었습니다'])
+      expect(notices).toEqual(['삭제할 권한이 없는 3행은 건너뛰었습니다.'])
       expect(actions.undoStack.canUndo).toBe(false)
     })
   })
@@ -169,7 +169,7 @@ describe('GridActions', () => {
     const { store, actions, notices } = setup([gridItem(1)], { sel: rows(0, 0, 1, 1) })
     actions.paste(Array.from({ length: 5001 }, () => 'a\tb').join('\r\n'))
     expect(store.applied).toEqual([])
-    expect(notices).toEqual(['한 번에 10,000칸까지 붙여넣을 수 있습니다'])
+    expect(notices).toEqual(['한 번에 10,000칸까지 붙여 넣을 수 있습니다.'])
   })
 
   it('a paste with no text (only an image on the clipboard) changes nothing; an Excel blank cell still clears', () => {
@@ -281,11 +281,11 @@ describe('GridActions', () => {
     store.set(2, { name: 'someone' })
     actions.undo()
     expect(store.applied[1]).toEqual({ edits: [{ itemId: 1, field: 'name', value: 'a' }] })
-    expect(notices).toEqual(['다른 사람이 바꾼 1칸은 되돌리지 않았습니다'])
+    expect(notices).toEqual(['다른 사람이 바꾼 1칸은 되돌리지 않았습니다.'])
     store.set(1, { name: 'again' })
     actions.redo()
     expect(store.applied).toHaveLength(2) // nothing left to redo: no empty batch
-    expect(notices.at(-1)).toBe('다른 사람이 바꾼 1칸은 되돌리지 않았습니다')
+    expect(notices.at(-1)).toBe('다른 사람이 바꾼 1칸은 되돌리지 않았습니다.')
   })
 
   it('an ack settles the undo values to what the server stored', () => {
@@ -337,24 +337,24 @@ describe('GridActions', () => {
     store.set(1, { name: '회계전표 a' })
     store.set(3, { name: '회계전표 c' })
     store.settle('op1', 1) // the server refused item 2's cell
-    expect(notices).toEqual(['2칸 바꿈 · 1칸은 바꾸지 못했습니다'])
+    expect(notices).toEqual(['2칸을 바꿨습니다. 1칸은 바꾸지 못했습니다.'])
     actions.undo()
     expect(store.applied[1]).toEqual({ edits: [{ itemId: 1, field: 'name', value: '전표 a' }, { itemId: 3, field: 'name', value: '전표 c' }] })
     store.settle('op2', 0)
     expect(notices).toHaveLength(1)
     actions.replace([{ itemId: 1, field: 'name', value: 'x' }])
     store.settle('op3')
-    expect(notices.at(-1)).toBe('1칸 바꿈')
+    expect(notices.at(-1)).toBe('1칸을 바꿨습니다.')
   })
 
   it('모두 바꾸기 of more than 10,000 cells only says so', () => {
     const { store, actions, notices } = setup([gridItem(1)])
     actions.replace(Array.from({ length: 10_001 }, (_, i) => ({ itemId: 1, field: `fields.f${i}`, value: 'x' })))
     expect(store.applied).toEqual([])
-    expect(notices).toEqual(['한 번에 10,000칸까지 바꿀 수 있습니다'])
+    expect(notices).toEqual(['한 번에 10,000칸까지 바꿀 수 있습니다.'])
     actions.replace([])
     expect(store.applied).toEqual([])
-    expect(notices.at(-1)).toBe('바꿀 칸이 없습니다')
+    expect(notices.at(-1)).toBe('바꿀 칸이 없습니다.')
   })
   describe('says once why what was put in did not go in', () => {
     const LINK: ColumnDef = { key: 'link:REFINES:in', label: '현업 요구사항', kind: 'link', readOnly: true, required: false, width: 160 }

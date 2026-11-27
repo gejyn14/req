@@ -33,7 +33,7 @@ function SpecBody({ itemId }: { itemId: number }) {
   const [params, write] = useAddressParams()
   const baselineId = Number(params.get('baseline')) || null
   useEffect(() => {
-    loadMeta().then(setMeta, () => setError('메타 정보를 불러오지 못했습니다.'))
+    loadMeta().then(setMeta, () => setError('기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.'))
   }, [])
   useEffect(() => {
     if (!Number.isInteger(itemId) || itemId <= 0) {
@@ -43,7 +43,7 @@ function SpecBody({ itemId }: { itemId: number }) {
     let live = true
     api.get<DevSpec>(`/api/items/${itemId}/spec${baselineId === null ? '' : `?baseline=${baselineId}`}`).then(
       (s) => live && setSpec(s),
-      (e: unknown) => live && setError(e instanceof ApiError ? e.message : '명세를 불러오지 못했습니다.'),
+      (e: unknown) => live && setError(e instanceof ApiError ? e.message : '명세를 불러오지 못했습니다. 새로 고쳐 보세요.'),
     )
     return () => {
       live = false

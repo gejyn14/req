@@ -40,7 +40,7 @@ export function FeedbackPage() {
     try {
       setRows(await api.get<FeedbackView[]>(status ? `/api/admin/feedback?status=${status}` : '/api/admin/feedback'))
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '의견을 불러오지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '의견을 불러오지 못했습니다. 새로 고쳐 보세요.')
     }
   }, [])
 
@@ -54,7 +54,7 @@ export function FeedbackPage() {
       await api.post(`/api/admin/feedback/${f.id}/done`)
       await load(filter)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '처리하지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
     }
   }
 

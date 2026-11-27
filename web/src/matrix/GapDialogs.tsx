@@ -78,7 +78,7 @@ export function LinkDialog({ projectId, n, onLink, onClose }: {
           <button type="button" className="btn ghost sm" onClick={() => setReq(null)}>다시 고르기</button>
         </p>
       ) : (
-        <ItemPicker projectId={projectId} types={['BA_REQ', 'IT_REQ']} label="요구사항" listLabel="찾은 요구사항" none="일치하는 BA 요구사항이나 IT 요건이 없습니다"
+        <ItemPicker projectId={projectId} types={['BA_REQ', 'IT_REQ']} label="요구사항" listLabel="찾은 요구사항" none="일치하는 BA 요구사항이나 IT 요건이 없습니다. 다른 코드나 이름으로 찾아 보세요."
           query={query} onQuery={setQuery} onPick={(it) => {
             setReq(it)
             setQuery('')

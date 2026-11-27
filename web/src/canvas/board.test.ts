@@ -55,7 +55,7 @@ describe('Board', () => {
     const board = new Board({ id: 5, socket, api: { put: vi.fn().mockRejectedValue(new Error('x')) }, onError })
     board.load([node(1, 0, 0, 1)])
     board.place([{ itemId: 1, x: 10, y: 10, hidden: false }])
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('위치를 저장하지 못했습니다.'))
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('위치를 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.'))
     expect(board.getSnapshot().nodes.get(1)).toMatchObject({ x: 0, y: 0 })
   })
 

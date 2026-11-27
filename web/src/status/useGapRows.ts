@@ -38,7 +38,7 @@ export function useGapRows(projectId: number | undefined, gap: string | null, ty
     let live = true
     statusApi.gapIds(projectId, gap, type).then(
       (g) => live && setGot({ key, rows: { ids: new Set(g.ids), label: g.label, required: needed(g.required ?? []) } }),
-      () => live && setGot({ key, rows: { ids: new Set(), label: `${gap} (불러오지 못함)`, required: null } }),
+      () => live && setGot({ key, rows: { ids: new Set(), label: '누락 점검 (불러오지 못함)', required: null } }),
     )
     return () => {
       live = false

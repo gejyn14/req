@@ -52,7 +52,7 @@ export class DraftSaver {
     const mine = r.rejected.filter((x) => (creating ? x.createIndex === 0 : x.itemId === this.itemId))
     if (creating) {
       const id = r.createdIds[0] ?? null
-      if (id === null) return { ok: false, errors: mine.length ? mine.map(why) : ['요구사항을 만들지 못했습니다.'], item: null }
+      if (id === null) return { ok: false, errors: mine.length ? mine.map(why) : ['요구사항을 만들지 못했습니다. 잠시 뒤 다시 해 보세요.'], item: null }
       this.itemId = id
     }
     // a refused part stays as the server had it, so the next save sends it again

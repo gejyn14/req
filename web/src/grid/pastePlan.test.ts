@@ -93,7 +93,7 @@ describe('planPaste', () => {
   it('throws PasteTooLarge above 10,000 cells', () => {
     const clip = Array.from({ length: 5001 }, () => ['a', 'b'])
     expect(() => planPaste({ r1: 0, r2: 0, c1: 1, c2: 1 }, clip, COLS, ROWS, CTX)).toThrow(PasteTooLarge)
-    expect(() => planPaste({ r1: 0, r2: 0, c1: 1, c2: 1 }, clip, COLS, ROWS, CTX)).toThrow('한 번에 10,000칸까지 붙여넣을 수 있습니다')
+    expect(() => planPaste({ r1: 0, r2: 0, c1: 1, c2: 1 }, clip, COLS, ROWS, CTX)).toThrow('한 번에 10,000칸까지 붙여 넣을 수 있습니다.')
     expect(planPaste({ r1: 0, r2: 0, c1: 1, c2: 1 }, clip.slice(1), COLS, ROWS, CTX).creates).toHaveLength(4997)
     const many = Array.from({ length: 10_001 }, (_, i) => i)
     expect(() => planPaste({ r1: 0, r2: 10_000, c1: 1, c2: 1 }, [['x']], COLS, many, CTX)).toThrow(PasteTooLarge)

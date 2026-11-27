@@ -3,7 +3,7 @@ import { apiAs, loginAs, type ApiClient } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
-const TOO_LARGE = '한 번에 보내기에는 내용이 너무 큽니다. 나눠서 붙여넣으세요.'
+const TOO_LARGE = '한 번에 보내기에는 내용이 너무 큽니다. 나눠서 붙여 넣으세요.'
 
 let ba1: ApiClient
 let projectId: number

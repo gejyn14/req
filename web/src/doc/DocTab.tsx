@@ -44,7 +44,7 @@ const HUE = '#868e96'
 const NO_BIZ: BizItem[] = []
 const NO_WATCH = () => () => {}
 
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
 /**
  * 문서: the item's co-edited document. Everyone signed in reads it; who may change what the item says writes in it, at
@@ -492,7 +492,7 @@ function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; 
         )}
       {shown && (
         <div className="docvview">
-          <p className="meta">{shown.label}입니다. 읽기만 할 수 있습니다. 항목과 사람은 그때 이름으로 보이고, 올리면 지금 이름이 보입니다.</p>
+          <p className="meta">{shown.label}입니다. 읽기만 할 수 있습니다. 항목과 사람은 그때 이름으로 보이고, 마우스를 올리면 지금 이름이 보입니다.</p>
           <DocEditor key={shown.key} doc={shown.doc} editable={false} label={shown.label} asOf={shown.at} onEditor={(e) => {
             viewer.current = e
           }} />

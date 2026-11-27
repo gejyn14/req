@@ -17,12 +17,12 @@ describe('linkOptions', () => {
 
   it('an IT 요건 links to 산출물, to one 원장 목표 and to BA 요구사항, never to a 현업 요구사항', () => {
     expect(linkOptions(TEST_META, 'IT_REQ').map((o) => [o.label, o.type, o.dir, o.otherType])).toEqual([
-      ['반영 항목 (엔터티)', 'REQ_ITEM', 'out', 'ENTITY'],
-      ['반영 항목 (화면)', 'REQ_ITEM', 'out', 'SCREEN'],
-      ['반영 항목 (화면 IO 항목)', 'REQ_ITEM', 'out', 'SCREEN_IO'],
-      ['반영 항목 (프로세스명세서)', 'REQ_ITEM', 'out', 'PROCESS'],
-      ['반영 항목 (프로그램)', 'REQ_ITEM', 'out', 'PROGRAM'],
-      ['반영 항목 (테이블)', 'REQ_ITEM', 'out', 'TABLE'],
+      ['산출물 (엔터티)', 'REQ_ITEM', 'out', 'ENTITY'],
+      ['산출물 (화면)', 'REQ_ITEM', 'out', 'SCREEN'],
+      ['산출물 (화면 IO 항목)', 'REQ_ITEM', 'out', 'SCREEN_IO'],
+      ['산출물 (프로세스명세서)', 'REQ_ITEM', 'out', 'PROCESS'],
+      ['산출물 (프로그램)', 'REQ_ITEM', 'out', 'PROGRAM'],
+      ['산출물 (테이블)', 'REQ_ITEM', 'out', 'TABLE'],
       ['원장 목표 (원장 목표)', 'GOAL_IT', 'in', 'GOAL'],
       ['관련 BA 요구사항 (BA 요구사항)', 'IT_BA', 'out', 'BA_REQ'],
     ])

@@ -78,7 +78,7 @@ describe('CopyFromBiz', () => {
     fireEvent.click(undo)
     const ask = await within(row).findByRole('group')
     expect(ask.textContent, 'asks first, saying what leaves the lists and how many items hold a value there').toContain(
-      '되돌리면 화면의 관련 규정, 프로그램의 배치 주기 필드가 이 업무의 목록에서 빠집니다. 값이 있는 항목 3개. 값은 지우지 않고 남겨 둡니다.')
+      '되돌리면 화면의 관련 규정, 프로그램의 배치 주기 칸이 이 업무의 목록에서 빠집니다. 값이 있는 항목 3개. 값은 지우지 않고 남겨 둡니다.')
     expect(document.activeElement).toBe(within(ask).getByRole('button', { name: '취소' }))
     fireEvent.click(within(ask).getByRole('button', { name: '취소' }))
     expect(within(row).queryByRole('group')).toBeNull()

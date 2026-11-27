@@ -13,7 +13,7 @@ import { fromSeoulLocal, seoulText, toSeoulLocal } from '../time'
 
 const OPS: Record<HistoryEntry['op'], string> = { CREATE: '생성', UPDATE: '수정', DELETE: '삭제', RESTORE: '복원', MOVE: '이동', EVENT: '진행' }
 const CORE = new Set(['code', 'name', 'biz', 'system', 'origin', 'owner', 'status'])
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
 /**
  * The `{id, fileName}` an attachment row (field `attachments`) holds, with `commentId` for a comment's file: as the new
@@ -224,7 +224,7 @@ function AsOf({ item, columns, ctx }: { item: ItemDto; columns: ColumnDef[]; ctx
                   // its chips name items and people as they were then
                   ? <RichBody doc={docOf(fieldValue(shown.item, c.key))} text={cellText(c, shown.item, ctx)} label={c.label} editable={false}
                     asOf={shown.iso} />
-                  : cellText(c, shown.item, ctx) || '—'}</dd>
+                  : cellText(c, shown.item, ctx) || '(빈 값)'}</dd>
               </div>
             ))}
           </dl>

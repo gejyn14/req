@@ -26,7 +26,7 @@ export function PasswordPage() {
       await refresh()
       navigate('/', { replace: true })
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '비밀번호를 바꾸지 못했습니다.')
+      setError(err instanceof ApiError ? err.message : '비밀번호를 바꾸지 못했습니다. 잠시 뒤 다시 해 보세요.')
     } finally {
       setBusy(false)
     }

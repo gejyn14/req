@@ -84,7 +84,7 @@ export function ImageView({ a, onClose }: { a: AttachmentView; onClose: () => vo
       }}>
       <div className="imgbar" onClick={(e) => e.stopPropagation()}>
         <span className="imgname">{a.fileName}</span>
-        <button type="button" className="btn sm" onClick={() => platform.download(fileUrl(a.id), a.fileName)}>다운로드</button>
+        <button type="button" className="btn sm" onClick={() => platform.download(fileUrl(a.id), a.fileName)}>내려받기</button>
         <button ref={close} type="button" className="btn sm" onClick={onClose}>닫기</button>
       </div>
       <img src={fileUrl(a.id)} alt={a.fileName} onClick={(e) => e.stopPropagation()} />

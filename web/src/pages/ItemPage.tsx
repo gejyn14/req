@@ -46,7 +46,7 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const openAt = askedTab === 'comments' ? params.get('open') ?? undefined : undefined
   const [comment, setComment] = useState(opened)
   useEffect(() => {
-    loadMeta().then(setMeta, () => setError('메타 정보를 불러오지 못했습니다.'))
+    loadMeta().then(setMeta, () => setError('기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.'))
   }, [])
   useEffect(() => {
     if (!Number.isInteger(itemId) || itemId <= 0) {
@@ -56,7 +56,7 @@ function ItemPageBody({ itemId }: { itemId: number }) {
     let live = true
     api.get<ItemDto>(`/api/items/${itemId}`).then(
       (it) => live && setType(it.type),
-      (e) => live && setError(e instanceof ApiError ? e.message : '항목을 불러오지 못했습니다.'),
+      (e) => live && setError(e instanceof ApiError ? e.message : '항목을 불러오지 못했습니다. 새로 고쳐 보세요.'),
     )
     return () => {
       live = false

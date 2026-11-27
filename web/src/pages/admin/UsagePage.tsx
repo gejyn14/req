@@ -24,7 +24,7 @@ export function UsagePage() {
   useEffect(() => {
     if (!project) return
     api.get<UsageView>(`/api/admin/projects/${project.id}/usage`).then(setUsage, (e: unknown) => {
-      setError(e instanceof ApiError ? e.message : '사용 현황을 불러오지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '사용 현황을 불러오지 못했습니다. 새로 고쳐 보세요.')
     })
   }, [project])
 
@@ -81,7 +81,7 @@ export function UsagePage() {
       <h3>업무별</h3>
       <table className="tbl utbl">
         <caption className="sr">업무별 현황</caption>
-        <thead><tr><th>업무</th><th>항목</th><th>문서화 미완료</th><th>최근 활동</th></tr></thead>
+        <thead><tr><th>업무</th><th>항목</th><th>필수 칸 빈 항목</th><th>최근 활동</th></tr></thead>
         <tbody>
           {usage.biz.map((b) => (
             <tr key={b.bizId ?? 'none'}>
@@ -109,7 +109,7 @@ export function UsagePage() {
 
       <section aria-labelledby="usage-confirm">
         <h3 id="usage-confirm">확인 응답 시간</h3>
-        <p className="meta">확인 요청과 응답이 쌓이면 여기에 표시합니다.</p>
+        <p className="meta">확인요청에 답하기까지 걸린 시간은 아직 세지 않습니다.</p>
       </section>
     </section>
   )

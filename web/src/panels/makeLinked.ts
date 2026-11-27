@@ -30,7 +30,7 @@ export async function makeLinked(projectId: number, item: ItemDto, type: string,
   const r = await api.post<BatchResult & { changed: ItemDto[] }>(`/api/projects/${projectId}/batch`,
     { creates: [{ type, values: item.bizId === null ? { name } : { name, biz: item.bizId } }] })
   const made = r.changed.find((d) => d.id === r.createdIds[0])
-  if (!made) return r.rejected[0]?.message ?? '새 항목을 만들지 못했습니다.'
+  if (!made) return r.rejected[0]?.message ?? '새 항목을 만들지 못했습니다. 잠시 뒤 다시 해 보세요.'
   const [fromId, toId] = out ? [item.id, made.id] : [made.id, item.id]
   await api.post('/api/links', { type: link, fromId, toId, attrs: {} })
   return { id: made.id, type: made.type, code: made.code, name: made.name, origin: made.origin, status: made.status, bizId: made.bizId }

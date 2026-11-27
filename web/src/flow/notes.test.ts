@@ -62,7 +62,7 @@ describe('eventNote', () => {
 
   it('answers cleared by a content change say whose', () => {
     expect(eventNote(row({ field: 'answer', oldValue: { round: 1, users: [7, 8] }, newValue: null, cause: 'AUTO:CONTENT_CHANGED' }), names))
-      .toEqual({ op: '답변 초기화', field: '1차 확인', text: '내용이 바뀌어 다시 확인합니다: 김현업, 이현업' })
+      .toEqual({ op: '답변 초기화', field: '1차 확인', text: '내용이 바뀌어 다시 확인할 사람: 김현업, 이현업' })
   })
 
   it('is null for a row that is not an event', () => {

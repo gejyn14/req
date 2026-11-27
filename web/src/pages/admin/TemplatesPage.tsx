@@ -52,7 +52,7 @@ export function TemplatesPage() {
     loadMeta().then((m) => {
       setMeta(m)
       setType((t) => t || m.itemTypes[0]?.code || '')
-    }).catch(() => setError('메타 정보를 불러오지 못했습니다.'))
+    }).catch(() => setError('기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.'))
   }, [])
 
   const projectId = project?.id
@@ -64,7 +64,7 @@ export function TemplatesPage() {
       setStatusText(t.statuses.join('\n'))
       setOver(bizId === '' ? null : await api.get<Overrides>(`/api/admin/projects/${projectId}/templates/${type}/overrides?biz=${bizId}`))
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '템플릿을 불러오지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '템플릿을 불러오지 못했습니다. 새로 고쳐 보세요.')
     }
   }, [projectId, type, bizId])
 
@@ -78,7 +78,7 @@ export function TemplatesPage() {
       await action()
       await load()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
     }
   }
 
@@ -111,7 +111,7 @@ export function TemplatesPage() {
     })
 
   const remove = (f: FieldDef) => {
-    if (!window.confirm(`'${f.label}' 필드를 삭제할까요? 입력된 값은 보존됩니다.`)) return
+    if (!window.confirm(`'${f.label}' 칸을 삭제할까요? 이미 적힌 값은 지우지 않고 남겨 둡니다.`)) return
     void guard(async () => { await api.del(`${base}/fields/${f.key}`) })
   }
 
@@ -155,7 +155,7 @@ export function TemplatesPage() {
       <label className="field"><span>필수</span>
         <input type="checkbox" aria-label={`${label} 필수`} checked={f.required} onChange={(e) => set({ ...f, required: e.target.checked })} />
       </label>
-      <button className="btn primary" type="submit" disabled={!f.label.trim()}>필드 추가</button>
+      <button className="btn primary" type="submit" disabled={!f.label.trim()}>칸 추가</button>
     </form>
   )
 
@@ -171,7 +171,7 @@ export function TemplatesPage() {
       </label>
       {tpl && <p className="meta">버전 {tpl.version}</p>}
 
-      <h3>필드 (프로젝트 공통)</h3>
+      <h3>칸 (프로젝트 공통)</h3>
       {settings ? (<>
         <table className="tbl">
           <thead><tr><th>순서</th><th>이름</th><th>유형</th><th>필수</th><th>선택지</th><th /></tr></thead>
@@ -206,10 +206,10 @@ export function TemplatesPage() {
             ))}
           </tbody>
         </table>
-        {newFieldForm(form, setForm, null, '새 필드')}
+        {newFieldForm(form, setForm, null, '새 칸')}
       </>) : (<>
-        <p className="meta">공통 필드와 상태는 모든 업무에 보입니다. 관리자가 정합니다. 업무마다 다른 것은 아래 업무별 설정에서 바꿉니다.</p>
-        <table className="tbl" aria-label="공통 필드">
+        <p className="meta">공통 칸과 상태는 모든 업무에 보입니다. 관리자가 정합니다. 업무마다 다른 것은 아래 업무별 설정에서 바꿉니다.</p>
+        <table className="tbl" aria-label="공통 칸">
           <thead><tr><th>이름</th><th>유형</th><th>필수</th><th>선택지</th></tr></thead>
           <tbody>
             {fields.map((f) => (
@@ -243,7 +243,7 @@ export function TemplatesPage() {
       )}
       {bizId !== '' && over && (
         <>
-          <h4>숨길 공통 필드</h4>
+          <h4>숨길 공통 칸</h4>
           <ul className="plain">
             {fields.filter((f) => f.bizId === null).map((f) => (
               <li key={f.key}>
@@ -254,8 +254,8 @@ export function TemplatesPage() {
               </li>
             ))}
           </ul>
-          <h4>이 업무가 추가한 필드</h4>
-          {over.added.length === 0 && <p className="meta">추가한 필드가 없습니다.</p>}
+          <h4>이 업무가 추가한 칸</h4>
+          {over.added.length === 0 && <p className="meta">추가한 칸이 없습니다.</p>}
           <ul className="plain">
             {over.added.map((f) => (
               <li key={f.key}>
@@ -264,7 +264,7 @@ export function TemplatesPage() {
               </li>
             ))}
           </ul>
-          {newFieldForm(bizForm, setBizForm, bizId, '업무 필드')}
+          {newFieldForm(bizForm, setBizForm, bizId, '업무 칸')}
         </>
       )}
 

@@ -107,7 +107,7 @@ describe('AttachmentsTab', () => {
     expect(open).toHaveBeenCalledTimes(1)
   })
 
-  it('dropped files each go up on their own, 업로드 중… until saved; the list loads again', async () => {
+  it('dropped files each go up on their own, 올리는 중… until saved; the list loads again', async () => {
     const { forItem, tab } = setup()
     await screen.findByRole('list', { name: '첨부 파일 목록' })
     const answers: ((v: AttachmentView) => void)[] = []
@@ -119,10 +119,10 @@ describe('AttachmentsTab', () => {
     })
     expect(upload.mock.calls.map(([id, f]) => [id, f.name])).toEqual([[5, '하나.png'], [5, '둘.txt']])
     const pending = within(tab).getByRole('list', { name: '올리는 파일' })
-    expect(within(pending).getAllByText('업로드 중…')).toHaveLength(2)
+    expect(within(pending).getAllByText('올리는 중…')).toHaveLength(2)
     const loads = forItem.mock.calls.length
     await act(async () => answers[0](file(10, '하나.png', 'image/png')))
-    expect(within(pending).getAllByText('업로드 중…')).toHaveLength(1)
+    expect(within(pending).getAllByText('올리는 중…')).toHaveLength(1)
     await act(async () => answers[1](file(11, '둘.txt', 'application/octet-stream')))
     expect(within(tab).queryByRole('list', { name: '올리는 파일' })).toBeNull()
     expect(forItem.mock.calls.length).toBeGreaterThan(loads)
@@ -177,7 +177,7 @@ describe('AttachmentsTab', () => {
     const input = within(tab).getByLabelText('파일 선택', { selector: 'input' }) as HTMLInputElement
     await waitFor(async () => {
       await act(async () => fireEvent.change(input, { target: { files: [png('big.png', 2048)] } }))
-      expect(within(tab).getByRole('list', { name: '올리는 파일' }).textContent).toContain('파일이 너무 큽니다 (최대 1KB).')
+      expect(within(tab).getByRole('list', { name: '올리는 파일' }).textContent).toContain('파일이 너무 큽니다. 1KB까지 올릴 수 있습니다.')
     })
     expect(upload).not.toHaveBeenCalled()
     expect(within(tab).queryByRole('button', { name: '다시 시도' })).toBeNull()

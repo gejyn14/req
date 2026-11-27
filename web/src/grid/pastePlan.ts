@@ -8,7 +8,7 @@ export const MAX_CELLS = 10_000
 
 export class PasteTooLarge extends Error {
   constructor(readonly cells: number) {
-    super('한 번에 10,000칸까지 붙여넣을 수 있습니다')
+    super('한 번에 10,000칸까지 붙여 넣을 수 있습니다.')
     this.name = 'PasteTooLarge'
   }
 }

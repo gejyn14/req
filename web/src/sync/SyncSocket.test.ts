@@ -373,7 +373,7 @@ describe('SyncSocket: BUSY', () => {
 })
 
 describe('SyncSocket: a batch too big to send', () => {
-  const TOO_LARGE = { code: 'BATCH_TOO_LARGE', message: '한 번에 보내기에는 내용이 너무 큽니다. 나눠서 붙여넣으세요.' }
+  const TOO_LARGE = { code: 'BATCH_TOO_LARGE', message: '한 번에 보내기에는 내용이 너무 큽니다. 나눠서 붙여 넣으세요.' }
   const opsOf = (ws: FakeWs) => batchesOf(ws).map((m) => (m as { op: string }).op)
 
   beforeEach(() => {

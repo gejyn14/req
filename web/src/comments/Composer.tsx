@@ -157,7 +157,7 @@ export function Composer({
       picks.current = []
       closePicker()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '댓글을 저장하지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '댓글을 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.')
       setBusy(false)
       return
     }
@@ -254,7 +254,9 @@ export function Composer({
       )}
       {failedAfterSave && <p className="meta">댓글은 등록되었습니다. 올리지 못한 파일은 다시 시도하거나 빼세요.</p>}
       <div className="composerbar">
-        <span className="meta">@이름, #항목으로 언급{attachments ? ' · 파일 붙여넣기' : ''} · {keyLabel(String(keymap.commentSubmit))} 등록</span>
+        <span className="meta">
+          @로 사람을 부르고 #으로 요구사항이나 화면을 넣습니다.{attachments ? ' 파일은 붙여 넣어도 됩니다.' : ''} {keyLabel(String(keymap.commentSubmit))}로 등록합니다.
+        </span>
         {attachments && savedId === null && (
           <>
             <button type="button" className="btn ghost sm" onClick={() => fileInput.current?.click()}>파일 첨부</button>

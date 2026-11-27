@@ -360,7 +360,7 @@ export class ListStore {
       for (const c of answer.cells) if (c.error) this.markRejected(cellKey(c.itemId, c.column), c.error)
       return answer
     } catch (e) {
-      const why: CellError = e instanceof ApiError ? { code: e.code, message: e.message } : { code: 'NETWORK', message: '연결을 저장하지 못했습니다.' }
+      const why: CellError = e instanceof ApiError ? { code: e.code, message: e.message } : { code: 'NETWORK', message: '연결을 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.' }
       for (const c of shown) this.markRejected(cellKey(c.itemId, c.column), why)
       this.setNotice(why)
       return null
@@ -660,7 +660,7 @@ export class ListStore {
   }
 
   private loadFailed(e: unknown): void {
-    this.error = e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다.'
+    this.error = e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다. 새로 고쳐 보세요.'
     if (this.itemId !== null && e instanceof ApiError && e.status === 404) {
       this.error = GONE
       this.base.delete(this.itemId)

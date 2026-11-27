@@ -50,6 +50,6 @@ describe('useSearch', () => {
     vi.spyOn(api, 'get').mockRejectedValue(new Error('x'))
     const { result } = renderHook(() => useSearch(7, '화면'))
     await act(() => vi.advanceTimersByTimeAsync(210))
-    expect(result.current.error).toBe('검색하지 못했습니다.')
+    expect(result.current.error).toBe('검색하지 못했습니다. 잠시 뒤 다시 해 보세요.')
   })
 })

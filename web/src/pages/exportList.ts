@@ -123,7 +123,7 @@ export interface ExportDeps {
   waitMs?: number
 }
 
-export const UNSAVED_NOTICE = '저장되지 않은 변경은 제외되었습니다'
+export const UNSAVED_NOTICE = '저장하지 못한 변경은 빼고 내보냈습니다.'
 
 /**
  * 엑셀 내보내기: waits for the edits still on their way to the server (at most 10s), then asks the server for the file,
@@ -147,7 +147,7 @@ export async function exportList(d: ExportDeps): Promise<void> {
     await d.saveFile(fileNameOf(disposition, `${d.typeLabel}.xlsx`), blob)
     if (left) d.notify(UNSAVED_NOTICE)
   } catch (e) {
-    d.notify(e instanceof Error && e.message ? e.message : '내보내지 못했습니다.')
+    d.notify(e instanceof Error && e.message ? e.message : '내보내지 못했습니다. 잠시 뒤 다시 해 보세요.')
   } finally {
     d.progress(null)
   }
@@ -164,7 +164,7 @@ export async function exportDocuments(d: Pick<ExportDeps, 'projectId' | 'type' |
       { type: d.type, itemIds: d.rows.map((r) => r.id).filter((id) => id > 0) })
     await d.saveFile(fileNameOf(disposition, `${d.typeLabel}_문서.zip`), blob)
   } catch (e) {
-    d.notify(e instanceof Error && e.message ? e.message : '내보내지 못했습니다.')
+    d.notify(e instanceof Error && e.message ? e.message : '내보내지 못했습니다. 잠시 뒤 다시 해 보세요.')
   } finally {
     d.progress(null)
   }

@@ -241,7 +241,7 @@ export function PickItemsDialog({ noun, load, onPick, program, onClose }: {
   }
   useEffect(() => {
     let live = true
-    load().then((r) => live && setItems(r), (e: unknown) => live && setFailed(reason(e, '목록을 불러오지 못했습니다.')))
+    load().then((r) => live && setItems(r), (e: unknown) => live && setFailed(reason(e, '목록을 불러오지 못했습니다. 새로 고쳐 보세요.')))
     return () => {
       live = false
     }

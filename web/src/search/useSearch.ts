@@ -40,7 +40,7 @@ export function useSearch(projectId: number | undefined, query: string, o: UseSe
         },
         () => {
           if (!live) return
-          setError('검색하지 못했습니다.')
+          setError('검색하지 못했습니다. 잠시 뒤 다시 해 보세요.')
           setPending(false)
         },
       )

@@ -170,7 +170,7 @@ describe('ComposePage', () => {
 
     const done = await screen.findByRole('region', { name: '제출 완료' })
     expect(done.textContent).toContain('REQ-H-12')
-    expect(done.textContent).toContain('BA가 분석합니다. 확인 요청이 오면 내 할 일에 나타납니다.')
+    expect(done.textContent).toContain('BA가 분석합니다. 확인요청이 오면 내 할 일에 나타납니다.')
     const calls = post.mock.calls.map(([p]) => p)
     expect(calls).toEqual(['/api/projects/1/batch', '/api/items/12/flow'])
     expect(post.mock.calls[1][1]).toEqual({ action: 'SUBMIT', text: null, seenStatus: '작성중', seenVersion: null })

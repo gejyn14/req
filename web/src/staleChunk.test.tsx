@@ -29,7 +29,7 @@ describe('StaleChunkBoundary', () => {
     const reload = vi.spyOn(platform, 'reload').mockImplementation(() => {})
     const Page = lazyChunk(() => Promise.reject(new TypeError('Failed to fetch dynamically imported module: /assets/ImportPage-old.js')))
     render(<StaleChunkBoundary><Suspense fallback={null}><Page /></Suspense></StaleChunkBoundary>)
-    expect((await screen.findByRole('status')).textContent).toBe('새 버전이 있습니다 · 새로고침')
+    expect((await screen.findByRole('status')).textContent).toBe('새 버전이 있습니다. 새로고침')
     fireEvent.click(screen.getByRole('button', { name: '새로고침' }))
     expect(reload).toHaveBeenCalledOnce()
   })
@@ -42,7 +42,7 @@ describe('StaleChunkBoundary', () => {
   ])('%s: the page\'s file could not be fetched, so 새로고침 is offered', async (_, failure) => {
     const Page = lazyChunk(() => Promise.reject(failure))
     render(<StaleChunkBoundary><Suspense fallback={null}><Page /></Suspense></StaleChunkBoundary>)
-    expect((await screen.findByRole('status')).textContent).toBe('새 버전이 있습니다 · 새로고침')
+    expect((await screen.findByRole('status')).textContent).toBe('새 버전이 있습니다. 새로고침')
   })
 
   it('a page whose code was fetched but failed while it ran is not taken for a new version: it goes on up', async () => {

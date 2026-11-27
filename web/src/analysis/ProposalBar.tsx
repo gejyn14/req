@@ -56,7 +56,7 @@ export function ProposalBar({ cursor, marks, items, columns, user, onDone }: {
     setBusy(true)
     analysisApi[how](cell.id, cell.key).then(
       () => onDone(how === 'apply' ? '제안을 적용했습니다.' : '제안을 무시했습니다.'),
-      (e: unknown) => onDone(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.'),
+      (e: unknown) => onDone(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.'),
     ).finally(() => setBusy(false))
   }
   return (

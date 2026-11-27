@@ -55,7 +55,7 @@ test('a PM lands on 현황, registers a team with two people, copies 업무 3\'s
   // 3. Two people in it; 관리자 and PM are not offered.
   await page.goto('/admin/users')
   const add = page.getByRole('form', { name: '사용자 추가' })
-  await expect(add.getByLabel('역할').locator('option')).toHaveText(['BA', '설계/개발', '현업', '조회'])
+  await expect(add.getByLabel('역할').locator('option')).toHaveText(['BA', '개발자', '현업', '조회'])
   for (const [login, name, role] of [[`k5a${tag}`, '신규 현업', '현업'], [`k5b${tag}`, '신규 BA', 'BA']]) {
     await add.getByLabel('아이디').fill(login)
     await add.getByLabel('이름').fill(name)
@@ -70,7 +70,7 @@ test('a PM lands on 현황, registers a team with two people, copies 업무 3\'s
   // 4. 업무 3's 화면 settings, previewed then copied; the common fields stay read-only.
   await page.goto('/admin/templates')
   await page.getByRole('combobox', { name: '항목 유형' }).selectOption({ label: '화면' })
-  await expect(page.getByRole('table', { name: '공통 필드' })).toContainText('업무번호')
+  await expect(page.getByRole('table', { name: '공통 칸' })).toContainText('업무번호')
   await expect(page.getByRole('textbox', { name: '업무번호 이름' })).toHaveCount(0)
   await page.getByRole('combobox', { name: '업무 선택' }).selectOption({ label: TEAM })
   await page.getByRole('combobox', { name: '복사해 올 업무' }).selectOption({ label: SOURCE })

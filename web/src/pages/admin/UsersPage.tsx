@@ -36,7 +36,7 @@ export function UsersPage() {
     try {
       setUsers(await api.get<AdminUser[]>('/api/admin/users'))
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '목록을 불러오지 못했습니다. 새로 고쳐 보세요.')
     }
   }, [])
 
@@ -49,7 +49,7 @@ export function UsersPage() {
     try {
       await action()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+      setError(e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
     }
   }
 
@@ -230,7 +230,7 @@ export function UsersPage() {
               await load()
               return null
             } catch (e) {
-              return e instanceof ApiError ? e.message : '역할을 바꾸지 못했습니다.'
+              return e instanceof ApiError ? e.message : '역할을 바꾸지 못했습니다. 잠시 뒤 다시 해 보세요.'
             }
           }} />
       )}

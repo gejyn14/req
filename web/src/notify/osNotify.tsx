@@ -71,7 +71,7 @@ export function useOsNotify(projectId: number | undefined, socket: InboxSocket |
 const WHY_NOT: Partial<Record<NotifyPermission, string>> = {
   insecure: 'HTTPS로 접속해야 브라우저 알림을 받을 수 있습니다.',
   unsupported: '이 브라우저는 알림을 지원하지 않습니다.',
-  denied: '브라우저 설정에서 이 사이트의 알림이 차단되어 있습니다.',
+  denied: '이 사이트의 알림이 차단되어 있습니다. 브라우저 설정에서 허용하세요.',
 }
 
 /** 브라우저 알림 받기: turning it on asks the browser for permission the first time. */

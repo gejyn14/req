@@ -124,7 +124,7 @@ export interface SocketLike {
 
 export interface SocketStatus {
   state: SocketState
-  /** The server runs another build: show "새 버전이 있습니다 · 새로고침"; never reload by ourselves. */
+  /** The server runs another build: show "새 버전이 있습니다. 새로고침"; never reload by ourselves. */
   reloadAvailable: boolean
   /** Batches not answered yet, whether a store or the outbox holds them: reloading now would lose them. */
   unsaved: number
@@ -155,7 +155,7 @@ export const BUSY_RETRY_MS = 3000
  */
 export const MAX_BATCH_BYTES = 8_000_000
 export const BATCH_TOO_LARGE = 'BATCH_TOO_LARGE'
-export const BATCH_TOO_LARGE_MESSAGE = '한 번에 보내기에는 내용이 너무 큽니다. 나눠서 붙여넣으세요.'
+export const BATCH_TOO_LARGE_MESSAGE = '한 번에 보내기에는 내용이 너무 큽니다. 나눠서 붙여 넣으세요.'
 /** The close code of a message over the server's limit. */
 const TOO_BIG = 1009
 

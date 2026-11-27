@@ -45,14 +45,14 @@ export function BaselinesPage() {
       setRows(list)
       if (list.length === 0) setName((n) => n || FIRST_BASELINE_NAME)
     } catch (e) {
-      setError(errorText(e, '기준선을 불러오지 못했습니다.'))
+      setError(errorText(e, '기준선을 불러오지 못했습니다. 새로 고쳐 보세요.'))
     }
   }, [])
   const loadStages = useCallback(async (p: number) => {
     try {
       setStages(await api.get<BaselineStage[]>(baselineStagesPath(p)))
     } catch (e) {
-      setError(errorText(e, '단계를 불러오지 못했습니다.'))
+      setError(errorText(e, '단계를 불러오지 못했습니다. 새로 고쳐 보세요.'))
     }
   }, [])
   useEffect(() => {
@@ -78,7 +78,7 @@ export function BaselinesPage() {
       setName('')
       await Promise.all([load(projectId), loadStages(projectId)])
     } catch (err) {
-      setError(errorText(err, '기준선을 만들지 못했습니다.'))
+      setError(errorText(err, '기준선을 만들지 못했습니다. 잠시 뒤 다시 해 보세요.'))
     } finally {
       setBusy(false)
     }
@@ -91,7 +91,7 @@ export function BaselinesPage() {
       await Promise.all([load(projectId), loadStages(projectId)])
       return null
     } catch (e) {
-      return errorText(e, '기준선을 삭제하지 못했습니다.')
+      return errorText(e, '기준선을 삭제하지 못했습니다. 잠시 뒤 다시 해 보세요.')
     }
   }
 
@@ -204,7 +204,7 @@ function Stages({ projectId, stages, onChange }: { projectId: number; stages: Ba
     e.preventDefault()
     const n = adding.trim()
     if (n === '') return
-    if (await run(() => api.post(baselineStagesPath(projectId), { name: n }), '단계를 추가하지 못했습니다.')) setAdding('')
+    if (await run(() => api.post(baselineStagesPath(projectId), { name: n }), '단계를 추가하지 못했습니다. 잠시 뒤 다시 해 보세요.')) setAdding('')
   }
   return (
     <section className="bstages" aria-label="단계">
@@ -213,8 +213,8 @@ function Stages({ projectId, stages, onChange }: { projectId: number; stages: Ba
       <ul className="bstagelist" aria-label="단계 목록">
         {stages.map((s) => (
           <StageRow key={`${s.id}:${s.name}`} stage={s}
-            onRename={(n) => run(() => api.put(`${baselineStagesPath(projectId)}/${s.id}`, { name: n }), '단계 이름을 바꾸지 못했습니다.')}
-            onDelete={() => run(() => api.del(`${baselineStagesPath(projectId)}/${s.id}`), '단계를 지우지 못했습니다.')} />
+            onRename={(n) => run(() => api.put(`${baselineStagesPath(projectId)}/${s.id}`, { name: n }), '단계 이름을 바꾸지 못했습니다. 잠시 뒤 다시 해 보세요.')}
+            onDelete={() => run(() => api.del(`${baselineStagesPath(projectId)}/${s.id}`), '단계를 지우지 못했습니다. 잠시 뒤 다시 해 보세요.')} />
         ))}
       </ul>
       <form className="bnew" onSubmit={(e) => void add(e)}>

@@ -11,7 +11,7 @@ import { seoulText } from '../time'
 import { useNames } from '../useLookups'
 
 const FILTERS: { value: PanelFilter; label: string }[] = [
-  { value: 'open', label: '열림' }, { value: 'resolved', label: '해결됨' }, { value: 'mentioned', label: '나를 언급' },
+  { value: 'open', label: '열림' }, { value: 'resolved', label: '해결됨' }, { value: 'mentioned', label: '나를 부른 댓글' },
 ]
 /** Changes come in bursts (a busy list): one load after they settle. */
 const RELOAD_MS = 400
@@ -29,7 +29,7 @@ export interface CommentsPanelProps {
   onClose: () => void
 }
 
-/** The list's 댓글 panel: its threads with the newest activity first, as 열림, 해결됨 or 나를 언급. */
+/** The list's 댓글 panel: its threads with the newest activity first, as 열림, 해결됨 or 나를 부른 댓글. */
 export function CommentsPanel({ projectId, type, columns, items, watch, onPick, onClose }: CommentsPanelProps) {
   const { users } = useNames(projectId)
   const [filter, setFilter] = useState<PanelFilter>('open')
@@ -55,7 +55,7 @@ export function CommentsPanel({ projectId, type, columns, items, watch, onPick, 
         setThreads(list)
         setError(null)
       },
-      (e) => live && setError(e instanceof ApiError ? e.message : '댓글을 불러오지 못했습니다.'),
+      (e) => live && setError(e instanceof ApiError ? e.message : '댓글을 불러오지 못했습니다. 새로 고쳐 보세요.'),
     )
     return () => {
       live = false

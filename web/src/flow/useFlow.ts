@@ -19,7 +19,7 @@ export interface Flow {
   reload: () => void
 }
 
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다.')
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 const isView = (v: unknown): v is FlowView => v !== null && typeof v === 'object' && Array.isArray((v as FlowView).actions)
 
 /**

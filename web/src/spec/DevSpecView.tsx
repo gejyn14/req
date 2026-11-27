@@ -351,9 +351,9 @@ function Requirement({ si, m }: { si: SpecItem; m: SpecModel }) {
     <li className="specreq">
       <Head si={si} m={m} />
       {picks.length > 0 && (
-        <div className="specline">{picks.map((c) => <span key={c.key} className="meta">{c.label} <Value col={c} item={si.item} m={m} blank="—" /></span>)}</div>
+        <div className="specline">{picks.map((c) => <span key={c.key} className="meta">{c.label} <Value col={c} item={si.item} m={m} blank="(빈 값)" /></span>)}</div>
       )}
-      {text && <div className="spectext"><Value col={text} item={si.item} m={m} blank="—" /></div>}
+      {text && <div className="spectext"><Value col={text} item={si.item} m={m} blank="(빈 값)" /></div>}
     </li>
   )
 }
@@ -469,7 +469,7 @@ function SinceLine({ spec, m }: { spec: DevSpec; m: SpecModel }) {
   const parts = [`변경 ${n('CHANGED')}`, `추가 ${n('ADDED')}`, ...(gone ? [`삭제된 하위 항목 ${gone}`] : []), ...(n('OUTSIDE') ? [`기준선 밖 ${n('OUTSIDE')}`] : [])]
   return (
     <p className="specsince" role="status">
-      기준선 {m.baseline!.name} 이후: {items.length + gone === 0 ? '바뀐 것이 없습니다.' : parts.join(' · ')}
+      기준선 {m.baseline!.name} 이후: {items.length + gone === 0 ? '칸 값, 하위 항목, 문서와 그림에 바뀐 것이 없습니다. 연결은 비교하지 않습니다.' : parts.join(' · ')}
     </p>
   )
 }
@@ -478,7 +478,7 @@ function SinceLine({ spec, m }: { spec: DevSpec; m: SpecModel }) {
 function Was({ col, item, m }: { col: ColumnDef; item: ItemDto; m: SpecModel }) {
   const s = m.since(item.id)
   if (!s?.before || !s.cells.includes(changeAddress(col))) return null
-  return <span className="specwas">기준선: {cellText(col, s.before, m.ctx) || '—'}</span>
+  return <span className="specwas">기준선: {cellText(col, s.before, m.ctx) || '(빈 값)'}</span>
 }
 
 /** The address 기준선 비교 names a column's cell by: 구분 is compared by `origin`. */
@@ -503,7 +503,7 @@ function Facts({ item, m }: { item: ItemDto; m: SpecModel }) {
   return (
     <>
       {facts.map(({ c, v }) => changedHere(c, s) ? (
-        <span key={c.key} className="meta specchanged" title={`기준선: ${cellText(c, s!.before!, m.ctx) || '—'}`}>{c.label} {v || '—'}</span>
+        <span key={c.key} className="meta specchanged" title={`기준선: ${cellText(c, s!.before!, m.ctx) || '(빈 값)'}`}>{c.label} {v || '(빈 값)'}</span>
       ) : <span key={c.key} className="meta">{c.label} {v}</span>)}
     </>
   )
@@ -512,7 +512,7 @@ function Facts({ item, m }: { item: ItemDto; m: SpecModel }) {
 const wide = (c: ColumnDef) => c.fieldType === 'RICH_TEXT' || c.fieldType === 'LONG_TEXT'
 
 /**
- * The template's fields as label and value; an empty one shows as —, so what is missing is plain. The root's document and
+ * The template's fields as label and value; an empty one shows as (빈 값), so what is missing is plain. The root's document and
  * its drawing are where the 목차 goes.
  */
 function Fields({ item, m, root }: { item: ItemDto; m: SpecModel; root?: boolean }) {
@@ -530,7 +530,7 @@ function Fields({ item, m, root }: { item: ItemDto; m: SpecModel; root?: boolean
               <Ask target={{ ...askOf(item), field: commentField(c), label: c.label }} open={m.threads(item.id, commentField(c))} />
             )}
           </dt>
-          <dd><Value col={c} item={item} m={m} blank="—" /><Was col={c} item={item} m={m} /></dd>
+          <dd><Value col={c} item={item} m={m} blank="(빈 값)" /><Was col={c} item={item} m={m} /></dd>
         </div>
       ))}
       {doc && (
@@ -573,7 +573,7 @@ function SpecDrawing({ item, elements, m }: { item: ItemDto; elements: DrawingEl
   const navigate = useNavigate()
   const children = m.spec(item.id)?.children
   const rows = useMemo(() => new Map((children ?? []).map((r) => [r.id, r])), [children])
-  if (!elements) return <p className="meta">화면 그림: 화면의 그림 탭에서 봅니다.</p>
+  if (!elements) return <p className="meta">화면 그림은 화면의 그림 탭에서 봅니다.</p>
   return <StoredDrawing elements={elements} screen={item} rows={rows} open={() => navigate(`/items/${item.id}?tab=drawing`)} />
 }
 
@@ -610,7 +610,7 @@ function Children({ parent, rows, m }: { parent: ItemDto; rows: ItemDto[]; m: Sp
                 const changed = changedHere(c, s)
                 return (
                   <td key={c.key} className={[c.key === 'code' ? 'tcode' : '', changed ? 'changed' : ''].join(' ').trim() || undefined}
-                    title={changed ? `기준선: ${cellText(c, s!.before!, m.ctx) || '—'}` : undefined}>
+                    title={changed ? `기준선: ${cellText(c, s!.before!, m.ctx) || '(빈 값)'}` : undefined}>
                     <Value col={c} item={r} m={m} blank="" />
                   </td>
                 )

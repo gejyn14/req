@@ -45,10 +45,10 @@ describe('computeRows', () => {
       gridItem(1, { status: '검토중' }), gridItem(2, { status: '작성중' }), gridItem(3, { status: null }), gridItem(4, { status: '작성중' }),
     ]
     const rows = computeRows(list, view({ groupBy: 'status' }), COLS, ctx)
-    expect(rows.map((r) => (r.kind === 'group' ? `${r.label}:${r.count}` : r.item.id))).toEqual(['작성중:2', 2, 4, '검토중:1', 1, '(비어 있음):1', 3])
+    expect(rows.map((r) => (r.kind === 'group' ? `${r.label}:${r.count}` : r.item.id))).toEqual(['작성중:2', 2, 4, '검토중:1', 1, '(빈 값):1', 3])
     const { items: shown, groups } = splitRows(rows)
     expect(shown.map((i) => i.id)).toEqual([2, 4, 1, 3])
-    expect(groups.map((g) => [g.label, g.at, g.count])).toEqual([['작성중', 0, 2], ['검토중', 2, 1], ['(비어 있음)', 3, 1]])
+    expect(groups.map((g) => [g.label, g.at, g.count])).toEqual([['작성중', 0, 2], ['검토중', 2, 1], ['(빈 값)', 3, 1]])
     // Grouped by 업무, the group without one reads 업무 없음.
     const byBiz = computeRows([gridItem(1, { bizId: 3 }), gridItem(2)], view({ groupBy: 'biz' }), COLS, ctx)
     expect(byBiz.filter((r) => r.kind === 'group').map((r) => (r as { label: string }).label)).toEqual(['증거금', '(업무 없음)'])

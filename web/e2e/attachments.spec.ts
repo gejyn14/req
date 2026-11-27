@@ -86,7 +86,7 @@ test('a screenshot pasted on a row attaches to its item: 첨부 shows 1 (live fo
   await screenshotOnClipboard(a)
   await (await cell(a, 0, '화면명')).click()
   await a.keyboard.press('ControlOrMeta+V')
-  await expect(a.getByText(/첨부했습니다: 스크린샷 \d{4}-\d{2}-\d{2} \d{6}\.png/)).toBeVisible()
+  await expect(a.getByText(/스크린샷 \d{4}-\d{2}-\d{2} \d{6}\.png 파일을 첨부했습니다\./)).toBeVisible()
   await expect(await cell(a, 0, '화면명')).toHaveText(name) // the cell is left as it was
   await a.keyboard.press('End')
   await expect(await cell(a, 0, '첨부')).toHaveText('1')

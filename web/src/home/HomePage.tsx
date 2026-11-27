@@ -59,7 +59,7 @@ const SECTIONS: Record<SectionKey, SectionSpec> = {
   MY_REQUESTS: { title: '내 확인요청', empty: '진행 중인 확인요청 없음', more: listLink('BA_REQ', { mine: true, status: '확인요청' }) },
   RECHECK: { title: '영향확인 대기', empty: '영향확인 대기 없음', more: '/?inbox=recheck' },
   MY_ITEMS: { title: '내 담당 항목', empty: '담당 항목 없음', groupLink: (g) => listLink(g.type, { mine: true }), by: '지정', status: true },
-  UNDOCUMENTED: { title: '문서화 미완료', empty: '문서화 미완료 없음', groupLink: (g) => listLink(g.type, { mine: true }), status: true },
+  UNDOCUMENTED: { title: '필수 칸 빈 항목', empty: '필수 칸 빈 항목 없음', groupLink: (g) => listLink(g.type, { mine: true }), status: true },
   RECENT: { title: '최근 본 항목', empty: '최근 본 항목 없음', status: true },
   REQ_TOTALS: { title: '요구사항 현황', empty: '요구사항 없음', groupLink: (g) => listLink(g.type, { status: g.status }) },
 }
@@ -94,7 +94,7 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
     homeApi.home(projectId).then((h) => {
       setHome(h)
       setError(null)
-    }, (e) => setError(e instanceof ApiError ? e.message : '내 할 일을 불러오지 못했습니다.'))
+    }, (e) => setError(e instanceof ApiError ? e.message : '내 할 일을 불러오지 못했습니다. 새로 고쳐 보세요.'))
   }, [projectId])
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
@@ -115,7 +115,7 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
   useHashTarget(home !== null)
 
   const ack = (sourceId: number) => {
-    api.post(`/api/impact/sources/${sourceId}/ack`).then(load, (e) => setError(e instanceof ApiError ? e.message : '확인하지 못했습니다.'))
+    api.post(`/api/impact/sources/${sourceId}/ack`).then(load, (e) => setError(e instanceof ApiError ? e.message : '확인하지 못했습니다. 잠시 뒤 다시 해 보세요.'))
   }
   const typeLabel = (type: string) => meta?.itemTypes.find((t) => t.code === type)?.label ?? type
 

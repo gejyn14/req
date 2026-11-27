@@ -121,7 +121,7 @@ describe('HistoryTab', () => {
     const text = (r: HTMLElement) => within(r).getAllByRole('cell').slice(2, 6).map((c) => c.textContent)
     expect(within(table).getAllByRole('row').slice(1).map(text)).toEqual([
       ['자동 · 모두 확인', '상태', '확인요청', '확인완료'],
-      ['답변 초기화', '1차 확인', '', '내용이 바뀌어 다시 확인합니다: 김민준'],
+      ['답변 초기화', '1차 확인', '', '내용이 바뀌어 다시 확인할 사람: 김민준'],
       ['답변', '1차 확인', '', '김민준 확인'],
       ['확인요청', '상태', '작성중', '확인요청'],
       ['확인요청', '1차 확인', '', '확인요청 · 확인할 사람: 김민준, 이서연'],

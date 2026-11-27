@@ -66,16 +66,16 @@ export interface GridActionsDeps {
   created?: (rows: CreatedRow[]) => void
 }
 
-const TOO_MANY = '한 번에 10,000칸까지 바꿀 수 있습니다'
-const NOTHING_TO_REPLACE = '바꿀 칸이 없습니다'
-const skippedText = (n: number) => `다른 사람이 바꾼 ${n}칸은 되돌리지 않았습니다`
+const TOO_MANY = '한 번에 10,000칸까지 바꿀 수 있습니다.'
+const NOTHING_TO_REPLACE = '바꿀 칸이 없습니다.'
+const skippedText = (n: number) => `다른 사람이 바꾼 ${n}칸은 되돌리지 않았습니다.`
 const count = (n: number) => n.toLocaleString('ko-KR')
 const replacedText = (done: number, refused: number) =>
-  `${count(done)}칸 바꿈${refused ? ` · ${count(refused)}칸은 바꾸지 못했습니다` : ''}`
-const NO_RIGHT_CELLS = (n: number) => `권한이 없는 ${count(n)}칸은 건너뛰었습니다`
-const NO_RIGHT_ROWS = (n: number) => `행을 추가할 권한이 없어 ${count(n)}행은 붙여넣지 않았습니다`
-const NO_RIGHT_ROW = '이 목록에 행을 추가할 권한이 없습니다'
-const NO_RIGHT_DELETE = (n: number) => `삭제할 권한이 없는 ${count(n)}행은 건너뛰었습니다`
+  [done || !refused ? `${count(done)}칸을 바꿨습니다.` : '', refused ? `${count(refused)}칸은 바꾸지 못했습니다.` : ''].filter(Boolean).join(' ')
+const NO_RIGHT_CELLS = (n: number) => `권한이 없는 ${count(n)}칸은 건너뛰었습니다.`
+const NO_RIGHT_ROWS = (n: number) => `행을 추가할 권한이 없어 ${count(n)}행은 붙여 넣지 않았습니다.`
+const NO_RIGHT_ROW = '이 목록에 행을 추가할 권한이 없습니다.'
+const NO_RIGHT_DELETE = (n: number) => `삭제할 권한이 없는 ${count(n)}행은 건너뛰었습니다.`
 /** Server refusal codes a notice can name the reason of. */
 const REFUSED_WHY: Record<string, string> = { INVALID_CHOICE: '선택지에 없어 ' }
 
@@ -234,7 +234,7 @@ export class GridActions {
     const back = answer.cells.reduce((k, c) => k + c.added.length, 0)
     const refused = answer.cells.find((c) => c.error)
     this.d.notify(refused ? `연결 ${count(n)}건 중 ${count(n - back)}건은 다시 걸지 못했습니다. ${refused.error!.message}`
-      : `연결 ${count(back)}건을 다시 걸었습니다`)
+      : `연결 ${count(back)}건을 다시 걸었습니다.`)
   }
 
   private apply(batch: LocalBatch, group: Omit<UndoGroup, 'createdIds'>): string | null {
@@ -342,7 +342,7 @@ export class GridActions {
     const creates = !rights ? plan.creates
       : plan.creates.every((c) => rights.create(typeof c.values?.biz === 'number' ? c.values.biz : listBiz)) ? plan.creates : []
     const said = [skipped ? NO_RIGHT_CELLS(skipped) : '', creates.length < plan.creates.length ? NO_RIGHT_ROWS(plan.creates.length) : '']
-    if (said.some(Boolean)) this.d.notify(said.filter(Boolean).join(' · '))
+    if (said.some(Boolean)) this.d.notify(said.filter(Boolean).join(' '))
     const left = plan.readOnly.filter((x) => x.itemId === null || !unchanged(byId.get(x.itemId)!, x.col, x.text, ctx))
     if (left.length) {
       const why = [...new Set(left.map((x) => (x.col.kind === 'link' && !x.col.readOnly ? NEW_ROW_LINKS : whyReadOnly(x.col))).filter((w) => w !== null))].join(' ')

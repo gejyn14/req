@@ -83,7 +83,8 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
       )}
       {asking?.needsText && (
         <TextDialog title={asking.label} label={asking.action === 'REJECT' ? '반려 사유' : '보완할 내용'}
-          note="이 내용은 이 요구사항의 댓글로 남습니다." submitLabel={asking.label}
+          note={asking.action === 'REJECT' ? '적은 사유는 댓글로 남고 요구사항을 쓴 사람에게 알림이 갑니다.' : '적은 내용은 댓글로 남고 BA에게 알림이 갑니다.'}
+          submitLabel={asking.label}
           onSubmit={(text) => flow.act(asking.action, text)} onClose={() => setAsking(null)} />
       )}
     </section>

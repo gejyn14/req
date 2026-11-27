@@ -222,7 +222,7 @@ function ChoiceField({ col, item, ctx, error, onEdit }: FieldProps) {
         const edit = toEdit(col, item, ctx, { picked: [v] })
         if (edit) onEdit(edit)
       }}>
-      <option value="">(비어 있음)</option>
+      <option value="">(빈 값)</option>
       {current !== '' && !choices.includes(current) && <option value={current}>{current}</option>}
       {choices.map((c) => <option key={c} value={c}>{c}</option>)}
     </select>

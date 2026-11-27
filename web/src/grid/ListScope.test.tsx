@@ -3,7 +3,7 @@ import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ScopeButtons, useListScope } from './ListScope'
 
-const NAMES = { biz: (id: number | null) => (id === null ? '업무 없음' : `업무${id}`), system: (id: number) => `시스템${id}`, gap: '문서화 미완료' }
+const NAMES = { biz: (id: number | null) => (id === null ? '업무 없음' : `업무${id}`), system: (id: number) => `시스템${id}`, gap: '필수 칸 빈 항목' }
 
 function Bar() {
   const [scope, setScope] = useListScope()
@@ -54,7 +54,7 @@ describe('ScopeButtons', () => {
     expect(screen.getByRole('button', { name: '업무 업무3, 업무 없음 조건 지우기' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '현행 시스템 시스템7 조건 지우기' }))
     expect(at()).toBe('/lists/SCREEN?biz=3&biz=none&gap=UNDOCUMENTED')
-    fireEvent.click(screen.getByRole('button', { name: '누락 점검 문서화 미완료 조건 지우기' }))
+    fireEvent.click(screen.getByRole('button', { name: '필수 칸 빈 항목 조건 지우기' }))
     expect(at()).toBe('/lists/SCREEN?biz=3&biz=none')
     fireEvent.click(screen.getByRole('button', { name: '업무 업무3, 업무 없음 조건 지우기' }))
     expect(at()).toBe('/lists/SCREEN')
