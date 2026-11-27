@@ -22,7 +22,16 @@ public record Note(long userId, long projectId, NoteKind kind, long itemId, long
         this(userId, projectId, kind, itemId, actorId, count, at, detail, null);
     }
 
-    /** With the user and the kind, what the note's unread row is one of while its kind coalesces: its item, or its actor. */
+    /**
+     * The kind of the unread row the note joins. A change of an item and the 영향확인 it raises are one note to whoever both
+     * reach (the 담당 of a 테이블 whose 프로그램 use it): the IMPACT one, whose count and lines say both. A 다시 확인 keeps
+     * its own row: it asks something else.
+     */
+    public NoteKind row() {
+        return kind == NoteKind.CHANGE && !detail.containsKey("reset") ? NoteKind.IMPACT : kind;
+    }
+
+    /** With the user and the row's kind, what the note's unread row is one of while its kind coalesces: its item, or its actor. */
     public long about() {
         return kind.per() == NoteKind.Per.ACTOR ? actorId : itemId;
     }

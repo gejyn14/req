@@ -18,6 +18,8 @@ import org.springframework.context.ApplicationContext;
 import req.auth.Role;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
+import req.change.Lane;
+import req.change.LaneHandler;
 import req.change.RecordingLanes;
 import req.item.Batch;
 import req.item.BatchResult;
@@ -141,6 +143,23 @@ class ImpactNotesTest extends IntegrationTest {
 
     private String code(long id) {
         return jdbc.sql("select code from item where id = ?").param(id).query(String.class).single();
+    }
+
+    @Test
+    void theOwnerOfAChangedTableWhoseProgramsUseItIsToldOnce() {
+        long t = creates(ItemType.TABLE, 1, "허브 테이블", Map.of("origin", "NEW", "owner", dev.id())).getFirst();
+        programs(5, dev, t);
+        LaneHandler notify = context.getBeansOfType(LaneHandler.class).values().stream().filter(h -> h.lane() == Lane.NOTIFY).findFirst().orElseThrow();
+        RecordingLanes.with(context, reactor, notify).drainNow();
+        jdbc.sql("update notification set read_at = now() where user_id = ?").param(dev.id()).update();
+
+        rename(ba, t);
+        clock.advance(Duration.ofSeconds(1));
+        RecordingLanes.with(context, reactor, notify).drainNow();
+        assertThat(notes(dev).stream().filter(n -> !n.read()).toList()).as("one change, one note").containsExactly(new N("IMPACT", t, ba.id(), 5, false));
+        JsonNode first = session(dev).get("/api/projects/" + p + "/notifications").json().path("items").get(0);
+        assertThat(first.path("summary").asString()).isEqualTo(code(t) + " 변경: 내 항목 5개 영향확인 필요");
+        assertThat(first.path("changes").asString()).startsWith("이름: 허브 테이블 0 → 고친 이름");
     }
 
     @Test

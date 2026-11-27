@@ -39,7 +39,7 @@ public class Inbox {
     static final Duration KEEP_READ = Duration.ofDays(90);
     private static final Logger log = LoggerFactory.getLogger(Inbox.class);
     /** The order of notification_coalesce's key: two writers lock the rows they share in one order. */
-    private static final Comparator<Note> ROW_ORDER = Comparator.comparingLong(Note::userId).thenComparing(Note::kind)
+    private static final Comparator<Note> ROW_ORDER = Comparator.comparingLong(Note::userId).thenComparing(Note::row)
             .thenComparingLong(Note::about).thenComparingLong(Note::itemId);
 
     private final InboxRepository repo;
@@ -71,9 +71,9 @@ public class Inbox {
     }
 
     /**
-     * One note per coalescing (user, kind, {@link Note#about}), since one statement may not update a row twice: counts
-     * add, or the newest replaces them for REPLACE_COUNT; the newest gives the item, the actor and the time; details are
-     * joined, the newest's keys winning. A new row starts at the oldest note it counts.
+     * One note per coalescing (user, {@link Note#row}, {@link Note#about}), since one statement may not update a row
+     * twice: counts add, or the newest replaces them for REPLACE_COUNT; the newest gives the item, the actor and the time;
+     * details are joined, the newest's keys winning. A new row starts at the oldest note it counts.
      */
     private static List<InboxRepository.Write> merged(List<Note> notes) {
         Map<List<Object>, Note> byKey = new LinkedHashMap<>();
@@ -84,7 +84,7 @@ public class Inbox {
                 out.add(new InboxRepository.Write(n, n.at()));
                 continue;
             }
-            List<Object> key = List.of(n.userId(), n.kind(), n.about());
+            List<Object> key = List.of(n.userId(), n.row(), n.about());
             byKey.merge(key, n, Inbox::combine);
             since.merge(key, n.at(), (a, b) -> a.isBefore(b) ? a : b);
         }
@@ -93,16 +93,18 @@ public class Inbox {
         return out;
     }
 
-    /** Two notes of one unread row. */
+    /** Two notes of one unread row; of two kinds, the row's own (Note#row) gives the kind and the count, as in the upsert. */
     private static Note combine(Note a, Note b) {
         Note newer = b.at().isBefore(a.at()) ? a : b;
         Note older = newer == a ? b : a;
-        boolean adds = a.kind().repeat() == NoteKind.Repeat.ADD_COUNT;
-        int count = adds ? a.count() + b.count() : newer.count();
+        NoteKind kind = a.kind() == b.kind() ? a.kind() : a.row();
+        Note counted = a.kind() != b.kind() ? (a.kind() == kind ? a : b) : newer;
+        boolean adds = a.kind() == b.kind() && kind.repeat() == NoteKind.Repeat.ADD_COUNT;
+        int count = adds ? a.count() + b.count() : counted.count();
         Map<String, Object> detail = new LinkedHashMap<>(older.detail());
         detail.putAll(newer.detail());
-        Summary summary = adds ? Summary.join(older.summary(), newer.summary()) : newer.summary();
-        return new Note(newer.userId(), newer.projectId(), newer.kind(), newer.itemId(), newer.actorId(), count, newer.at(), detail, summary);
+        Summary summary = kind.repeat() == NoteKind.Repeat.REPLACE_COUNT ? counted.summary() : Summary.join(older.summary(), newer.summary());
+        return new Note(newer.userId(), newer.projectId(), kind, newer.itemId(), newer.actorId(), count, newer.at(), detail, summary);
     }
 
     /** Newest first, {@value #PAGE} a page; {@code before} is the previous page's {@code next}. 400 for any other text. */

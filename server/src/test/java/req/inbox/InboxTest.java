@@ -20,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.Role;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
+import req.change.Summary;
 import req.flow.Action;
 import req.flow.WorkflowService;
 import req.item.Batch;
@@ -97,6 +98,52 @@ class InboxTest extends IntegrationTest {
 
     private int unread(TestSession s) {
         return s.get("/api/projects/" + p + "/notifications/unread").json().path("unread").asInt();
+    }
+
+    /** One user's notes about the screen: kind, count, read, and what they say changed. */
+    private List<String> about(UserPrincipal u) {
+        return jdbc.sql("select kind || ' ' || count || ' ' || (read_at is not null) || ' ' || coalesce(summary->'lines'->0->>'to', '-') from notification where user_id = ? and item_id = ? order by id")
+                .param(u.id()).param(screen).query(String.class).list();
+    }
+
+    private void write(Note... notes) {
+        new TransactionTemplate(txManager).executeWithoutResult(s -> inbox.write(List.of(notes)));
+    }
+
+    private Note told(UserPrincipal u, NoteKind kind, int count, String to) {
+        clock.advance(Duration.ofSeconds(1));
+        Summary said = Summary.of(new Summary.Line(screen + ":fields.length", "C0 길이", null, to, null));
+        return new Note(u.id(), p, kind, screen, admin.id(), count, clock.instant(), Map.of(), said);
+    }
+
+    @Test
+    void aChangeOfAnItemAndThe영향확인ItRaisesAreOneUnreadNote() {
+        for (boolean changeFirst : List.of(true, false)) {
+            UserPrincipal u = person(Role.DEV);
+            Note change = told(u, NoteKind.CHANGE, 1, "20");
+            Note impact = told(u, NoteKind.IMPACT, 25, "20");
+            if (changeFirst) {
+                write(change);
+                write(impact);
+            } else {
+                write(impact);
+                write(change);
+            }
+            assertThat(about(u)).as("change first: %s", changeFirst).containsExactly("IMPACT 25 false 20");
+            write(told(u, NoteKind.CHANGE, 1, "30"));
+            assertThat(about(u)).as("a later change keeps the 영향확인's count").containsExactly("IMPACT 25 false 30");
+            write(told(u, NoteKind.IMPACT, 24, "30"));
+            assertThat(about(u)).containsExactly("IMPACT 24 false 30");
+            new TransactionTemplate(txManager).executeWithoutResult(s -> inbox.recountImpact(u.id(), p, Map.of(screen, 0)));
+            assertThat(about(u)).as("확인 of the last flag reads it").containsExactly("IMPACT 24 true 30");
+            write(told(u, NoteKind.CHANGE, 1, "40"));
+            assertThat(about(u)).as("a change after it is a note of its own").containsExactly("IMPACT 24 true 30", "CHANGE 1 false 40");
+        }
+        UserPrincipal u = person(Role.DEV);
+        write(told(u, NoteKind.IMPACT, 2, "20"));
+        clock.advance(Duration.ofSeconds(1));
+        write(new Note(u.id(), p, NoteKind.CHANGE, screen, admin.id(), 1, clock.instant(), Map.of("reset", true)));
+        assertThat(about(u)).as("a 다시 확인 asks something else").containsExactly("IMPACT 2 false 20", "CHANGE 1 false -");
     }
 
     @Test

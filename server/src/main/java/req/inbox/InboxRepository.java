@@ -42,8 +42,10 @@ class InboxRepository {
 
     /** The predicate of the partial unique index notification_coalesce, from the kinds that coalesce. */
     private static final String COALESCING = kinds(NoteKind::coalesces);
-    /** The last column of notification_coalesce, Note#about, written as V23 writes it: otherwise no index matches the upsert. */
+    /** The last column of notification_coalesce, Note#about, written as V47 writes it: otherwise no index matches the upsert. */
     private static final String ABOUT = "case when " + kinds(k -> k.per() == NoteKind.Per.ACTOR) + " then actor_id else item_id end";
+    /** The second column of notification_coalesce, Note#row, written as V47 writes it. */
+    private static final String ROW = "case when kind = 'CHANGE' and detail->>'reset' is null then 'IMPACT' else kind end";
     private static final String[] REPLACING = Arrays.stream(NoteKind.values()).filter(k -> k.repeat() == NoteKind.Repeat.REPLACE_COUNT)
             .map(Enum::name).toArray(String[]::new);
 
@@ -51,7 +53,8 @@ class InboxRepository {
      * Rows go in the order given (the caller sorts them by notification_coalesce's key, so two writers lock existing rows
      * in one order). While a row is unread a coalescing note updates it: its count is added, or replaced for REPLACE_COUNT
      * kinds; the newest note by time gives the item, the actor and the detail. A summary many notes share (one source's
-     * 영향확인 to each owner) is folded once.
+     * 영향확인 to each owner) is folded once. A note joining another kind's row (Note#row) takes that row's kind when
+     * it is the REPLACE_COUNT one, and leaves its count alone when it is not.
      */
     private static final String UPSERT = """
             with u as (
@@ -63,15 +66,17 @@ class InboxRepository {
             select u.user_id, u.project_id, u.kind, u.item_id, u.actor_id, u.count, u.detail::jsonb, u.since, u.at, s.kept
             from u left join said s on s.summary = u.summary
             order by u.n
-            on conflict (user_id, kind, (%s)) where read_at is null and %s do update set
-              count = case when excluded.kind = any(?::text[]) then excluded.count else notification.count + excluded.count end,
+            on conflict (user_id, (%s), (%s)) where read_at is null and %s do update set
+              kind = case when excluded.kind = any(?::text[]) then excluded.kind else notification.kind end,
+              count = case when excluded.kind = any(?::text[]) then excluded.count when notification.kind = any(?::text[]) then notification.count
+                else notification.count + excluded.count end,
               item_id = case when excluded.updated_at >= notification.updated_at then excluded.item_id else notification.item_id end,
               actor_id = case when excluded.updated_at >= notification.updated_at then excluded.actor_id else notification.actor_id end,
               detail = case when excluded.updated_at >= notification.updated_at then excluded.detail else notification.detail end,
               summary = case when excluded.kind = any(?::text[]) then excluded.summary
                 else change_summary(notification.summary, excluded.summary) end,
               updated_at = greatest(excluded.updated_at, notification.updated_at)
-            returning user_id, project_id""".formatted(ABOUT, COALESCING);
+            returning user_id, project_id""".formatted(ROW, ABOUT, COALESCING);
 
     private static final String ROW_COLS = """
             n.id, n.kind, n.item_id, i.item_type, i.code, i.name, n.actor_id, u.display_name, n.count, n.detail, n.updated_at,
@@ -107,6 +112,8 @@ class InboxRepository {
                 .param(writes.stream().map(w -> w.since().toString()).toArray(String[]::new))
                 .param(notes.stream().map(n -> n.at().toString()).toArray(String[]::new))
                 .param(notes.stream().map(n -> Summary.json(n.summary())).toArray(String[]::new))
+                .param(REPLACING)
+                .param(REPLACING)
                 .param(REPLACING)
                 .param(REPLACING)
                 .query((rs, n) -> new Touched(rs.getLong(1), rs.getLong(2)))
