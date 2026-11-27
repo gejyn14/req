@@ -110,9 +110,12 @@ main {
   align-items: baseline;
   gap: 6px 10px;
 }
-/* F16: the title and 건수 never break; the buttons go on to the next line when the row runs out. */
+/*
+ * F16: the title and its .meta (a list's 건수, 현황's 기준 시각 and 기록 시작) never break; the buttons go on to the next
+ * line when the row runs out.
+ */
 .listhead > h2,
-.listhead > .lcount {
+.listhead > .meta {
   flex: none;
   white-space: nowrap;
 }

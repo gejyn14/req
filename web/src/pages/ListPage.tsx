@@ -332,7 +332,7 @@ function TypeList({ type }: { type: string }) {
       <header className="listhead">
         <h2>{typeMeta.label}</h2>
         {snap.loaded && (
-          <span className="meta lcount" aria-label="건수">
+          <span className="meta" aria-label="건수">
             {countLabel(split?.items.length ?? (cmp.rows ?? snap.items).length, (cmp.rows ?? snap.items).length, [
               bizId !== null ? `업무 ${bizList.find((b) => b.id === bizId)?.name ?? bizId}` : '',
               mine !== null ? '내 것만' : '',
