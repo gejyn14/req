@@ -31,13 +31,21 @@ export interface CommentsTabProps {
   me: SessionUser | null
   /** keymap.comment on a cell or row: the composer for a thread there, focused. */
   compose?: CommentCompose
+  /**
+   * The open threads of one place alone (a field's key, or `_row` for the row), as 질문 N of the 개발 명세 asks: one is
+   * shown with its reply box open; 모든 댓글 보기 shows the rest.
+   */
+  openAt?: string
 }
+
+/** Whether a thread is on the place a 명세's 질문 N names (req.comment.CommentRepository.ADDR). */
+const isAt = (t: ThreadView, at: string) => (at === '_row' ? t.field === null && t.anchor === null : t.field === at)
 
 /**
  * 댓글: the item's threads (open first, then 해결됨), each with replies; 댓글 쓰기 starts one on the row or on a cell. It
  * loads on its own, again after each change made here and on each comments message for the item (anyone's change).
  */
-export function CommentsTab({ item, columns, watch, projectId, me, compose }: CommentsTabProps) {
+export function CommentsTab({ item, columns, watch, projectId, me, compose, openAt }: CommentsTabProps) {
   const { users } = useNames(projectId)
   const [threads, setThreads] = useState<ThreadView[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -66,13 +74,15 @@ export function CommentsTab({ item, columns, watch, projectId, me, compose }: Co
     if (compose) setDraft(compose)
   }, [compose])
 
-  const open = threads?.filter((t) => t.resolvedAt === null) ?? []
-  const resolved = threads?.filter((t) => t.resolvedAt !== null) ?? []
+  const [only, setOnly] = useState(openAt ?? null)
+  const open = threads?.filter((t) => t.resolvedAt === null && (only === null || isAt(t, only))) ?? []
+  const resolved = only !== null ? [] : threads?.filter((t) => t.resolvedAt !== null) ?? []
+  const placeLabel = only === null ? null : only === '_row' ? '행 전체' : columns?.find((c) => c.key === only)?.label ?? only
   // CommentService.setResolved: the thread's starter, or one who may edit the item.
   const editsItem = me !== null && canEdit(me, item.type, item.bizId, item.createdBy)
   const card = (t: ThreadView) => (
     <ThreadCard key={t.id} thread={t} anchor={anchorLabel(t, columns)} meId={me?.id ?? null}
-      mayResolve={editsItem || t.createdBy === me?.id} users={users} onChanged={reload} />
+      mayResolve={editsItem || t.createdBy === me?.id} users={users} onChanged={reload} answer={only !== null && open.length === 1} />
   )
 
   return (
@@ -101,6 +111,12 @@ export function CommentsTab({ item, columns, watch, projectId, me, compose }: Co
         </div>
       )}
       {error && <p className="error" role="alert">{error}</p>}
+      {threads && only !== null && (
+        <p className="meta conly">
+          {placeLabel}의 열린 질문 {open.length}개만 봅니다.{' '}
+          <button type="button" className="btn ghost sm" onClick={() => setOnly(null)}>모든 댓글 보기</button>
+        </p>
+      )}
       {!threads ? <p className="meta">댓글을 불러오는 중…</p> : threads.length === 0 ? <p className="meta">댓글이 없습니다.</p> : (
         <>
           {open.map(card)}

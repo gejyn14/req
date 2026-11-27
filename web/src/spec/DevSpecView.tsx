@@ -255,13 +255,15 @@ const askOf = (item: ItemDto) => ({ itemId: item.id, code: item.code, ownerId: i
 
 /**
  * 질문: starts a comment thread on the item or the field, from the page (F27). Where threads are open already it says how
- * many and opens them on the item's 댓글, so a reader answers there instead of asking again (W1 finding 7).
+ * many and opens those on the item's 댓글, so a reader answers there instead of asking again (W1 finding 7): one open
+ * thread with its reply box open, more as the tab's list of just them (D1 concern 4).
  */
 function Ask({ target, open }: { target: AskTarget; open: number }) {
   const ask = useContext(AskContext)
   if (!ask) return null
   if (open > 0) {
-    return <Link className="btn ghost sm specask" aria-label={`${askName(target)} ${open}`} to={`/items/${target.itemId}?tab=comments`}>질문 {open}</Link>
+    const at = encodeURIComponent(target.field ?? '_row')
+    return <Link className="btn ghost sm specask" aria-label={`${askName(target)} ${open}`} to={`/items/${target.itemId}?tab=comments&open=${at}`}>질문 {open}</Link>
   }
   return <button type="button" className="btn ghost sm specask" aria-label={askName(target)} onClick={() => ask(target)}>질문</button>
 }

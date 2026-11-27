@@ -29,14 +29,16 @@ export interface ThreadCardProps {
   users: ReadonlyMap<number, string>
   /** After any change made here: load the threads again. */
   onChanged: () => void
+  /** Opened to answer it (the one open thread 질문 N names): its reply box open and focused. */
+  answer?: boolean
 }
 
 /**
  * One thread: its comments in order (a deleted one as 삭제된 댓글입니다), 해결 / 다시 열기 for who may, a reply composer, and
  * 수정 and 삭제 on the reader's own comments. A refusal shows here.
  */
-export function ThreadCard({ thread, anchor, gone = false, meId, mayResolve, users, onChanged }: ThreadCardProps) {
-  const [replying, setReplying] = useState(false)
+export function ThreadCard({ thread, anchor, gone = false, meId, mayResolve, users, onChanged, answer = false }: ThreadCardProps) {
+  const [replying, setReplying] = useState(answer)
   const [error, setError] = useState<string | null>(null)
   const resolved = thread.resolvedAt !== null
   // Opened from a thread's 링크 복사 address: this card comes into view once the item's threads have loaded.

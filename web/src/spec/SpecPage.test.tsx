@@ -227,10 +227,10 @@ describe('SpecPage', () => {
     const root = await screen.findByRole('region', { name: 'PGM-1 한도 조회 프로그램' })
     const asked = within(root).getByRole('link', { name: 'PGM-1 소스 위치 질문 1' })
     expect(asked.textContent).toBe('질문 1')
-    expect(asked.getAttribute('href')).toBe('/items/7?tab=comments')
+    expect(asked.getAttribute('href'), 'its open threads there, not the whole 댓글 tab (D1 concern 4)').toBe('/items/7?tab=comments&open=fields.source_path')
     expect(within(root).getByRole('button', { name: 'PGM-1 설명 질문' }).textContent, 'a field without one asks').toBe('질문')
     const card = within(screen.getByRole('region', { name: '테이블' })).getByRole('link', { name: 'TB_LIMIT 질문 2' })
-    expect(card.getAttribute('href')).toBe('/items/8?tab=comments')
+    expect(card.getAttribute('href')).toBe('/items/8?tab=comments&open=_row')
   })
 
   it('lists who uses the item without their fields, with the owner and the link', async () => {

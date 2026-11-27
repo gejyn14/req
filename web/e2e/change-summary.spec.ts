@@ -104,7 +104,13 @@ test('a BA changes a 컬럼\'s 길이 and links a requirement to the 테이블; 
   await expect(d.getByRole('status').filter({ hasText: '질문을 남겼습니다' })).toContainText(`${tableCode}에 질문을 남겼습니다`)
   expect(JSON.stringify(await admin.get(`/api/items/${tableId}/comments`))).toContain(question)
   // the card now says a question is open, and opens it, so the next reader does not ask again
-  await expect(tables.getByRole('link', { name: `${tableCode} 질문 1` })).toHaveAttribute('href', `/items/${tableId}?tab=comments`)
+  const open = tables.getByRole('link', { name: `${tableCode} 질문 1` })
+  await expect(open).toHaveAttribute('href', `/items/${tableId}?tab=comments&open=_row`)
+  // one open question: it opens that thread, ready for the answer (D1 concern 4)
+  await open.click()
+  await expect(d.getByRole('article', { name: /^댓글 스레드/ })).toHaveCount(1)
+  await expect(d.getByRole('textbox', { name: '답글 입력' })).toBeFocused()
+  await d.screenshot({ path: shot('l1-question-opens-thread-1440.png') })
 
   // confirms on the banner
   await d.goto(`/items/${programId}`)

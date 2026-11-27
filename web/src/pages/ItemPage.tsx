@@ -42,6 +42,8 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   }, [askedTab, location.key])
   // A note of the bell on a thread of the document's text: that thread, shown on 문서.
   const thread = Number(params.get('thread')) || undefined
+  // 질문 N of the 개발 명세: the open threads of that field (or `_row`) on 댓글.
+  const openAt = askedTab === 'comments' ? params.get('open') ?? undefined : undefined
   const [comment, setComment] = useState(opened)
   useEffect(() => {
     loadMeta().then(setMeta, () => setError('메타 정보를 불러오지 못했습니다.'))
@@ -77,7 +79,7 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   if (!store || !meta || projectId === undefined) return <p className="meta">불러오는 중…</p>
   return (
     <div className="page itempage">
-      <DetailPanel mode="page" store={store} itemId={itemId} meta={meta} projectId={projectId} tab={tab} comment={comment} thread={thread}
+      <DetailPanel mode="page" store={store} itemId={itemId} meta={meta} projectId={projectId} tab={tab} comment={comment} thread={thread} openAt={openAt}
         traceRoot={state?.traceRoot} traceKey={state?.traceKey}
         onTab={(t) => {
           setTab(t)

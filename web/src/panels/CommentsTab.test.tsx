@@ -92,6 +92,30 @@ describe('CommentsTab', () => {
     expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual(['댓글 스레드 · 화면명', '댓글 스레드 · 행 전체'])
   })
 
+  it('opened for the open threads of one place (질문 N of the 명세): those alone, then all on asking (D1 concern 4)', async () => {
+    const at = [
+      thread(1, 'name', [comment(10, 1, 4, '이름은 무엇인가요?')]),
+      thread(2, 'name', [comment(20, 2, 4, '이름 길이는요?')]),
+      thread(3, 'fields.content', [comment(30, 3, 4, '내용 질문')]),
+      thread(4, 'name', [comment(40, 4, 4, '지난 질문')], { resolvedAt: '2026-11-24T02:00:00Z', resolvedBy: 3 }),
+    ]
+    routeGets({ '/api/items/5/comments': at, '/api/users': USERS })
+    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={ME} openAt="name" />)
+    await screen.findByText('이름은 무엇인가요?')
+    expect(screen.getAllByRole('article').map((a) => a.textContent?.match(/[가-힣 ]+요\?/)?.[0])).toEqual(['이름은 무엇인가요?', '이름 길이는요?'])
+    expect(screen.getByText(/의 열린 질문/).textContent).toBe('화면명의 열린 질문 2개만 봅니다. 모든 댓글 보기')
+    fireEvent.click(screen.getByRole('button', { name: '모든 댓글 보기' }))
+    expect(screen.getAllByRole('article')).toHaveLength(4)
+  })
+
+  it('opened for one open thread: that thread, its reply box open', async () => {
+    routeGets({ '/api/items/5/comments': [thread(1, null, [comment(10, 1, 4, '행 질문')]), thread(2, 'name', [comment(20, 2, 4, '이름 질문')])], '/api/users': USERS })
+    render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={ME} openAt="_row" />)
+    const only = await screen.findByRole('article', { name: '댓글 스레드 · 행 전체' })
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(document.activeElement).toBe(within(only).getByRole('textbox', { name: '답글 입력' }))
+  })
+
   it('lists a thread on the document\'s text as 문서, with the words it was made on', async () => {
     const onText = thread(3, null, [comment(30, 3, 3, '기준을 적어 주세요')], {
       anchor: { kind: 'range', start: 'AQLSj4P5BgIA', end: 'AQLSj4P5Bgr/', quote: '주문일자는 영업일 기준으로' },

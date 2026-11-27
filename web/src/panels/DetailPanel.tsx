@@ -64,6 +64,8 @@ export interface DetailPanelProps {
   comment?: CommentCompose
   /** A thread on the document's text to show on 문서 (a note of the bell). */
   thread?: number
+  /** 질문 N of the 개발 명세: 댓글 shows the open threads of that field (or `_row`) alone. */
+  openAt?: string
   /**
    * 열기 on a node of 연결 보기: that item's own detail; keymap.comment in 하위 항목: the child's, on 댓글 with a
    * composer for that cell (`comment`).
@@ -81,7 +83,7 @@ export interface DetailPanelProps {
  * `store.applyBatch`, as in the grid.
  */
 export function DetailPanel({
-  store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, thread, onOpen, onClose,
+  store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, thread, openAt, onOpen, onClose,
 }: DetailPanelProps) {
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const { user } = useAuth()
@@ -189,7 +191,7 @@ export function DetailPanel({
           me={user ?? null} bizList={bizList} traceRoot={traceRoot} onOpen={onOpen} />
       case 'comments':
         return <CommentsTab key={item.id} item={item} columns={columns} watch={store.watchComments} projectId={projectId}
-          me={user ?? null} compose={compose} />
+          me={user ?? null} compose={compose} openAt={openAt} />
       case 'attachments':
         return <AttachmentsTab key={item.id} ref={attach} item={item} projectId={projectId} watch={store.watchAttachments}
           me={user ?? null} />
