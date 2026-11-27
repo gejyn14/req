@@ -120,6 +120,44 @@ class LinkRepository {
                 .param(utc(now)).query(Long.class).optional();
     }
 
+    /** One link from {@code fromId} to each target in one statement; the new links' ids by target, none for a link that exists. */
+    Map<Long, Long> insertTargets(long projectId, LinkType type, long fromId, Collection<Long> toIds, long userId, Instant now) {
+        Map<Long, Long> out = new HashMap<>();
+        jdbc.sql("""
+                insert into link (project_id, link_type, from_id, to_id, attrs, created_by, created_at)
+                select ?, ?, ?, t.to_id, '{}'::jsonb, ?, ? from unnest(?::bigint[]) t(to_id)
+                on conflict (link_type, from_id, to_id) do nothing returning id, to_id""")
+                .param(projectId).param(type.name()).param(fromId).param(userId).param(utc(now)).param(longs(toIds))
+                .query(rs -> {
+                    out.put(rs.getLong(2), rs.getLong(1));
+                });
+        return out;
+    }
+
+    /** {@link #insertHistory} for a link from {@code from} to each of {@code tos}, in one statement. */
+    void insertTargetsHistory(UUID batchId, long userId, Instant at, LinkType type, Endpoint from, List<Endpoint> tos) {
+        int n = tos.size() * 2;
+        Long[] items = new Long[n];
+        String[] values = new String[n];
+        String fromValue = writer.writeValueAsString(Map.of("id", from.id(), "code", from.code()));
+        for (int i = 0; i < tos.size(); i++) {
+            Endpoint to = tos.get(i);
+            items[2 * i] = from.id();
+            values[2 * i] = writer.writeValueAsString(Map.of("id", to.id(), "code", to.code()));
+            items[2 * i + 1] = to.id();
+            values[2 * i + 1] = fromValue;
+        }
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value)
+                select t.item_id, ?, ?, ?, 'UPDATE', ?, null, t.value::jsonb
+                from unnest(?::bigint[], ?::text[]) with ordinality as t(item_id, value, ord) order by t.ord""")
+                .param(batchId).param(userId).param(utc(at)).param("link." + type.name()).param(items).param(values).update();
+    }
+
+    List<LinkView> views(Collection<Long> ids) {
+        return jdbc.sql("select " + VIEW_COLS + " from link l where l.id = any(?) order by l.id").param(longs(ids)).query(this::linkView).list();
+    }
+
     boolean delete(long id) {
         return jdbc.sql("delete from link where id = ?").param(id).update() > 0;
     }

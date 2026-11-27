@@ -1,8 +1,11 @@
 package req.matrix;
 
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +13,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import req.matrix.TraceMatrixView.NotApplicable;
 import req.meta.ItemType;
 import req.meta.LinkType;
 import req.template.TemplateService.Required;
@@ -32,9 +36,10 @@ class MatrixRepository {
     }
 
     /**
-     * Four statements in one read-only REPEATABLE READ transaction: the live items, the traced links of the project
+     * Five statements in one read-only REPEATABLE READ transaction: the live items, the traced links of the project
      * (index-only through link_project; their ends are checked by the builder), the live items missing a key of
-     * {@code required} for their type and 업무, and the items with open 영향확인 flags (the builder keeps the live ones).
+     * {@code required} for their type and 업무, the items with open 영향확인 flags, and the 해당 없음 of the project (the
+     * builder keeps the live ones of both).
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     MatrixSource load(long projectId, List<Required> required) {
@@ -60,9 +65,17 @@ class MatrixRepository {
         Set<Long> flagged = new HashSet<>(jdbc.sql("select distinct item_id from impact_flag where project_id = ?").param(projectId)
                 .query(Long.class).list());
         long t4 = System.nanoTime();
-        log.debug("trace-matrix {}: items {} ms ({} rows), links {} ms ({} rows), undocumented {} ms ({} rows), flagged {} ms ({} rows)",
-                projectId, ms(t0, t1), items.size(), ms(t1, t2), links.size(), ms(t2, t3), undocumented.size(), ms(t3, t4), flagged.size());
-        return new MatrixSource(items, links, undocumented, flagged);
+        Map<Long, NotApplicable> notApplicable = new HashMap<>();
+        jdbc.sql("select n.item_id, n.reason, u.display_name, n.set_at from not_applicable n join app_user u on u.id = n.set_by where n.project_id = ?")
+                .param(projectId).query(rs -> {
+                    long id = rs.getLong(1);
+                    notApplicable.put(id, new NotApplicable(id, rs.getString(2), rs.getString(3), rs.getObject(4, OffsetDateTime.class).toInstant()));
+                });
+        long t5 = System.nanoTime();
+        log.debug("trace-matrix {}: items {} ms ({} rows), links {} ms ({} rows), undocumented {} ms ({} rows), flagged {} ms ({} rows), "
+                + "not applicable {} ms ({} rows)", projectId, ms(t0, t1), items.size(), ms(t1, t2), links.size(), ms(t2, t3), undocumented.size(),
+                ms(t3, t4), flagged.size(), ms(t4, t5), notApplicable.size());
+        return new MatrixSource(items, links, undocumented, flagged, notApplicable);
     }
 
     static String ms(long from, long to) {

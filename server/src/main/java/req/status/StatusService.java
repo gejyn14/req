@@ -33,6 +33,7 @@ import req.status.StatusRepository.Event;
 import req.status.StatusRepository.Rows;
 import req.status.StatusView.GapCount;
 import req.status.StatusView.GapIds;
+import req.status.StatusView.NotApplicableCount;
 import req.status.StatusView.Place;
 import req.status.StatusView.Week;
 import req.status.WeeklyReport.Change;
@@ -68,7 +69,8 @@ public class StatusService {
     /** One item a gap list names, placed as the 누락 점검 filters place it: through itself. */
     private record GapItem(Gap gap, long id, ItemType type, Long bizId, Long systemId) {}
 
-    private record GapFacts(Instant at, List<GapItem> items) {}
+    /** {@code notApplicable}: the 해당 없음 items of 요구사항 없는 신규 항목, placed as its items are. */
+    private record GapFacts(Instant at, List<GapItem> items, List<GapItem> notApplicable) {}
 
     private record GapPlace(Gap gap, Long bizId, ItemType type) {}
 
@@ -108,15 +110,20 @@ public class StatusService {
         CompletableFuture<List<Week>> trend = CompletableFuture.supplyAsync(() -> trend(projectId, scope, weeks, at), BESIDE);
         var statuses = repo.statuses(projectId, scope.bizIds(), scope.systemId());
         Map<GapPlace, Integer> byPlace = new LinkedHashMap<>();
-        for (GapItem g : gapFacts(projectId).items()) {
+        GapFacts facts = gapFacts(projectId);
+        for (GapItem g : facts.items()) {
             if (scope.holds(g.bizId(), g.systemId())) byPlace.merge(new GapPlace(g.gap(), g.bizId(), g.type()), 1, Integer::sum);
         }
         List<GapCount> gaps = byPlace.entrySet().stream().map(e -> new GapCount(e.getKey().gap(), e.getKey().bizId(), e.getKey().type(), e.getValue()))
                 .toList();
+        Map<Long, Integer> setAside = new LinkedHashMap<>();
+        for (GapItem g : facts.notApplicable()) if (scope.holds(g.bizId(), g.systemId())) setAside.merge(g.bizId(), 1, Integer::sum);
+        List<NotApplicableCount> notApplicable = setAside.entrySet().stream().map(e -> new NotApplicableCount(e.getKey(), e.getValue())).toList();
         Set<Long> counted = new HashSet<>();
         statuses.forEach(s -> counted.add(s.bizId()));
         gaps.forEach(g -> counted.add(g.bizId()));
-        return new StatusView(at, places(projectId, scope, counted), statuses, gaps, GAP_LABELS, joined(trend));
+        notApplicable.forEach(n -> counted.add(n.bizId()));
+        return new StatusView(at, places(projectId, scope, counted), statuses, gaps, GAP_LABELS, notApplicable, joined(trend));
     }
 
     private static <T> T joined(CompletableFuture<T> read) {
@@ -210,13 +217,16 @@ public class StatusService {
             TraceMatrixView v = matrices.view(projectId);
             List<GapItem> items = new ArrayList<>();
             for (TraceMatrixView.GapList list : v.gaps()) {
-                for (long id : list.ids()) {
-                    TraceMatrixView.Item it = v.items().get(id);
-                    items.add(new GapItem(list.gap(), id, it.type(), it.bizId(), it.systemId()));
-                }
+                for (long id : list.ids()) items.add(gapItem(v, list.gap(), id));
             }
-            return new GapFacts(v.at(), items);
+            List<GapItem> notApplicable = v.notApplicable().stream().map(n -> gapItem(v, Gap.NEW_WITHOUT_REQ, n.id())).toList();
+            return new GapFacts(v.at(), items, notApplicable);
         });
+    }
+
+    private static GapItem gapItem(TraceMatrixView v, Gap gap, long id) {
+        TraceMatrixView.Item it = v.items().get(id);
+        return new GapItem(gap, id, it.type(), it.bizId(), it.systemId());
     }
 
     private static <E extends Enum<E>> Map<E, String> labels(Class<E> type, java.util.function.Function<E, String> label) {

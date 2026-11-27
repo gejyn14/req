@@ -25,6 +25,7 @@ import req.matrix.Gap;
 import req.matrix.TraceMatrixService;
 import req.matrix.TraceMatrixView;
 import req.matrix.TraceMatrixView.Item;
+import req.matrix.TraceMatrixView.NotApplicable;
 import req.matrix.TraceMatrixView.Row;
 import req.project.BizView;
 import req.project.ProjectRepository;
@@ -33,8 +34,9 @@ import req.project.SystemView;
 /**
  * The 요구사항추적표 as an xlsx, exactly as the page shows it. The page filters on the client, so it sends the keys of the
  * rows it shows in its order, the ids of each gap list, and its filters. Rows and lists come from a fresh build, and a key
- * or id that build no longer has is skipped. Sheet 추적표, then one sheet per gap kind in the page's order; the first line
- * of each says when the build was made and which filters the page had.
+ * or id that build no longer has is skipped. Sheet 추적표, then one sheet per gap kind in the page's order, the 해당 없음
+ * items (with why, who and when) right after 요구사항 없는 신규 항목; the first line of each says when the build was made and
+ * which filters the page had.
  */
 @Service
 public class TraceMatrixExporter {
@@ -47,6 +49,7 @@ public class TraceMatrixExporter {
     private static final Set<String> ORIGINS = Set.of("신규", "변경", "현행");
     private static final String ALL = "전체";
     private static final String TITLE = "요구사항추적표";
+    private static final String NOT_APPLICABLE = "해당 없음";
     /** 원장 목표 and the 현업 and BA 요구사항 columns stay in view while scrolling right, as on the page. */
     private static final int REQUIREMENT_COLUMNS = 7;
     private static final int MAX_WIDTH = 40;
@@ -57,17 +60,25 @@ public class TraceMatrixExporter {
     /** The page's filters: one of the project's 업무 and 현행 시스템 by id, a 구분 label. Null is 전체. */
     public record Filter(Long bizId, Long systemId, String origin) {}
 
-    public record Request(List<RowKey> rows, Map<Gap, List<Long>> gaps, Filter filter) {
+    /** {@code notApplicable}: the ids of the 해당 없음 list the page shows, in its order. */
+    public record Request(List<RowKey> rows, Map<Gap, List<Long>> gaps, Filter filter, List<Long> notApplicable) {
         public Request {
             rows = rows == null ? List.of() : rows;
             gaps = gaps == null ? Map.of() : gaps;
             filter = filter == null ? new Filter(null, null, null) : filter;
+            notApplicable = notApplicable == null ? List.of() : notApplicable;
         }
     }
 
-    /** What a request resolves to before any byte is written: the build, the rows and gap items to write, the first lines. */
-    record Plan(String fileName, TraceMatrixView view, List<Row> rows, Map<Gap, List<Item>> gaps, String matrixLine, String gapLine,
-            Map<Long, String> bizNames) {}
+    /**
+     * What a request resolves to before any byte is written: the build, the rows, gap items and 해당 없음 items to write,
+     * the first lines.
+     */
+    record Plan(String fileName, TraceMatrixView view, List<Row> rows, Map<Gap, List<Item>> gaps, List<SetAside> notApplicable, String matrixLine,
+            String gapLine, Map<Long, String> bizNames) {}
+
+    /** A 해당 없음 row of the sheet: the item and why, who, when. */
+    record SetAside(Item item, NotApplicable why) {}
 
     /** One column: its header (a group over a label, or the group alone) and the lines an element shows in it. */
     private record Col<T>(String group, String label, Function<T, List<String>> lines) {}
@@ -104,6 +115,11 @@ public class TraceMatrixExporter {
                     .map(v.items()::get).toList());
         }
 
+        Map<Long, NotApplicable> setAside = new HashMap<>();
+        for (NotApplicable n : v.notApplicable()) setAside.put(n.id(), n);
+        List<SetAside> notApplicable = new LinkedHashSet<>(r.notApplicable()).stream().filter(setAside::containsKey)
+                .map(id -> new SetAside(v.items().get(id), setAside.get(id))).toList();
+
         Map<Long, String> bizNames = new HashMap<>();
         for (BizView b : projects.biz(projectId)) bizNames.put(b.id(), b.name());
         // The page offers 현행 시스템 only with two or more, or once one is chosen (web/src/lookups.ts systemsShown).
@@ -111,7 +127,7 @@ public class TraceMatrixExporter {
         String place = AT.format(v.at()) + " 기준 · 업무: " + biz + (systemShown ? " · 현행 시스템: " + system : "");
         String matrixLine = TITLE + " · " + place + " · 구분: " + (f.origin() == null ? ALL : f.origin());
         String file = XlsxExporter.fileSafe(project) + "_" + TITLE + "_" + STAMP.format(v.at()) + ".xlsx";
-        return new Plan(file, v, rows, gaps, matrixLine, place, bizNames);
+        return new Plan(file, v, rows, gaps, notApplicable, matrixLine, place, bizNames);
     }
 
     private static ApiException invalidFilter(String message) {
@@ -129,6 +145,10 @@ public class TraceMatrixExporter {
             List<Col<Item>> gapCols = gapColumns(plan.view().items(), plan.bizNames());
             for (var list : plan.view().gaps()) {
                 sheet(wb, list.label(), list.label() + " · " + plan.gapLine(), gapCols, plan.gaps().get(list.gap()));
+                if (list.gap() == Gap.NEW_WITHOUT_REQ) {
+                    sheet(wb, NOT_APPLICABLE, NOT_APPLICABLE + " · " + list.label() + "에서 뺀 항목 · " + plan.gapLine(), setAsideColumns(gapCols),
+                            plan.notApplicable());
+                }
             }
             wb.finish();
             out.flush();
@@ -172,6 +192,16 @@ public class TraceMatrixExporter {
                 new Col<>("구분", null, it -> lines(it, Item::origin)),
                 new Col<>("업무", null, it -> lines(it, i -> i.bizId() == null ? null : bizNames.get(i.bizId()))),
                 new Col<>("상태", null, it -> lines(it, Item::status)));
+    }
+
+    /** The gap columns, then the 해당 없음's reason, who set it and when. */
+    private static List<Col<SetAside>> setAsideColumns(List<Col<Item>> gapCols) {
+        List<Col<SetAside>> cols = new ArrayList<>();
+        for (Col<Item> c : gapCols) cols.add(new Col<>(c.group(), c.label(), a -> c.lines().apply(a.item())));
+        cols.add(new Col<>("해당 없음 사유", null, a -> List.of(a.why().reason())));
+        cols.add(new Col<>("처리한 사람", null, a -> List.of(a.why().by())));
+        cols.add(new Col<>("처리 일시", null, a -> List.of(AT.format(a.why().at()))));
+        return cols;
     }
 
     private static String code(Map<Long, Item> items, Item it) {

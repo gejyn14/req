@@ -93,6 +93,53 @@ public class LinkService {
         });
     }
 
+    /**
+     * A link of the type from {@code fromId} to each of {@code toIds}, all in one transaction (the caller's when it has
+     * one), as {@link #add} makes one: every end locked in ascending id order, the same checks for each pair, a history row
+     * on each end, the changes queued, one event after commit. A link that exists already stays as it is, so a repeat adds
+     * nothing. Only for a type that is not lateral and has no per-target limit. Returns how many it added.
+     */
+    public int addTargets(UserPrincipal u, LinkType type, long fromId, Collection<Long> toIds) {
+        if (type.lateral() || type.maxIncomingPerTarget() != null) throw new IllegalArgumentException("addTargets: " + type);
+        Set<Long> targets = new TreeSet<>(toIds);
+        if (targets.contains(fromId)) throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH", "자기 자신과는 연결할 수 없습니다.");
+        Integer added = tx.execute(status -> {
+            Set<Long> all = new TreeSet<>(targets);
+            all.add(fromId);
+            Map<Long, Endpoint> ends = new LinkedHashMap<>();
+            for (Endpoint e : repo.lockItems(all)) ends.put(e.id(), e);
+            Endpoint from = ends.get(fromId);
+            if (from == null || from.deleted()) throw notFound();
+            boolean fromEditable = permissions.canEdit(u, from.type(), from.bizId(), from.createdBy());
+            List<Endpoint> tos = new ArrayList<>();
+            for (long id : targets) {
+                Endpoint to = ends.get(id);
+                if (to == null || to.deleted()) throw notFound();
+                if (to.projectId() != from.projectId()) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH", "다른 프로젝트의 항목과는 연결할 수 없습니다.");
+                }
+                if (!fromEditable && !permissions.canEdit(u, to.type(), to.bizId(), to.createdBy())) {
+                    throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다.");
+                }
+                if (!type.allows(from.type(), to.type())) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH",
+                            from.type().label() + "에서 " + to.type().label() + "(으)로는 '" + type.forwardLabel() + "' 연결을 만들 수 없습니다.");
+                }
+                tos.add(to);
+            }
+            Instant now = clock.instant();
+            Map<Long, Long> linkOf = repo.insertTargets(from.projectId(), type, fromId, targets, u.id(), now);
+            if (linkOf.isEmpty()) return 0;
+            List<Endpoint> linked = tos.stream().filter(t -> linkOf.containsKey(t.id())).toList();
+            repo.insertTargetsHistory(UUID.randomUUID(), u.id(), now, type, from, linked);
+            changes.append(from.projectId(), Cause.user(u, now),
+                    linked.stream().map(t -> new Change.Linked(type, fromId, t.id(), Change.LinkKind.ADDED)).toList());
+            publishAfterCommit(changed(from.projectId(), repo.views(linkOf.values()), List.of()));
+            return linkOf.size();
+        });
+        return added;
+    }
+
     public void remove(UserPrincipal u, long linkId) {
         tx.executeWithoutResult(status -> {
             LinkRow first = repo.find(linkId).orElseThrow(LinkService::notFound);

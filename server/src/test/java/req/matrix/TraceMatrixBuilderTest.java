@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import req.matrix.TraceMatrixView.Column;
+import req.matrix.TraceMatrixView.NotApplicable;
 import req.matrix.TraceMatrixView.Row;
 import req.meta.ItemType;
 import req.meta.LinkType;
@@ -22,6 +24,7 @@ class TraceMatrixBuilderTest {
     private final List<LinkFact> links = new ArrayList<>();
     private final Set<Long> undocumented = new HashSet<>();
     private final Set<Long> flagged = new HashSet<>();
+    private final Map<Long, NotApplicable> notApplicable = new HashMap<>();
     private long next = 100;
 
     private long add(ItemType type, String code, String origin, Long biz, Long parent) {
@@ -53,7 +56,11 @@ class TraceMatrixBuilderTest {
     }
 
     private TraceMatrixView build() {
-        return TraceMatrixBuilder.build(AT, new MatrixSource(items, links, undocumented, flagged));
+        return TraceMatrixBuilder.build(AT, new MatrixSource(items, links, undocumented, flagged, notApplicable));
+    }
+
+    private void setAside(long id, String reason) {
+        notApplicable.put(id, new NotApplicable(id, reason, "BA 한 명", AT));
     }
 
     private static List<Long> gap(TraceMatrixView v, Gap g) {
@@ -261,6 +268,31 @@ class TraceMatrixBuilderTest {
         assertThat(gap(v, Gap.NEW_WITHOUT_REQ)).containsExactly(lone, ioOfLone, testOfLone);
         assertThat(gap(v, Gap.NEW_WITHOUT_REQ)).doesNotContain(covered, colOfCovered, testOfCovered, oldLone, goal);
         assertThat(v.items().get(ioOfLone).parentId()).isEqualTo(lone);
+    }
+
+    @Test
+    void aNewItemSetAsideLeavesTheGapForTheNotApplicableListAndAChildKeepsItsOwnPlace() {
+        long ba = current(ItemType.BA_REQ, "REQ-B-1");
+        long kept = fresh(ItemType.SCREEN, "SCR-2");
+        long ioOfKept = child(ItemType.SCREEN_IO, "IO-1", kept, "NEW");
+        long markedIo = child(ItemType.SCREEN_IO, "IO-2", kept, "NEW");
+        long lone = fresh(ItemType.SCREEN, "SCR-1");
+        long linked = fresh(ItemType.SCREEN, "SCR-3");
+        long old = current(ItemType.SCREEN, "SCR-4");
+        link(LinkType.REQ_ITEM, ba, linked);
+        setAside(kept, "현행 화면 그대로");
+        setAside(markedIo, "기술 항목");
+        setAside(linked, "연결 전에 둔 것");
+        setAside(old, "현행");
+        setAside(deleted(), "지운 항목");
+
+        TraceMatrixView v = build();
+
+        assertThat(gap(v, Gap.NEW_WITHOUT_REQ)).containsExactly(lone, ioOfKept);
+        assertThat(v.notApplicable()).extracting(NotApplicable::id).containsExactly(kept, markedIo);
+        assertThat(v.notApplicable().get(0).reason()).isEqualTo("현행 화면 그대로");
+        assertThat(v.notApplicable().get(0).by()).isEqualTo("BA 한 명");
+        assertThat(v.items()).containsKeys(kept, markedIo);
     }
 
     @Test

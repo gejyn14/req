@@ -15,6 +15,7 @@ import req.link.OriginLabel;
 import req.matrix.TraceMatrixView.Column;
 import req.matrix.TraceMatrixView.GapList;
 import req.matrix.TraceMatrixView.Item;
+import req.matrix.TraceMatrixView.NotApplicable;
 import req.matrix.TraceMatrixView.Row;
 import req.meta.ItemType;
 
@@ -30,8 +31,9 @@ import req.meta.ItemType;
  * <ul>
  *   <li>BIZ_WITHOUT_BA: a 현업 요구사항 no BA 요구사항 refines.</li>
  *   <li>BA_WITHOUT_DELIVERABLE: a BA 요구사항 with no REQ_ITEM target.</li>
- *   <li>NEW_WITHOUT_REQ: a 신규 산출물 or child that no row names, a child also not through its parent. A 단위테스트 a row
- *       names through TESTS has its requirement there.</li>
+ *   <li>NEW_WITHOUT_REQ: a 신규 산출물 or child that no row names, a child also not through its parent, and that has no
+ *       해당 없음 of its own (a parent's does not cover its children). A 단위테스트 a row names through TESTS has its
+ *       requirement there. The ones with a 해당 없음 are the view's notApplicable.</li>
  *   <li>UNTESTED: a {@linkplain ItemType#tested() tested} 산출물 whose 구분, or a child's, is 변경 or 신규, with no TESTS
  *       to a 단위테스트. The 산출물 is listed, never the child.</li>
  *   <li>UNDOCUMENTED, IMPACT: the source's undocumented and flagged items.</li>
@@ -98,11 +100,12 @@ final class TraceMatrixBuilder {
         }
         Set<Long> toTest = new HashSet<>();
         List<Long> newWithoutReq = new ArrayList<>();
+        List<Long> setAside = new ArrayList<>();
         for (ItemFact f : live.values()) {
             if (f.type().kind() == ItemType.Kind.REQUIREMENT) continue;
             if (TO_TEST.contains(origin(f))) toTest.add(f.parentId() == null ? f.id() : f.parentId());
             boolean named = inRows.contains(f.id()) || f.parentId() != null && inRows.contains(f.parentId());
-            if ("NEW".equals(f.origin()) && !named) newWithoutReq.add(f.id());
+            if ("NEW".equals(f.origin()) && !named) (s.notApplicable().containsKey(f.id()) ? setAside : newWithoutReq).add(f.id());
         }
         List<Long> untested = new ArrayList<>();
         for (long id : toTest) {
@@ -125,9 +128,11 @@ final class TraceMatrixBuilder {
         }
         for (long id : inRows) name(items, id);
         gaps.values().forEach(ids -> ids.forEach(id -> name(items, id)));
+        List<NotApplicable> notApplicable = sorted(setAside).stream().map(s.notApplicable()::get).toList();
+        setAside.forEach(id -> name(items, id));
 
         List<GapList> lists = gaps.entrySet().stream().map(e -> new GapList(e.getKey(), e.getKey().label(), e.getValue())).toList();
-        return new TraceMatrixView(at, COLUMNS, items, rows, lists);
+        return new TraceMatrixView(at, COLUMNS, items, rows, lists, notApplicable);
     }
 
     private Row row(Long goal, Long biz, long ba) {

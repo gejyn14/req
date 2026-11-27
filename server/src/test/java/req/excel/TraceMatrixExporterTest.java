@@ -86,10 +86,10 @@ class TraceMatrixExporterTest extends ExportFixture {
 
     @Test
     void theWorkbookIsTheMatrixThenOneSheetPerGapKindInThePagesOrder() {
-        byte[] x = export(new Request(List.of(), Map.of(), null));
+        byte[] x = export(new Request(List.of(), Map.of(), null, List.of()));
 
         assertThat(sheetNames(x)).containsExactly("추적표", "BA 요구사항 없는 현업 요구사항", "산출물 없는 BA 요구사항", "요구사항 없는 신규 항목",
-                "단위테스트 없는 변경·신규 항목", "문서화 미완료", "영향확인 필요");
+                "해당 없음", "단위테스트 없는 변경·신규 항목", "문서화 미완료", "영향확인 필요");
         var matrix = read(x, 0);
         assertThat(texts(matrix, 1)).isEqualTo(MATRIX_GROUPS);
         assertThat(texts(matrix, 2)).isEqualTo(MATRIX_LABELS);
@@ -97,7 +97,23 @@ class TraceMatrixExporterTest extends ExportFixture {
         String sheet = part(x, "xl/worksheets/sheet1.xml");
         assertThat(sheet).as("원장 목표 and both requirements stay in view, under the header").contains("xSplit=\"7\"", "ySplit=\"3\"");
         assertThat(sheet).contains("<mergeCell ref=\"A2:A3\"/>", "<mergeCell ref=\"B2:D2\"/>", "<mergeCell ref=\"E2:G2\"/>");
-        assertThat(ExportFixture.texts(read(x, 5).get(1))).containsExactly("유형", "코드", "이름", "구분", "업무", "상태");
+        assertThat(ExportFixture.texts(read(x, 6).get(1))).containsExactly("유형", "코드", "이름", "구분", "업무", "상태");
+    }
+
+    @Test
+    void theSheetAfterTheNewItemsListsTheGivenNotApplicableItemsWithWhyWhoAndWhen() {
+        clock.set(Instant.parse("2026-11-25T01:02:00Z"));
+        var r = admin().post("/api/projects/" + project + "/not-applicable", Map.of("itemIds", List.of(freeColumn), "reason", "기술 컬럼입니다"));
+        assertThat(r.status()).as(r.json().toString()).isEqualTo(200);
+
+        byte[] x = export(new Request(List.of(), Map.of(Gap.NEW_WITHOUT_REQ, List.of(freeColumn)), null, List.of(freeColumn, screen)));
+
+        assertThat(body(read(x, 3), 2)).as("set aside, it is no longer in the gap").isEmpty();
+        var sheet = read(x, 4);
+        assertThat(texts(sheet, 0).get(0)).isEqualTo("해당 없음 · 요구사항 없는 신규 항목에서 뺀 항목 · 2026-11-25 10:02 기준 · 업무: 전체");
+        assertThat(texts(sheet, 1)).containsExactly("유형", "코드", "이름", "구분", "업무", "상태", "해당 없음 사유", "처리한 사람", "처리 일시");
+        assertThat(body(sheet, 2)).containsExactly(List.of("컬럼", "TBL-1 › COL-2", "컬럼 둘", "신규", "증거금", "", "기술 컬럼입니다", "관리자",
+                "2026-11-25 10:02"));
     }
 
     @Test
@@ -105,7 +121,7 @@ class TraceMatrixExporterTest extends ExportFixture {
         var rows = List.of(new RowKey(h2, null), new RowKey(999_999_998L, 999_999_999L), new RowKey(h1, b1), new RowKey(h1, b2),
                 new RowKey(null, b2), new RowKey(h2, null));
 
-        var matrix = read(export(new Request(rows, Map.of(), null)), 0);
+        var matrix = read(export(new Request(rows, Map.of(), null, List.of())), 0);
 
         assertThat(body(matrix, 3)).containsExactly(
                 List.of("", "REQ-H-2", "현업 둘", "작성중", "", "", "", "", "", "", "", "", "", ""),
@@ -119,26 +135,26 @@ class TraceMatrixExporterTest extends ExportFixture {
         clock.set(Instant.parse("2026-11-25T01:02:00Z"));
         long wings = projects.createSystem(project, "WINGS+").id();
 
-        byte[] filtered = export(new Request(List.of(), Map.of(), new Filter(mg, wings, "신규")));
-        byte[] all = export(new Request(List.of(), Map.of(), null));
+        byte[] filtered = export(new Request(List.of(), Map.of(), new Filter(mg, wings, "신규"), List.of()));
+        byte[] all = export(new Request(List.of(), Map.of(), null, List.of()));
 
         assertThat(texts(read(filtered, 0), 0).get(0)).isEqualTo("요구사항추적표 · 2026-11-25 10:02 기준 · 업무: 증거금 · 현행 시스템: WINGS+ · 구분: 신규");
-        assertThat(texts(read(filtered, 5), 0).get(0)).isEqualTo("문서화 미완료 · 2026-11-25 10:02 기준 · 업무: 증거금 · 현행 시스템: WINGS+");
+        assertThat(texts(read(filtered, 6), 0).get(0)).isEqualTo("문서화 미완료 · 2026-11-25 10:02 기준 · 업무: 증거금 · 현행 시스템: WINGS+");
         assertThat(texts(read(all, 0), 0).get(0)).isEqualTo("요구사항추적표 · 2026-11-25 10:02 기준 · 업무: 전체 · 구분: 전체");
     }
 
     @Test
     void theFirstLineLeavesTheCurrentSystemOutUntilTheProjectHasTwo() {
         clock.set(Instant.parse("2026-11-25T01:02:00Z"));
-        assertThat(texts(read(export(new Request(List.of(), Map.of(), null)), 0), 0).get(0))
+        assertThat(texts(read(export(new Request(List.of(), Map.of(), null, List.of())), 0), 0).get(0))
                 .isEqualTo("요구사항추적표 · 2026-11-25 10:02 기준 · 업무: 전체 · 구분: 전체");
 
         projects.createSystem(project, "WINGS+");
         projects.createSystem(project, "신시스템");
-        byte[] two = export(new Request(List.of(), Map.of(), null));
+        byte[] two = export(new Request(List.of(), Map.of(), null, List.of()));
 
         assertThat(texts(read(two, 0), 0).get(0)).isEqualTo("요구사항추적표 · 2026-11-25 10:02 기준 · 업무: 전체 · 현행 시스템: 전체 · 구분: 전체");
-        assertThat(texts(read(two, 5), 0).get(0)).isEqualTo("문서화 미완료 · 2026-11-25 10:02 기준 · 업무: 전체 · 현행 시스템: 전체");
+        assertThat(texts(read(two, 6), 0).get(0)).isEqualTo("문서화 미완료 · 2026-11-25 10:02 기준 · 업무: 전체 · 현행 시스템: 전체");
     }
 
     @Test
@@ -147,7 +163,7 @@ class TraceMatrixExporterTest extends ExportFixture {
                 Gap.BIZ_WITHOUT_BA, List.of(h2, h1, 999_999_999L, h2),
                 Gap.NEW_WITHOUT_REQ, List.of(freeColumn, column));
 
-        byte[] x = export(new Request(List.of(), gaps, null));
+        byte[] x = export(new Request(List.of(), gaps, null, List.of()));
 
         assertThat(body(read(x, 1), 2)).containsExactly(List.of("현업 요구사항", "REQ-H-2", "현업 둘", "", "증거금", "작성중"));
         assertThat(body(read(x, 3), 2)).containsExactly(List.of("컬럼", "TBL-1 › COL-2", "컬럼 둘", "신규", "증거금", ""));
@@ -160,7 +176,7 @@ class TraceMatrixExporterTest extends ExportFixture {
         long foreignBiz = projects.createBiz(other, "ZZ", "남의 업무").id();
 
         for (Filter f : List.of(new Filter(foreignBiz, null, null), new Filter(null, 999_999_999L, null), new Filter(null, null, "NEW"))) {
-            assertThatThrownBy(() -> matrixExporter.plan(project, new Request(List.of(), Map.of(), f))).as(f.toString())
+            assertThatThrownBy(() -> matrixExporter.plan(project, new Request(List.of(), Map.of(), f, List.of()))).as(f.toString())
                     .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("INVALID_FILTER"));
         }
     }

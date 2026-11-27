@@ -71,6 +71,14 @@ public class Permissions {
         return u.role() == Role.ADMIN || (u.role() == Role.BA && u.bizIds().contains(bizId));
     }
 
+    /**
+     * 해당 없음 of an item and its undo, by the item's 업무 (a child's, its parent's): ADMIN, or a BA assigned to it. A ruling
+     * of K1 (2026-11-27) the user may change.
+     */
+    public boolean canSetAside(UserPrincipal u, Long bizId) {
+        return u.role() == Role.ADMIN || bizId != null && canManageBiz(u, bizId);
+    }
+
     public void requireBizManager(UserPrincipal u, long bizId) {
         if (!canManageBiz(u, bizId)) throw forbidden();
     }

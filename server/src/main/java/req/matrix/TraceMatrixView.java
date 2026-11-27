@@ -7,9 +7,11 @@ import req.meta.ItemType;
 
 /**
  * GET /api/projects/{p}/trace-matrix: the whole project's 요구사항추적표 and its gaps, built at {@code at}. Rows and gap
- * lists name items by id; {@code items} holds each item named, and the parent of each child named.
+ * lists name items by id; {@code items} holds each item named, and the parent of each child named. {@code notApplicable}:
+ * the items 요구사항 없는 신규 항목 would list but for their 해당 없음, in its order.
  */
-public record TraceMatrixView(Instant at, List<Column> columns, Map<Long, Item> items, List<Row> rows, List<GapList> gaps) {
+public record TraceMatrixView(Instant at, List<Column> columns, Map<Long, Item> items, List<Row> rows, List<GapList> gaps,
+        List<NotApplicable> notApplicable) {
 
     /** One 산출물 column: the cells of {@link Row#cells()} under this type. */
     public record Column(ItemType type, String label) {}
@@ -27,4 +29,7 @@ public record TraceMatrixView(Instant at, List<Column> columns, Map<Long, Item> 
     public record Row(Long goal, Long biz, Long ba, Map<ItemType, List<Long>> cells, List<Long> tests) {}
 
     public record GapList(Gap gap, String label, List<Long> ids) {}
+
+    /** 해당 없음: the item needs no requirement, as {@code by} (a display name) said at {@code at}, for {@code reason}. */
+    public record NotApplicable(long id, String reason, String by, Instant at) {}
 }

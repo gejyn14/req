@@ -11,10 +11,11 @@ import req.meta.ItemType;
  * GET /api/projects/{p}/status: the 현황 of the chosen 업무 (every 업무 when none is chosen) and 현행 시스템, read at
  * {@code at}. {@code biz}: the rows, in the menu's order. {@code statuses}: the live 현업 and BA 요구사항 by 업무 and
  * status. {@code gaps}: the 추적표's gap items (문서화 미완료 and 영향확인 필요 among them) by kind, 업무 and type, as its
- * 누락 점검 lists them, with {@code gapLabels} in its tab order. {@code trend}: the last weeks, this one last.
+ * 누락 점검 lists them, with {@code gapLabels} in its tab order. {@code notApplicable}: by 업무, the items 요구사항 없는 신규
+ * 항목 leaves out for their 해당 없음, as the 추적표 lists them. {@code trend}: the last weeks, this one last.
  */
 public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses, List<GapCount> gaps, Map<Gap, String> gapLabels,
-        List<Week> trend) {
+        List<NotApplicableCount> notApplicable, List<Week> trend) {
 
     /** One 업무; id null: the items with none. */
     public record Place(Long id, String name) {}
@@ -22,6 +23,8 @@ public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses
     public record StatusCount(Long bizId, ItemType type, String status, int count) {}
 
     public record GapCount(Gap gap, Long bizId, ItemType type, int count) {}
+
+    public record NotApplicableCount(Long bizId, int count) {}
 
     /**
      * One week from Monday in Asia/Seoul: the 현업 and BA 요구사항 created in it, the 현업 요구사항 submitted, the BA

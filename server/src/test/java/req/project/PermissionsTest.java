@@ -126,6 +126,20 @@ class PermissionsTest {
         assertThat(permissions.canCreate(user(role, assigned), type, BIZ)).isEqualTo(expected);
     }
 
+    @ParameterizedTest(name = "{0} assigned={1} biz={2} -> 해당 없음 {3}")
+    @CsvSource({
+            "ADMIN,false,true,true",
+            "ADMIN,false,false,true",
+            "BA,true,true,true",
+            "BA,false,true,false",
+            "BA,true,false,false",
+            "DEV,true,true,false",
+            "BUSINESS,true,true,false",
+            "VIEWER,true,true,false"})
+    void canSetAside(Role role, boolean assigned, boolean hasBiz, boolean expected) {
+        assertThat(permissions.canSetAside(user(role, assigned), hasBiz ? BIZ : null)).isEqualTo(expected);
+    }
+
     @org.junit.jupiter.api.Test
     void nullBizNeverMatchesAssignment() {
         assertThat(permissions.canEdit(user(Role.BA, true), ItemType.SCREEN, null, 1)).isFalse();
