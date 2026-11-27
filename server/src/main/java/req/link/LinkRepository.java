@@ -197,6 +197,120 @@ class LinkRepository {
                 .update();
     }
 
+    /** Links of many types and directions in one statement; one that exists already is left out of the answer. */
+    List<LinkView> insertMany(long projectId, List<LinkType> types, List<Long> fromIds, List<Long> toIds, long userId, Instant now) {
+        if (types.isEmpty()) return List.of();
+        return jdbc.sql("""
+                insert into link (project_id, link_type, from_id, to_id, attrs, created_by, created_at)
+                select ?, t.link_type, t.from_id, t.to_id, '{}'::jsonb, ?, ? from unnest(?::text[], ?::bigint[], ?::bigint[]) as t(link_type, from_id, to_id)
+                on conflict (link_type, from_id, to_id) do nothing returning id, link_type, from_id, to_id, attrs::text as attrs""")
+                .param(projectId).param(userId).param(utc(now)).param(types.stream().map(Enum::name).toArray(String[]::new))
+                .param(longs(fromIds)).param(longs(toIds)).query(this::linkView).list();
+    }
+
+    /** Deletes the links, and gives each as it was. */
+    List<LinkView> deleteMany(Collection<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return jdbc.sql("delete from link where id = any(?) returning id, link_type, from_id, to_id, attrs::text as attrs").param(longs(ids))
+                .query(this::linkView).list();
+    }
+
+    /**
+     * History rows in one statement, in order: on {@code items[i]}, field {@code fields[i]}, the other end's {id, code} as
+     * {@code olds[i]} (a removal) or {@code news[i]} (an addition), the other null.
+     */
+    void insertHistoryRows(UUID batchId, long userId, Instant at, List<Long> items, List<String> fields, List<String> olds, List<String> news) {
+        if (items.isEmpty()) return;
+        jdbc.sql("""
+                insert into item_history (item_id, batch_id, changed_by, changed_at, op, field, old_value, new_value)
+                select t.item_id, ?, ?, ?, 'UPDATE', t.field, t.old_value::jsonb, t.new_value::jsonb
+                from unnest(?::bigint[], ?::text[], ?::text[], ?::text[]) with ordinality as t(item_id, field, old_value, new_value, ord)
+                order by t.ord""")
+                .param(batchId).param(userId).param(utc(at)).param(longs(items)).param(fields.toArray(String[]::new))
+                .param(olds.toArray(String[]::new)).param(news.toArray(String[]::new)).update();
+    }
+
+    /** A history value naming the other end of a link. */
+    String endValue(long id, String code) {
+        return writer.writeValueAsString(Map.of("id", id, "code", code));
+    }
+
+    // ---- reads for link cells (LinkCells)
+
+    /** A live item a code or an id names. */
+    record Named(long id, ItemType type, String code, String name) {
+        ItemLabel label() {
+            return new ItemLabel(id, type, code, name);
+        }
+    }
+
+    /** One link as a cell sees it: the link, who made it, and both ends with whether each is live. */
+    record Held(long id, LinkType type, long fromId, long toId, long createdBy, Named from, boolean fromLive, Named to, boolean toLive) {}
+
+    /** The live items of the project with any of the codes (a child only while its parent is live too). */
+    List<Named> liveByCode(long projectId, Collection<String> codes) {
+        if (codes.isEmpty()) return List.of();
+        return jdbc.sql("select i.id, i.item_type, i.code, i.name from item i left join item p on p.id = i.parent_id where i.project_id = ? "
+                + "and i.code = any(?) and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)")
+                .param(projectId).param(codes.toArray(String[]::new)).query(LinkRepository::named).list();
+    }
+
+    /** Those of the codes that only a deleted item of the project (or a child of a deleted one) has. */
+    List<String> deletedCodes(long projectId, Collection<String> codes) {
+        if (codes.isEmpty()) return List.of();
+        return jdbc.sql("select distinct i.code from item i left join item p on p.id = i.parent_id where i.project_id = ? "
+                + "and lower(i.code) = any(?) and i.code = any(?) and (i.deleted_at is not null or p.deleted_at is not null)")
+                .param(projectId).param(codes.stream().map(c -> c.toLowerCase(java.util.Locale.ROOT)).toArray(String[]::new))
+                .param(codes.toArray(String[]::new)).query(String.class).list();
+    }
+
+    /** The live items of the project among the ids. */
+    List<Named> liveByIds(long projectId, Collection<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return jdbc.sql("select i.id, i.item_type, i.code, i.name from item i left join item p on p.id = i.parent_id where i.project_id = ? "
+                + "and i.id = any(?) and i.deleted_at is null and (i.parent_id is null or p.deleted_at is null)")
+                .param(projectId).param(longs(ids)).query(LinkRepository::named).list();
+    }
+
+    /** The links of the types with an end among {@code ids}, with both ends. */
+    List<Held> held(Collection<Long> ids, Collection<LinkType> types) {
+        if (ids.isEmpty() || types.isEmpty()) return List.of();
+        Long[] in = longs(ids);
+        return jdbc.sql("""
+                select l.id, l.link_type, l.from_id, l.to_id, l.created_by,
+                  f.item_type as f_type, f.code as f_code, f.name as f_name,
+                  f.deleted_at is null and (f.parent_id is null or pf.deleted_at is null) as f_live,
+                  t.item_type as t_type, t.code as t_code, t.name as t_name,
+                  t.deleted_at is null and (t.parent_id is null or pt.deleted_at is null) as t_live
+                from link l join item f on f.id = l.from_id left join item pf on pf.id = f.parent_id
+                join item t on t.id = l.to_id left join item pt on pt.id = t.parent_id
+                where l.link_type = any(?) and (l.from_id = any(?) or l.to_id = any(?)) order by l.id""")
+                .param(types.stream().map(Enum::name).toArray(String[]::new)).param(in).param(in)
+                .query((rs, n) -> new Held(rs.getLong("id"), LinkType.valueOf(rs.getString("link_type")), rs.getLong("from_id"), rs.getLong("to_id"),
+                        rs.getLong("created_by"),
+                        new Named(rs.getLong("from_id"), ItemType.valueOf(rs.getString("f_type")), rs.getString("f_code"), rs.getString("f_name")),
+                        rs.getBoolean("f_live"),
+                        new Named(rs.getLong("to_id"), ItemType.valueOf(rs.getString("t_type")), rs.getString("t_code"), rs.getString("t_name")),
+                        rs.getBoolean("t_live")))
+                .list();
+    }
+
+    /** The items (live or deleted) as endpoints, without locking them. */
+    List<Endpoint> endpoints(Collection<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return jdbc.sql("""
+                select i.id, i.item_type, i.code, i.project_id, coalesce(i.biz_id, p.biz_id) as biz_id, i.created_by,
+                  i.deleted_at is not null or coalesce(p.deleted_at is not null, false) as deleted
+                from item i left join item p on p.id = i.parent_id where i.id = any(?)""")
+                .param(longs(ids)).query((rs, n) -> new Endpoint(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"),
+                        rs.getLong("project_id"), rs.getObject("biz_id", Long.class), rs.getLong("created_by"), rs.getBoolean("deleted")))
+                .list();
+    }
+
+    private static Named named(ResultSet rs, int n) throws SQLException {
+        return new Named(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"));
+    }
+
     // ---- reads
 
     Optional<LinkRow> find(long id) {

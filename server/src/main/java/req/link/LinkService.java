@@ -25,6 +25,7 @@ import req.change.Cause;
 import req.change.Change;
 import req.change.ChangeLog;
 import req.common.ApiException;
+import req.item.ItemLabel;
 import req.link.LinkRepository.Endpoint;
 import req.link.LinkRepository.LinkRow;
 import req.meta.ItemType;
@@ -159,10 +160,7 @@ public class LinkService {
             LinkView view = repo.view(linkId).orElseThrow(LinkService::notFound); // gone meanwhile
             Endpoint from = ends.get(first.fromId()), to = ends.get(first.toId());
             requireEdit(u, from, to);
-            // A 현업 removing a BA's REFINES link would cut the trace and change who is asked to confirm, unseen.
-            if (u.role() == Role.BUSINESS && first.createdBy() != u.id()) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "다른 사람이 만든 연결은 지울 수 없습니다.");
-            }
+            if (!mayRemove(u, first.createdBy())) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "다른 사람이 만든 연결은 지울 수 없습니다.");
             repo.delete(linkId);
             Instant now = clock.instant();
             repo.insertHistory(UUID.randomUUID(), u.id(), now, first.type(), from, to, false);
@@ -222,9 +220,66 @@ public class LinkService {
     }
 
     private void requireEdit(UserPrincipal u, Endpoint from, Endpoint to) {
-        if (!permissions.canEdit(u, from.type(), from.bizId(), from.createdBy()) && !permissions.canEdit(u, to.type(), to.bizId(), to.createdBy())) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다.");
+        if (!mayEdit(u, from) && !mayEdit(u, to)) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다.");
+    }
+
+    /** Whether the user may add or remove a link with this end: one who may edit either end may. */
+    boolean mayEdit(UserPrincipal u, Endpoint end) {
+        return permissions.canEdit(u, end.type(), end.bizId(), end.createdBy());
+    }
+
+    /** A 현업 removing a BA's REFINES link would cut the trace and change who is asked to confirm, unseen: only their own. */
+    static boolean mayRemove(UserPrincipal u, long createdBy) {
+        return u.role() != Role.BUSINESS || createdBy == u.id();
+    }
+
+    /** One link {@link #write} adds or removes: its type, its ends and their codes (for the history rows). */
+    record Write(LinkType type, long fromId, String fromCode, long toId, String toCode) {}
+
+    /** What {@link #write} did: the links made and removed, with their ends' labels. */
+    record Written(List<LinkView> added, List<LinkView> removed, List<ItemLabel> ends) {}
+
+    /**
+     * Removes and adds links the caller has checked by this service's rules while holding the locks of every end
+     * ({@link LinkCells}), in the caller's transaction: one statement for the deletes, one for the inserts and one for the
+     * history rows (one batch id), one change-log append, one event after commit. As {@link #add} and {@link #remove} do
+     * it, link by link.
+     */
+    Written write(UserPrincipal u, long projectId, List<Long> removeIds, List<Write> removes, List<Write> adds) {
+        Instant now = clock.instant();
+        List<LinkView> removed = repo.deleteMany(removeIds);
+        List<LinkView> added = repo.insertMany(projectId, adds.stream().map(Write::type).toList(), adds.stream().map(Write::fromId).toList(),
+                adds.stream().map(Write::toId).toList(), u.id(), now);
+        List<Long> items = new ArrayList<>();
+        List<String> fields = new ArrayList<>(), olds = new ArrayList<>(), news = new ArrayList<>();
+        List<Change.Linked> logged = new ArrayList<>();
+        for (Write w : removes) {
+            history(w, false, items, fields, olds, news);
+            logged.add(new Change.Linked(w.type(), w.fromId(), w.toId(), Change.LinkKind.REMOVED));
         }
+        for (Write w : adds) {
+            history(w, true, items, fields, olds, news);
+            logged.add(new Change.Linked(w.type(), w.fromId(), w.toId(), Change.LinkKind.ADDED));
+        }
+        if (logged.isEmpty()) return new Written(List.of(), List.of(), List.of());
+        repo.insertHistoryRows(UUID.randomUUID(), u.id(), now, items, fields, olds, news);
+        changes.append(projectId, Cause.user(u, now), logged);
+        LinksChangedEvent e = changed(projectId, added, removed);
+        publishAfterCommit(e);
+        return new Written(added, removed, e.ends());
+    }
+
+    private void history(Write w, boolean added, List<Long> items, List<String> fields, List<String> olds, List<String> news) {
+        String field = "link." + w.type().name();
+        String toFrom = repo.endValue(w.toId(), w.toCode()), fromTo = repo.endValue(w.fromId(), w.fromCode());
+        items.add(w.fromId());
+        fields.add(field);
+        olds.add(added ? null : toFrom);
+        news.add(added ? toFrom : null);
+        items.add(w.toId());
+        fields.add(field);
+        olds.add(added ? null : fromTo);
+        news.add(added ? fromTo : null);
     }
 
     /** Checks the attribute keys and values for the link type and pair, and returns them normalized. */
