@@ -189,7 +189,7 @@ class HomeTest extends IntegrationTest {
     // ---- 답할 댓글
 
     @Test
-    void toAnswerListsTheOpenThreadsTheBellToldTheUserOfWhoseLastWordIsSomeoneElses() {
+    void toAnswerListsTheOpenThreadsOnItemsTheUserWroteOrOwnsWhoseLastWordIsSomeoneElses() {
         long req = create(biz, ItemType.BIZ_REQ);
         long other = create(biz2, ItemType.BIZ_REQ);
         long thread = comments.create(ba, req, null, "조회 기간은 " + "@[" + dev.displayName() + "](user:" + dev.id() + ")" + "와 정했나요?\n둘째 줄").id();
@@ -204,12 +204,13 @@ class HomeTest extends IntegrationTest {
         assertThat(row.path("note").asString()).isEqualTo("조회 기간은 @" + dev.displayName() + "와 정했나요?");
         assertThat(row.path("thread").asLong()).isEqualTo(thread);
         assertThat(section(home(ba), "TO_ANSWER").path("count").asInt()).as("the asker waits; it is not theirs to answer").isZero();
+        assertThat(section(home(dev), "TO_ANSWER").path("count").asInt()).as("named on another's item: the bell tells them").isZero();
 
         clock.advance(Duration.ofSeconds(1));
         comments.reply(biz, thread, "3개월입니다");
         drain();
         assertThat(section(home(biz), "TO_ANSWER").path("count").asInt()).as("answered").isZero();
-        assertThat(rowItems(section(home(ba), "TO_ANSWER"))).as("the reply told the asker").containsExactly(req);
+        assertThat(section(home(ba), "TO_ANSWER").path("count").asInt()).as("the reply is in the asker's bell, not on their item").isZero();
 
         clock.advance(Duration.ofSeconds(1));
         comments.reply(ba, thread, "12개월로 하면 어떨까요?");
@@ -217,6 +218,15 @@ class HomeTest extends IntegrationTest {
         assertThat(section(home(biz), "TO_ANSWER").path("count").asInt()).isEqualTo(1);
         comments.resolve(ba, thread);
         assertThat(section(home(biz), "TO_ANSWER").path("count").asInt()).as("resolved").isZero();
+
+        long screen = create(ba, ItemType.SCREEN, "HA", Map.of("owner", ba.id()));
+        long io = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.SCREEN_IO, screen, null, Map.of("name", "조회 기간"))), List.of(),
+                List.of(), List.of(), List.of())).createdIds().getFirst();
+        clock.advance(Duration.ofSeconds(1));
+        comments.create(dev, io, null, "이 항목은 몇 자인가요?");
+        drain();
+        assertThat(section(home(ba), "TO_ANSWER").path("count").asInt()).as("a thread on a child of the BA's screen is its writer's").isZero();
+        assertThat(rowItems(section(home(admin), "TO_ANSWER"))).containsExactly(io);
     }
 
     // ---- 현업

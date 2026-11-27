@@ -164,9 +164,9 @@ class HomeRepository {
     }
 
     /**
-     * 답할 댓글: the open threads on live items whose last comment is someone else's, among those the bell tells the user
-     * of (they own or wrote the item or its parent, or started, wrote in or were named in the thread), the newest last
-     * comment first. The author is counted as req.inbox.Recipients counts one: not for an imported item.
+     * 답할 댓글: the open threads on live items the user owns or wrote, whose last comment is someone else's, the newest
+     * last comment first. Not a parent's: a thread on a column is its own writer's. The author is counted as
+     * req.inbox.Recipients counts one: not for an imported item. Threads elsewhere reach the user through the bell.
      */
     Rows toAnswer(long userId, long projectId, int limit) {
         int[] total = {0};
@@ -174,12 +174,9 @@ class HomeRepository {
         jdbc.sql("""
                 with open as (
                   select t.id, t.item_id, t.anchor is not null as document from comment_thread t
-                    join item i on i.id = t.item_id left join item par on par.id = i.parent_id
+                    join item i on i.id = t.item_id
                   where t.project_id = :p and t.resolved_at is null and i.deleted_at is null
-                    and (t.created_by = :u or i.owner_id = :u or par.owner_id = :u
-                      or i.created_by = :u and not %1$s or par.created_by = :u and not %2$s
-                      or exists (select 1 from comment c where c.thread_id = t.id and c.deleted_at is null
-                        and (c.author_id = :u or :u = any(c.mentions))))),
+                    and (i.owner_id = :u or i.created_by = :u and not %s)),
                 waiting as (
                   select o.*, c.author_id, c.body, c.created_at, count(*) over () as total from open o
                     cross join lateral (select c.author_id, c.body, c.created_at from comment c where c.thread_id = o.id and c.deleted_at is null
@@ -189,7 +186,7 @@ class HomeRepository {
                 select i.id, i.item_type, i.code, i.name, i.status, w.id as thread, w.document, w.author_id as by_id, u.display_name as by_name,
                   w.created_at as at, w.body as note, w.total
                 from waiting w join item i on i.id = w.item_id join app_user u on u.id = w.author_id
-                order by w.created_at desc, w.id desc""".formatted(imported("i"), imported("par")))
+                order by w.created_at desc, w.id desc""".formatted(imported("i")))
                 .param("p", projectId).param("u", userId).param("limit", limit)
                 .query(rs -> {
                     total[0] = rs.getInt("total");
