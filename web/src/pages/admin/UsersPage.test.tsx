@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api } from '../../api/http'
+import { api, ApiError } from '../../api/http'
 import type { AdminUser } from '../../api/types'
 import { AuthProvider } from '../../auth/AuthContext'
 import { BizProvider } from '../../biz/BizContext'
@@ -67,6 +67,22 @@ describe('UsersPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '계정과 임시 비밀번호 복사' }))
     await waitFor(() => expect(write).toHaveBeenCalledWith('아이디\t이름\t업무\t임시 비밀번호\r\nkim\t김셋\t수신 업무\tT-1\r\nlee\t이넷\t수신 업무\tT-2'))
+  })
+
+  it('an account whose 업무 could not be given is listed without it, with its 임시 비밀번호, and says why', async () => {
+    vi.spyOn(api, 'post').mockResolvedValueOnce({ ...user(52, 'jung', '정다섯'), tempPassword: 'T-3' })
+    vi.spyOn(api, 'put').mockRejectedValueOnce(new ApiError(409, 'CONFLICT', '업무를 정하지 못했습니다.'))
+    show(<UsersPage />)
+    await screen.findByText('park')
+    const form = screen.getByRole('form', { name: '사용자 추가' })
+    await waitFor(() => expect(within(form).getAllByRole('option', { name: '수신 업무' })).toHaveLength(1))
+    fireEvent.change(within(form).getByRole('textbox', { name: '아이디' }), { target: { value: 'jung' } })
+    fireEvent.change(within(form).getByRole('textbox', { name: '이름' }), { target: { value: '정다섯' } })
+    fireEvent.change(within(form).getByRole('combobox', { name: '업무' }), { target: { value: '3' } })
+    fireEvent.click(within(form).getByRole('button', { name: '사용자 추가' }))
+    const made = await screen.findByRole('table', { name: '이번에 만든 계정' })
+    await waitFor(() => expect(within(made).getAllByRole('row').map((r) => r.textContent)).toEqual(['아이디이름업무임시 비밀번호', 'jung정다섯T-3']))
+    expect((await screen.findByRole('alert')).textContent).toBe('업무를 정하지 못했습니다.')
   })
 
   it('찾기 narrows the users by 아이디, 이름 or 부서, under a header that stays', async () => {
