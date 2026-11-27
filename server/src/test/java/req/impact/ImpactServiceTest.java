@@ -2,6 +2,7 @@ package req.impact;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.sql.Connection;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -140,6 +142,76 @@ class ImpactServiceTest extends IntegrationTest {
             assertThat(impact.count(program)).isZero();
         }
         assertThat(admin().post("/api/items/999999999/impact/ack", Map.of()).status()).isEqualTo(404);
+    }
+
+    private int summaries(long source) {
+        return jdbc.sql("select count(*) from impact_summary where source_id = ?").param(source).query(Integer.class).single();
+    }
+
+    @Test
+    void aSummaryGoesWithTheLastFlagThatKeptIt() {
+        String dev = login(Role.DEV, mg);
+        UserPrincipal owner = directory.principal(id(dev));
+        long second = item(ItemType.PROGRAM, "프로그램 2", "CURRENT");
+        links.add(admin, LinkType.USES, second, table, Map.of());
+        edit(admin, second, "owner", id(dev));
+        drain();
+
+        edit(admin, table, "name", "고객 테이블 하나");
+        drain();
+        assertThat(summaries(table)).isEqualTo(1);
+        impact.acknowledge(admin, program);
+        assertThat(summaries(table)).as("the other 프로그램's flag keeps it").isEqualTo(1);
+        impact.acknowledge(admin, second);
+        assertThat(summaries(table)).as("after the item's 확인").isZero();
+
+        edit(admin, table, "name", "고객 테이블 둘");
+        drain();
+        impact.acknowledge(admin, program);
+        assertThat(impact.acknowledgeSource(owner, table).cleared()).isEqualTo(1);
+        assertThat(summaries(table)).as("after the group's 확인").isZero();
+
+        edit(admin, table, "name", "고객 테이블 셋");
+        drain();
+        impact.acknowledge(admin, program);
+        String kind = jdbc.sql("select kind from impact_summary where source_id = ?").param(table).query(String.class).single();
+        assertThat(impact.acknowledgeKind(owner, second, kind).cleared()).isEqualTo(1);
+        assertThat(summaries(table)).as("after 같은 내용 모두 확인").isZero();
+    }
+
+    @Test
+    void aSummaryAPassIsKeepingIsNotDroppedBy확인() throws Exception {
+        edit(admin, table, "name", "고객 테이블 넷");
+        drain();
+        long rev = jdbc.sql("select summary_rev from impact_flag where item_id = ? and source_id = ?").param(program).param(table)
+                .query(Long.class).single();
+        long next = item(ItemType.SCREEN, "화면", "CURRENT");
+        DataSource ds = context.getBean(DataSource.class);
+        try (Connection pass = ds.getConnection()) {
+            pass.setAutoCommit(false);
+            try (var keep = pass.prepareStatement("""
+                    insert into impact_summary (rev, source_id, summary, said, kind) select rev, source_id, summary, said, kind
+                    from impact_summary where rev = ? on conflict (rev) do update set source_id = impact_summary.source_id""")) {
+                keep.setLong(1, rev);
+                keep.executeUpdate();
+            }
+            try (var flag = pass.prepareStatement("""
+                    insert into impact_flag (item_id, source_id, project_id, item_type, actor_id, at, summary_rev)
+                    values (?, ?, ?, 'SCREEN', ?, now(), ?)""")) {
+                flag.setLong(1, next);
+                flag.setLong(2, table);
+                flag.setLong(3, p);
+                flag.setLong(4, admin.id());
+                flag.setLong(5, rev);
+                flag.executeUpdate();
+            }
+            impact.acknowledge(admin, program);
+            pass.commit();
+        }
+        assertThat(jdbc.sql("select count(*) from impact_summary where rev = ?").param(rev).query(Integer.class).single())
+                .as("the summary the pass's flag keeps").isEqualTo(1);
+        impact.acknowledge(admin, next);
+        assertThat(summaries(table)).isZero();
     }
 
     @Test

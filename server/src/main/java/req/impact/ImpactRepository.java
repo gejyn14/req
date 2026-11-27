@@ -58,6 +58,8 @@ class ImpactRepository {
      * once per summary the open flags of a source kept (they are mostly the same one, and a source may flag thousands),
      * each stored once in impact_summary and kept on the flag by its hash. {@code folded} is materialized, or the upsert
      * would run it again for every flag. Only this lane writes kept summaries, so a row's is the one the statement read.
+     * A summary already stored is locked, not skipped: {@link #dropUnkept} leaves a locked row alone, so a 확인 that
+     * clears its last flag meanwhile cannot drop it from under the flags this statement points at it.
      */
     private static final String PROPAGATE = """
             with recursive src(source, actor, at, summary, rev) as (
@@ -99,7 +101,7 @@ class ImpactRepository {
                 join item t on t.id = a.source
                 where a.summary is not null
                 order by a.rev
-                on conflict (rev) do nothing),
+                on conflict (rev) do update set source_id = impact_summary.source_id),
             raised as (
                 insert into impact_raise (project_id, item_id, source_id, actor_id, at)
                 select i.project_id, f.id, f.source, s.actor, s.at
@@ -258,13 +260,20 @@ class ImpactRepository {
                 .list();
     }
 
-    /** Drops the sources' stored summaries no flag keeps any more (after a pass folded them into new ones). */
+    private static final String UNKEPT = "not exists (select 1 from impact_flag f where f.source_id = s.source_id and f.summary_rev = s.rev)";
+
+    /**
+     * Drops the sources' stored summaries no flag keeps any more: after a pass folded them into new ones, or a 확인
+     * cleared their last flag. A row another transaction holds is left for the next drop: a pass locks each summary it
+     * points flags at ({@link #PROPAGATE}). The rows locked here are looked at again in a new statement, which sees every
+     * flag committed before the lock, and no flag can point at them until this transaction ends.
+     */
     void dropUnkept(Collection<Long> sourceIds) {
         if (sourceIds.isEmpty()) return;
-        jdbc.sql("""
-                delete from impact_summary s where s.source_id = any(?)
-                  and not exists (select 1 from impact_flag f where f.source_id = s.source_id and f.summary_rev = s.rev)""")
-                .param(sourceIds.toArray(Long[]::new)).update();
+        Long[] unkept = jdbc.sql("select s.rev from impact_summary s where s.source_id = any(?) and " + UNKEPT + " order by s.rev for update skip locked")
+                .param(sourceIds.toArray(Long[]::new)).query(Long.class).list().toArray(Long[]::new);
+        if (unkept.length == 0) return;
+        jdbc.sql("delete from impact_summary s where s.rev = any(?) and " + UNKEPT).param(unkept).update();
     }
 
     /** A source whose flag 확인 cleared. */

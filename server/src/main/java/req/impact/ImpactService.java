@@ -77,8 +77,8 @@ public class ImpactService {
     }
 
     /**
-     * 확인: deletes every open flag of the item, writes the EVENT row that says which (O4), recounts the owner's IMPACT
-     * notes of those sources, and tells the item's lists its count is 0 after commit. 403 for a user who may not
+     * 확인: deletes every open flag of the item and the summaries no flag keeps after that, writes the EVENT row that says
+     * which (O4), recounts the owner's IMPACT notes of those sources, and tells the item's lists its count is 0 after commit. 403 for a user who may not
      * ({@link Permissions#canClearImpact}), 404 for no item.
      */
     public ImpactView acknowledge(UserPrincipal u, long itemId) {
@@ -87,6 +87,7 @@ public class ImpactService {
             if (!canAck(u, t)) throw Permissions.forbidden();
             List<Cleared> sources = repo.clear(itemId);
             if (sources.isEmpty()) return;
+            repo.dropUnkept(sources.stream().map(Cleared::sourceId).toList());
             List<String> codes = sources.stream().map(Cleared::code).toList();
             items.recordEvents(u.id(), clock.instant(), List.of(new HistoryEvent(itemId, HistoryEvent.Kind.IMPACT, Map.of("sources", codes), null, null)));
             if (t.ownerId() != null) recount(t.ownerId(), t.projectId(), sources.stream().map(Cleared::sourceId).toList());
@@ -118,6 +119,7 @@ public class ImpactService {
         List<Long> cleared = repo.clearSource(sourceId, itemIds);
         recount(u.id(), projectId, List.of(sourceId));
         if (cleared.isEmpty()) return 0;
+        repo.dropUnkept(List.of(sourceId));
         Map<String, Object> what = Map.of("sources", List.of(repo.code(sourceId)));
         items.recordEvents(u.id(), clock.instant(), cleared.stream().map(id -> new HistoryEvent(id, HistoryEvent.Kind.IMPACT, what, null, null)).toList());
         ImpactReactor.publishAfterCommit(events, new ImpactChangedEvent(projectId, repo.counts(cleared)));
