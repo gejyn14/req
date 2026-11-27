@@ -17,8 +17,8 @@ import req.meta.ItemType;
 import req.template.ResolvedTemplate;
 
 /**
- * 기준선 and their 단계: every role reads them; only ADMIN takes and deletes a baseline and keeps the 단계 list. The list
- * export takes {@code baselineId} and {@code compare} (req.excel).
+ * 기준선 and their 단계: every role reads them; who takes or deletes one and keeps the 단계 list is a capability each
+ * (BaselineService). The list export takes {@code baselineId} and {@code compare} (req.excel).
  */
 @RestController
 public class BaselineController {

@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
-import req.auth.Role;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
@@ -104,7 +103,7 @@ public class ImportService {
 
     /** Stores the workbook and describes it; {@code type} (the wizard's list) picks the suggestion, null for none. */
     public ImportUpload upload(UserPrincipal u, long projectId, ItemType type, MultipartFile file) {
-        if (u.role() == Role.VIEWER) throw Permissions.forbidden();
+        if (!u.role().writes()) throw Permissions.forbidden();
         if (projects.projects().stream().noneMatch(p -> p.id() == projectId)) {
             throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "프로젝트를 찾을 수 없습니다.");
         }

@@ -17,8 +17,8 @@ import req.meta.FieldType;
 import req.meta.ItemType;
 
 /**
- * Reading is open to every signed-in user; changes live under /api/admin (ADMIN only), except a 업무's own added columns
- * (열 추가 in the grid), which ADMIN and the BA of that 업무 change under /biz-fields.
+ * Reading is open to every signed-in user; changes live under /api/admin, by the capability each names (TemplateService),
+ * except a 업무's own added columns (열 추가 in the grid), which ADMIN and the BA of that 업무 change under /biz-fields.
  */
 @RestController
 public class TemplateController {

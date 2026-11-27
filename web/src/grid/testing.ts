@@ -156,7 +156,7 @@ export function gridItem(id: number, over: Partial<ItemDto> = {}): ItemDto {
 
 /** A signed-in user, assigned to 업무 3 unless `bizIds` says otherwise. */
 export function testUser(id: number, role: Role, bizIds = [3]): SessionUser {
-  return { id, login: `u${id}`, displayName: `사용자 ${id}`, role, roleLabel: role, bizIds, mustChangePassword: false }
+  return { id, login: `u${id}`, displayName: `사용자 ${id}`, role, roleLabel: role, bizIds, mustChangePassword: false, capabilities: [] }
 }
 
 function col(key: string, over: Partial<ColumnDef> = {}): ColumnDef {

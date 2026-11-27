@@ -30,7 +30,7 @@ const screenTemplate: ResolvedTemplate = {
 }
 
 const user = (role: SessionUser['role'], bizIds: number[] = []): SessionUser =>
-  ({ id: 1, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds, mustChangePassword: false })
+  ({ id: 1, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds, mustChangePassword: false, capabilities: [] })
 const type = (code: string) => meta.itemTypes.find((t) => t.code === code)
 
 const row = (rowNum: number, action: PreviewRow['action'], extra: Partial<PreviewRow> = {}): PreviewRow =>

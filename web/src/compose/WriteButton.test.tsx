@@ -7,7 +7,7 @@ import { AuthProvider } from '../auth/AuthContext'
 import { WriteButton } from './WriteButton'
 
 const user = (role: Role, bizIds: number[] = []): SessionUser => ({
-  id: 7, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds, mustChangePassword: false,
+  id: 7, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds, mustChangePassword: false, capabilities: [],
 })
 
 async function button(u: SessionUser) {

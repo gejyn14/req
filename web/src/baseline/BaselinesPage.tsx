@@ -5,6 +5,7 @@ import { api, ApiError } from '../api/http'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { loadMeta, type Meta } from '../meta'
+import { can } from '../permissions'
 import { seoulText } from '../time'
 import { baselinesPath, baselineStagesPath, FIRST_BASELINE_NAME, type BaselineStage, type BaselineView } from './api'
 import './baseline.css'
@@ -12,15 +13,17 @@ import './baseline.css'
 const errorText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback)
 
 /**
- * /baselines — the project's baselines, newest first, each list of each opening as it was. ADMIN takes one at a 단계
- * (the first named 현행 기준선 unless they say otherwise), deletes one after naming it in a confirmation, and keeps the
- * list of 단계.
+ * /baselines — the project's baselines, newest first, each list of each opening as it was. TAKE_BASELINE takes one at a
+ * 단계 (the first named 현행 기준선 unless they say otherwise); DELETE_BASELINE deletes one after naming it in a
+ * confirmation; PROJECT_SETTINGS keeps the list of 단계.
  */
 export function BaselinesPage() {
   const { user } = useAuth()
   const { project } = useBiz()
   const projectId = project?.id
-  const admin = user?.role === 'ADMIN'
+  const take = can(user, 'TAKE_BASELINE')
+  const deletes = can(user, 'DELETE_BASELINE')
+  const keepsStages = can(user, 'PROJECT_SETTINGS')
   const [meta, setMeta] = useState<Meta | null>(null)
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
@@ -52,8 +55,8 @@ export function BaselinesPage() {
   useEffect(() => {
     if (projectId === undefined) return
     void load(projectId)
-    if (admin) void loadStages(projectId)
-  }, [projectId, admin, load, loadStages])
+    if (take || keepsStages) void loadStages(projectId)
+  }, [projectId, take, keepsStages, load, loadStages])
   const stage = stages?.some((s) => s.id === stageId) ? stageId : stages?.[0]?.id ?? null
 
   const create = async (e: FormEvent) => {
@@ -89,7 +92,7 @@ export function BaselinesPage() {
       <p className="meta">
         기준선을 만든 시점의 모든 항목, 연결, 문서와 그림을 그대로 보관합니다. 이후에 이름이 바뀌어도 기준선에서는 그때의 이름으로 보입니다.
       </p>
-      {admin && (
+      {take && (
         <form className="bnew" onSubmit={(e) => void create(e)}>
           <label className="field">
             <span>새 기준선 이름</span>
@@ -109,7 +112,7 @@ export function BaselinesPage() {
       {rows !== null && rows.length > 0 && (
         <table className="tbl" aria-label="기준선 목록">
           <thead>
-            <tr><th>이름</th><th>단계</th><th>만든 사람</th><th>만든 시각</th><th>항목</th><th>연결</th><th>문서</th><th>목록</th>{admin && <th />}</tr>
+            <tr><th>이름</th><th>단계</th><th>만든 사람</th><th>만든 시각</th><th>항목</th><th>연결</th><th>문서</th><th>목록</th>{deletes && <th />}</tr>
           </thead>
           <tbody>
             {rows.map((b) => (
@@ -126,7 +129,7 @@ export function BaselinesPage() {
                     {meta?.itemTypes.map((t) => <Link key={t.code} to={`/baselines/${b.id}/lists/${t.code}`}>{t.label}</Link>)}
                   </span>
                 </td>
-                {admin && (
+                {deletes && (
                   <td className="nowrap">
                     <button type="button" className="btn sm" onClick={() => setDeleting(b)}>삭제</button>
                   </td>
@@ -136,7 +139,7 @@ export function BaselinesPage() {
           </tbody>
         </table>
       )}
-      {admin && stages && projectId !== undefined && (
+      {keepsStages && stages && projectId !== undefined && (
         <Stages projectId={projectId} stages={stages} onChange={() => Promise.all([loadStages(projectId), load(projectId)]).then(() => {})} />
       )}
       {deleting && <ConfirmDelete baseline={deleting} onConfirm={() => remove(deleting)} onClose={() => setDeleting(null)} />}

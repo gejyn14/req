@@ -14,11 +14,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import req.auth.Capability;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
 import req.feedback.FeedbackView.Status;
 
-/** 의견 보내기: anyone signed in sends; ADMIN lists them and marks them done (/api/admin needs ADMIN). */
+/** 의견 보내기: anyone signed in sends; {@link Capability#FEEDBACK} lists them and marks them done. */
 @RestController
 public class FeedbackController {
 
@@ -46,12 +47,14 @@ public class FeedbackController {
     }
 
     @GetMapping("/api/admin/feedback")
-    List<FeedbackView> list(@RequestParam(required = false) Status status) {
+    List<FeedbackView> list(UserPrincipal me, @RequestParam(required = false) Status status) {
+        me.require(Capability.FEEDBACK);
         return repo.list(status);
     }
 
     @PostMapping("/api/admin/feedback/{id}/done")
     FeedbackView done(UserPrincipal me, @PathVariable long id) {
+        me.require(Capability.FEEDBACK);
         repo.markDone(id, me.id(), clock.instant());
         return repo.find(id).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "의견을 찾을 수 없습니다."));
     }

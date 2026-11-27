@@ -8,7 +8,7 @@ import { homeApi } from './api'
  * lists, the home's sections, the 진행 buttons. A step is a function where it names a shortcut, written in the keys of the
  * platform.
  */
-const GUIDES: Record<Role, { title: string; steps: [Step, Step, Step, ...Step[]] }> = {
+const GUIDES: Partial<Record<Role, { title: string; steps: [Step, Step, Step, ...Step[]] }>> = {
   BUSINESS: {
     title: '현업 사용 안내',
     steps: [
@@ -57,6 +57,7 @@ type Step = string | (() => string)
 /** The first-login guide of the role, on the home until the user closes it (for them, on every project). */
 export function GuideCard({ role, onClose }: { role: Role; onClose: () => void }) {
   const guide = GUIDES[role]
+  if (!guide) return null
   const close = () => {
     homeApi.closeGuide().catch(() => {})
     onClose()

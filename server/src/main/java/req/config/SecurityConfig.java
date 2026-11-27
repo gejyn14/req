@@ -5,6 +5,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -23,6 +24,7 @@ import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.filter.OncePerRequestFilter;
 import req.auth.BoundedPasswordEncoder;
+import req.auth.Role;
 import req.auth.SessionUserFilter;
 import req.auth.UserDirectory;
 import req.common.ApiErrorHandler;
@@ -30,11 +32,14 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Session-cookie security. Open: health, login, static files and SPA routes. Everything else under /api needs a
- * session; /api/admin needs ADMIN. Failures are JSON, never redirects.
+ * session; /api/admin needs a staff role ({@link Role#staff()}), and each of its handlers the capability it names.
+ * Failures are JSON, never redirects.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
 public class SecurityConfig {
+
+    private static final String[] STAFF = Arrays.stream(Role.values()).filter(Role::staff).map(Enum::name).toArray(String[]::new);
 
     /**
      * bcrypt at strength 12, at most {@code req.security.password.hash-concurrency} hashes at once (0, the default: half
@@ -62,7 +67,7 @@ public class SecurityConfig {
                 .requestCache(rc -> rc.disable())
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/api/auth/login").permitAll()
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/admin/**").hasAnyRole(STAFF)
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
                 .exceptionHandling(e -> e

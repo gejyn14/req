@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
-import type { Role } from '../api/types'
+import type { Capability, Role } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { BizProvider, useBiz } from '../biz/BizContext'
 import { FeedbackButton } from '../feedback/FeedbackButton'
@@ -40,15 +40,25 @@ const LIST_GROUPS: { title: string; kind: ItemKind }[] = [
 /** The lists a role works in every day, under 내 할 일; the rest fold under 더 보기. A role not here sees them all. */
 const DAILY: Partial<Record<Role, string[]>> = { BUSINESS: ['BIZ_REQ', 'BA_REQ'] }
 
-/** The lists by group, labelled from /api/meta, then 관리 for admins; a 현업's few lists first and the rest folded. */
-export function SideNav({ role }: { role: Role }) {
+/** The pages of 관리, each shown to whoever holds its power. */
+const ADMIN_PAGES: { to: string; label: string; needs: Capability }[] = [
+  { to: '/admin/project', label: '프로젝트 관리', needs: 'REGISTER_TEAM' },
+  { to: '/admin/templates', label: '템플릿 관리', needs: 'REGISTER_TEAM' },
+  { to: '/admin/users', label: '사용자 관리', needs: 'REGISTER_TEAM' },
+  { to: '/admin/usage', label: '사용 현황', needs: 'USAGE' },
+  { to: '/admin/feedback', label: '의견', needs: 'FEEDBACK' },
+]
+
+/** The lists by group, labelled from /api/meta, then the 관리 pages the user may open; a 현업's few lists first and the rest folded. */
+export function SideNav({ role, capabilities = [] }: { role: Role; capabilities?: Capability[] }) {
   const [meta, setMeta] = useState<Meta | null>(null)
   const { pathname } = useLocation()
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
   }, [])
   const daily = DAILY[role]
-  const lists = <ListGroups meta={meta} skip={daily ?? []} admin={role === 'ADMIN'} />
+  const admin = ADMIN_PAGES.filter((a) => capabilities.includes(a.needs))
+  const lists = <ListGroups meta={meta} skip={daily ?? []} admin={admin} />
   if (!daily) return <nav className="side" aria-label="목록">{lists}</nav>
   const inFolded = /^\/(lists|trace-matrix|erd|status|baselines|admin)\b/.test(pathname) && !daily.some((c) => pathname === `/lists/${c}`)
   return (
@@ -69,7 +79,7 @@ export function SideNav({ role }: { role: Role }) {
   )
 }
 
-function ListGroups({ meta, skip, admin }: { meta: Meta | null; skip: string[]; admin: boolean }) {
+function ListGroups({ meta, skip, admin }: { meta: Meta | null; skip: string[]; admin: typeof ADMIN_PAGES }) {
   return (
     <>
       {LIST_GROUPS.map((g) => (
@@ -102,15 +112,11 @@ function ListGroups({ meta, skip, admin }: { meta: Meta | null; skip: string[]; 
           <li><NavLink to="/baselines">기준선</NavLink></li>
         </ul>
       </section>
-      {admin && (
+      {admin.length > 0 && (
         <section>
           <h3>관리</h3>
           <ul>
-            <li><NavLink to="/admin/project">프로젝트 관리</NavLink></li>
-            <li><NavLink to="/admin/templates">템플릿 관리</NavLink></li>
-            <li><NavLink to="/admin/users">사용자 관리</NavLink></li>
-            <li><NavLink to="/admin/usage">사용 현황</NavLink></li>
-            <li><NavLink to="/admin/feedback">의견</NavLink></li>
+            {admin.map((a) => <li key={a.to}><NavLink to={a.to}>{a.label}</NavLink></li>)}
           </ul>
         </section>
       )}
@@ -149,7 +155,7 @@ function Shell() {
         </div>
       </header>
       <div className="appbody">
-        <SideNav role={user.role} />
+        <SideNav role={user.role} capabilities={user.capabilities} />
         <main>
           <Outlet />
         </main>

@@ -30,7 +30,7 @@ const TEMPLATE: ResolvedTemplate = {
     { key: 'mandatory', label: '필수', type: 'BOOLEAN', options: {}, required: false, bizId: null },
   ],
 }
-const ME: SessionUser = { id: 7, login: 'ba1', displayName: '김민준', role: 'BA', roleLabel: 'BA', bizIds: [3], mustChangePassword: false }
+const ME: SessionUser = { id: 7, login: 'ba1', displayName: '김민준', role: 'BA', roleLabel: 'BA', bizIds: [3], mustChangePassword: false, capabilities: [] }
 const LIST = { project: 1, type: 'SCREEN_IO', parent: SCREEN.id }
 
 let rows: ItemDto[]

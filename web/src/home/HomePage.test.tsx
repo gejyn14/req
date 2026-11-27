@@ -8,8 +8,10 @@ import * as metaModule from '../meta'
 import { TEST_META } from '../panels/testing'
 import { platform } from '../platform'
 import type { MsgOf } from '../sync/SyncSocket'
+import { AuthProvider } from '../auth/AuthContext'
+import { BizProvider } from '../biz/BizContext'
 import { homeApi, type Home, type HomeRow, type HomeSection, type SectionKey } from './api'
-import { HomeView } from './HomePage'
+import { HomePage, HomeView } from './HomePage'
 
 const P = 1
 const AT = '2026-11-25T01:00:00Z'
@@ -339,5 +341,36 @@ describe('HomeView', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('HomePage', () => {
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('a PM lands on 현황', async () => {
+    vi.spyOn(api, 'get').mockImplementation((async (path: string) => {
+      if (path === '/api/auth/me') {
+        return { id: 9, login: 'pm', displayName: '피엠', role: 'PM', roleLabel: 'PM', bizIds: [], mustChangePassword: false, capabilities: ['USAGE', 'TAKE_BASELINE', 'REGISTER_TEAM'] }
+      }
+      if (path === '/api/projects') return [{ id: P, code: 'P', name: '프로젝트' }]
+      if (path === `/api/projects/${P}/biz`) return []
+      throw new Error(path)
+    }) as typeof api.get)
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <AuthProvider>
+          <BizProvider>
+            <Routes>
+              <Route index element={<HomePage />} />
+              <Route path="/status" element={<p>현황 화면</p>} />
+            </Routes>
+          </BizProvider>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('현황 화면')).toBeTruthy()
   })
 })

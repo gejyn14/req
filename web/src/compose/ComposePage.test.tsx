@@ -23,7 +23,7 @@ beforeAll(() => {
   document.elementFromPoint = () => null
 })
 
-const BIZ: SessionUser = { id: 7, login: 'biz1', displayName: '최현업', role: 'BUSINESS', roleLabel: '현업', bizIds: [], mustChangePassword: false }
+const BIZ: SessionUser = { id: 7, login: 'biz1', displayName: '최현업', role: 'BUSINESS', roleLabel: '현업', bizIds: [], mustChangePassword: false, capabilities: [] }
 const TEMPLATE: ResolvedTemplate = {
   type: 'BIZ_REQ', version: 1, statuses: ['작성중', '제출', '분석중', '반영완료', '반려'],
   fields: [

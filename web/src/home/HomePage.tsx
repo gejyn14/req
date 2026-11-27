@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, Navigate, useNavigate } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { ItemLabel, Role } from '../api/types'
+import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { WriteButton } from '../compose/WriteButton'
 import { AskLink, ProgressLine } from '../flow/ProgressLine'
@@ -63,10 +64,17 @@ const SECTIONS: Record<SectionKey, SectionSpec> = {
   REQ_TOTALS: { title: '요구사항 현황', empty: '요구사항 없음', groupLink: (g) => listLink(g.type, { status: g.status }) },
 }
 
-/** `/`: 내 할 일 of the signed-in user in the current project. */
+/** Where a role's day starts when not at 내 할 일: a PM's at 현황 (F46). */
+const LANDING: Partial<Record<Role, string>> = { PM: '/status' }
+
+/** `/`: 내 할 일 of the signed-in user in the current project, or the role's own first screen. */
 export function HomePage() {
+  const { user } = useAuth()
   const { project } = useBiz()
-  return <HomeView projectId={project?.id} socket={useSync()} write={<WriteButton />} />
+  const socket = useSync()
+  const landing = user ? LANDING[user.role] : undefined
+  if (landing) return <Navigate to={landing} replace />
+  return <HomeView projectId={project?.id} socket={socket} write={<WriteButton />} />
 }
 
 /**

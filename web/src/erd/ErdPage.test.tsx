@@ -14,7 +14,7 @@ const P = 1
 const SI = 3
 const ME = 7
 
-const user: SessionUser = { id: ME, login: 'ba1', displayName: '나BA', role: 'BA', roleLabel: 'BA', bizIds: [SI], mustChangePassword: false }
+const user: SessionUser = { id: ME, login: 'ba1', displayName: '나BA', role: 'BA', roleLabel: 'BA', bizIds: [SI], mustChangePassword: false, capabilities: [] }
 
 function item(id: number, type: string, code: string, name: string, over: Partial<ItemDto> = {}): ItemDto {
   return {

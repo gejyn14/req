@@ -28,8 +28,8 @@ describe('GuideCard', () => {
     ])
   })
 
-  it('every role has a card of 3 steps, a developer 4 with 명세, that names its own sections and buttons', () => {
-    const words: Record<Role, string[]> = {
+  it('every role that starts at 내 할 일 has a card of 3 steps, a developer 4 with 명세, that names its own sections and buttons', () => {
+    const words: Partial<Record<Role, string[]>> = {
       BUSINESS: ['요구사항 쓰기', '비슷한 요구사항', '제출', '확인 대기', '보완요청'],
       BA: ['분석 대기', '분석 시작', 'BA 요구사항', '연결 추가', '확인요청', '보완요청 받음'],
       DEV: ['내 담당 항목', '문서화 미완료', '영향확인 대기', '확인', '항목 위쪽의 명세를 누르면 만들 때 필요한 것이 한 장에 모입니다.'],
@@ -39,7 +39,7 @@ describe('GuideCard', () => {
     for (const role of Object.keys(words) as Role[]) {
       const { aside, steps } = card(role)
       expect(steps, role).toHaveLength(role === 'DEV' ? 4 : 3)
-      for (const w of words[role]) expect(aside.textContent, `${role}: ${w}`).toContain(w)
+      for (const w of words[role] ?? []) expect(aside.textContent, `${role}: ${w}`).toContain(w)
       expect(within(aside).getByRole('link', { name: '도움말 보기' }).getAttribute('href')).toBe('/help')
       cleanup()
     }

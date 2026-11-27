@@ -6,7 +6,7 @@ const ME = 7
 const BIZ = 100
 
 const user = (role: Role, assigned = true): SessionUser =>
-  ({ id: ME, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds: assigned ? [BIZ] : [], mustChangePassword: false })
+  ({ id: ME, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds: assigned ? [BIZ] : [], mustChangePassword: false, capabilities: [] })
 
 const item = (type: string, mine: boolean, over: Partial<ItemDto> = {}): ItemDto => ({
   id: 1, type, code: 'C1', name: null, bizId: BIZ, systemId: null, origin: 'CURRENT', ownerId: null, status: null, parentId: null,
@@ -20,6 +20,9 @@ describe('canEdit (Permissions.canEdit)', () => {
     ['ADMIN', 'GOAL', false, false, true],
     ['VIEWER', 'SCREEN', true, true, false],
     ['VIEWER', 'BIZ_REQ', true, true, false],
+    ['PM', 'SCREEN', true, true, false],
+    ['PM', 'BIZ_REQ', true, true, false],
+    ['PM', 'GOAL', true, true, false],
     ['BUSINESS', 'BIZ_REQ', false, true, true],
     ['BUSINESS', 'BIZ_REQ', true, false, false],
     ['BUSINESS', 'SCREEN', true, true, false],

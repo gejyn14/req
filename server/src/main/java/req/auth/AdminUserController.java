@@ -38,8 +38,8 @@ public class AdminUserController {
     }
 
     @GetMapping
-    List<Map<String, Object>> list() {
-        return service.list();
+    List<Map<String, Object>> list(UserPrincipal me) {
+        return service.list(me);
     }
 
     @PostMapping

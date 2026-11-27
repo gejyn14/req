@@ -14,6 +14,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import req.auth.Capability;
 import req.auth.Role;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
@@ -130,7 +131,7 @@ public class TemplateService {
 
     @Transactional(readOnly = true)
     public Overrides overrides(UserPrincipal u, long projectId, ItemType type, long bizId) {
-        permissions.requireAdmin(u);
+        u.require(Capability.REGISTER_TEAM);
         TemplateRow t = require(projectId, type, false);
         List<FieldDef> added = repo.liveFields(t.id()).stream().filter(f -> f.bizId() != null && f.bizId() == bizId)
                 .map(FieldRow::def).toList();
@@ -182,7 +183,7 @@ public class TemplateService {
     @Transactional
     public FieldDef addField(UserPrincipal u, long projectId, ItemType type, String label, FieldType ft, Map<String, Object> options,
             boolean required, Long bizId) {
-        permissions.requireAdmin(u);
+        requireScope(u, bizId);
         return insertField(projectId, type, label, ft, options, required, bizId);
     }
 
@@ -214,8 +215,7 @@ public class TemplateService {
     @Transactional
     public FieldDef updateField(UserPrincipal u, long projectId, ItemType type, String key, String label, Map<String, Object> options,
             boolean required) {
-        permissions.requireAdmin(u);
-        return changeField(projectId, type, key, f -> {}, label, options, required);
+        return changeField(projectId, type, key, f -> requireScope(u, f.bizId()), label, options, required);
     }
 
     /**
@@ -249,10 +249,10 @@ public class TemplateService {
      */
     @Transactional
     public FieldDef changeType(UserPrincipal u, long projectId, ItemType type, String key, FieldType ft, Map<String, Object> options) {
-        permissions.requireAdmin(u);
         if (ft == null) throw invalid("필드 유형을 선택하세요.");
         TemplateRow t = require(projectId, type, true);
         FieldRow f = field(t, key);
+        requireScope(u, f.bizId());
         if (repo.fieldInUse(projectId, type, key)) {
             throw new ApiException(HttpStatus.CONFLICT, "FIELD_IN_USE", "값이 입력된 필드는 유형을 바꿀 수 없습니다.");
         }
@@ -265,8 +265,7 @@ public class TemplateService {
     /** A soft delete: stored item values stay in their JSON. */
     @Transactional
     public void deleteField(UserPrincipal u, long projectId, ItemType type, String key) {
-        permissions.requireAdmin(u);
-        removeField(projectId, type, key, f -> {});
+        removeField(projectId, type, key, f -> requireScope(u, f.bizId()));
     }
 
     /** The grid's delete of an added column, under the rules of {@link #updateBizField}. Otherwise {@link #deleteField}. */
@@ -287,7 +286,7 @@ public class TemplateService {
     /** Replaces the project-wide fields the 업무 hides. */
     @Transactional
     public void setHidden(UserPrincipal u, long projectId, ItemType type, long bizId, Set<String> keys) {
-        permissions.requireAdmin(u);
+        u.require(Capability.REGISTER_TEAM);
         if (!repo.bizInProject(projectId, bizId)) throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_BIZ", "알 수 없는 업무입니다.");
         TemplateRow t = require(projectId, type, true);
         Set<String> projectWide = new LinkedHashSet<>();
@@ -303,7 +302,7 @@ public class TemplateService {
      */
     @Transactional
     public void setStatuses(UserPrincipal u, long projectId, ItemType type, List<String> statuses) {
-        permissions.requireAdmin(u);
+        u.require(Capability.PROJECT_SETTINGS);
         if (type.hasWorkflow()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "WORKFLOW_STATUSES", type.label() + "의 상태는 진행 흐름이 정하므로 바꿀 수 없습니다.");
         }
@@ -321,7 +320,7 @@ public class TemplateService {
     /** The listed keys come first in that order; live fields not listed follow in their old order. */
     @Transactional
     public void reorder(UserPrincipal u, long projectId, ItemType type, List<String> keys) {
-        permissions.requireAdmin(u);
+        u.require(Capability.PROJECT_SETTINGS);
         TemplateRow t = require(projectId, type, true);
         Map<String, FieldRow> live = new LinkedHashMap<>();
         repo.liveFields(t.id()).forEach(f -> live.put(f.key(), f));
@@ -341,6 +340,11 @@ public class TemplateService {
     }
 
     // ---- helpers
+
+    /** A field a 업무 added is that 업무's setting; a project-wide one is the project's, which every 업무 shows. */
+    private static void requireScope(UserPrincipal u, Long bizId) {
+        u.require(bizId == null ? Capability.PROJECT_SETTINGS : Capability.REGISTER_TEAM);
+    }
 
     /** The biz endpoints are for ADMIN and BA only, whatever the field. */
     private static void requireBizRole(UserPrincipal u) {

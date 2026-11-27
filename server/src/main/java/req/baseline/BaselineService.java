@@ -21,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import req.auth.Capability;
 import req.auth.UserPrincipal;
 import req.baseline.BaselineDiff.ChildChange;
 import req.baseline.BaselineDiff.DiffState;
@@ -38,7 +39,6 @@ import req.item.ItemLabel;
 import req.link.LinkView;
 import req.meta.FieldType;
 import req.meta.ItemType;
-import req.project.Permissions;
 import req.project.ProjectCreatedEvent;
 import req.template.FieldDef;
 import req.template.ResolvedTemplate;
@@ -47,8 +47,8 @@ import req.template.TemplateRepository;
 
 /**
  * 기준선 (P7): a named, frozen copy of a project's live items, links and documents, readable later whatever is renamed or
- * removed since. Several may exist, each standing for a 단계 of the project's list; ADMIN takes and deletes them, and keeps
- * the list. Nothing ever changes a baseline in between.
+ * removed since. Several may exist, each standing for a 단계 of the project's list. Who takes one, deletes one and keeps
+ * the list is a {@link Capability} each. Nothing ever changes a baseline in between.
  */
 @Service
 public class BaselineService {
@@ -58,28 +58,26 @@ public class BaselineService {
 
     private final BaselineRepository repo;
     private final TemplateRepository templates;
-    private final Permissions permissions;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    BaselineService(BaselineRepository repo, TemplateRepository templates, Permissions permissions, ApplicationEventPublisher events, Clock clock) {
+    BaselineService(BaselineRepository repo, TemplateRepository templates, ApplicationEventPublisher events, Clock clock) {
         this.repo = repo;
         this.templates = templates;
-        this.permissions = permissions;
         this.events = events;
         this.clock = clock;
     }
 
     /**
-     * ADMIN. One REPEATABLE READ transaction copies the live items, then the links between them, then keeps their
-     * documents, then reads the names and templates they need, all from the snapshot its first read took: an edit or a
+     * {@link Capability#TAKE_BASELINE}. One REPEATABLE READ transaction copies the live items, then the links between
+     * them, then keeps their documents, then reads the names and templates they need, all from the snapshot its first read took: an edit or a
      * document's update that commits meanwhile is wholly left out. No item or document is locked, so editors never wait
      * for it. {@code stageId} null: the project's first 단계. Its {@link BaselineCreatedEvent} goes out before the commit,
      * so the 현황's record of the moment reads the same snapshot.
      */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public BaselineView create(UserPrincipal u, long projectId, String name, Long stageId) {
-        permissions.requireAdmin(u);
+        u.require(Capability.TAKE_BASELINE);
         String n = name == null ? "" : name.strip();
         if (n.isEmpty() || n.length() > MAX_NAME) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_NAME", "기준선 이름은 1~" + MAX_NAME + "자로 입력하세요.");
@@ -133,10 +131,10 @@ public class BaselineService {
         return repo.stages(projectId);
     }
 
-    /** ADMIN. At the end of the list. */
+    /** {@link Capability#PROJECT_SETTINGS}. At the end of the list. */
     @Transactional
     public BaselineStage addStage(UserPrincipal u, long projectId, String name) {
-        permissions.requireAdmin(u);
+        u.require(Capability.PROJECT_SETTINGS);
         String n = stageName(name);
         if (!repo.projectExists(projectId)) throw notFound("프로젝트를 찾을 수 없습니다.");
         if (repo.stages(projectId).size() >= MAX_STAGES) {
@@ -151,10 +149,10 @@ public class BaselineService {
         return stage(projectId, id);
     }
 
-    /** ADMIN. The baselines that stand for it show the new name. */
+    /** {@link Capability#PROJECT_SETTINGS}. The baselines that stand for it show the new name. */
     @Transactional
     public BaselineStage renameStage(UserPrincipal u, long projectId, long stageId, String name) {
-        permissions.requireAdmin(u);
+        u.require(Capability.PROJECT_SETTINGS);
         String n = stageName(name);
         try {
             if (!repo.renameStage(projectId, stageId, n)) throw notFound("단계를 찾을 수 없습니다.");
@@ -164,10 +162,10 @@ public class BaselineService {
         return stage(projectId, stageId);
     }
 
-    /** ADMIN. Only one no baseline stands for. */
+    /** {@link Capability#PROJECT_SETTINGS}. Only one no baseline stands for. */
     @Transactional
     public void deleteStage(UserPrincipal u, long projectId, long stageId) {
-        permissions.requireAdmin(u);
+        u.require(Capability.PROJECT_SETTINGS);
         BaselineStage s = stage(projectId, stageId);
         if (!repo.deleteUnusedStage(projectId, stageId)) {
             throw new ApiException(HttpStatus.CONFLICT, "STAGE_IN_USE", "이 단계의 기준선이 " + s.baselines() + "개 있어 지울 수 없습니다.");
@@ -215,10 +213,10 @@ public class BaselineService {
         return repo.list(projectId);
     }
 
-    /** ADMIN. The copy goes with it. */
+    /** {@link Capability#DELETE_BASELINE}. The copy goes with it. */
     @Transactional
     public void delete(UserPrincipal u, long projectId, long baselineId) {
-        permissions.requireAdmin(u);
+        u.require(Capability.DELETE_BASELINE);
         find(projectId, baselineId);
         repo.delete(baselineId);
     }

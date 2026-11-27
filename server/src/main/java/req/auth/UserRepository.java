@@ -89,14 +89,15 @@ public class UserRepository {
                     where t.item_id = :item and c.deleted_at is null)
                 select u.id, u.login, u.display_name, u.department, u.active from app_user u
                   left join item i on i.id = :item
-                where u.active and (not :askable or u.role <> 'VIEWER')
+                where u.active and (not :askable or u.role <> all(:readers))
                   and (strpos(lower(u.login), lower(:q)) > 0 or strpos(lower(u.display_name), lower(:q)) > 0)
                 order by case
                   when u.id in (select id from wrote) then 0
                   when exists (select 1 from user_biz b where b.user_id = u.id and b.biz_id = i.biz_id) then 1
                   else 2 end, u.display_name, u.id
                 limit :limit""")
-                .param("q", q).param("item", itemId, java.sql.Types.BIGINT).param("askable", askable).param("limit", limit)
+                .param("q", q).param("item", itemId, java.sql.Types.BIGINT).param("askable", askable).param("readers", Role.readers())
+                .param("limit", limit)
                 .query(UserRepository::ref).list();
     }
 

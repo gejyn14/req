@@ -10,8 +10,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import req.auth.Capability;
+import req.auth.UserPrincipal;
+import req.auth.UserService;
 
-/** Projects for every signed-in user; the rest is administrator-only (enforced by the /api/admin rule). */
+/**
+ * Projects for every signed-in user. Under /api/admin: registering a team ({@link Capability#REGISTER_TEAM}: its 업무, and
+ * who works in it) and the project's own settings ({@link Capability#PROJECT_SETTINGS}).
+ */
 @RestController
 public class ProjectController {
 
@@ -22,9 +28,11 @@ public class ProjectController {
     public record AssignBiz(Set<Long> bizIds) {}
 
     private final ProjectService service;
+    private final UserService users;
 
-    public ProjectController(ProjectService service) {
+    public ProjectController(ProjectService service, UserService users) {
         this.service = service;
+        this.users = users;
     }
 
     @GetMapping("/api/projects")
@@ -47,47 +55,57 @@ public class ProjectController {
     }
 
     @PostMapping("/api/admin/projects")
-    Map<String, Object> createProject(@RequestBody CreateProject body) {
+    Map<String, Object> createProject(UserPrincipal me, @RequestBody CreateProject body) {
+        me.require(Capability.PROJECT_SETTINGS);
         return Map.of("id", service.createProject(body.code(), body.name(), body.copyTemplatesFrom()));
     }
 
     @GetMapping("/api/admin/projects/{p}/biz")
-    List<BizView> biz(@PathVariable long p) {
+    List<BizView> biz(UserPrincipal me, @PathVariable long p) {
+        me.require(Capability.REGISTER_TEAM);
         return service.biz(p);
     }
 
     @PostMapping("/api/admin/projects/{p}/biz")
-    BizView createBiz(@PathVariable long p, @RequestBody CreateBiz body) {
+    BizView createBiz(UserPrincipal me, @PathVariable long p, @RequestBody CreateBiz body) {
+        me.require(Capability.REGISTER_TEAM);
         return service.createBiz(p, body.code(), body.name());
     }
 
+    /** A 업무's name is the team's; whether it is in use is the project's. */
     @PatchMapping("/api/admin/projects/{p}/biz/{id}")
-    BizView patchBiz(@PathVariable long p, @PathVariable long id, @RequestBody PatchBiz body) {
+    BizView patchBiz(UserPrincipal me, @PathVariable long p, @PathVariable long id, @RequestBody PatchBiz body) {
+        me.require(body.active() == null ? Capability.REGISTER_TEAM : Capability.PROJECT_SETTINGS);
         return service.updateBiz(p, id, body.name(), body.active());
     }
 
     @GetMapping("/api/admin/projects/{p}/systems")
-    List<SystemView> systems(@PathVariable long p) {
+    List<SystemView> systems(UserPrincipal me, @PathVariable long p) {
+        me.require(Capability.REGISTER_TEAM);
         return service.systems(p);
     }
 
     @PostMapping("/api/admin/projects/{p}/systems")
-    SystemView createSystem(@PathVariable long p, @RequestBody NameBody body) {
+    SystemView createSystem(UserPrincipal me, @PathVariable long p, @RequestBody NameBody body) {
+        me.require(Capability.PROJECT_SETTINGS);
         return service.createSystem(p, body.name());
     }
 
     @PatchMapping("/api/admin/projects/{p}/systems/{id}")
-    SystemView renameSystem(@PathVariable long p, @PathVariable long id, @RequestBody NameBody body) {
+    SystemView renameSystem(UserPrincipal me, @PathVariable long p, @PathVariable long id, @RequestBody NameBody body) {
+        me.require(Capability.PROJECT_SETTINGS);
         return service.renameSystem(p, id, body.name());
     }
 
     @GetMapping("/api/admin/projects/{p}/user-biz")
-    Map<Long, List<Long>> userBiz(@PathVariable long p) {
+    Map<Long, List<Long>> userBiz(UserPrincipal me, @PathVariable long p) {
+        me.require(Capability.REGISTER_TEAM);
         return service.userBiz(p);
     }
 
     @PutMapping("/api/admin/users/{id}/biz")
-    Map<String, Object> assign(@PathVariable long id, @RequestBody AssignBiz body) {
+    Map<String, Object> assign(UserPrincipal me, @PathVariable long id, @RequestBody AssignBiz body) {
+        users.requireAssignable(me, id);
         service.assignBiz(id, body.bizIds() == null ? Set.of() : body.bizIds());
         return Map.of("bizIds", body.bizIds() == null ? Set.of() : body.bizIds());
     }

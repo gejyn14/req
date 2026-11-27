@@ -287,8 +287,8 @@ public class WorkflowService {
     private Snapshot snapshot(UserPrincipal u, FlowItem it, List<Long> chosen) {
         Optional<RoundRow> round = it.type() == ItemType.BA_REQ ? repo.latestRound(it.id()) : Optional.empty();
         List<RecipientRow> recipients = round.map(r -> repo.recipientsOf(r.id())).orElse(List.of());
-        // A 조회 user only reads: one asked before their role changed does not answer, and the BA takes the request back.
-        Answer mine = u.role() == Role.VIEWER ? null
+        // A reader (조회, PM): one asked before their role changed does not answer, and the BA takes the request back.
+        Answer mine = !u.role().writes() ? null
                 : recipients.stream().filter(r -> r.userId() == u.id()).findFirst().map(r -> Answer.of(r.answer())).orElse(null);
         boolean roundOpen = round.map(RoundRow::open).orElse(false);
         boolean admin = u.role() == Role.ADMIN;

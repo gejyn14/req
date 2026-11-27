@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { Navigate } from 'react-router'
 import { ApiError, api } from '../../api/http'
 import { ROLES, type AdminUser, type CreatedUser, type Role } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { useBiz } from '../../biz/BizContext'
 import { ConfirmDialog } from '../../erd/dialogs'
 import { toTsv } from '../../grid/tsv'
+import { can, canManageAccount, rolesFor } from '../../permissions'
 import { platform } from '../../platform'
 import { matchesUser, ro } from './userSearch'
 
@@ -108,7 +110,9 @@ export function UsersPage() {
     })
   }
 
+  if (!can(me, 'REGISTER_TEAM')) return <Navigate to="/" replace />
   const shown = q.trim() ? users.filter((u) => matchesUser(u, q)) : users
+  const grantable = rolesFor(me)
 
   return (
     <section className="page">
@@ -133,7 +137,7 @@ export function UsersPage() {
         <label className="field">
           <span>역할</span>
           <select className="sel" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>
-            {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+            {grantable.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
           </select>
         </label>
         <label className="field">
@@ -186,25 +190,33 @@ export function UsersPage() {
             <tr><th>아이디</th><th>이름</th><th>부서</th><th>역할</th><th>사용</th><th>상태</th><th /></tr>
           </thead>
           <tbody>
-            {shown.map((u) => (
-              <tr key={u.id}>
-                <td className="mono">{u.login}</td>
-                <td>{u.displayName}</td>
-                <td>{u.department}</td>
-                <td>
-                  <select className="sel" aria-label={`${u.login} 역할`} value={u.role} disabled={u.id === me?.id}
-                    onChange={(e) => setAsking({ u, role: e.target.value as Role })}>
-                    {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-                  </select>
-                </td>
-                <td>
-                  <input type="checkbox" aria-label={`${u.login} 사용`} checked={u.active} disabled={u.id === me?.id}
-                    onChange={(e) => void patch(u, { active: e.target.checked })} />
-                </td>
-                <td className="meta">{u.locked ? '잠김' : u.mustChangePassword ? '비밀번호 변경 대기' : ''}</td>
-                <td><button className="btn sm" type="button" onClick={() => void reset(u)}>임시 비밀번호 발급</button></td>
-              </tr>
-            ))}
+            {shown.map((u) => {
+              // A staff account (관리자, PM) is the 관리자's alone; it shows read-only to a PM, with a note why.
+              const mine = canManageAccount(me, u.role)
+              const why = mine ? undefined : '관리자와 PM 계정은 관리자만 다룹니다.'
+              return (
+                <tr key={u.id}>
+                  <td className="mono">{u.login}</td>
+                  <td>{u.displayName}</td>
+                  <td>{u.department}</td>
+                  <td>
+                    <select className="sel" aria-label={`${u.login} 역할`} value={u.role} disabled={u.id === me?.id || !mine} title={why}
+                      onChange={(e) => setAsking({ u, role: e.target.value as Role })}>
+                      {(mine ? grantable : ROLES).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                    </select>
+                  </td>
+                  <td>
+                    <input type="checkbox" aria-label={`${u.login} 사용`} checked={u.active} disabled={u.id === me?.id || !mine} title={why}
+                      onChange={(e) => void patch(u, { active: e.target.checked })} />
+                  </td>
+                  <td className="meta">{u.locked ? '잠김' : u.mustChangePassword ? '비밀번호 변경 대기' : ''}</td>
+                  <td>
+                    <button className="btn sm" type="button" aria-label={`${u.login} 임시 비밀번호 발급`} disabled={!mine} title={why}
+                      onClick={() => void reset(u)}>임시 비밀번호 발급</button>
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>

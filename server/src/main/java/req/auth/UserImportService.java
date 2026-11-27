@@ -41,7 +41,9 @@ public class UserImportService {
         this.audit = audit;
     }
 
+    /** A row of a staff role is refused, with its reason, unless the actor holds {@link Capability#STAFF_ACCOUNTS}. */
     public byte[] importUsers(UserPrincipal actor, InputStream xlsx, String ip) {
+        actor.require(Capability.REGISTER_TEAM);
         List<Line> lines = read(xlsx);
         if (lines.size() > MAX_ROWS) {
             throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "BATCH_TOO_LARGE", "한 번에 " + MAX_ROWS + "명까지 가져올 수 있습니다.");
@@ -58,6 +60,8 @@ public class UserImportService {
                 plan.add(new Outcome(l.login, l.name, "", "이미 있음"));
             } else if (role == null) {
                 plan.add(new Outcome(l.login, l.name, "", "역할 오류: " + l.role));
+            } else if (role.staff() && !actor.role().can(Capability.STAFF_ACCOUNTS)) {
+                plan.add(new Outcome(l.login, l.name, "", "관리자만 만드는 역할: " + role.label()));
             } else {
                 taken.add(l.login);
                 toCreate.add(plan.size());

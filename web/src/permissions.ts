@@ -1,10 +1,25 @@
-import type { ItemDto, SessionUser } from './api/types'
+import { ROLES, type Capability, type ItemDto, type Role, type SessionUser } from './api/types'
 
 /*
  * What the user may do to items, as the server decides it (req.project.Permissions, kept row for row in step by
  * permissions.test.ts). The grid shows refused cells read-only and leaves them out of paste and fill, and offers 행 추가
  * only where a row could be added. Presentation only: the server checks every cell again.
  */
+
+/** A power outside the items, as /api/auth/me lists the user's (req.auth.Role's table). */
+export function can(user: SessionUser | null | undefined, c: Capability): boolean {
+  return !!user?.capabilities.includes(c)
+}
+
+/** The roles the user may give or take: the staff ones (관리자, PM) only with STAFF_ACCOUNTS. */
+export function rolesFor(user: SessionUser | null | undefined): typeof ROLES {
+  return can(user, 'STAFF_ACCOUNTS') ? ROLES : ROLES.filter((r) => !r.staff)
+}
+
+/** May work on an account of this role (its role, 사용, 임시 비밀번호, 업무). */
+export function canManageAccount(user: SessionUser | null | undefined, role: Role): boolean {
+  return can(user, 'REGISTER_TEAM') && (can(user, 'STAFF_ACCOUNTS') || !ROLES.find((r) => r.value === role)?.staff)
+}
 
 /** The cells that place and track an item: a BA changes only these on a 현업 요구사항 someone else wrote (Permissions.TRIAGE). */
 export const TRIAGE: ReadonlySet<string> = new Set(['biz', 'system', 'status', 'owner'])
@@ -17,6 +32,7 @@ export function canEdit(user: SessionUser, type: string, bizId: number | null, c
     case 'ADMIN':
       return true
     case 'VIEWER':
+    case 'PM':
       return false
     case 'BUSINESS':
       return type === 'BIZ_REQ' && createdBy === user.id

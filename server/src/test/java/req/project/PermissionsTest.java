@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.Set;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import req.auth.Capability;
 import req.auth.Role;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
@@ -27,6 +28,10 @@ class PermissionsTest {
             "ADMIN,GOAL,false,false,true",
             "VIEWER,SCREEN,true,true,false",
             "VIEWER,BIZ_REQ,true,true,false",
+            // a PM reads items like 조회, even in a 업무 assigned to them (F46)
+            "PM,SCREEN,true,true,false",
+            "PM,BIZ_REQ,true,true,false",
+            "PM,GOAL,true,true,false",
             "BUSINESS,BIZ_REQ,false,true,true",
             "BUSINESS,BIZ_REQ,true,false,false",
             "BUSINESS,SCREEN,true,true,false",
@@ -150,10 +155,23 @@ class PermissionsTest {
         for (Role r : Role.values()) assertThat(permissions.canComment(user(r, false))).isTrue();
     }
 
-    @org.junit.jupiter.api.Test
-    void requireAdminThrowsForeveryoneElse() {
-        permissions.requireAdmin(user(Role.ADMIN, false));
-        assertThatThrownBy(() -> permissions.requireAdmin(user(Role.BA, true)))
-                .isInstanceOf(ApiException.class).hasMessageContaining("권한");
+    @ParameterizedTest(name = "{0} {1} -> {2}")
+    @CsvSource({
+            "ADMIN,PROJECT_SETTINGS,true",
+            "ADMIN,STAFF_ACCOUNTS,true",
+            "PM,TAKE_BASELINE,true",
+            "PM,REGISTER_TEAM,true",
+            "PM,USAGE,true",
+            "PM,DELETE_BASELINE,false",
+            "PM,STAFF_ACCOUNTS,false",
+            "PM,PROJECT_SETTINGS,false",
+            "PM,FEEDBACK,false",
+            "BA,REGISTER_TEAM,false",
+            "VIEWER,USAGE,false",
+    })
+    void requireRefusesAPowerTheRoleLacks(Role role, Capability c, boolean holds) {
+        UserPrincipal u = user(role, true);
+        if (holds) u.require(c);
+        else assertThatThrownBy(() -> u.require(c)).isInstanceOf(ApiException.class).hasMessageContaining("권한");
     }
 }

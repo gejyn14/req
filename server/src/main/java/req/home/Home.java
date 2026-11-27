@@ -31,7 +31,7 @@ public record Home(Role role, boolean guide, List<Section> sections) {
 
     /**
      * Each role's sections, in the order its home shows them. ADMIN reads the new 의견, then what a BA reads. A 현업 has no
-     * 영향확인 to do.
+     * 영향확인 to do. A PM reads what a 조회 user reads; their first screen is 현황 (the client's landing).
      */
     static final Map<Role, List<Key>> LAYOUT = new EnumMap<>(Map.of(
             Role.BUSINESS, List.of(Key.CONFIRM, Key.TO_ANSWER, Key.REJECTED, Key.MY_REQS, Key.RECENT),
@@ -39,7 +39,8 @@ public record Home(Role role, boolean guide, List<Section> sections) {
             Role.DEV, List.of(Key.RECHECK, Key.TO_ANSWER, Key.MY_ITEMS, Key.UNDOCUMENTED, Key.RECENT),
             Role.ADMIN, List.of(Key.FEEDBACK, Key.TO_ANALYZE, Key.REVISION, Key.TO_ANSWER, Key.MY_REQUESTS, Key.RECHECK, Key.MY_ITEMS,
                     Key.UNDOCUMENTED, Key.RECENT),
-            Role.VIEWER, List.of(Key.RECENT, Key.REQ_TOTALS)));
+            Role.VIEWER, List.of(Key.RECENT, Key.REQ_TOTALS),
+            Role.PM, List.of(Key.RECENT, Key.REQ_TOTALS)));
 
     /**
      * One section. {@code rows}: its first items ({@link HomeService#ROWS}, or pins and then as many recent ones for

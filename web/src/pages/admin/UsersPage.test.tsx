@@ -15,9 +15,15 @@ const user = (id: number, login: string, displayName: string, department = '', r
 const USERS = [user(1, 'admin', '관리자', '', 'ADMIN'), user(2, 'park', '박하나', '수신팀'), user(3, 'choi', '최둘', '여신팀')]
 const BIZ = [{ id: 3, code: 'SU', name: '수신 업무', active: true }, { id: 4, code: 'YE', name: '여신 업무', active: true }]
 
-function answer(users: AdminUser[] = USERS) {
+const ADMIN_ME = {
+  id: 1, login: 'admin', displayName: '관리자', role: 'ADMIN', roleLabel: '관리자', bizIds: [], mustChangePassword: false,
+  capabilities: ['USAGE', 'FEEDBACK', 'TAKE_BASELINE', 'DELETE_BASELINE', 'REGISTER_TEAM', 'STAFF_ACCOUNTS', 'PROJECT_SETTINGS'],
+}
+const PM_ME = { id: 9, login: 'pm', displayName: '피엠', role: 'PM', roleLabel: 'PM', bizIds: [], mustChangePassword: false, capabilities: ['USAGE', 'TAKE_BASELINE', 'REGISTER_TEAM'] }
+
+function answer(users: AdminUser[] = USERS, me: object = ADMIN_ME) {
   return vi.spyOn(api, 'get').mockImplementation((async (path: string) => {
-    if (path === '/api/auth/me') return { id: 1, login: 'admin', displayName: '관리자', role: 'ADMIN', roleLabel: '관리자', bizIds: [], mustChangePassword: false }
+    if (path === '/api/auth/me') return me
     if (path === '/api/projects') return [{ id: 1, code: 'P', name: '프로젝트' }]
     if (path === '/api/projects/1/biz' || path === '/api/admin/projects/1/biz') return BIZ
     if (path === '/api/admin/projects/1/systems') return []
@@ -110,6 +116,38 @@ describe('UsersPage', () => {
     fireEvent.change(role, { target: { value: 'DEV' } })
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '바꾸기' }))
     await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/admin/users/2', { role: 'DEV' }))
+  })
+})
+
+describe('UsersPage for a PM', () => {
+  it('offers only the roles that are not 관리자 or PM, and leaves a 관리자 account alone', async () => {
+    vi.restoreAllMocks()
+    answer(USERS, PM_ME)
+    show(<UsersPage />)
+    const form = await screen.findByRole('form', { name: '사용자 추가' })
+    await screen.findByText('park')
+    const options = (sel: HTMLElement) => within(sel).getAllByRole('option').map((o) => o.textContent)
+    expect(options(within(form).getByRole('combobox', { name: '역할' }))).toEqual(['BA', '설계/개발', '현업', '조회'])
+    expect(options(screen.getByRole('combobox', { name: 'park 역할' }))).toEqual(['BA', '설계/개발', '현업', '조회'])
+    expect((screen.getByRole('combobox', { name: 'admin 역할' }) as HTMLSelectElement).disabled).toBe(true)
+    expect((screen.getByRole('checkbox', { name: 'admin 사용' }) as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'admin 임시 비밀번호 발급' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'park 임시 비밀번호 발급' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
+describe('ProjectPage for a PM', () => {
+  it('adds and names 업무 and gives them to people, and leaves 현행 시스템, 업무 사용 and 관리자 accounts alone', async () => {
+    vi.restoreAllMocks()
+    answer(USERS, PM_ME)
+    show(<ProjectPage />)
+    const table = await screen.findByRole('table', { name: '사용자별 업무' })
+    await within(table).findByText('park')
+    expect(screen.getByRole('button', { name: '업무 추가' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '시스템 추가' })).toBeNull()
+    expect((screen.getByRole('checkbox', { name: 'SU 사용' }) as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByRole('checkbox', { name: 'admin 수신 업무' }) as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByRole('checkbox', { name: 'park 수신 업무' }) as HTMLInputElement).disabled).toBe(false)
   })
 })
 

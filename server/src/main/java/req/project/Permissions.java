@@ -23,9 +23,9 @@ public class Permissions {
     public static final String AS_WRITTEN = "다른 사람이 쓴 현업 요구사항은 업무, 현행 시스템, 상태, 담당자만 바꿀 수 있습니다.";
 
     public boolean canEdit(UserPrincipal u, ItemType type, Long bizId, long createdBy) {
+        if (!u.role().writes()) return false;
         return switch (u.role()) {
             case ADMIN -> true;
-            case VIEWER -> false;
             case BUSINESS -> type == ItemType.BIZ_REQ && createdBy == u.id();
             default -> byBiz(u, type, bizId);
         };
@@ -73,10 +73,6 @@ public class Permissions {
 
     public boolean canComment(UserPrincipal u) {
         return true;
-    }
-
-    public void requireAdmin(UserPrincipal u) {
-        if (u.role() != Role.ADMIN) throw forbidden();
     }
 
     /** What belongs to one 업무 (its added columns, its shared views): ADMIN, or a BA assigned to that 업무. */

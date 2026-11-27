@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import req.auth.Role;
 import req.meta.ItemType;
 
 /** SQL for confirm_round and confirm_recipient, and the item and link reads the flow decides on. */
@@ -78,10 +79,10 @@ class FlowRepository {
                 select distinct b.created_by from link l
                   join item b on b.id = l.from_id
                   join app_user u on u.id = b.created_by
-                where l.link_type = 'REFINES' and l.to_id = ? and b.deleted_at is null and u.active and u.role <> 'VIEWER'
+                where l.link_type = 'REFINES' and l.to_id = ? and b.deleted_at is null and u.active and u.role <> all(?)
                   and b.created_by <> ?
                 order by 1""")
-                .param(baReqId).param(actorId).query(Long.class).list();
+                .param(baReqId).param(Role.readers()).param(actorId).query(Long.class).list();
     }
 
     /** The live BA 요구사항 that refine each 현업 요구사항, by id, with their status ("" for none); every id has an entry. */
@@ -161,11 +162,11 @@ class FlowRepository {
                 .query((rs, n) -> new FlowView.UserRef(rs.getLong(1), rs.getString(2))).list();
     }
 
-    /** Which of these users a 확인요청 may ask: the active ones who may write (a 조회 user only reads, so never answers). */
+    /** Which of these users a 확인요청 may ask: the active ones who write on items ({@link Role#writes()}). */
     Set<Long> askable(Collection<Long> userIds) {
         if (userIds.isEmpty()) return Set.of();
-        return new HashSet<>(jdbc.sql("select id from app_user where id = any(?) and active and role <> 'VIEWER'")
-                .param(userIds.toArray(Long[]::new)).query(Long.class).list());
+        return new HashSet<>(jdbc.sql("select id from app_user where id = any(?) and active and role <> all(?)")
+                .param(userIds.toArray(Long[]::new)).param(Role.readers()).query(Long.class).list());
     }
 
     /** The name and stored-field addresses of the item that an edit changed after its first 확인요청; empty before one. */

@@ -71,7 +71,7 @@ function withNew(over: Partial<TraceMatrixView> = {}): TraceMatrixView {
   })
 }
 
-const BA: SessionUser = { id: 3, login: 'ba', displayName: '박BA', role: 'BA', roleLabel: 'BA', bizIds: [MG], mustChangePassword: false }
+const BA: SessionUser = { id: 3, login: 'ba', displayName: '박BA', role: 'BA', roleLabel: 'BA', bizIds: [MG], mustChangePassword: false, capabilities: [] }
 
 function Where() {
   const l = useLocation()

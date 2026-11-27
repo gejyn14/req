@@ -10,7 +10,7 @@ const percent = (part: number, whole: number) => `${Math.round((part * 100) / wh
 /** The days the logins by 업무 show, newest first: a week, so 50 업무 fit on a screen. */
 const BIZ_DAYS = 7
 
-/** 사용 현황: whether people use req, over the last 30 days, by role and by 업무 (ADMIN). */
+/** 사용 현황: whether people use req, over the last 30 days, by role and by 업무 (USAGE: 관리자, PM). */
 export function UsagePage() {
   const { project } = useBiz()
   const [usage, setUsage] = useState<UsageView | null>(null)

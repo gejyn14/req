@@ -61,6 +61,20 @@ describe('SideNav', () => {
     expect(within(group).getByRole('link', { name: '프로세스명세서' }).getAttribute('href')).toBe('/lists/PROCESS')
   })
 
+  it('gives a PM the 관리 of registering a team and 사용 현황, and no 의견', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
+    render(<MemoryRouter><SideNav role="PM" capabilities={['USAGE', 'TAKE_BASELINE', 'REGISTER_TEAM']} /></MemoryRouter>)
+    const group = (await screen.findByRole('heading', { name: '관리' })).closest('section')!
+    expect(within(group).getAllByRole('link').map((l) => l.textContent)).toEqual(['프로젝트 관리', '템플릿 관리', '사용자 관리', '사용 현황'])
+  })
+
+  it('shows 관리 to no one without a power in it', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
+    render(<MemoryRouter><SideNav role="VIEWER" capabilities={[]} /></MemoryRouter>)
+    await screen.findByRole('link', { name: '화면' })
+    expect(screen.queryByRole('heading', { name: '관리' })).toBeNull()
+  })
+
   it('opens 논리 ERD and 물리 ERD from 산출물', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
     render(<MemoryRouter><SideNav role="BA" /></MemoryRouter>)

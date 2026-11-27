@@ -9,8 +9,11 @@ import * as metaModule from '../meta'
 import type { BaselineStage, BaselineView } from './api'
 import { BaselinesPage } from './BaselinesPage'
 
-const ADMIN: SessionUser = { id: 1, login: 'admin', displayName: '관리자', role: 'ADMIN', roleLabel: '관리자', bizIds: [], mustChangePassword: false }
-const BA: SessionUser = { ...ADMIN, id: 2, login: 'ba', displayName: 'BA', role: 'BA', roleLabel: 'BA' }
+const ADMIN: SessionUser = {
+  id: 1, login: 'admin', displayName: '관리자', role: 'ADMIN', roleLabel: '관리자', bizIds: [], mustChangePassword: false,
+  capabilities: ['USAGE', 'FEEDBACK', 'TAKE_BASELINE', 'DELETE_BASELINE', 'REGISTER_TEAM', 'STAFF_ACCOUNTS', 'PROJECT_SETTINGS'],
+}
+const BA: SessionUser = { ...ADMIN, id: 2, login: 'ba', displayName: 'BA', role: 'BA', roleLabel: 'BA', capabilities: [] }
 
 const baseline = (id: number, name: string, stage: { id: number; name: string }): BaselineView => ({
   id, name, stage, createdBy: { id: 1, name: '관리자' }, createdAt: '2026-11-25T00:00:00Z', itemCount: 120, linkCount: 300, documentCount: 40,

@@ -48,6 +48,7 @@ public class AuthController {
         m.put("displayName", p.displayName());
         m.put("role", p.role().name());
         m.put("roleLabel", p.role().label());
+        m.put("capabilities", p.role().capabilities().stream().map(Enum::name).toList());
         m.put("bizIds", p.bizIds());
         m.put("mustChangePassword", p.mustChangePassword());
         return m;

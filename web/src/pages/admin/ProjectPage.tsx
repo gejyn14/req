@@ -4,6 +4,7 @@ import type { AdminUser } from '../../api/types'
 import { Navigate } from 'react-router'
 import { useAuth } from '../../auth/AuthContext'
 import { useBiz, type BizItem } from '../../biz/BizContext'
+import { can, canManageAccount } from '../../permissions'
 import { matchesUser } from './userSearch'
 
 interface SystemItem {
@@ -11,7 +12,7 @@ interface SystemItem {
   name: string
 }
 
-/** ADMIN only: 업무, 현행 시스템 and each user's 업무 for the current project. */
+/** 업무, 현행 시스템 and each user's 업무 for the current project: a team's registration (REGISTER_TEAM), and the project's settings (PROJECT_SETTINGS). */
 export function ProjectPage() {
   const { user } = useAuth()
   const { project, reload: reloadFilter } = useBiz()
@@ -55,9 +56,11 @@ export function ProjectPage() {
     }
   }
 
-  if (user?.role !== 'ADMIN') return <Navigate to="/" replace />
+  if (!can(user, 'REGISTER_TEAM')) return <Navigate to="/" replace />
   if (!project) return <p className="meta">프로젝트를 불러오는 중입니다.</p>
   const base = `/api/admin/projects/${project.id}`
+  // 현행 시스템 and whether a 업무 is in use are the project's; registering a team leaves them to the 관리자.
+  const settings = can(user, 'PROJECT_SETTINGS')
 
   const addBiz = (e: FormEvent) => {
     e.preventDefault()
@@ -131,7 +134,8 @@ export function ProjectPage() {
                   onBlur={(e) => { if (e.target.value.trim() && e.target.value !== b.name) void patchBiz(b, { name: e.target.value }) }} />
               </td>
               <td>
-                <input type="checkbox" aria-label={`${b.code} 사용`} checked={b.active}
+                <input type="checkbox" aria-label={`${b.code} 사용`} checked={b.active} disabled={!settings}
+                  title={settings ? undefined : '업무 사용 여부는 관리자가 정합니다.'}
                   onChange={(e) => void patchBiz(b, { active: e.target.checked })} />
               </td>
             </tr>
@@ -140,13 +144,15 @@ export function ProjectPage() {
       </table>
 
       <h3>현행 시스템</h3>
-      <form className="inline-form" onSubmit={addSystem}>
-        <label className="field">
-          <span>이름</span>
-          <input className="inp" value={systemName} onChange={(e) => setSystemName(e.target.value)} />
-        </label>
-        <button className="btn primary" type="submit" disabled={!systemName.trim()}>시스템 추가</button>
-      </form>
+      {settings ? (
+        <form className="inline-form" onSubmit={addSystem}>
+          <label className="field">
+            <span>이름</span>
+            <input className="inp" value={systemName} onChange={(e) => setSystemName(e.target.value)} />
+          </label>
+          <button className="btn primary" type="submit" disabled={!systemName.trim()}>시스템 추가</button>
+        </form>
+      ) : <p className="meta">현행 시스템은 관리자가 정합니다.</p>}
       <table className="tbl">
         <thead><tr><th>순서</th><th>이름</th></tr></thead>
         <tbody>
@@ -154,8 +160,10 @@ export function ProjectPage() {
             <tr key={s.id}>
               <td className="meta">{i + 1}</td>
               <td>
-                <input className="inp" aria-label={`현행 시스템 ${s.name}`} defaultValue={s.name}
-                  onBlur={(e) => renameSystem(s, e.target.value)} />
+                {settings ? (
+                  <input className="inp" aria-label={`현행 시스템 ${s.name}`} defaultValue={s.name}
+                    onBlur={(e) => renameSystem(s, e.target.value)} />
+                ) : s.name}
               </td>
             </tr>
           ))}
@@ -180,7 +188,7 @@ export function ProjectPage() {
                 <td>{u.roleLabel}</td>
                 {biz.map((b) => (
                   <td key={b.id}>
-                    <input type="checkbox" aria-label={`${u.login} ${b.name}`}
+                    <input type="checkbox" aria-label={`${u.login} ${b.name}`} disabled={!canManageAccount(user, u.role)}
                       checked={(assigned[u.id] ?? []).includes(b.id)}
                       onChange={(e) => toggleUserBiz(u, b.id, e.target.checked)} />
                   </td>

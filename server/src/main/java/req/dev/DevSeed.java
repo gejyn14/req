@@ -43,6 +43,7 @@ public class DevSeed implements ApplicationRunner {
         seedUser("dev1", "박개발", "증거금개발팀", Role.DEV);
         seedUser("biz1", "최현업", "증거금운영팀", Role.BUSINESS);
         seedUser("viewer1", "정조회", "품질관리팀", Role.VIEWER);
+        seedUser("pm1", "한피엠", "PM팀", Role.PM);
         seedProject();
     }
 

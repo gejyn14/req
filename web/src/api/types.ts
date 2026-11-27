@@ -1,15 +1,20 @@
 import type { Element as DrawingElement } from '../drawing/model'
 import type { RichNode } from '../richtext/value'
 
-export type Role = 'ADMIN' | 'BA' | 'DEV' | 'BUSINESS' | 'VIEWER'
+export type Role = 'ADMIN' | 'PM' | 'BA' | 'DEV' | 'BUSINESS' | 'VIEWER'
 
-export const ROLES: { value: Role; label: string }[] = [
-  { value: 'ADMIN', label: '관리자' },
+/** `staff`: a role with a power outside the items (req.auth.Role#staff); only STAFF_ACCOUNTS gives or takes one. */
+export const ROLES: { value: Role; label: string; staff?: true }[] = [
+  { value: 'ADMIN', label: '관리자', staff: true },
+  { value: 'PM', label: 'PM', staff: true },
   { value: 'BA', label: 'BA' },
   { value: 'DEV', label: '설계/개발' },
   { value: 'BUSINESS', label: '현업' },
   { value: 'VIEWER', label: '조회' },
 ]
+
+/** A power outside the items (req.auth.Capability); the server's table gives each role its own. */
+export type Capability = 'USAGE' | 'FEEDBACK' | 'TAKE_BASELINE' | 'DELETE_BASELINE' | 'REGISTER_TEAM' | 'STAFF_ACCOUNTS' | 'PROJECT_SETTINGS'
 
 /** The signed-in user (GET /api/auth/me). */
 export interface SessionUser {
@@ -20,6 +25,7 @@ export interface SessionUser {
   roleLabel: string
   bizIds: number[]
   mustChangePassword: boolean
+  capabilities: Capability[]
 }
 
 /** A row of the user administration list. */

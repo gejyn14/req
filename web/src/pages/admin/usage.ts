@@ -61,7 +61,7 @@ export function windowDays(from: string, to: string): string[] {
 /** A row for each of `keys`, in order, summing what of `xs` has that key: `written` by role, `imported` apart. */
 export function byRole<T extends { role: Role }>(keys: string[], xs: T[], keyOf: (x: T) => string, written: (x: T) => number,
   imported: (x: T) => number = () => 0): RoleRow[] {
-  const rows = new Map<string, RoleRow>(keys.map((key) => [key, { key, byRole: { ADMIN: 0, BA: 0, DEV: 0, BUSINESS: 0, VIEWER: 0 }, imported: 0, total: 0 }]))
+  const rows = new Map<string, RoleRow>(keys.map((key) => [key, { key, byRole: { ADMIN: 0, PM: 0, BA: 0, DEV: 0, BUSINESS: 0, VIEWER: 0 }, imported: 0, total: 0 }]))
   for (const x of xs) {
     const row = rows.get(keyOf(x))
     if (!row) continue

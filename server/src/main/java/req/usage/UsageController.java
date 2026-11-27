@@ -5,9 +5,11 @@ import java.time.LocalDate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
+import req.auth.Capability;
+import req.auth.UserPrincipal;
 import req.template.TemplateService;
 
-/** 사용 현황 for ADMIN (/api/admin needs ADMIN), computed on each request. */
+/** 사용 현황 ({@link Capability#USAGE}), computed on each request. */
 @RestController
 public class UsageController {
 
@@ -24,7 +26,8 @@ public class UsageController {
     }
 
     @GetMapping("/api/admin/projects/{p}/usage")
-    UsageView usage(@PathVariable long p) {
+    UsageView usage(UserPrincipal me, @PathVariable long p) {
+        me.require(Capability.USAGE);
         LocalDate to = LocalDate.ofInstant(clock.instant(), ActiveDays.SEOUL);
         return repo.load(p, to.minusDays(DAYS - 1), to, templates.required(p));
     }

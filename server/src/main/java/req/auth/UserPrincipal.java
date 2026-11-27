@@ -1,7 +1,15 @@
 package req.auth;
 
 import java.util.Set;
+import org.springframework.http.HttpStatus;
+import req.common.ApiException;
 
 /** The signed-in user as controllers see it. {@code bizIds} are the 업무 assigned to the user. */
 public record UserPrincipal(long id, String login, String displayName, Role role, Set<Long> bizIds,
-        boolean mustChangePassword) {}
+        boolean mustChangePassword) {
+
+    /** 403 unless the role holds the power ({@link Role}'s table). */
+    public void require(Capability c) {
+        if (!role.can(c)) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없습니다.");
+    }
+}

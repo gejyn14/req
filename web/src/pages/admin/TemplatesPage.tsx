@@ -4,6 +4,7 @@ import { ApiError, api } from '../../api/http'
 import { useAuth } from '../../auth/AuthContext'
 import { useBiz } from '../../biz/BizContext'
 import { loadMeta, type Meta } from '../../meta'
+import { can } from '../../permissions'
 import { FIELD_TYPE_LABELS, moveItem, parseChoices } from './templateEdit'
 
 interface FieldDef {
@@ -29,7 +30,7 @@ interface Overrides {
 
 const EMPTY_NEW = { label: '', type: 'TEXT', required: false, choices: '', refType: '' }
 
-/** ADMIN only: the fields, statuses and per-업무 overrides of each item type's template. */
+/** The fields, statuses and per-업무 overrides of each item type's template: the 업무 parts by REGISTER_TEAM, the rest by PROJECT_SETTINGS. */
 export function TemplatesPage() {
   const { user } = useAuth()
   const { project, bizList } = useBiz()
@@ -77,9 +78,11 @@ export function TemplatesPage() {
     }
   }
 
-  if (user?.role !== 'ADMIN') return <Navigate to="/" replace />
+  if (!can(user, 'REGISTER_TEAM')) return <Navigate to="/" replace />
   if (!project || !meta) return <p className="meta">불러오는 중입니다.</p>
   const base = `/api/admin/projects/${project.id}/templates/${type}`
+  // The common fields and the statuses show in every 업무: the project's settings, read-only to whoever registers a team.
+  const settings = can(user, 'PROJECT_SETTINGS')
   const typeMeta = meta.itemTypes.find((t) => t.code === type)
   const isChild = typeMeta?.kind === 'CHILD'
   const fields = tpl?.fields ?? []
@@ -165,41 +168,61 @@ export function TemplatesPage() {
       {tpl && <p className="meta">버전 {tpl.version}</p>}
 
       <h3>필드 (프로젝트 공통)</h3>
-      <table className="tbl">
-        <thead><tr><th>순서</th><th>이름</th><th>유형</th><th>필수</th><th>선택지</th><th /></tr></thead>
-        <tbody>
-          {fields.map((f, i) => (
-            <tr key={`${f.key}:${f.label}:${(f.options.choices ?? []).join('|')}`}>
-              <td>
-                <button className="btn sm" type="button" aria-label={`${f.label} 위로`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
-                <button className="btn sm" type="button" aria-label={`${f.label} 아래로`} disabled={i === fields.length - 1} onClick={() => move(i, 1)}>↓</button>
-              </td>
-              <td>
-                <input className="inp" aria-label={`${f.key} 이름`} defaultValue={f.label}
-                  onBlur={(e) => { if (e.target.value.trim() && e.target.value !== f.label) void patch(f, { label: e.target.value }) }} />
-                <span className="meta mono"> {f.key}</span>
-              </td>
-              <td>{FIELD_TYPE_LABELS[f.type] ?? f.type}</td>
-              <td>
-                <input type="checkbox" aria-label={`${f.label} 필수`} checked={f.required}
-                  onChange={(e) => void patch(f, { required: e.target.checked })} />
-              </td>
-              <td>
-                {f.options.choices && (
-                  <input className="inp" aria-label={`${f.label} 선택지`} defaultValue={f.options.choices.join(', ')}
-                    onBlur={(e) => {
-                      const choices = parseChoices(e.target.value)
-                      if (choices.length && choices.join('\u0000') !== f.options.choices?.join('\u0000')) void patch(f, { options: { choices } })
-                    }} />
-                )}
-                {f.options.refType && <span className="meta">{meta.itemTypes.find((t) => t.code === f.options.refType)?.label}</span>}
-              </td>
-              <td><button className="btn sm" type="button" aria-label={`${f.label} 삭제`} onClick={() => remove(f)}>삭제</button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {newFieldForm(form, setForm, null, '새 필드')}
+      {settings ? (<>
+        <table className="tbl">
+          <thead><tr><th>순서</th><th>이름</th><th>유형</th><th>필수</th><th>선택지</th><th /></tr></thead>
+          <tbody>
+            {fields.map((f, i) => (
+              <tr key={`${f.key}:${f.label}:${(f.options.choices ?? []).join('|')}`}>
+                <td>
+                  <button className="btn sm" type="button" aria-label={`${f.label} 위로`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+                  <button className="btn sm" type="button" aria-label={`${f.label} 아래로`} disabled={i === fields.length - 1} onClick={() => move(i, 1)}>↓</button>
+                </td>
+                <td>
+                  <input className="inp" aria-label={`${f.key} 이름`} defaultValue={f.label}
+                    onBlur={(e) => { if (e.target.value.trim() && e.target.value !== f.label) void patch(f, { label: e.target.value }) }} />
+                  <span className="meta mono"> {f.key}</span>
+                </td>
+                <td>{FIELD_TYPE_LABELS[f.type] ?? f.type}</td>
+                <td>
+                  <input type="checkbox" aria-label={`${f.label} 필수`} checked={f.required}
+                    onChange={(e) => void patch(f, { required: e.target.checked })} />
+                </td>
+                <td>
+                  {f.options.choices && (
+                    <input className="inp" aria-label={`${f.label} 선택지`} defaultValue={f.options.choices.join(', ')}
+                      onBlur={(e) => {
+                        const choices = parseChoices(e.target.value)
+                        if (choices.length && choices.join('\u0000') !== f.options.choices?.join('\u0000')) void patch(f, { options: { choices } })
+                      }} />
+                  )}
+                  {f.options.refType && <span className="meta">{meta.itemTypes.find((t) => t.code === f.options.refType)?.label}</span>}
+                </td>
+                <td><button className="btn sm" type="button" aria-label={`${f.label} 삭제`} onClick={() => remove(f)}>삭제</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {newFieldForm(form, setForm, null, '새 필드')}
+      </>) : (<>
+        <p className="meta">공통 필드와 상태는 모든 업무에 보입니다. 관리자가 정합니다. 업무마다 다른 것은 아래 업무별 설정에서 바꿉니다.</p>
+        <table className="tbl" aria-label="공통 필드">
+          <thead><tr><th>이름</th><th>유형</th><th>필수</th><th>선택지</th></tr></thead>
+          <tbody>
+            {fields.map((f) => (
+              <tr key={f.key}>
+                <td>{f.label}</td>
+                <td>{FIELD_TYPE_LABELS[f.type] ?? f.type}</td>
+                <td>{f.required ? '필수' : ''}</td>
+                <td className="meta">
+                  {f.options.choices?.join(', ')}
+                  {f.options.refType && meta.itemTypes.find((t) => t.code === f.options.refType)?.label}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </>)}
 
       <h3>업무별 설정</h3>
       <label className="field">
@@ -243,6 +266,8 @@ export function TemplatesPage() {
         <p className="meta">상태는 진행 절차가 정합니다: {tpl?.statuses.join(' · ')}</p>
       ) : typeMeta?.signOff ? (
         <p className="meta">상태는 정해져 있습니다: {tpl?.statuses.join(' · ')}. {typeMeta.signOff}은 그 업무의 BA나 관리자가 정합니다.</p>
+      ) : !settings ? (
+        <p className="meta">상태: {tpl?.statuses.join(' · ')}. 상태는 관리자가 정합니다.</p>
       ) : (
         <div>
           <label className="field">

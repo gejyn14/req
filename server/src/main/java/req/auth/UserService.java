@@ -2,6 +2,7 @@ package req.auth;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,7 +13,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import req.common.ApiException;
 
-/** Administrator operations on accounts. */
+/**
+ * Operations on accounts, by {@link Capability#REGISTER_TEAM}; a staff account ({@link Role#staff()}), or a role change to or
+ * from staff, needs {@link Capability#STAFF_ACCOUNTS} too.
+ */
 @Service
 public class UserService {
 
@@ -49,12 +53,14 @@ public class UserService {
         return m;
     }
 
-    public List<Map<String, Object>> list() {
+    public List<Map<String, Object>> list(UserPrincipal actor) {
+        actor.require(Capability.REGISTER_TEAM);
         return users.findAll().stream().map(this::view).toList();
     }
 
     public Map<String, Object> create(UserPrincipal actor, String login, String displayName, String department,
             Role role, String ip) {
+        requireOver(actor, role);
         String name = login.trim();
         if (name.isEmpty() || name.length() > 50 || name.chars().anyMatch(Character::isWhitespace)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LOGIN", "아이디는 공백 없이 50자 이하여야 합니다.");
@@ -80,8 +86,9 @@ public class UserService {
             role = Role.parse(patch.role());
             if (role == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ROLE", "알 수 없는 역할입니다.");
         }
+        requireOver(actor, u.role(), role);
         boolean active = patch.active() == null ? u.active() : patch.active();
-        if (actor.id() == id && (!active || role != Role.ADMIN)) {
+        if (actor.id() == id && (!active || role != u.role())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_SELF_CHANGE", "자기 자신의 역할이나 사용 여부는 바꿀 수 없습니다.");
         }
         String name = patch.displayName() == null || patch.displayName().isBlank() ? u.displayName() : patch.displayName().trim();
@@ -101,11 +108,25 @@ public class UserService {
 
     public String resetPassword(UserPrincipal actor, long id, String ip) {
         UserRepository.Row u = find(id);
+        requireOver(actor, u.role());
         String temp = TempPasswords.generate();
         users.setPassword(id, encoder.encode(temp), true);
         directory.invalidate(id);
         audit.record(actor.id(), actor.login(), "PASSWORD_RESET", Map.of("target", u.login()), ip);
         return temp;
+    }
+
+    /** 업무 배정 of the account. */
+    public void requireAssignable(UserPrincipal actor, long id) {
+        requireOver(actor, find(id).role());
+    }
+
+    /** May work on an account of these roles (before and after a change). */
+    static void requireOver(UserPrincipal actor, Role... roles) {
+        actor.require(Capability.REGISTER_TEAM);
+        if (Arrays.stream(roles).anyMatch(Role::staff) && !actor.role().can(Capability.STAFF_ACCOUNTS)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "STAFF_ACCOUNT", "관리자와 PM 계정은 관리자만 다룹니다.");
+        }
     }
 
     private UserRepository.Row find(long id) {
