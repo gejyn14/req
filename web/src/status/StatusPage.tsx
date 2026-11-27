@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
-import { ApiError } from '../api/http'
+import { api, ApiError } from '../api/http'
+import { baselineOption, baselinesPath, type BaselineView } from '../baseline/api'
 import { useBiz } from '../biz/BizContext'
 import { CopyLink } from '../CopyLink'
 import { listLink } from '../grid/listLink'
@@ -9,13 +10,13 @@ import { SETS_ASIDE } from '../matrix/gapList'
 import { loadMeta, type Meta } from '../meta'
 import { platform } from '../platform'
 import { seoulText } from '../time'
-import { statusApi, type StatusView } from './api'
+import { statusApi, type Numbers, type StatusView } from './api'
 import { BizPicker } from './BizPicker'
 import {
-  bizRuleText, CONFIRM_RULE, confirmRate, docCounts, docLink, docTypes, DONE_RULE, doneRate, fileSafe, gapCount, gapLink, gapTotal, gapTypes,
-  NOT_APPLICABLE_RULE, notApplicableCount, notApplicableLink, number, ORIGIN_RULE, percent, readStatusFilter, requiredText, REVIEW_RULE,
-  reviewCounts, reviewRate, reviewTypes, rowBiz, seoulDay,
-  shortDay, statusColumns, statusCounts, statusLink, WEEK_CHOICES, weeklyLink, writeStatusFilter, type Row, type StatusFilter,
+  bizRuleText, compareText, CONFIRM_RULE, confirmRate, delta, docCounts, docLink, docTypes, DONE_RULE, doneRate, fileSafe, gapCount, gapLink, gapTotal,
+  gapTypes, NOT_APPLICABLE_RULE, notApplicableCount, notApplicableLink, number, ORIGIN_RULE, percent, readStatusFilter, requiredText, REVIEW_RULE,
+  reviewCounts, reviewRate, reviewTypes, rowBiz, seoulDate, seoulDay, shortDay, statusColumns, statusCounts, statusLink, thenOf, WEEK_CHOICES,
+  weeklyLink, writeStatusFilter, type Row, type StatusFilter,
 } from './model'
 import './status.css'
 
@@ -23,11 +24,13 @@ const rowName = (row: Row) => (row === 'total' ? '합계' : row.name)
 const rowKey = (row: Row) => (row === 'total' ? 'total' : row.id ?? 'none')
 const ORIGINS = [['신규', 'added'], ['변경', 'changed'], ['현행', 'kept']] as const
 const COUNT_NOTE = '숫자를 누르면 그 항목 목록이 열립니다.'
+const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /**
  * `/status`: the 현황 of the chosen 업무 and 현행 시스템, for every role. 요구사항 by status, 문서화 of each 산출물 type, the
  * 추적표's 누락 점검 lists by type, and the weekly trend; every count opens the list it counts (내 것만 off, the filter in
- * the list's address), and under each table is how it counts.
+ * the list's address), and under each table is how it counts. With a 비교 기준 (지난주, a day, a 기준선), every number
+ * of every table but the trend has that point's number and 증감 under it.
  */
 export function StatusPage() {
   const { project, bizList } = useBiz()
@@ -41,20 +44,23 @@ export function StatusPage() {
   const [tick, setTick] = useState(0)
   const [meta, setMeta] = useState<Meta | null>(null)
   const [systems, setSystems] = useState<SystemRef[]>([])
+  const [baselines, setBaselines] = useState<BaselineView[]>([])
   const projectId = project?.id
 
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
   }, [])
   useEffect(() => {
-    if (projectId !== undefined) loadSystems(projectId).then(setSystems, () => {})
+    if (projectId === undefined) return
+    loadSystems(projectId).then(setSystems, () => {})
+    api.get<BaselineView[]>(baselinesPath(projectId)).then(setBaselines, () => {})
   }, [projectId])
   useEffect(() => {
     if (projectId === undefined) return
     const f = readStatusFilter(new URLSearchParams(key))
     let live = true
     setLoading(true)
-    statusApi.status(projectId, f.biz, f.system, f.weeks).then(
+    statusApi.status(projectId, f.biz, f.system, f.weeks, f.compare).then(
       (v) => {
         if (!live) return
         setView(v)
@@ -87,7 +93,7 @@ export function StatusPage() {
         )}
         <Link className="btn sm" to={weeklyLink(null, filter.biz)}>주간 보고</Link>
         <button type="button" className="btn sm" disabled={!view || !project} title="표마다 시트 하나, 숫자만 담습니다."
-          onClick={() => project && view && platform.download(statusApi.statusExportUrl(project.id, filter.biz, filter.system),
+          onClick={() => project && view && platform.download(statusApi.statusExportUrl(project.id, filter.biz, filter.system, filter.compare),
             `${fileSafe(project.name)}_현황_${seoulDay(view.at)}.xlsx`)}>
           엑셀로 내려받기
         </button>
@@ -109,7 +115,10 @@ export function StatusPage() {
             {WEEK_CHOICES.map((w) => <option key={w} value={w}>최근 {w}주</option>)}
           </select>
         </label>
+        <ComparePicker compare={filter.compare} baselines={baselines} since={view?.recordedSince ?? null} current={view?.then?.label ?? null}
+          onChange={(compare) => set({ compare })} />
       </form>
+      {view?.then && <p className="sthenline" aria-label="비교 기준 설명">{compareText(view.then)}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {!view || !meta ? (!error && <p className="meta">불러오는 중…</p>) : (
         <div className="sbody">
@@ -139,8 +148,65 @@ export function StatusPage() {
   )
 }
 
+/**
+ * 비교 기준: none, 지난주 (the night of seven days ago), a day picked on a calendar, or a 기준선. Picking 날짜 starts at
+ * yesterday.
+ */
+function ComparePicker({ compare, baselines, since, current, onChange }: {
+  compare: string | null
+  baselines: BaselineView[]
+  since: string | null
+  /** The point's label as the 현황 named it, for a 기준선 not in the list (yet). */
+  current: string | null
+  onChange: (compare: string | null) => void
+}) {
+  const mode = compare === null ? '' : DAY.test(compare) ? 'day' : compare
+  const listed = compare === null || compare === 'week' || DAY.test(compare) || baselines.some((b) => `baseline-${b.id}` === compare)
+  return (
+    <>
+      <label>비교 기준
+        <select className="sel sm" aria-label="비교 기준" value={mode}
+          onChange={(e) => onChange(e.target.value === '' ? null : e.target.value === 'day' ? seoulDate(-1) : e.target.value)}>
+          <option value="">비교 안 함</option>
+          <option value="week">지난주</option>
+          <option value="day">날짜 고르기</option>
+          {!listed && compare !== null && <option value={compare}>{current ?? '기준선'}</option>}
+          {baselines.length > 0 && (
+            <optgroup label="기준선">
+              {baselines.map((b) => <option key={b.id} value={`baseline-${b.id}`}>{baselineOption(b)}</option>)}
+            </optgroup>
+          )}
+        </select>
+      </label>
+      {mode === 'day' && compare !== null && (
+        <label>날짜
+          <input type="date" className="inp sm" aria-label="비교 날짜" value={compare} min={since ?? undefined} max={seoulDate(0)}
+            onChange={(e) => DAY.test(e.target.value) && onChange(e.target.value)} />
+        </label>
+      )}
+    </>
+  )
+}
+
 function Count({ n, to, label }: { n: number; to: string; label: string }) {
   return n === 0 ? <span className="zero">0</span> : <Link to={to} aria-label={label}>{number(n)}</Link>
+}
+
+/**
+ * Under a number set beside the 비교 기준: that point's number and 증감, or 기록 없음 where its record holds none of the
+ * row (or never counted it: `then` undefined). Nothing when no 비교 기준 is chosen (`old` undefined).
+ */
+function Was({ old, now, then, rate }: {
+  old: Numbers | null | undefined
+  now: number | null
+  then: (n: Numbers) => number | null | undefined
+  rate?: boolean
+}) {
+  if (old === undefined) return null
+  const value = old === null ? undefined : then(old)
+  if (value === undefined) return <span className="sthen none">기록 없음</span>
+  const shown = rate ? percent(value) : value === null ? '–' : number(value)
+  return <span className="sthen">{shown} · {delta(now, value, rate)}</span>
 }
 
 function ReqTable({ view, type, label, statuses, filter, rate }: {
@@ -152,6 +218,7 @@ function ReqTable({ view, type, label, statuses, filter, rate }: {
   rate?: boolean
 }) {
   const rows: Row[] = [...view.biz, 'total']
+  const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0)
   return (
     <table className="tbl stbl" aria-label={label}>
       <caption>{label}</caption>
@@ -166,16 +233,28 @@ function ReqTable({ view, type, label, statuses, filter, rate }: {
       <tbody>
         {rows.map((row) => {
           const counts = statusCounts(view, type, row)
-          const total = [...counts.values()].reduce((a, b) => a + b, 0)
+          const total = sum(counts)
           const name = rowName(row)
+          const old = thenOf(view, row)
           return (
             <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
               <th scope="row">{name}</th>
               {statuses.map((s) => (
-                <td key={s}><Count n={counts.get(s) ?? 0} to={statusLink(type, s, row, filter)} label={`${name} ${label} ${s} ${counts.get(s) ?? 0}`} /></td>
+                <td key={s} aria-label={`${name} ${label} ${s}`}>
+                  <Count n={counts.get(s) ?? 0} to={statusLink(type, s, row, filter)} label={`${name} ${label} ${s} ${counts.get(s) ?? 0}`} />
+                  <Was old={old} now={counts.get(s) ?? 0} then={(n) => statusCounts(n, type, row).get(s) ?? 0} />
+                </td>
               ))}
-              <td><Count n={total} to={listLink(type, { biz: rowBiz(row, filter), system: filter.system })} label={`${name} ${label} 합계 ${total}`} /></td>
-              {rate && <td aria-label="확인율">{percent(confirmRate(counts))}</td>}
+              <td aria-label={`${name} ${label} 합계`}>
+                <Count n={total} to={listLink(type, { biz: rowBiz(row, filter), system: filter.system })} label={`${name} ${label} 합계 ${total}`} />
+                <Was old={old} now={total} then={(n) => sum(statusCounts(n, type, row))} />
+              </td>
+              {rate && (
+                <td aria-label={`${name} ${label} 확인율`}>
+                  {percent(confirmRate(counts))}
+                  <Was old={old} now={confirmRate(counts)} then={(n) => confirmRate(statusCounts(n, type, row))} rate />
+                </td>
+              )}
             </tr>
           )
         })}
@@ -244,17 +323,31 @@ function DocSection({ view, filter, types, typeLabel, onPick }: {
             const c = docCounts(view, type, row)
             const name = rowName(row)
             const own = row !== 'total' && row.id !== null ? differs.get(row.id) : undefined
+            const old = thenOf(view, row)
+            const was = (n: Numbers) => docCounts(n, type, row)
             return (
               <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
                 <th scope="row">
                   {name}
                   {own && <span className="stag" title={bizRuleText(name, own)}>필수 칸 다름</span>}
                 </th>
-                <td><Count n={c.items} to={docLink(type, row, filter)} label={`${name} ${label} 전체 ${c.items}`} /></td>
-                <td><Count n={c.undocumented} to={gapLink(type, 'UNDOCUMENTED', row, filter)} label={`${name} ${label} 미완료 ${c.undocumented}`} /></td>
-                <td aria-label={`${name} ${label} 완료율`}>{percent(doneRate(c))}</td>
+                <td aria-label={`${name} ${label} 전체`}>
+                  <Count n={c.items} to={docLink(type, row, filter)} label={`${name} ${label} 전체 ${c.items}`} />
+                  <Was old={old} now={c.items} then={(n) => was(n).items} />
+                </td>
+                <td aria-label={`${name} ${label} 미완료`}>
+                  <Count n={c.undocumented} to={gapLink(type, 'UNDOCUMENTED', row, filter)} label={`${name} ${label} 미완료 ${c.undocumented}`} />
+                  <Was old={old} now={c.undocumented} then={(n) => was(n).undocumented} />
+                </td>
+                <td aria-label={`${name} ${label} 완료율`}>
+                  {percent(doneRate(c))}
+                  <Was old={old} now={doneRate(c)} then={(n) => doneRate(was(n))} rate />
+                </td>
                 {ORIGINS.map(([origin, k]) => (
-                  <td key={origin}><Count n={c[k]} to={docLink(type, row, filter, origin)} label={`${name} ${label} ${origin} ${c[k]}`} /></td>
+                  <td key={origin} aria-label={`${name} ${label} ${origin}`}>
+                    <Count n={c[k]} to={docLink(type, row, filter, origin)} label={`${name} ${label} ${origin} ${c[k]}`} />
+                    <Was old={old} now={c[k]} then={(n) => was(n)[k]} />
+                  </td>
                 ))}
               </tr>
             )
@@ -274,6 +367,8 @@ function DocSection({ view, filter, types, typeLabel, onPick }: {
 function ReviewSection({ view, types, typeLabel }: { view: StatusView; types: string[]; typeLabel: (type: string) => string }) {
   const rows: Row[] = [...view.biz.filter((b) => reviewCounts(view, null, b).items > 0), 'total']
   const cell = (c: { items: number; reviewed: number }) => (c.items === 0 ? '–' : `${number(c.reviewed)} / ${number(c.items)} · ${percent(reviewRate(c))}`)
+  /** A record kept before 검토율 was counted holds no reviews: 기록 없음. */
+  const was = (n: Numbers, type: string | null, row: Row) => (n.reviews === null ? undefined : reviewRate(reviewCounts(n, type, row)))
   return (
     <>
       <table className="tbl stbl" aria-label="현행 분석 검토율">
@@ -288,11 +383,23 @@ function ReviewSection({ view, types, typeLabel }: { view: StatusView; types: st
         <tbody>
           {rows.map((row) => {
             const all = reviewCounts(view, null, row)
+            const old = thenOf(view, row)
             return (
               <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
                 <th scope="row">{rowName(row)}</th>
-                {types.map((t) => <td key={t} aria-label={`${rowName(row)} ${typeLabel(t)} 검토`}>{cell(reviewCounts(view, t, row))}</td>)}
-                <td aria-label={`${rowName(row)} 검토율`}>{percent(reviewRate(all))}</td>
+                {types.map((t) => {
+                  const c = reviewCounts(view, t, row)
+                  return (
+                    <td key={t} aria-label={`${rowName(row)} ${typeLabel(t)} 검토`}>
+                      {cell(c)}
+                      <Was old={old} now={reviewRate(c)} then={(n) => was(n, t, row)} rate />
+                    </td>
+                  )
+                })}
+                <td aria-label={`${rowName(row)} 검토율`}>
+                  {percent(reviewRate(all))}
+                  <Was old={old} now={reviewRate(all)} then={(n) => was(n, null, row)} rate />
+                </td>
               </tr>
             )
           })}
@@ -321,6 +428,7 @@ function GapSection({ view, filter, types, typeLabel, onPick }: {
   const shown = gapTypes(view, gap, types)
   const setAside = SETS_ASIDE.has(gap)
   const rows: Row[] = [...view.biz, 'total']
+  const sum = (n: Numbers, row: Row) => shown.reduce((a, t) => a + gapCount(n, gap, t, row), 0)
   return (
     <>
       <Picker label="누락 점검 목록" chosen={gap} onPick={onPick}
@@ -341,14 +449,26 @@ function GapSection({ view, filter, types, typeLabel, onPick }: {
               const name = rowName(row)
               const counts = shown.map((t) => gapCount(view, gap, t, row))
               const na = setAside ? notApplicableCount(view, row, gap) : 0
+              const old = thenOf(view, row)
               return (
                 <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
                   <th scope="row">{name}</th>
                   {shown.map((t, i) => (
-                    <td key={t}><Count n={counts[i]} to={gapLink(t, gap, row, filter)} label={`${name} ${label} ${typeLabel(t)} ${counts[i]}`} /></td>
+                    <td key={t} aria-label={`${name} ${label} ${typeLabel(t)}`}>
+                      <Count n={counts[i]} to={gapLink(t, gap, row, filter)} label={`${name} ${label} ${typeLabel(t)} ${counts[i]}`} />
+                      <Was old={old} now={counts[i]} then={(n) => gapCount(n, gap, t, row)} />
+                    </td>
                   ))}
-                  <td>{number(counts.reduce((a, b) => a + b, 0))}</td>
-                  {setAside && <td className="sna"><Count n={na} to={notApplicableLink(row, filter, gap)} label={`${name} 해당 없음 ${na}`} /></td>}
+                  <td aria-label={`${name} ${label} 합계`}>
+                    {number(counts.reduce((a, b) => a + b, 0))}
+                    <Was old={old} now={counts.reduce((a, b) => a + b, 0)} then={(n) => sum(n, row)} />
+                  </td>
+                  {setAside && (
+                    <td className="sna" aria-label={`${name} 해당 없음`}>
+                      <Count n={na} to={notApplicableLink(row, filter, gap)} label={`${name} 해당 없음 ${na}`} />
+                      <Was old={old} now={na} then={(n) => notApplicableCount(n, row, gap)} />
+                    </td>
+                  )}
                 </tr>
               )
             })}

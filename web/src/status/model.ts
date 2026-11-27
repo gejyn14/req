@@ -1,8 +1,8 @@
 import { listLink, type BizScope } from '../grid/listLink'
-import type { DocCount, Place, RequiredRule, StatusView } from './api'
+import type { DocCount, Numbers, Place, RequiredRule, StatusView, Then } from './api'
 
 /**
- * What the 현황 and the 주간 보고 read from the address: `?biz=3&biz=5&system=2&weeks=8&doc=SCREEN&missing=UNTESTED`,
+ * What the 현황 and the 주간 보고 read from the address: `?biz=3&biz=5&system=2&weeks=8&doc=SCREEN&missing=UNTESTED&compare=week`,
  * `?week=2026-11-16`.
  */
 export interface StatusFilter {
@@ -14,6 +14,8 @@ export interface StatusFilter {
   doc: string | null
   /** The 누락 점검 list the 누락 table shows; null: the first one with any. */
   missing: string | null
+  /** 비교 기준: `week` (지난주), a yyyy-MM-dd, or `baseline-<id>`; null: none. */
+  compare: string | null
 }
 
 export const WEEK_CHOICES = [4, 8, 12, 26]
@@ -29,6 +31,7 @@ export function readStatusFilter(params: URLSearchParams): StatusFilter {
     weeks: weeks !== null && WEEK_CHOICES.includes(weeks) ? weeks : DEFAULT_WEEKS,
     doc: params.get('doc') || null,
     missing: params.get('missing') || null,
+    compare: params.get('compare') || null,
   }
 }
 
@@ -47,7 +50,7 @@ export function writeStatusFilter(params: URLSearchParams, change: Partial<Statu
     if (change.weeks === DEFAULT_WEEKS) next.delete('weeks')
     else next.set('weeks', String(change.weeks))
   }
-  for (const k of ['doc', 'missing'] as const) {
+  for (const k of ['doc', 'missing', 'compare'] as const) {
     const v = change[k]
     if (v === undefined) continue
     if (v) next.set(k, v)
@@ -95,7 +98,7 @@ export function weeklyLink(monday: string | null, biz: number[]): string {
 const inRow = (row: Row) => (b: number | null) => row === 'total' || b === row.id
 
 /** The row's counts of the type by status. */
-export function statusCounts(view: StatusView, type: string, row: Row): Map<string, number> {
+export function statusCounts(view: Numbers, type: string, row: Row): Map<string, number> {
   const out = new Map<string, number>()
   const here = inRow(row)
   for (const s of view.statuses) if (s.type === type && here(s.bizId)) out.set(s.status, (out.get(s.status) ?? 0) + s.count)
@@ -116,7 +119,7 @@ export function confirmRate(byStatus: Map<string, number>): number | null {
 }
 
 /** The row's counts of the gap by type, in the order the types come in the counts. */
-export function gapCounts(view: StatusView, gap: string, row: Row): [string, number][] {
+export function gapCounts(view: Numbers, gap: string, row: Row): [string, number][] {
   const out = new Map<string, number>()
   const here = inRow(row)
   for (const g of view.gaps) if (g.gap === gap && here(g.bizId)) out.set(g.type, (out.get(g.type) ?? 0) + g.count)
@@ -124,7 +127,7 @@ export function gapCounts(view: StatusView, gap: string, row: Row): [string, num
 }
 
 /** How many items of the row's 업무 the list `gap` leaves out for their 해당 없음. */
-export function notApplicableCount(view: StatusView, row: Row, gap: string): number {
+export function notApplicableCount(view: Numbers, row: Row, gap: string): number {
   const here = inRow(row)
   return view.notApplicable.reduce((n, c) => (c.gap === gap && here(c.bizId) ? n + c.count : n), 0)
 }
@@ -149,7 +152,7 @@ export function docLink(type: string, row: Row, filter: StatusFilter, origin?: s
 const NO_DOCS: DocCount = { bizId: null, type: '', items: 0, undocumented: 0, added: 0, changed: 0, kept: 0 }
 
 /** The row's 문서화 of the type; every type when `type` is null. */
-export function docCounts(view: StatusView, type: string | null, row: Row): DocCount {
+export function docCounts(view: Numbers, type: string | null, row: Row): DocCount {
   const here = inRow(row)
   const out = { ...NO_DOCS, bizId: row === 'total' ? null : row.id, type: type ?? '' }
   for (const d of view.documents) {
@@ -164,7 +167,7 @@ export function docCounts(view: StatusView, type: string | null, row: Row): DocC
 }
 
 /** The row's 현행 분석 items of the type (null: of every type) and those confirmed. */
-export function reviewCounts(view: StatusView, type: string | null, row: Row): { items: number; reviewed: number } {
+export function reviewCounts(view: Numbers, type: string | null, row: Row): { items: number; reviewed: number } {
   const here = inRow(row)
   const out = { items: 0, reviewed: 0 }
   for (const r of view.reviews ?? []) {
@@ -211,9 +214,43 @@ export function gapTotal(view: StatusView, gap: string): number {
 }
 
 /** The row's count of one 누락 점검 list and type. */
-export function gapCount(view: StatusView, gap: string, type: string, row: Row): number {
+export function gapCount(view: Numbers, gap: string, type: string, row: Row): number {
   const here = inRow(row)
   return view.gaps.reduce((n, g) => (g.gap === gap && g.type === type && here(g.bizId) ? n + g.count : n), 0)
+}
+
+/**
+ * What the 비교 기준's record kept of the row: its numbers, or null for 기록 없음 (no record, or a 기준선 that left the
+ * row's 업무 out; 합계 when any of its rows is left out); undefined when nothing is compared.
+ */
+export function thenOf(view: StatusView, row: Row): Numbers | null | undefined {
+  const t = view.then
+  if (!t) return undefined
+  if (!t.numbers) return null
+  const biz = t.biz
+  if (biz === null) return t.numbers
+  const held = (id: number | null) => id !== null && biz.includes(id)
+  return (row === 'total' ? view.biz.every((b) => held(b.id)) : held(row.id)) ? t.numbers : null
+}
+
+/** 증감 of a count (+2, −1, 0) or of a rate in percentage points (+25%p); – when either side has none. */
+export function delta(now: number | null, then: number | null, rate = false): string {
+  if (now === null || then === null) return '–'
+  const d = rate ? Math.round(now * 100) - Math.round(then * 100) : now - then
+  const n = Math.abs(d).toLocaleString('ko-KR') + (rate ? '%p' : '')
+  return d > 0 ? `+${n}` : d < 0 ? `−${n}` : n
+}
+
+/** The line over the tables that says what the numbers are set beside, or why nothing is. */
+export function compareText(then: Then): string {
+  if (!then.numbers) return `비교 기준: ${then.label}. ${then.missing ?? ''}`.trim()
+  const point = then.label === then.day ? `${then.day} 기록` : `${then.label} (${then.day} 기록)`
+  return `비교 기준: ${point}. 숫자 아래 줄은 그때 숫자 · 증감입니다.`
+}
+
+/** The yyyy-MM-dd in Seoul `days` days from now. */
+export function seoulDate(days = 0, now = Date.now()): string {
+  return new Date(now + 9 * 3600_000 + days * 86400_000).toISOString().slice(0, 10)
 }
 
 /** The rule of 문서화 미완료 for one type, as a sentence. */

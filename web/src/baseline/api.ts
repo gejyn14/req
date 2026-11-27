@@ -1,4 +1,5 @@
 import type { ItemDto, ItemLabel, LinkView, ResolvedTemplate } from '../api/types'
+import { seoulText } from '../time'
 
 /** One 기준선 (req.baseline.BaselineView). `stage`: the 단계 it stands for. */
 export interface BaselineView {
@@ -11,6 +12,9 @@ export interface BaselineView {
   linkCount: number
   documentCount: number
 }
+
+/** A baseline as a picker offers it: its name, 단계 and when it was taken. */
+export const baselineOption = (b: BaselineView) => `${b.name} · ${b.stage.name} · ${seoulText(b.createdAt)}`
 
 /** One 단계 a 기준선 may stand for (req.baseline.BaselineStage): the project's list, in order, and how many stand for it. */
 export interface BaselineStage {

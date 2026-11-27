@@ -9,9 +9,8 @@ import type { Meta } from '../meta'
 import { usePanelCells } from '../panels/usePanelCells'
 import { RichBody } from '../richtext/RichBody'
 import { docOf, textOf } from '../richtext/value'
-import { seoulText } from '../time'
 import {
-  baselineDiffPath, baselineDocumentPage, type BaselineDiff, type BaselineView, type BlockEdit, type ChildChange, type DocBlock, type DocumentDiff,
+  baselineDiffPath, baselineDocumentPage, baselineOption, type BaselineDiff, type BaselineView, type BlockEdit, type ChildChange, type DocBlock, type DocumentDiff,
   type LinkChange,
 } from './api'
 import { BLOCK_KIND_LABELS, MARK_LABELS } from './changes'
@@ -40,9 +39,6 @@ const changeKey = (c: ColumnDef) => (c.key === 'originLabel' ? 'origin' : c.key)
 
 /** The most block edits drawn at once: a document rewritten through shows these and how many more. */
 const MAX_EDITS = 200
-
-/** A baseline as a picker offers it: its name, 단계 and when it was taken. */
-export const baselineOption = (b: BaselineView) => `${b.name} · ${b.stage.name} · ${seoulText(b.createdAt)}`
 
 const documentChanged = (d: DocumentDiff | null) => !!d && (d.blocks.length > 0 || d.drawingChanged || d.before !== d.after)
 

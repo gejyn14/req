@@ -53,6 +53,7 @@ const VIEW: StatusView = {
     { type: 'PROGRAM', fields: [], document: false, biz: [] },
   ],
   recordedSince: '2026-11-20',
+  then: null,
   trend: [
     { monday: '2026-11-16', created: 4, submitted: 2, confirmed: 0 },
     { monday: '2026-11-23', created: 1, submitted: 0, confirmed: 2 },
@@ -101,7 +102,7 @@ describe('StatusPage', () => {
   it('counts each requirement type by status per 업무, every count opening its list with 내 것만 off', async () => {
     open()
     const biz = await screen.findByRole('table', { name: '현업 요구사항' })
-    expect(read).toHaveBeenLastCalledWith(P, [], null, 8)
+    expect(read).toHaveBeenLastCalledWith(P, [], null, 8, null)
     expect(within(biz).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '작성중', '제출', '분석중', '반영완료', '반려', '합계'])
     expect(href('현황 가 현업 요구사항 제출 3')).toBe('/lists/BIZ_REQ?status=제출&biz=1')
     expect(href('업무 없음 현업 요구사항 작성중 2')).toBe('/lists/BIZ_REQ?status=작성중&biz=none')
@@ -113,7 +114,7 @@ describe('StatusPage', () => {
     expect(within(ba).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '작성중', '확인요청', '확인완료', '보완요청', '합계', '확인율'])
     expect(href('현황 가 BA 요구사항 보완요청 1')).toBe('/lists/BA_REQ?status=보완요청&biz=1')
     // 확인완료 2 over the 4 that left 작성중.
-    expect(within(within(ba).getByRole('row', { name: /현황 가/ })).getByLabelText('확인율').textContent).toBe('50%')
+    expect(within(within(ba).getByRole('row', { name: /현황 가/ })).getByLabelText('현황 가 BA 요구사항 확인율').textContent).toBe('50%')
     expect(screen.getByText(/확인율 = 확인완료 ÷ \(확인요청 \+ 확인완료 \+ 보완요청\)\. 작성중은 빼고 셉니다\./)).toBeTruthy()
   })
 
@@ -284,17 +285,17 @@ describe('StatusPage', () => {
   it('keeps its filters in the address, and the counts it opens carry them', async () => {
     open('/status?biz=1')
     await screen.findByRole('table', { name: '현업 요구사항' })
-    expect(read).toHaveBeenLastCalledWith(P, [GA], null, 8)
+    expect(read).toHaveBeenLastCalledWith(P, [GA], null, 8, null)
     expect(screen.getByRole('button', { name: '현황 가' }).getAttribute('aria-pressed')).toBe('true')
 
     fireEvent.click(screen.getByRole('button', { name: '현황 나' }))
     expect(where()).toBe('/status?biz=1&biz=2')
-    await waitFor(() => expect(read).toHaveBeenLastCalledWith(P, [GA, NA], null, 8))
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith(P, [GA, NA], null, 8, null))
 
     fireEvent.change(await screen.findByRole('combobox', { name: '현행 시스템' }), { target: { value: '30' } })
     fireEvent.change(screen.getByRole('combobox', { name: '기간' }), { target: { value: '12' } })
     expect(where()).toBe('/status?biz=1&biz=2&system=30&weeks=12')
-    await waitFor(() => expect(read).toHaveBeenLastCalledWith(P, [GA, NA], 30, 12))
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith(P, [GA, NA], 30, 12, null))
     expect(href('합계 현업 요구사항 제출 4')).toBe('/lists/BIZ_REQ?status=제출&biz=1&biz=2&system=30')
 
     fireEvent.click(screen.getByRole('button', { name: '전체' }))
@@ -324,5 +325,98 @@ describe('StatusPage', () => {
     expect(within(weeks[1]).getByLabelText('확인완료 2')).toBeTruthy()
     expect(within(weeks[1]).getByRole('link').textContent).toContain('이번 주')
     expect(href('주간 보고')).toBe('/status/weekly?biz=2')
+  })
+
+  describe('비교 기준', () => {
+    /** 지난주: 현황 가 had 1 제출, 3 화면 미완료 of 4 and 확인완료 1 of 4 past 작성중; 현황 나 had no 화면. */
+    const THEN: NonNullable<StatusView['then']> = {
+      label: '지난주', day: '2026-11-19', baselineId: null, takenAt: '2026-11-18T15:05:00Z', biz: null, missing: null,
+      numbers: {
+        statuses: [
+          { bizId: GA, type: 'BIZ_REQ', status: '제출', count: 1 },
+          { bizId: GA, type: 'BA_REQ', status: '확인요청', count: 3 },
+          { bizId: GA, type: 'BA_REQ', status: '확인완료', count: 1 },
+        ],
+        gaps: [{ gap: 'UNDOCUMENTED', bizId: GA, type: 'SCREEN', count: 3 }],
+        notApplicable: [],
+        documents: [{ bizId: GA, type: 'SCREEN', items: 4, undocumented: 3, added: 1, changed: 1, kept: 2 }],
+        reviews: null,
+      },
+    }
+    const was = (row: HTMLElement, label: string) => within(row).getByLabelText(label).querySelector('.sthen')?.textContent
+    const tableRow = (table: string, row: RegExp) => within(screen.getByRole('table', { name: table })).getByRole('row', { name: row })
+
+    it('sets every number beside 지난주: 지금, then 그때 and 증감 under it, and exports the same', async () => {
+      const download = vi.spyOn(platform, 'download').mockImplementation(() => {})
+      read.mockResolvedValue({ ...VIEW, then: THEN })
+      open('/status?compare=week')
+      await screen.findByRole('table', { name: '화면 문서화' })
+      expect(read).toHaveBeenLastCalledWith(P, [], null, 8, 'week')
+      expect(screen.getByRole('combobox', { name: '비교 기준' })).toHaveProperty('value', 'week')
+      expect(screen.getByLabelText('비교 기준 설명').textContent).toBe('비교 기준: 지난주 (2026-11-19 기록). 숫자 아래 줄은 그때 숫자 · 증감입니다.')
+
+      const ga = tableRow('현업 요구사항', /^현황 가/)
+      expect(within(ga).getByRole('link', { name: '현황 가 현업 요구사항 제출 3' })).toBeTruthy()
+      expect(was(ga, '현황 가 현업 요구사항 제출')).toBe('1 · +2')
+      expect(was(tableRow('BA 요구사항', /^현황 가/), '현황 가 BA 요구사항 확인율')).toBe('25% · +25%p')
+      const screens = tableRow('화면 문서화', /^현황 가/)
+      expect(was(screens, '현황 가 화면 미완료')).toBe('3 · −1')
+      expect(within(screens).getByLabelText('현황 가 화면 완료율').firstChild?.textContent).toBe('50%')
+      expect(was(screens, '현황 가 화면 완료율')).toBe('25% · +25%p')
+      expect(was(tableRow('화면 문서화', /^현황 나/), '현황 나 화면 전체')).toBe('0 · +5')
+      expect(was(tableRow('현업 요구사항', /^합계/), '합계 현업 요구사항 합계')).toBe('1 · +5')
+
+      fireEvent.click(screen.getByRole('button', { name: '엑셀로 내려받기' }))
+      expect(download).toHaveBeenCalledWith(`/api/projects/${P}/status/export?compare=week`, '현황_현황_20261126.xlsx')
+    })
+
+    it('says 기록 없음, never 0, where the point kept no record: a row a 기준선 left out, 합계 over it, or no record at all', async () => {
+      read.mockResolvedValue({ ...VIEW, then: { ...THEN, label: '현행 확정 업무 가', baselineId: 5, biz: [GA] } })
+      open('/status?compare=baseline-5')
+      await screen.findByRole('table', { name: '화면 문서화' })
+      expect(was(tableRow('화면 문서화', /^현황 가/), '현황 가 화면 미완료')).toBe('3 · −1')
+      expect(was(tableRow('화면 문서화', /^현황 나/), '현황 나 화면 미완료')).toBe('기록 없음')
+      expect(was(tableRow('화면 문서화', /^합계/), '합계 화면 미완료')).toBe('기록 없음')
+      cleanup()
+
+      read.mockResolvedValue({ ...VIEW, then: { ...THEN, label: '2026-11-21', day: '2026-11-21', takenAt: null, numbers: null, missing: '그날의 기록이 없습니다.' } })
+      open('/status?compare=2026-11-21')
+      await screen.findByRole('table', { name: '화면 문서화' })
+      expect(screen.getByLabelText('비교 기준 설명').textContent).toBe('비교 기준: 2026-11-21. 그날의 기록이 없습니다.')
+      expect(was(tableRow('현업 요구사항', /^현황 가/), '현황 가 현업 요구사항 제출')).toBe('기록 없음')
+      expect(screen.getByLabelText('비교 날짜')).toHaveProperty('value', '2026-11-21')
+    })
+
+    it('picks 지난주, a day or a 기준선, and keeps the choice in the address', async () => {
+      vi.mocked(api.get).mockImplementation(async (path: string) => {
+        if (path === '/api/projects') return [{ id: P, code: 'S', name: '현황' }]
+        if (path === `/api/projects/${P}/biz`) return [{ id: GA, code: 'SA', name: '현황 가', active: true }]
+        if (path === `/api/projects/${P}/baselines`) {
+          return [{ id: 5, name: '현행 확정 가', stage: { id: 1, name: '현행 확정' }, biz: [{ id: GA, name: '현황 가' }], createdBy: { id: 1, name: 'PM' },
+            createdAt: '2026-11-20T01:00:00Z', itemCount: 10, linkCount: 2, documentCount: 1 }]
+        }
+        throw new Error(`unexpected GET ${path}`)
+      })
+      open()
+      const picker = await screen.findByRole('combobox', { name: '비교 기준' })
+      expect(picker).toHaveProperty('value', '')
+      expect(screen.queryByLabelText('비교 기준 설명')).toBeNull()
+
+      fireEvent.change(picker, { target: { value: 'week' } })
+      expect(where()).toBe('/status?compare=week')
+      await waitFor(() => expect(read).toHaveBeenLastCalledWith(P, [], null, 8, 'week'))
+
+      await screen.findByRole('option', { name: /현행 확정 가 · 현행 확정/ })
+      fireEvent.change(picker, { target: { value: 'baseline-5' } })
+      expect(where()).toBe('/status?compare=baseline-5')
+
+      fireEvent.change(picker, { target: { value: 'day' } })
+      const day = screen.getByLabelText('비교 날짜')
+      fireEvent.change(day, { target: { value: '2026-11-20' } })
+      expect(where()).toBe('/status?compare=2026-11-20')
+
+      fireEvent.change(picker, { target: { value: '' } })
+      expect(where()).toBe('/status')
+    })
   })
 })
