@@ -105,6 +105,16 @@ function parse(key: string, m: unknown): Element | null {
   return { id, kind: kind as FreeKind, text, picture, ...frame }
 }
 
+/** Every element of the drawing in `doc`, bottom first: what {@link Drawing.elements} reads, with no UndoManager. */
+export function drawingElements(doc: Y.Doc): Element[] {
+  const out: Element[] = []
+  doc.getMap<Y.Map<unknown>>(DRAWING).forEach((m, key) => {
+    const e = parse(key, m)
+    if (e) out.push(e)
+  })
+  return out.sort(byStack)
+}
+
 function byStack(a: Element, b: Element): number {
   return a.z - b.z || a.id - b.id
 }
@@ -151,16 +161,7 @@ export class Drawing {
   }
 
   /** Every element, bottom first. The same array until the drawing changes. */
-  elements = (): Element[] => {
-    if (this.cache) return this.cache
-    const out: Element[] = []
-    this.map.forEach((m, key) => {
-      const e = parse(key, m)
-      if (e) out.push(e)
-    })
-    this.cache = out.sort(byStack)
-    return this.cache
-  }
+  elements = (): Element[] => (this.cache ??= drawingElements(this.doc))
 
   byId(id: number): Element | undefined {
     return this.elements().find((e) => e.id === id)

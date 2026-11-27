@@ -222,6 +222,50 @@ class ScreenDrawingTest extends IntegrationTest {
                 + "\"}]},{\"type\":\"screenDrawing\"}]},\"markdown\":\"" + text + "\\n\"}";
     }
 
+    /** That copy with the drawing readable.ts reads from the Y.Doc beside it. */
+    private static String withDrawing(String copy, String drawing) {
+        return copy.substring(0, copy.length() - 1) + ",\"drawing\":" + drawing + "}";
+    }
+
+    private String storedDrawing(long item) {
+        return jdbc.sql("select drawing::text from doc where item_id = ?").param(item).query(String.class).list().getFirst();
+    }
+
+    /**
+     * B1: a 기준선 tells a changed drawing by the copy's. A copy kept before copies carried it is asked for again when its
+     * document is next opened, as one kept before markdown is; one that carries it is not.
+     */
+    @Test
+    void theCopyKeepsItsDrawingAndADocumentWhoseCopyHasNoneIsAskedForOneWhenOpened() {
+        TestSession ba1 = user(Role.BA, biz);
+        UserPrincipal by = principal(ba1);
+        String drawn = "[{\"id\":5,\"kind\":\"button\",\"x\":10,\"y\":20,\"w\":96,\"h\":32,\"z\":1,\"text\":\"조회\",\"picture\":null}]";
+        long old = screen(by);
+        long current = screen(by);
+        for (long item : List.of(old, current)) {
+            jdbc.sql("insert into doc (item_id, readable, text, markdown, readable_seq) values (?, ?::jsonb, '첫 판', '첫 판\n', 1)").param(item)
+                    .param("{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"첫 판\"}]}]}").update();
+            jdbc.sql("insert into doc_update (item_id, seq, data, user_id, at) values (?, 1, ?, ?, now())").param(item).param(bytes("text"))
+                    .param(by.id()).update();
+        }
+        jdbc.sql("update doc set drawing = ?::jsonb where item_id = ?").param(drawn).param(current).update();
+
+        TestDocWs asked = open(ba1, old);
+        asked.poll(Synced.class, WAIT);
+        assertThat(asked.poll(ReadableRequest.class, readableIdle.plusSeconds(1)).seq()).isEqualTo(1);
+        asked.send(YProtocol.readable(new Readable(1, withDrawing(copyOf("첫 판"), drawn))));
+        write(asked, bytes("move")); // the socket's messages go in order: the copy before it is done
+        assertThat(JsonMapper.shared().readTree(storedDrawing(old))).isEqualTo(JsonMapper.shared().readTree(drawn));
+
+        TestDocWs notAsked = open(ba1, current);
+        notAsked.poll(Synced.class, WAIT);
+        assertThat(notAsked.pollOrNull(ReadableRequest.class, readableIdle.plusMillis(500))).isNull();
+
+        asked.send(YProtocol.readable(new Readable(2, copyOf("첫 판"))));
+        write(asked, bytes("text2"));
+        assertThat(storedDrawing(old)).as("a copy that carries none leaves it unknown").isNull();
+    }
+
     /** The copy of a document nobody has written in: the empty paragraph an editor shows. */
     private static final String BLANK = "{\"doc\":{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]},\"markdown\":\"\"}";
 

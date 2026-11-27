@@ -4,13 +4,18 @@
     "baseline" : {
       "id" : 7,
       "name" : "현행 기준선",
+      "stage" : {
+        "id" : 1,
+        "name" : "현행 확정"
+      },
       "createdBy" : {
         "id" : 1,
         "name" : "관리자"
       },
       "createdAt" : "2026-11-25T00:00:00Z",
       "itemCount" : 120,
-      "linkCount" : 300
+      "linkCount" : 300,
+      "documentCount" : 40
     },
     "state" : "SAME",
     "before" : {
@@ -75,18 +80,24 @@
       "systems" : { },
       "users" : { }
     },
-    "refs" : [ ]
+    "refs" : [ ],
+    "document" : null
   }, {
     "baseline" : {
       "id" : 7,
       "name" : "현행 기준선",
+      "stage" : {
+        "id" : 1,
+        "name" : "현행 확정"
+      },
       "createdBy" : {
         "id" : 1,
         "name" : "관리자"
       },
       "createdAt" : "2026-11-25T00:00:00Z",
       "itemCount" : 120,
-      "linkCount" : 300
+      "linkCount" : 300,
+      "documentCount" : 40
     },
     "state" : "CHANGED",
     "before" : {
@@ -151,18 +162,57 @@
       "systems" : { },
       "users" : { }
     },
-    "refs" : [ ]
+    "refs" : [ ],
+    "document" : {
+      "before" : true,
+      "after" : true,
+      "blocks" : [ {
+        "change" : "CHANGED",
+        "before" : {
+          "kind" : "PARAGRAPH",
+          "level" : 0,
+          "text" : "계좌번호로 조회한다."
+        },
+        "after" : {
+          "kind" : "PARAGRAPH",
+          "level" : 0,
+          "text" : "계좌번호나 고객번호로 조회한다."
+        }
+      }, {
+        "change" : "ADDED",
+        "before" : null,
+        "after" : {
+          "kind" : "TABLE_ROW",
+          "level" : 0,
+          "text" : "고객번호 | 9자리"
+        }
+      }, {
+        "change" : "REMOVED",
+        "before" : {
+          "kind" : "HEADING",
+          "level" : 2,
+          "text" : "제약"
+        },
+        "after" : null
+      } ],
+      "drawingChanged" : true
+    }
   }, {
     "baseline" : {
       "id" : 7,
       "name" : "현행 기준선",
+      "stage" : {
+        "id" : 1,
+        "name" : "현행 확정"
+      },
       "createdBy" : {
         "id" : 1,
         "name" : "관리자"
       },
       "createdAt" : "2026-11-25T00:00:00Z",
       "itemCount" : 120,
-      "linkCount" : 300
+      "linkCount" : 300,
+      "documentCount" : 40
     },
     "state" : "ADDED_SINCE",
     "before" : null,
@@ -208,18 +258,24 @@
       "systems" : { },
       "users" : { }
     },
-    "refs" : [ ]
+    "refs" : [ ],
+    "document" : null
   }, {
     "baseline" : {
       "id" : 7,
       "name" : "현행 기준선",
+      "stage" : {
+        "id" : 1,
+        "name" : "현행 확정"
+      },
       "createdBy" : {
         "id" : 1,
         "name" : "관리자"
       },
       "createdAt" : "2026-11-25T00:00:00Z",
       "itemCount" : 120,
-      "linkCount" : 300
+      "linkCount" : 300,
+      "documentCount" : 40
     },
     "state" : "REMOVED_SINCE",
     "before" : {
@@ -265,6 +321,67 @@
       "systems" : { },
       "users" : { }
     },
-    "refs" : [ ]
-  } ]
+    "refs" : [ ],
+    "document" : null
+  } ],
+  "marks" : [ "ADDED", "REMOVED", "CHANGED" ],
+  "blockKinds" : [ "PARAGRAPH", "HEADING", "LIST_ITEM", "TABLE_ROW", "CODE", "IMAGE", "IO", "DRAWING", "RULE" ],
+  "changes" : {
+    "older" : {
+      "id" : 7,
+      "name" : "현행 기준선",
+      "stage" : {
+        "id" : 1,
+        "name" : "현행 확정"
+      },
+      "createdBy" : {
+        "id" : 1,
+        "name" : "관리자"
+      },
+      "createdAt" : "2026-11-25T00:00:00Z",
+      "itemCount" : 120,
+      "linkCount" : 300,
+      "documentCount" : 40
+    },
+    "newer" : null,
+    "rows" : [ {
+      "id" : 41,
+      "mark" : "CHANGED",
+      "cells" : [ "name", "fields.menu_path" ],
+      "document" : true,
+      "drawing" : true
+    }, {
+      "id" : 42,
+      "mark" : "REMOVED",
+      "cells" : [ ],
+      "document" : false,
+      "drawing" : false
+    }, {
+      "id" : 43,
+      "mark" : "ADDED",
+      "cells" : [ ],
+      "document" : false,
+      "drawing" : false
+    } ],
+    "others" : [ {
+      "id" : 41,
+      "type" : "SCREEN",
+      "code" : "SCR-0041",
+      "name" : "지운 화면",
+      "bizId" : 3,
+      "systemId" : null,
+      "origin" : "CURRENT",
+      "ownerId" : null,
+      "status" : "작성중",
+      "parentId" : null,
+      "sortKey" : "a0",
+      "fields" : {
+        "menu_path" : "증거금 > 삭제"
+      },
+      "version" : 2,
+      "createdBy" : 1,
+      "updatedBy" : 1,
+      "updatedAt" : "2026-11-25T01:00:00Z"
+    } ]
+  }
 }

@@ -148,8 +148,9 @@ public class DocService {
     }
 
     /**
-     * Stores the readable copy a writer sent ({@code {"doc": …, "markdown": "…"}}), unless one holding a later update is
-     * stored. Its markdown is stored with it every time; the export reads it. A copy whose doc differs from the stored
+     * Stores the readable copy a writer sent ({@code {"doc": …, "markdown": "…", "drawing": […]}}), unless one holding a
+     * later update is stored. Its markdown and drawing are stored with it every time; the export reads the one and a
+     * 기준선's 비교 the other. A copy without a drawing leaves it unknown (null). A copy whose doc differs from the stored
      * one adds one history row (the document's length before and after, and who wrote the updates in between), makes
      * the document's {@code item_mention} rows what its #chips name, and tells the people its @chips name that the
      * stored copy did not. Each is told by whoever put their chip in ({@code claimed}, by user), else by the sender, and
@@ -160,10 +161,12 @@ public class DocService {
     void saveReadable(long itemId, long projectId, long seq, String json, long userId, Map<Long, Long> claimed, Instant at) {
         Map<String, Object> value;
         String markdown;
+        String drawing;
         try {
             Map<?, ?> copy = JSON.readValue(json, Map.class);
             value = RichText.document(copy.get("doc"));
             markdown = markdown(copy.get("markdown"));
+            drawing = drawing(copy.get("drawing"));
         } catch (RuntimeException e) {
             log.warn("Readable copy of document {} refused: {}", itemId, e.getMessage());
             return;
@@ -176,7 +179,7 @@ public class DocService {
             // a drawing alone (P4b) is a change of the Y.Doc; the first copy it brings is of a document nobody wrote in
             boolean same = before.json() == null ? blank(value.get("doc")) : Objects.equals(JSON.readTree(before.json()), JSON.readTree(doc));
             repo.saveReadable(itemId, Math.max(seq, before.seq()), same && before.json() != null ? before.json() : doc, text,
-                    text.toLowerCase(Locale.ROOT), markdown, userId, at);
+                    text.toLowerCase(Locale.ROOT), markdown, drawing, userId, at);
             if (same) return;
             List<Long> people = repo.authors(itemId, before.seq(), seq);
             String old = before.json() == null ? null : JSON.writeValueAsString(Map.of("chars", before.text().length()));
@@ -211,6 +214,15 @@ public class DocService {
         if (!(raw instanceof String md)) throw new IllegalArgumentException("markdown is not text");
         if (md.length() > MARKDOWN_MAX_CHARS) throw new IllegalArgumentException("markdown longer than " + MARKDOWN_MAX_CHARS);
         return md;
+    }
+
+    /** The drawing of a copy, its elements bottom first, as JSON; none is null (a copy from before B1). */
+    private static String drawing(Object raw) {
+        if (raw == null) return null;
+        if (!(raw instanceof List<?> elements) || !elements.stream().allMatch(e -> e instanceof Map<?, ?>)) {
+            throw new IllegalArgumentException("drawing is not a list of elements");
+        }
+        return JSON.writeValueAsString(elements);
     }
 
     // ---- pages

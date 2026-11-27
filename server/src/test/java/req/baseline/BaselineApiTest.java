@@ -207,13 +207,14 @@ class BaselineApiTest extends IntegrationTest {
         var pool = Executors.newSingleThreadExecutor();
         try (Connection blocker = dataSource.getConnection()) {
             blocker.setAutoCommit(false);
-            try (var st = blocker.prepareStatement("insert into baseline (project_id, name, created_by, created_at, item_count, link_count, labels) "
-                    + "values (?, '현행 기준선', ?, now(), 0, 0, '{}')")) {
+            try (var st = blocker.prepareStatement("insert into baseline (project_id, name, stage_id, created_by, created_at, item_count, link_count, "
+                    + "labels) values (?, '현행 기준선', (select min(id) from baseline_stage where project_id = ?), ?, now(), 0, 0, '{}')")) {
                 st.setLong(1, p);
-                st.setLong(2, admin.id());
+                st.setLong(2, p);
+                st.setLong(3, admin.id());
                 st.executeUpdate();
             }
-            Future<BaselineView> taking = pool.submit(() -> baselines.create(admin, p, "현행 기준선"));
+            Future<BaselineView> taking = pool.submit(() -> baselines.create(admin, p, "현행 기준선", null));
             waitUntilBlocked();
             items.apply(admin, p, new Batch(List.of(), List.of(new FieldEdit(a, "name", "a1"), new FieldEdit(c, "name", "c1")), List.of(),
                     List.of(), List.of()));

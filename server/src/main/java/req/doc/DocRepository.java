@@ -88,11 +88,15 @@ class DocRepository {
                 .query((rs, n) -> new Snapshot(rs.getLong(1), rs.getLong(2), rs.getBytes(3))).optional();
     }
 
-    /** The update the stored readable copy holds up to, and whether it came without markdown (sent before V30). */
-    record ReadableState(long seq, boolean lacksMarkdown) {}
+    /**
+     * The update the stored readable copy holds up to, and whether it is outdated: it came without markdown (sent before
+     * V30) or without the drawing (before V32).
+     */
+    record ReadableState(long seq, boolean outdated) {}
 
     ReadableState readableState(long itemId) {
-        return jdbc.sql("select readable_seq, readable is not null and markdown = '' from doc where item_id = ?").param(itemId)
+        return jdbc.sql("select readable_seq, readable is not null and (markdown = '' or drawing is null) from doc where item_id = ?")
+                .param(itemId)
                 .query((rs, n) -> new ReadableState(rs.getLong(1), rs.getBoolean(2))).optional().orElse(new ReadableState(0, false));
     }
 
@@ -182,12 +186,13 @@ class DocRepository {
         return out;
     }
 
-    /** Deletes those versions, except one a restore came from at or after {@code restoredSince}. */
+    /** Deletes those versions, except one a restore came from at or after {@code restoredSince} and one a 기준선 keeps. */
     Deleted deleteVersions(List<Long> ids, Instant restoredSince) {
         return jdbc.sql("""
                 with gone as (
-                  delete from doc_snapshot where id = any(?::bigint[]) and (restored_at is null or restored_at < ?)
-                  returning length(data) + length(state_vector) as bytes)
+                  delete from doc_snapshot s where s.id = any(?::bigint[]) and (s.restored_at is null or s.restored_at < ?)
+                    and not exists (select 1 from baseline_doc b where b.snapshot_id = s.id)
+                  returning length(s.data) + length(s.state_vector) as bytes)
                 select count(*), coalesce(sum(bytes), 0) from gone""")
                 .param(arrayText(ids)).param(utc(restoredSince))
                 .query((rs, n) -> new Deleted(rs.getInt(1), rs.getLong(2))).single();
@@ -201,12 +206,14 @@ class DocRepository {
                 .query((rs, n) -> new ReadableRow(rs.getLong(1), rs.getString(2), rs.getString(3))).optional();
     }
 
-    void saveReadable(long itemId, long seq, String json, String text, String searchText, String markdown, long by, Instant at) {
+    void saveReadable(long itemId, long seq, String json, String text, String searchText, String markdown, String drawing, long by,
+            Instant at) {
         jdbc.sql("""
-                update doc set readable = ?::jsonb, text = ?, search_text = ?, markdown = ?, readable_seq = ?, readable_by = ?,
-                  readable_at = ?
+                update doc set readable = ?::jsonb, text = ?, search_text = ?, markdown = ?, drawing = ?::jsonb, readable_seq = ?,
+                  readable_by = ?, readable_at = ?
                 where item_id = ?""")
-                .param(json).param(text).param(searchText).param(markdown).param(seq).param(by).param(utc(at)).param(itemId).update();
+                .param(json).param(text).param(searchText).param(markdown).param(new SqlParameterValue(Types.VARCHAR, drawing)).param(seq)
+                .param(by).param(utc(at)).param(itemId).update();
     }
 
     /** Who wrote the updates after {@code afterSeq} up to {@code upToSeq}, in the order they first did. */

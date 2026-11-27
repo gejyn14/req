@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -29,8 +30,8 @@ import req.doc.DocRepository.VersionTime;
  * same versions.
  *
  * <p>It deletes snapshots only, never the newest and never the update log, so the stored state that a join, a
- * compaction or a room's load reads is never touched. Documents go {@value #PAGE} at a time, each page in its own short
- * transaction.
+ * compaction or a room's load reads is never touched. Nor one a 기준선 keeps (baseline_doc.snapshot_id), whatever its
+ * age. Documents go {@value #PAGE} at a time, each page in its own short transaction.
  */
 @Service
 public class DocThinner {
@@ -74,13 +75,18 @@ public class DocThinner {
         while (true) {
             List<Long> page = repo.documentsAfter(after, PAGE);
             if (page.isEmpty()) return total;
-            total = total.plus(thin(page, now));
+            try {
+                total = total.plus(thin(page, now));
+            } catch (DataIntegrityViolationException e) {
+                // a 기준선 taken meanwhile kept one of the page's versions: the page waits for the next run
+                log.warn("버전 기록 of documents {} to {} left for the next run: {}", page.getFirst(), page.getLast(), e.getMessage());
+            }
             after = page.getLast();
         }
     }
 
     /** Those documents, in one transaction. A version a restore came from since it was read is not deleted. */
-    Thinned thin(Collection<Long> itemIds, Instant now) {
+    public Thinned thin(Collection<Long> itemIds, Instant now) {
         return tx.execute(s -> {
             List<Long> doomed = new ArrayList<>();
             int documents = 0;

@@ -177,8 +177,8 @@ public class DocRooms {
         room.lastAppendNanos = now - Math.min(ago, Long.MAX_VALUE / 4);
         DocRepository.ReadableState copy = docs.readableState(room.itemId);
         room.readableStored = copy.seq();
-        // a copy kept before documents had markdown is asked for again, once, so the export has it
-        room.readableAsked = copy.lacksMarkdown() && room.head > 0 ? Math.min(copy.seq(), room.head - 1) : copy.seq();
+        // a copy kept before documents had markdown or the drawing is asked for again, so the export and 기준선 비교 have it
+        room.readableAsked = copy.outdated() && room.head > 0 ? Math.min(copy.seq(), room.head - 1) : copy.seq();
         room.unaskedSinceNanos = room.lastAppendNanos;
         room.loaded = true;
         return s;

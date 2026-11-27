@@ -149,8 +149,21 @@ describe('the readable copy from the Y.Doc alone', () => {
     const sent = server.readables[0]
     expect(sent.user).toBe('ba2')
     expect(sent.seq).toBe(server.head())
-    const copy = JSON.parse(sent.json) as { doc: RichNode; markdown: string }
+    const copy = JSON.parse(sent.json) as { doc: RichNode; markdown: string; drawing: unknown[] }
     expect(copy.doc).toEqual(editor().getJSON())
     expect(copy.markdown).toBe(toMarkdown(editor().getJSON() as RichNode, OUT).markdown)
+    expect(copy.drawing).toEqual(new Drawing(docB).elements())
+  })
+
+  it('carries the drawing, bottom first, so a 기준선 can tell it changed; a document with none carries none', () => {
+    const doc = new Y.Doc()
+    expect(readableCopy(doc, OUT).drawing).toEqual([])
+    const d = new Drawing(doc)
+    const [low, high] = d.add([newElement('button', { x: 10, y: 20 }), newElement('input', { x: 40, y: 50 }, { item: 7 })])
+    d.restack([high], 'back')
+    const copy = readableCopy(doc, OUT)
+    expect(copy.drawing.map((e) => e.id)).toEqual([high, low])
+    expect(copy.drawing[0]).toMatchObject({ kind: 'input', item: 7, x: 40, y: 50 })
+    expect(copy.drawing[1]).toMatchObject({ kind: 'button', x: 10, y: 20, picture: null })
   })
 })

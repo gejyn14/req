@@ -266,6 +266,13 @@ public final class YProtocol {
         return new Writer().varUint(QUERY_AWARENESS).bytes();
     }
 
+    /** Yjs updates to apply in order, outside a socket (a document a 기준선 kept): their count, then each as a varUint8Array. */
+    public static byte[] updates(List<byte[]> updates) {
+        Writer w = new Writer().varUint(updates.size());
+        for (byte[] u : updates) w.varBytes(u);
+        return w.bytes();
+    }
+
     /** The messages packed into frames of at most {@code maxFrameBytes}, in order; a longer message goes alone. */
     public static List<byte[]> frames(List<byte[]> messages, int maxFrameBytes) {
         List<byte[]> out = new ArrayList<>();

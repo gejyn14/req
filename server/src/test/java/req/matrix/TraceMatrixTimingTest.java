@@ -272,7 +272,7 @@ class TraceMatrixTimingTest extends IntegrationTest {
 
     // ---- 기준선
 
-    private static final Pattern BASELINE_PHASE = Pattern.compile("(items|links|labels) ([\\d.]+) ms");
+    private static final Pattern BASELINE_PHASE = Pattern.compile("(items|links|documents|labels) ([\\d.]+) ms");
 
     /**
      * Three 기준선 of the whole project, each taken while nothing else runs, with the server's phases; then the
@@ -289,7 +289,7 @@ class TraceMatrixTimingTest extends IntegrationTest {
             for (int run = 1; run <= 3; run++) {
                 appender.list.clear();
                 long t0 = System.nanoTime();
-                var b = baselines.create(admin, p, "기준선 " + run);
+                var b = baselines.create(admin, p, "기준선 " + run, null);
                 double ms = (System.nanoTime() - t0) / 1e6;
                 Map<String, Double> phases = new LinkedHashMap<>();
                 for (ILoggingEvent e : appender.list) {

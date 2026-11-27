@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -23,20 +24,23 @@ import req.baseline.BaselineLabels.FrozenNames;
 import req.baseline.BaselineLabels.FrozenTemplate;
 import req.baseline.BaselineRepository.UserField;
 import req.common.ApiException;
+import req.doc.YProtocol;
 import req.item.ItemDto;
 import req.item.ItemLabel;
 import req.link.LinkView;
 import req.meta.FieldType;
 import req.meta.ItemType;
 import req.project.Permissions;
+import req.project.ProjectCreatedEvent;
 import req.template.FieldDef;
 import req.template.ResolvedTemplate;
 import req.template.RichText;
 import req.template.TemplateRepository;
 
 /**
- * 기준선 (P7): a named, frozen copy of a project's live items and links, readable later whatever is renamed or removed
- * since. Several may exist; ADMIN takes and deletes them, and nothing ever changes one in between.
+ * 기준선 (P7): a named, frozen copy of a project's live items, links and documents, readable later whatever is renamed or
+ * removed since. Several may exist, each standing for a 단계 of the project's list; ADMIN takes and deletes them, and keeps
+ * the list. Nothing ever changes a baseline in between.
  */
 @Service
 public class BaselineService {
@@ -57,21 +61,25 @@ public class BaselineService {
     }
 
     /**
-     * ADMIN. One REPEATABLE READ transaction copies the live items, then the links between them, then reads the names
-     * and templates they need, all from the snapshot its first read took: an edit that commits meanwhile is wholly left
-     * out. No item is locked, so editors never wait for it.
+     * ADMIN. One REPEATABLE READ transaction copies the live items, then the links between them, then keeps their
+     * documents, then reads the names and templates they need, all from the snapshot its first read took: an edit or a
+     * document's update that commits meanwhile is wholly left out. No item or document is locked, so editors never wait
+     * for it. {@code stageId} null: the project's first 단계.
      */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
-    public BaselineView create(UserPrincipal u, long projectId, String name) {
+    public BaselineView create(UserPrincipal u, long projectId, String name, Long stageId) {
         permissions.requireAdmin(u);
         String n = name == null ? "" : name.strip();
         if (n.isEmpty() || n.length() > MAX_NAME) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_NAME", "기준선 이름은 1~" + MAX_NAME + "자로 입력하세요.");
         }
         if (!repo.projectExists(projectId)) throw notFound("프로젝트를 찾을 수 없습니다.");
+        List<BaselineStage> stages = repo.stages(projectId);
+        long stage = stages.stream().filter(s -> stageId == null || s.id() == stageId).findFirst()
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_STAGE", "이 프로젝트의 단계를 고르세요.")).id();
         long id;
         try {
-            id = repo.insert(projectId, n, u.id(), clock.instant());
+            id = repo.insert(projectId, n, stage, u.id(), clock.instant());
         } catch (DuplicateKeyException e) {
             throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_NAME", "같은 이름의 기준선이 있습니다: " + n);
         }
@@ -82,14 +90,91 @@ public class BaselineService {
         int links = repo.copyLinks(id, projectId);
         repo.analyze("baseline_link");
         long t2 = System.nanoTime();
+        int documents = repo.copyDocuments(id);
+        repo.copyDocumentUpdates(id);
+        long t3 = System.nanoTime();
         Map<ItemType, FrozenTemplate> frozen = freezeTemplates(projectId);
         List<UserField> userFields = new ArrayList<>();
         frozen.forEach((type, t) -> t.fields().stream().filter(f -> f.type() == FieldType.USER).forEach(f -> userFields.add(new UserField(type, f.key()))));
         var names = new FrozenNames(repo.bizNames(projectId), repo.systemNames(projectId), repo.userNames(id, userFields));
-        repo.finish(id, items, links, new BaselineLabels(names, frozen));
-        log.debug("baseline {} of project {}: items {} ms ({} rows), links {} ms ({} rows), labels {} ms", id, projectId, ms(t0, t1), items, ms(t1, t2),
-                links, ms(t2, System.nanoTime()));
+        repo.finish(id, items, links, documents, new BaselineLabels(names, frozen));
+        log.info("baseline {} of project {}: items {} ms ({} rows), links {} ms ({} rows), documents {} ms ({}), labels {} ms", id, projectId,
+                ms(t0, t1), items, ms(t1, t2), links, ms(t2, t3), documents, ms(t3, System.nanoTime()));
         return repo.find(projectId, id).orElseThrow();
+    }
+
+    // ---- 단계
+
+    static final List<String> DEFAULT_STAGES = List.of("현행 확정", "설계 확정", "개발 착수");
+    static final int MAX_STAGE_NAME = 40;
+    static final int MAX_STAGES = 20;
+
+    @EventListener
+    public void onProjectCreated(ProjectCreatedEvent e) {
+        repo.addStages(e.projectId(), DEFAULT_STAGES);
+    }
+
+    /** In order, each with how many baselines stand for it. */
+    @Transactional(readOnly = true)
+    public List<BaselineStage> stages(long projectId) {
+        return repo.stages(projectId);
+    }
+
+    /** ADMIN. At the end of the list. */
+    @Transactional
+    public BaselineStage addStage(UserPrincipal u, long projectId, String name) {
+        permissions.requireAdmin(u);
+        String n = stageName(name);
+        if (!repo.projectExists(projectId)) throw notFound("프로젝트를 찾을 수 없습니다.");
+        if (repo.stages(projectId).size() >= MAX_STAGES) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MANY_STAGES", "단계는 " + MAX_STAGES + "개까지 둘 수 있습니다.");
+        }
+        long id;
+        try {
+            id = repo.insertStage(projectId, n);
+        } catch (DuplicateKeyException e) {
+            throw duplicateStage(n);
+        }
+        return stage(projectId, id);
+    }
+
+    /** ADMIN. The baselines that stand for it show the new name. */
+    @Transactional
+    public BaselineStage renameStage(UserPrincipal u, long projectId, long stageId, String name) {
+        permissions.requireAdmin(u);
+        String n = stageName(name);
+        try {
+            if (!repo.renameStage(projectId, stageId, n)) throw notFound("단계를 찾을 수 없습니다.");
+        } catch (DuplicateKeyException e) {
+            throw duplicateStage(n);
+        }
+        return stage(projectId, stageId);
+    }
+
+    /** ADMIN. Only one no baseline stands for. */
+    @Transactional
+    public void deleteStage(UserPrincipal u, long projectId, long stageId) {
+        permissions.requireAdmin(u);
+        BaselineStage s = stage(projectId, stageId);
+        if (!repo.deleteUnusedStage(projectId, stageId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "STAGE_IN_USE", "이 단계의 기준선이 " + s.baselines() + "개 있어 지울 수 없습니다.");
+        }
+    }
+
+    private BaselineStage stage(long projectId, long stageId) {
+        return repo.stages(projectId).stream().filter(s -> s.id() == stageId).findFirst().orElseThrow(() -> notFound("단계를 찾을 수 없습니다."));
+    }
+
+    private static String stageName(String name) {
+        String n = name == null ? "" : name.strip();
+        if (n.isEmpty() || n.length() > MAX_STAGE_NAME) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_NAME", "단계 이름은 1~" + MAX_STAGE_NAME + "자로 입력하세요.");
+        }
+        return n;
+    }
+
+    private static ApiException duplicateStage(String name) {
+        return new ApiException(HttpStatus.CONFLICT, "DUPLICATE_NAME", "같은 이름의 단계가 있습니다: " + name);
     }
 
     private static String ms(long from, long to) {
@@ -125,11 +210,12 @@ public class BaselineService {
         repo.delete(baselineId);
     }
 
+    /** {@code parent}: only that item's children (a kept 화면's IO 항목, for its drawing). */
     @Transactional(readOnly = true)
-    public BaselineList items(long projectId, long baselineId, ItemType type) {
+    public BaselineList items(long projectId, long baselineId, ItemType type, Long parent) {
         BaselineView view = find(projectId, baselineId);
         BaselineLabels labels = labels(projectId, baselineId);
-        List<ItemDto> items = repo.items(baselineId, type);
+        List<ItemDto> items = parent == null ? repo.items(baselineId, type) : repo.children(baselineId, type, parent);
         List<LinkView> links = repo.links(baselineId, type);
         return new BaselineList(view, items, links, repo.labels(baselineId, LinkView.ends(links)),
                 repo.labels(baselineId, refIds(items, labels.templates().get(type))), labels.names());
@@ -159,13 +245,28 @@ public class BaselineService {
         ItemDto after = repo.liveItem(itemId).orElse(null);
         if (before == null && after == null) throw notFound("기준선에도 지금 목록에도 없는 항목입니다.");
         List<String> changed = before != null && after != null ? changed(before, after) : List.of();
+        ItemDto shown = before != null ? before : after;
+        DocumentDiff document = DocumentDiff.of(shown.type(), before == null ? null : repo.keptDocument(baselineId, itemId).orElse(null),
+                after == null ? null : repo.liveDocument(itemId).orElse(null));
         DiffState state = before == null ? DiffState.ADDED_SINCE
                 : after == null ? DiffState.REMOVED_SINCE
-                : changed.isEmpty() ? DiffState.SAME : DiffState.CHANGED;
-        ItemDto shown = before != null ? before : after;
+                : changed.isEmpty() && (document == null || !document.changed()) ? DiffState.SAME : DiffState.CHANGED;
         FrozenTemplate t = labels.templates().get(shown.type());
         List<ItemLabel> refs = before == null ? List.of() : repo.labels(baselineId, refIds(List.of(before), t));
-        return new BaselineDiff(view, state, before, after, changed, t == null ? null : t.resolve(shown.type(), shown.bizId()), labels.names(), refs);
+        return new BaselineDiff(view, state, before, after, changed, t == null ? null : t.resolve(shown.type(), shown.bizId()), labels.names(), refs,
+                document);
+    }
+
+    /**
+     * The item's document as the baseline kept it: the updates to apply in order (req.doc.YProtocol#updates), its
+     * drawing in them. 404 when the baseline is another project's or kept no document of the item.
+     */
+    @Transactional(readOnly = true)
+    public byte[] documentState(long projectId, long baselineId, long itemId) {
+        find(projectId, baselineId);
+        List<byte[]> updates = repo.documentState(baselineId, itemId);
+        if (updates.isEmpty()) throw notFound("기준선에 이 항목의 문서가 없습니다.");
+        return YProtocol.updates(updates);
     }
 
     /** The cell addresses whose values differ, core cells first. */
