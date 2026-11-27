@@ -102,7 +102,7 @@ class ExportRepository implements ExportRows {
                 });
     }
 
-    /** How many live BA 요구사항 link to each item (REQ_ITEM): the 구분 of a 현행 item reads 변경 then. */
+    /** How many live BA 요구사항 and IT 요건 link to each item (REQ_ITEM): the 구분 of a 현행 item reads 변경 then. */
     @Override
     public void reqItemLinks(Chunk out, Collection<Long> ids) {
         jdbc.sql("""

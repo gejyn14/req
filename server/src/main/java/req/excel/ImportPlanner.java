@@ -100,6 +100,9 @@ final class ImportPlanner {
         /** Whether the importer may change this cell of the item (a BA keeps a 현업 요구사항 another user wrote as written). */
         boolean canEditCell(ItemDto item, String field);
 
+        /** Whether the importer may move an item of the 업무 from status {@code from} (null: a new one) to {@code to}. */
+        boolean canMoveStatus(Long bizId, String from, String to);
+
         String name(Ref ref, long id);
 
         /** What the link cells would change, by the list's rule ({@link LinkCells#plan}); one call for the whole file. */
@@ -404,12 +407,16 @@ final class ImportPlanner {
             errors.add(error(null, "FORBIDDEN", biz == null ? "담당 업무가 없어 추가할 수 없습니다." : "이 업무에 추가할 권한이 없습니다."));
             return error(p, g, row, code, errors);
         }
-        // P1: created at 작성중 all the same, as the batch does
+        // P1 and I1's 확정: created at 작성중 all the same, as the batch does
         List<ImportPreview.Error> notes = new ArrayList<>();
         if (type.hasWorkflow() && values.containsKey("status") && !type.defaultStatuses().getFirst().equals(values.get("status"))) {
             values.remove("status");
             changes.remove("status");
             notes.add(error("status", ItemService.STATUS_READ_ONLY, ItemService.STATUS_BY_FLOW));
+        } else if (values.get("status") instanceof String to && !ctx.canMoveStatus(biz, null, to)) {
+            values.remove("status");
+            changes.remove("status");
+            notes.add(error("status", "FORBIDDEN", Permissions.SIGN_OFF));
         }
         p.create = new NewItem(type, parent == null ? null : parent.id(), null, values);
         p.row = new ImportPreview.Row(g.index(), row.rowNum(), CREATE, code, changes, notes, null);
@@ -460,6 +467,9 @@ final class ImportPlanner {
         for (String field : changes.keySet()) {
             if (!ctx.canEditCell(item, field)) errors.add(error(field, "FORBIDDEN", Permissions.AS_WRITTEN));
             else if (field.equals("status") && type.hasWorkflow()) errors.add(error(field, ItemService.STATUS_READ_ONLY, ItemService.STATUS_BY_FLOW));
+            else if (field.equals("status") && !ctx.canMoveStatus(biz, item.status(), (String) next.get("status"))) {
+                errors.add(error(field, "FORBIDDEN", Permissions.SIGN_OFF));
+            }
         }
         if (!errors.isEmpty()) return error(p, g, row, item.code(), errors);
         p.edits = edits;

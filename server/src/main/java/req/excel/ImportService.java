@@ -544,6 +544,11 @@ public class ImportService {
         }
 
         @Override
+        public boolean canMoveStatus(Long bizId, String from, String to) {
+            return permissions.canMoveStatus(u, type, bizId, from, to);
+        }
+
+        @Override
         public boolean canEdit(ItemDto item, Long bizId) {
             return permissions.canEdit(u, type, bizId, item.createdBy());
         }
