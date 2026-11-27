@@ -161,7 +161,8 @@ export function DetailPanel({
       case 'info':
         return columns && ctx
           ? <InfoTab item={item} columns={columns} ctx={ctx} pending={snap.pending} rejected={snap.rejected} me={user ?? null}
-              onEdit={(edit) => store.applyBatch({ edits: [edit] })} ai={aiMark && aiFields?.itemId === itemId ? aiFields.fields : undefined} />
+              onEdit={(edit) => store.applyBatch({ edits: [edit] })} ai={aiMark && aiFields?.itemId === itemId ? aiFields.fields : undefined}
+              signOff={typeMeta?.signOff} />
           : <p className="meta">불러오는 중…</p>
       case 'document':
         return (

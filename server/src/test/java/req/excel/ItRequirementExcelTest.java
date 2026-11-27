@@ -125,4 +125,21 @@ class ItRequirementExcelTest extends ImportFixture {
         assertThat(items.get(it).status()).isEqualTo("검토중");
         assertThat(byCode(ItemType.IT_REQ, "REQ-IT-0009").status()).as("added at 작성중").isEqualTo("작성중");
     }
+
+    @Test
+    void aDevelopersFileCannotChangeA확정ItRequirement() {
+        biz("IT");
+        UserPrincipal dev = member(Role.DEV, "IT");
+        long it = create(ItemType.IT_REQ, Map.of("code", "REQ-IT-0001", "name", "조회 응답 2초 이내", "biz", "IT", "status", "확정"));
+        byte[] file = xlsx(row("요건ID", "요건명"), row("REQ-IT-0001", "조회 응답 3초 이내"));
+        ImportRequest r = new ImportRequest(0, 1, 2, ItemType.IT_REQ, List.of(map(0, "code"), map(1, "name")), true, true,
+                Map.of("biz", biz("IT")), null, null);
+
+        UUID up = upload(dev, ItemType.IT_REQ, file);
+        ImportPreview p = imports.preview(dev, up, r);
+        assertThat(rowAt(p, 2).action()).isEqualTo("ERROR");
+        assertThat(rowAt(p, 2).errors()).extracting(ImportPreview.Error::message).containsExactly("확정된 IT 요건은 그 업무의 BA나 관리자만 고칩니다.");
+        imports.commit(dev, up, r);
+        assertThat(items.get(it).name()).isEqualTo("조회 응답 2초 이내");
+    }
 }

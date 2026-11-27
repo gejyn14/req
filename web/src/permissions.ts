@@ -63,13 +63,30 @@ export function canCreate(user: SessionUser, type: string, bizId: number | null)
 
 /**
  * One cell of a row (Permissions.canEditCell). A row this client is still creating (a temp id, below 0) is the user's
- * own, in the 업무 the server will give it.
+ * own, in the 업무 the server will give it. `signOff`: the type's sign-off status, which closes the row's cells but its
+ * status to all but those who sign off ({@link closedBySignOff}).
  */
-export function canEditCell(user: SessionUser, item: ItemDto, field: string): boolean {
+export function canEditCell(user: SessionUser, item: ItemDto, field: string, signOff?: string | null): boolean {
   if (item.id < 0) return canCreate(user, item.type, item.bizId)
+  if (field !== 'status' && closedBySignOff(user, item, signOff)) return false
   return TRIAGE.has(field)
     ? canEdit(user, item.type, item.bizId, item.createdBy)
     : canRewrite(user, item.type, item.bizId, item.createdBy)
+}
+
+/** Why a 확정 IT 요건 is closed (Permissions.SIGNED_OFF). */
+export const SIGNED_OFF = '확정된 IT 요건은 그 업무의 BA나 관리자만 고칩니다.'
+
+/**
+ * The item stands at its type's sign-off status (IT 요건's 확정) and the user is neither ADMIN nor a BA of its 업무
+ * (Permissions.canChangeSignedOff): its cells but the status, its files and deleting it are closed to them.
+ */
+export function closedBySignOff(user: SessionUser, item: ItemDto, signOff: string | null | undefined): boolean {
+  return !!signOff && item.id >= 0 && item.status === signOff && !signsOff(user, item.bizId)
+}
+
+function signsOff(user: SessionUser, bizId: number | null): boolean {
+  return user.role === 'ADMIN' || (user.role === 'BA' && bizId !== null && user.bizIds.includes(bizId))
 }
 
 /** Why a move into or out of a sign-off status is refused (Permissions.SIGN_OFF). */
@@ -81,7 +98,7 @@ export const SIGN_OFF = '확정은 그 업무의 BA나 관리자가 정합니다
  */
 export function canMoveStatus(user: SessionUser, signOff: string | null | undefined, bizId: number | null, from: unknown, to: unknown): boolean {
   if (!signOff || (from !== signOff && to !== signOff)) return true
-  return user.role === 'ADMIN' || (user.role === 'BA' && bizId !== null && user.bizIds.includes(bizId))
+  return signsOff(user, bizId)
 }
 
 /**
@@ -102,6 +119,8 @@ export interface ListRights {
   remove(item: ItemDto): boolean
   /** May bring a deleted row back (canEdit). */
   restore(item: ItemDto): boolean
+  /** Why the row's cells are closed to the user as a whole (a 확정 IT 요건), or null. */
+  why?(item: ItemDto): string | null
 }
 
 /**
@@ -113,14 +132,16 @@ function canEditLinkCell(user: SessionUser, item: ItemDto): boolean {
 }
 
 /** `signOff`: the type's sign-off status (ItemTypeMeta.signOff). */
-export function listRights(user: SessionUser, type: string, signOff?: string | null): ListRights {
+export function listRights(user: SessionUser, type: string, signOff?: string | null): Required<ListRights> {
   const moves = (item: ItemDto, field: string, value: unknown) =>
     field !== 'status' || canMoveStatus(user, signOff, item.bizId, item.id < 0 ? null : item.status, value === undefined ? null : value)
   return {
     cell: (item, field, value) =>
-      (field.startsWith('link:') ? canEditLinkCell(user, item) : canEditCell(user, item, field)) && moves(item, field, value),
+      (field.startsWith('link:') ? canEditLinkCell(user, item) : canEditCell(user, item, field, signOff)) && moves(item, field, value),
     create: (bizId) => canCreate(user, type, bizId),
-    remove: (item) => item.id < 0 ? canCreate(user, item.type, item.bizId) : canRewrite(user, item.type, item.bizId, item.createdBy),
+    remove: (item) => item.id < 0 ? canCreate(user, item.type, item.bizId)
+      : canRewrite(user, item.type, item.bizId, item.createdBy) && !closedBySignOff(user, item, signOff),
     restore: (item) => canEdit(user, item.type, item.bizId, item.createdBy),
+    why: (item) => closedBySignOff(user, item, signOff) ? SIGNED_OFF : null,
   }
 }

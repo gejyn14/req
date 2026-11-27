@@ -543,6 +543,11 @@ public class ImportService {
         }
 
         @Override
+        public boolean canChangeSignedOff(ItemDto item) {
+            return permissions.canChangeSignedOff(u, type, item.bizId(), item.status());
+        }
+
+        @Override
         public boolean canMoveStatus(Long bizId, String from, String to) {
             return permissions.canMoveStatus(u, type, bizId, from, to);
         }

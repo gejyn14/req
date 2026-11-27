@@ -56,6 +56,9 @@ public class Permissions {
     /** Why a status move into or out of a sign-off status ({@link ItemType#signOff()}) is refused. */
     public static final String SIGN_OFF = "확정은 그 업무의 BA나 관리자가 정합니다.";
 
+    /** Why a cell, a file, a move or a delete of an item at its sign-off status is refused. */
+    public static final String SIGNED_OFF = "확정된 IT 요건은 그 업무의 BA나 관리자만 고칩니다.";
+
     /**
      * A move of the item's status from {@code from} to {@code to}, on top of the right to edit it: into or out of its
      * type's sign-off status only by ADMIN or a BA of its 업무. A ruling of I1 (2026-11-27) the user may change.
@@ -63,6 +66,18 @@ public class Permissions {
     public boolean canMoveStatus(UserPrincipal u, ItemType type, Long bizId, String from, String to) {
         String signOff = type.signOff();
         if (signOff == null || !signOff.equals(from) && !signOff.equals(to)) return true;
+        return signsOff(u, bizId);
+    }
+
+    /**
+     * Anything but the status of an item at its type's sign-off status (a 확정 IT 요건), on top of the right to edit it:
+     * only ADMIN or a BA of its 업무. A ruling of L1 (2026-11-28) the user may change.
+     */
+    public boolean canChangeSignedOff(UserPrincipal u, ItemType type, Long bizId, String status) {
+        return type.signOff() == null || !type.signOff().equals(status) || signsOff(u, bizId);
+    }
+
+    private boolean signsOff(UserPrincipal u, Long bizId) {
         return u.role() == Role.ADMIN || bizId != null && canManageBiz(u, bizId);
     }
 

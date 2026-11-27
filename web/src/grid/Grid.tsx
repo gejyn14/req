@@ -328,7 +328,7 @@ export function Grid({
     const sink = sinkRef.current
     if (!item || !col || !sink) return false
     if (!editable(item, col)) {
-      const why = fromSink ? whyReadOnly(col) : null
+      const why = fromSink ? whyReadOnly(col) ?? latest.current.rights?.why?.(item) ?? null : null
       if (why) latest.current.notify?.(why)
       return false
     }

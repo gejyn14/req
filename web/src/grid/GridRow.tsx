@@ -106,7 +106,8 @@ export const Row = memo(function Row(p: RowProps) {
             : <CellContent col={col} item={p.item} ctx={p.ctx} />
     return (
       <div key={col.key} role="gridcell" aria-colindex={i + 1} aria-selected={c === p.curC || undefined} aria-readonly={readOnly || undefined}
-        data-r={p.r} data-c={c} data-col={col.key} data-cmt={cmt || undefined} title={rej?.message ?? (proposal !== undefined ? `현행 분석 제안: ${proposalText(proposal)}` : cmt ? `열린 댓글 ${cmt}개` : undefined)}
+        data-r={p.r} data-c={c} data-col={col.key} data-cmt={cmt || undefined}
+        title={rej?.message ?? (proposal !== undefined ? `현행 분석 제안: ${proposalText(proposal)}` : cmt ? `열린 댓글 ${cmt}개` : (readOnly && p.rights?.why?.(p.item)) || undefined)}
         className={cls.join(' ')} style={style}>
         {p.lines === 3 ? <div className="gtx">{content}</div> : content}
       </div>

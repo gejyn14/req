@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ItemDto, Role, SessionUser } from './api/types'
-import { canCreate, canEdit, canEditCell, canMoveStatus, canRewrite, canSetAside, listRights } from './permissions'
+import { canCreate, canEdit, canEditCell, canMoveStatus, canRewrite, canSetAside, listRights, SIGNED_OFF } from './permissions'
 
 const ME = 7
 const BIZ = 100
@@ -196,10 +196,26 @@ describe('canMoveStatus (Permissions.canMoveStatus)', () => {
     expect(dev.cell(item('IT_REQ', false, { status: '검토중' }), 'status', '작성중')).toBe(true)
     expect(dev.cell(item('IT_REQ', false, { status: '검토중' }), 'status', '확정')).toBe(false)
     expect(dev.cell(item('IT_REQ', false, { status: '확정' }), 'status')).toBe(false)
-    expect(dev.cell(item('IT_REQ', false, { status: '확정' }), 'name')).toBe(true)
+    expect(dev.cell(item('IT_REQ', false, { status: '검토중' }), 'name')).toBe(true)
     expect(dev.cell(item('IT_REQ', true, { id: -100, status: null }), 'status', '확정')).toBe(false)
     const ba = listRights(user('BA'), 'IT_REQ', '확정')
     expect(ba.cell(item('IT_REQ', false, { status: '확정' }), 'status', '작성중')).toBe(true)
     expect(ba.cell(item('IT_REQ', false, { status: '검토중' }), 'status', '확정')).toBe(true)
+  })
+
+  it('a 확정 IT 요건 is closed whole to all but ADMIN and a BA of its 업무, with why (Permissions.canChangeSignedOff)', () => {
+    const signed = item('IT_REQ', true, { status: '확정' })
+    const dev = listRights(user('DEV'), 'IT_REQ', '확정')
+    expect(['name', 'fields.basis', 'owner', 'link:REQ_ITEM:out'].map((f) => dev.cell(signed, f))).toEqual([false, false, false, true])
+    expect(dev.remove(signed)).toBe(false)
+    expect(dev.why(signed)).toBe(SIGNED_OFF)
+    expect(dev.why(item('IT_REQ', true, { status: '검토중' }))).toBeNull()
+    expect(canEditCell(user('DEV'), signed, 'name', '확정')).toBe(false)
+    expect(canEditCell(user('DEV'), signed, 'name')).toBe(true)
+    for (const who of [listRights(user('BA'), 'IT_REQ', '확정'), listRights({ ...user('ADMIN'), bizIds: [] }, 'IT_REQ', '확정')]) {
+      expect(who.cell(signed, 'name')).toBe(true)
+      expect(who.remove(signed)).toBe(true)
+      expect(who.why(signed)).toBeNull()
+    }
   })
 })

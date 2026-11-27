@@ -146,7 +146,6 @@ class ItRequirementTest extends IntegrationTest {
         assertThat(items.get(id).status()).isEqualTo("검토중");
         assertThat(edit(ba, id, "status", "확정").rejected()).isEmpty();
         assertThat(edit(dev, id, "status", "작성중").rejected()).extracting(Rejection::message).containsExactly(why);
-        assertThat(edit(dev, id, "name", "확정 뒤에 고친 이름").rejected()).as("확정 holds its cells to nobody but its status").isEmpty();
         assertThat(items.get(id).status()).isEqualTo("확정");
         assertThat(edit(admin, id, "status", "검토중").rejected()).isEmpty();
         assertThat(edit(ba, id, "status", "보류").rejected()).extracting(Rejection::field).containsExactly("status");
@@ -156,6 +155,30 @@ class ItRequirementTest extends IntegrationTest {
                 .containsExactly(tuple("status", "FORBIDDEN", why));
         assertThat(items.get(madeConfirmed.createdIds().getFirst()).status()).as("created all the same, at 작성중").isEqualTo("작성중");
         assertThat(items.get(create(ba, ItemType.IT_REQ, Map.of("status", "확정")).createdIds().getFirst()).status()).isEqualTo("확정");
+    }
+
+    @Test
+    void a확정ItRequirementIsChangedOnlyByABaOfItsBizOrAdmin() {
+        long id = it(dev);
+        long other = it(dev);
+        assertThat(edit(ba, id, "status", "확정").rejected()).isEmpty();
+        String why = "확정된 IT 요건은 그 업무의 BA나 관리자만 고칩니다.";
+
+        assertThat(edit(dev, id, "name", "확정 뒤에 고친 이름").rejected()).extracting(Rejection::itemId, Rejection::field, Rejection::code, Rejection::message)
+                .containsExactly(tuple(id, "name", "FORBIDDEN", why));
+        assertThat(edit(dev, id, "fields.basis", "개발자가 고친 근거").rejected()).extracting(Rejection::message).containsExactly(why);
+        assertThat(edit(dev, id, "owner", dev.id()).rejected()).extracting(Rejection::message).containsExactly(why);
+        BatchResult deleted = items.apply(dev, p, new Batch(List.of(), List.of(), List.of(id), List.of(), List.of()));
+        assertThat(deleted.rejected()).extracting(Rejection::message).containsExactly(why);
+        assertThat(items.get(id).name()).isEqualTo("응답 시간 2초 이내");
+        assertThat(edit(dev, other, "name", "확정 전이라 고친 이름").rejected()).as("one not 확정 is the 개발자's as before").isEmpty();
+
+        assertThat(edit(ba, id, "name", "BA가 고친 이름").rejected()).isEmpty();
+        assertThat(edit(admin, id, "fields.basis", "관리자가 고친 근거").rejected()).isEmpty();
+        assertThat(edit(otherBa, id, "name", "다른 업무 BA").rejected()).extracting(Rejection::code).containsExactly("FORBIDDEN");
+
+        assertThat(edit(ba, id, "status", "검토중").rejected()).isEmpty();
+        assertThat(edit(dev, id, "name", "다시 고친 이름").rejected()).as("out of 확정, open again").isEmpty();
     }
 
     @Test

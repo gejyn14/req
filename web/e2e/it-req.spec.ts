@@ -12,6 +12,7 @@ test.use({ viewport: { width: 1440, height: 900 } })
 const t = Date.now()
 const NAME = `조회 응답 2초 이내 ${t}`
 const SIGN_OFF = '확정은 그 업무의 BA나 관리자가 정합니다.'
+const SIGNED_OFF = '확정된 IT 요건은 그 업무의 BA나 관리자만 고칩니다.'
 let admin: ApiClient
 let ba1: ApiClient
 let dev1: ApiClient
@@ -189,6 +190,31 @@ test('a 개발자 of the 업무 moves the IT 요건 to 검토중 but cannot set 
   await page.keyboard.press('Enter')
   await expect(status).toHaveText('확정')
   expect((await itReqs())[0].status).toBe('확정')
+})
+
+test('a 개발자 opens the 확정 IT 요건 and reads it with every field closed and why; the server refuses an edit too', async ({ page }) => {
+  const it = (await itReqs())[0]
+  expect(it.status).toBe('확정')
+  await loginAs(page, 'dev1')
+  await page.goto(`/items/${it.id}`)
+  const panel = page.getByRole('region', { name: '항목 상세' })
+  const form = panel.getByRole('form', { name: '정보' })
+  await expect(form.getByRole('note')).toHaveText(SIGNED_OFF)
+  await expect(form.getByLabel('요건명', { exact: true })).toHaveJSProperty('readOnly', true)
+  await expect(form.getByLabel('근거', { exact: true })).toHaveJSProperty('readOnly', true)
+  await expect(form.locator('select')).toHaveCount(0)
+  await shot(page, 'l1-it-signed-off-1440')
+
+  await page.goto(`/lists/IT_REQ?biz=${bizId}`)
+  await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
+  const grid = page.getByRole('grid', { name: 'IT 요건' })
+  const at = (await grid.locator('[role=gridcell][data-col="name"]').allTextContents()).indexOf(NAME)
+  await expect(grid.locator(`[role=gridcell][data-r="${at}"][data-col="name"]`)).toHaveAttribute('title', SIGNED_OFF)
+
+  const r = (await dev1.post(`/api/projects/${projectId}/batch`, { edits: [{ itemId: it.id, field: 'name', value: '개발자가 고친 이름' }] })) as {
+    rejected: { message: string }[]
+  }
+  expect(r.rejected.map((x) => x.message)).toEqual([SIGNED_OFF])
 })
 
 test('관리자 sees the IT 요건 template: its fields, and statuses fixed with who signs off', async ({ page }) => {

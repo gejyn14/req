@@ -610,6 +610,10 @@ final class BatchRun {
             reject(null, id, field, "FORBIDDEN", Permissions.AS_WRITTEN);
             return null;
         }
+        if (!Core.STATUS.address.equals(field) && !permissions.canChangeSignedOff(u, r.type, r.bizId, r.status)) {
+            reject(null, id, field, "FORBIDDEN", Permissions.SIGNED_OFF);
+            return null;
+        }
         return r;
     }
 

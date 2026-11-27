@@ -6,7 +6,7 @@ import { cellText, rawValue, type CellContext } from '../grid/cells'
 import { isImeKey } from '../keymap'
 import { choicesFor, currentChoices, editorKind, initialText, toEdit } from '../grid/CellEditor'
 import { ROW_NUM, type ColumnDef } from '../grid/columns'
-import { canEditCell } from '../permissions'
+import { canEditCell, closedBySignOff, SIGNED_OFF } from '../permissions'
 import { platform } from '../platform'
 import { RichBody } from '../richtext/RichBody'
 import { docOf, IDLE_COMMIT_MS, richValue } from '../richtext/value'
@@ -24,18 +24,23 @@ export interface InfoTabProps {
   onEdit: (edit: CellEdit) => void
   /** The fields a 현행 분석 wrote, not reviewed yet, that still hold its value: marked AI beside their label. */
   ai?: ReadonlySet<string>
+  /** The type's sign-off status (ItemTypeMeta.signOff): at it, the item's fields are closed to all but those who sign off. */
+  signOff?: string | null
 }
 
 /** 정보: every value column of the item as a form; each change is one edit through the list store. */
-export function InfoTab({ item, columns, ctx, pending, rejected, me, onEdit, ai }: InfoTabProps) {
+export function InfoTab({ item, columns, ctx, pending, rejected, me, onEdit, ai, signOff }: InfoTabProps) {
   const shown = columns.filter((c) => c.key !== ROW_NUM && c.kind !== 'link' && c.kind !== 'count')
+  const closed = me !== null && closedBySignOff(me, item, signOff)
   return (
     <form className="infoform" aria-label="정보" onSubmit={(e) => e.preventDefault()}>
+      {closed && <p className="meta wide" role="note">{SIGNED_OFF}</p>}
       {shown.map((col) => {
         const k = cellKey(item.id, col.key)
         return (
           <Field key={col.key} col={col} item={item} ctx={ctx} pending={pending.has(k)} error={rejected.get(k)?.message ?? null}
-            editable={!col.readOnly && me !== null && canEditCell(me, item, col.key)} onEdit={onEdit} ai={ai?.has(col.key) === true} />
+            editable={!col.readOnly && me !== null && canEditCell(me, item, col.key, signOff) && !(closed && col.key === 'status')}
+            onEdit={onEdit} ai={ai?.has(col.key) === true} />
         )
       })}
     </form>

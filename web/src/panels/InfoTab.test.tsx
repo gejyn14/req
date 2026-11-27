@@ -120,6 +120,20 @@ describe('InfoTab', () => {
     })
   })
 
+  it('a 확정 IT 요건 reads to a 개발자 with every field read-only and why, before they try; its BA changes it', () => {
+    const signed: ItemDto = { ...REQ, type: 'IT_REQ', status: '확정', createdBy: 8 }
+    const show = (me: SessionUser) => render(<InfoTab item={signed} columns={COLS} ctx={gridContext()} pending={new Map()} rejected={new Map()}
+      me={me} onEdit={() => {}} signOff="확정" />)
+    show(testUser(8, 'DEV'))
+    const form = screen.getByRole('form', { name: '정보' })
+    expect(changeable(form)).toEqual([])
+    expect(screen.getByRole('note').textContent).toBe('확정된 IT 요건은 그 업무의 BA나 관리자만 고칩니다.')
+    cleanup()
+    show(testUser(3, 'BA'))
+    expect(changeable(screen.getByRole('form', { name: '정보' }))).toContain('화면명')
+    expect(screen.queryByRole('note')).toBeNull()
+  })
+
   it('signed out (or not yet known), nothing can be changed', () => {
     const { form } = setup(null)
     expect(changeable(form)).toEqual([])

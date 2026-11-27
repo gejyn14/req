@@ -163,6 +163,19 @@ describe('Grid', () => {
       expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'name', value: 'typed', local: 'typed' }] }])
     })
 
+    it('a row closed as a whole (a 확정 IT 요건) says why on its cells and when the user types into one', () => {
+      sizeGrids(1200, 400)
+      const notify = vi.fn()
+      const closed: ListRights = { ...rights, why: (item) => item.id === 2 ? '확정된 IT 요건은 그 업무의 BA나 관리자만 고칩니다.' : null }
+      const { sink, key, grid } = renderWith([gridItem(1, { name: 'a' }), gridItem(2, { name: 'b' })], { rights: closed, notify })
+      expect(grid.querySelector('[data-r="1"][data-col="name"]')?.getAttribute('title')).toBe('확정된 IT 요건은 그 업무의 BA나 관리자만 고칩니다.')
+      expect(grid.querySelector('[data-r="0"][data-col="name"]')?.getAttribute('title')).toBeNull()
+      key('ArrowDown')
+      key('ArrowRight')
+      fireEvent.input(sink, { target: { value: 'x' } })
+      expect(notify).toHaveBeenCalledWith('확정된 IT 요건은 그 업무의 BA나 관리자만 고칩니다.')
+    })
+
     it('행 추가 adds no row where the user may not add one', () => {
       const notify = vi.fn()
       const { store, key } = renderWith([gridItem(1)], { rights, notify })

@@ -100,6 +100,9 @@ final class ImportPlanner {
         /** Whether the importer may change this cell of the item (a BA keeps a 현업 요구사항 another user wrote as written). */
         boolean canEditCell(ItemDto item, String field);
 
+        /** Whether the importer may change more than the status of the item at its sign-off status (Permissions#canChangeSignedOff). */
+        boolean canChangeSignedOff(ItemDto item);
+
         /** Whether the importer may move an item of the 업무 from status {@code from} (null: a new one) to {@code to}. */
         boolean canMoveStatus(Long bizId, String from, String to);
 
@@ -465,7 +468,8 @@ final class ImportPlanner {
             return error(p, g, row, item.code(), errors);
         }
         for (String field : changes.keySet()) {
-            if (!ctx.canEditCell(item, field)) errors.add(error(field, "FORBIDDEN", Permissions.AS_WRITTEN));
+            if (!field.equals("status") && !ctx.canChangeSignedOff(item)) errors.add(error(field, "FORBIDDEN", Permissions.SIGNED_OFF));
+            else if (!ctx.canEditCell(item, field)) errors.add(error(field, "FORBIDDEN", Permissions.AS_WRITTEN));
             else if (field.equals("status") && type.hasWorkflow()) errors.add(error(field, ItemService.STATUS_READ_ONLY, ItemService.STATUS_BY_FLOW));
             else if (field.equals("status") && !ctx.canMoveStatus(biz, item.status(), (String) next.get("status"))) {
                 errors.add(error(field, "FORBIDDEN", Permissions.SIGN_OFF));
