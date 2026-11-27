@@ -409,6 +409,7 @@ class ItemServiceTest extends IntegrationTest {
         UserPrincipal admin = adminUser();
         long id = create(admin, p, ItemType.SCREEN, Map.of("name", "처음"));
         items.apply(admin, p, edits(new FieldEdit(id, "name", "둘째")));
+        clock.advance(BatchRun.EDIT_WINDOW.plusSeconds(1)); // within it, the same person's edit of the field folds into one row
         items.apply(admin, p, edits(new FieldEdit(id, "name", "셋째")));
         items.apply(admin, p, edits(new FieldEdit(id, "name", "셋째"))); // unchanged: no row
         List<HistoryEntry> h = history.list(id);

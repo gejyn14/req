@@ -59,7 +59,10 @@ class ConcurrentEditTest extends IntegrationTest {
         assertThat(d.name()).isEqualTo("A-49");
         assertThat(d.fields()).containsEntry("content", "B-49");
         assertThat(d.version()).isEqualTo(101);
-        assertThat(jdbc.sql("select count(*) from item_history where item_id = ? and op = 'UPDATE'").param(id).query(Long.class).single())
-                .isEqualTo(100L);
+        // One person's back-to-back edits of one field fold into one row (BatchRun.EDIT_WINDOW), so how many rows the race
+        // leaves varies; the last row of each field holds its last value.
+        List<String> last = jdbc.sql("select distinct on (field) field || '=' || (new_value #>> '{}') from item_history "
+                + "where item_id = ? and op = 'UPDATE' order by field, id desc").param(id).query(String.class).list();
+        assertThat(last).containsExactlyInAnyOrder("name=A-49", "fields.content=B-49");
     }
 }

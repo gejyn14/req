@@ -161,6 +161,7 @@ class RichTextBodyTest extends IntegrationTest {
     void historyCarriesTheTextOfBothValues() {
         long id = screen(p, "이력");
         edit(id, "처음 본문");
+        clock.advance(BatchRun.EDIT_WINDOW.plusSeconds(1)); // within it, the same person's edit of the field folds into one row
         edit(id, sent(p("바뀐 본문")));
         TestResponse r = admin().get("/api/items/" + id + "/history");
         assertThat(r.status()).isEqualTo(200);
