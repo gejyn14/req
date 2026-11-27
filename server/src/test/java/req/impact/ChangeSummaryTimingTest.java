@@ -117,7 +117,7 @@ class ChangeSummaryTimingTest extends IntegrationTest {
 
             out.add(read("bell: first page of the 개발자", () -> inbox.page(dev, p, null).items().size()));
             out.add(read("내 할 일 of the 개발자", () -> todos.todo(dev, p).recheck().size()));
-            out.add(read("spec of " + code, () -> specs.spec(program).sections().size()));
+            out.add(read("spec of " + code, () -> specs.spec(program, null).sections().size()));
             String kind = impact.view(dev, program).reasons().get(0).kind();
             out.add("D1_TIMING kind of the change: " + kind);
             if (kind != null) {

@@ -88,6 +88,12 @@ public class BaselineController {
         return changes.between(p, type, at, against);
     }
 
+    /** 쓰는 것 변경 of each 프로그램 since {@code against} (none: the newest 설계 확정 기준선). */
+    @GetMapping("/api/projects/{p}/baselines/used-changes")
+    UsedChanges usedChanges(@PathVariable long p, @RequestParam(required = false) Long against) {
+        return changes.usedChanges(p, against);
+    }
+
     @GetMapping("/api/projects/{p}/baseline-stages")
     List<BaselineStage> stages(@PathVariable long p) {
         return baselines.stages(p);

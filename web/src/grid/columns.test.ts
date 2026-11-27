@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { FieldDef, ResolvedTemplate } from '../api/types'
 import type { Meta } from '../meta'
 import { TEST_META } from '../panels/testing'
-import { buildColumns, originLabel } from './columns'
+import { cellText, makeCellContext, withUsedChanges } from './cells'
+import { buildColumns, originLabel, USED_CHANGES, withUsedColumn } from './columns'
+import { gridItem } from './testing'
 import { applyView, DEFAULT_VIEW, hiddenColumns, moveColumn, normalizeView, resizeColumn, setHidden, type ViewState } from './viewModel'
 
 const DELIVERABLES = ['ENTITY', 'SCREEN', 'PROGRAM', 'INTERFACE', 'TABLE', 'UNIT_TEST']
@@ -49,6 +51,20 @@ const screenTemplate: ResolvedTemplate = {
 const keys = (cols: { key: string }[]) => cols.map((c) => c.key)
 
 describe('buildColumns', () => {
+  it('a 프로그램 list shows 쓰는 것 변경 after its status, counted from the cells\' context; no other list has it', () => {
+    const program = { ...screenTemplate, type: 'PROGRAM' }
+    expect(keys(buildColumns(meta, program, 'PROGRAM', null)), 'not in the export mirror').not.toContain(USED_CHANGES)
+    const cols = withUsedColumn('PROGRAM', buildColumns(meta, program, 'PROGRAM', null))
+    const used = cols.find((c) => c.key === USED_CHANGES)!
+    expect(used.label).toBe('쓰는 것 변경')
+    expect(used.defaultHidden).toBeUndefined()
+    expect(keys(cols).indexOf(USED_CHANGES)).toBe(keys(cols).indexOf('status') + 1)
+    expect(keys(withUsedColumn('SCREEN', buildColumns(meta, screenTemplate, 'SCREEN', null)))).not.toContain(USED_CHANGES)
+    const ctx = withUsedChanges(makeCellContext({ kind: 'DELIVERABLE', meta, links: [], bizList: [] }), new Map([[1, 3]]))
+    expect(cellText(used, gridItem(1), ctx)).toBe('3')
+    expect(cellText(used, gridItem(2), ctx)).toBe('')
+  })
+
   it('SCREEN with biz=null excludes biz-added fields and includes 관련 요구사항, 사용, 단위테스트 link columns', () => {
     const cols = buildColumns(meta, screenTemplate, 'SCREEN', null)
     expect(keys(cols)).not.toContain('fields.mg_only')

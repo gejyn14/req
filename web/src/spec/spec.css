@@ -47,9 +47,44 @@
 .specroot {
   scroll-margin-top: calc(var(--specbar-h) + 8px);
 }
-.specasked {
+.specasked,
+.specsince {
   margin: 0;
   font-size: 13px;
+}
+/* 기준선 비교: a value changed since, the value then under it; a child row added since, or gone since (struck through). */
+.specfields > div.changed dd,
+.spectable td.changed,
+.specchanged {
+  background: var(--warn-weak);
+  border-radius: 3px;
+}
+.specfields > div.changed.wide dd {
+  padding: 2px 4px;
+}
+.specwas {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.specwaslink {
+  font-size: 12px;
+  font-weight: normal;
+}
+.spectable tr.added td {
+  background: var(--ok-weak);
+}
+.spectable tr.removed td {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.spectable tr.removed td.specstate {
+  text-decoration: none;
+}
+.specpage .pill.gone {
+  color: var(--bad);
+  background: var(--bad-weak);
 }
 /* 질문 on a field line shows where the reader is; the card's own is always there. */
 .specfields dt .specask {

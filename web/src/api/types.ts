@@ -1,5 +1,6 @@
 import type { Element as DrawingElement } from '../drawing/model'
 import type { RichNode } from '../richtext/value'
+import type { BaselineView } from '../baseline/api'
 
 export type Role = 'ADMIN' | 'PM' | 'BA' | 'DEV' | 'BUSINESS' | 'VIEWER'
 
@@ -270,6 +271,26 @@ export interface DevSpec {
    * with (its elements, bottom first).
    */
   documents?: Record<string, { doc: RichNode; text: string; drawing?: DrawingElement[] }>
+  /** What of the page changed since the 기준선 asked for (`?baseline=`), null when none was. */
+  baseline?: ShownChanges | null
+}
+
+/**
+ * req.baseline.ShownChanges: the page's live items against a 기준선. `items`: each one added, changed or 기준선 밖 since, by
+ * id (the same are left out); `gone`: each shown parent's child rows the 기준선 kept that are gone now, in list order.
+ */
+export interface ShownChanges {
+  baseline: BaselineView
+  items: Record<string, ShownChange>
+  gone: Record<string, ItemLabel[]>
+}
+
+/** One item against the 기준선: `cells` as BaselineDiff.changed; `before` the item then (CHANGED only); `document` changed. */
+export interface ShownChange {
+  mark: 'ADDED' | 'CHANGED' | 'OUTSIDE'
+  cells: string[]
+  before: ItemDto | null
+  document: boolean
 }
 
 /** ABOVE: the requirements the root realizes and those above them. USED_BY: what uses the root, listed. BELOW: the rest, in full. */

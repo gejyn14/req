@@ -2,8 +2,9 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, 
 import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router'
 import { erdLink } from '../erd/erdLink'
-import type { DevSpec, ImpactReason, ItemDto, ItemLabel, SpecItem, SpecSection, SpecVia } from '../api/types'
+import type { DevSpec, ImpactReason, ItemDto, ItemLabel, ShownChange, SpecItem, SpecSection, SpecVia } from '../api/types'
 import { useSignedIn } from '../auth/AuthContext'
+import { baselineDocumentPage, type BaselineView } from '../baseline/api'
 import { StoredDrawing } from '../drawing/Stage'
 import type { Element as DrawingElement } from '../drawing/model'
 import type { BizItem } from '../biz/BizContext'
@@ -49,7 +50,15 @@ interface SpecModel {
   spec(id: number): SpecItem | undefined
   /** The item's children are printed in its document (an IO view of its own), so not again under it. */
   inDocument(id: number): boolean
+  /** The 기준선 the page is compared with; null when none is picked. */
+  baseline: BaselineView | null
+  /** The item against that 기준선 when it was added, changed or is 기준선 밖 since; none when it is the same. */
+  since(id: number): ShownChange | undefined
+  /** A parent's child rows that 기준선 kept and that are gone now. */
+  gone(parentId: number): ItemLabel[]
 }
+
+const NO_ROWS: ItemLabel[] = []
 
 const templateKey = (type: string, bizId: number | null) => `${type}:${bizId ?? ''}`
 
@@ -93,6 +102,9 @@ function specModel(spec: DevSpec, meta: Meta, lookups: SpecLookups): SpecModel {
         (n.type === 'screenIo' && (n.attrs?.screen == null || n.attrs.screen === id)) || (n.content ?? []).some(views)
       return !!doc && views(doc)
     },
+    baseline: spec.baseline?.baseline ?? null,
+    since: (id) => spec.baseline?.items[String(id)],
+    gone: (id) => spec.baseline?.gone[String(id)] ?? NO_ROWS,
     via(v) {
       const lt = linkTypes.get(v.type)
       const label = (v.up && !lt?.lateral ? lt?.reverseLabel : lt?.forwardLabel) ?? v.type
@@ -184,6 +196,7 @@ export function DevSpecView({ spec, meta, lookups, actions, onAsked }: {
         <Link className="btn ghost sm" to={`/items/${root.id}`}>열기</Link>
         <button type="button" className="btn sm" onClick={() => platform.print()}>인쇄</button>
       </div>
+      {m.baseline && <SinceLine spec={spec} m={m} />}
       {asked && (
         <p className="specasked" role="status">
           {asked.code}{asked.label ? ` ${asked.label}` : ''}에 질문을 남겼습니다.{' '}
@@ -198,7 +211,7 @@ export function DevSpecView({ spec, meta, lookups, actions, onAsked }: {
             <div className="grow" />
             <Ask target={{ ...askOf(root), field: null, label: null }} open={m.threads(root.id, null)} />
           </div>
-          <h2><span className="tcode">{root.code}</span> {root.name}</h2>
+          <h2><span className="tcode">{root.code}</span> <Named item={root} m={m} /></h2>
           <div className="specline">
             <Badges item={root} m={m} />
             <Facts item={root} m={m} />
@@ -396,6 +409,8 @@ function Head({ si, m, fold }: { si: SpecItem; m: SpecModel; fold?: Fold | null 
   const { item } = si
   const erd = erdLink(item)
   const childType = si.children.length ? m.type(si.children[0].type)?.label ?? si.children[0].type : null
+  // Against a 기준선, a folded 테이블 says on its head line that its 컬럼 changed.
+  const childChanges = si.children.filter((c) => m.since(c.id)).length + m.gone(item.id).length
   return (
     <div className="spechead">
       {fold && (
@@ -405,10 +420,11 @@ function Head({ si, m, fold }: { si: SpecItem; m: SpecModel; fold?: Fold | null 
         </button>
       )}
       <Link className="tcode" to={`/items/${item.id}/spec`}>{item.code}</Link>
-      {item.name && <span className="specname">{item.name}</span>}
+      {item.name && <span className="specname"><Named item={item} m={m} /></span>}
       <Badges item={item} m={m} />
       {si.via.length > 0 && <span className="specvia">{si.via.map((v) => m.via(v)).join(', ')}</span>}
       {fold && !fold.open && childType && <span className="meta">{childType} {si.children.length.toLocaleString('ko-KR')}</span>}
+      {childChanges > 0 && <span className="pill chg">{childType ?? '하위 항목'} 변경 {childChanges.toLocaleString('ko-KR')}</span>}
       <div className="grow" />
       <Ask target={{ ...askOf(item), field: null, label: null }} open={m.threads(item.id, null)} />
       {erd && <Link className="btn ghost sm" to={erd} aria-label={`${item.code} ERD에서 보기`}>ERD에서 보기</Link>}
@@ -424,9 +440,50 @@ function Badges({ item, m }: { item: ItemDto; m: SpecModel }) {
       <OriginPill label={m.origin(item)} />
       {item.status && <span className="tstatus">{item.status}</span>}
       <State id={item.id} m={m} />
+      <SinceMark id={item.id} m={m} />
     </>
   )
 }
+
+/** What the item is against the 기준선 picked: added since, changed (the cells on hover), or 기준선 밖. */
+function SinceMark({ id, m }: { id: number; m: SpecModel }) {
+  const s = m.since(id)
+  if (!s) return null
+  if (s.mark === 'ADDED') return <span className="pill new">기준선 이후 추가</span>
+  if (s.mark === 'OUTSIDE') return <span className="pill cur" title="이 기준선은 이 항목의 업무를 담지 않았습니다.">기준선 밖</span>
+  return <span className="pill chg">기준선 이후 변경</span>
+}
+
+/** The item's name; changed since the 기준선, marked, with the name then. */
+function Named({ item, m }: { item: ItemDto; m: SpecModel }) {
+  const s = m.since(item.id)
+  if (!s?.before || !s.cells.includes('name')) return <>{item.name}</>
+  return <span className="specchanged" title={`기준선: ${s.before.name ?? ''}`}>{item.name}</span>
+}
+
+/** Above the page while it is compared: the 기준선 and how many of its items changed since. */
+function SinceLine({ spec, m }: { spec: DevSpec; m: SpecModel }) {
+  const items = Object.values(spec.baseline?.items ?? {})
+  const gone = Object.values(spec.baseline?.gone ?? {}).reduce((n, l) => n + l.length, 0)
+  const n = (mark: ShownChange['mark']) => items.filter((s) => s.mark === mark).length
+  const parts = [`변경 ${n('CHANGED')}`, `추가 ${n('ADDED')}`, ...(gone ? [`삭제된 하위 항목 ${gone}`] : []), ...(n('OUTSIDE') ? [`기준선 밖 ${n('OUTSIDE')}`] : [])]
+  return (
+    <p className="specsince" role="status">
+      기준선 {m.baseline!.name} 이후: {items.length + gone === 0 ? '바뀐 것이 없습니다.' : parts.join(' · ')}
+    </p>
+  )
+}
+
+/** A cell's value as the 기준선 kept it, under the value now. */
+function Was({ col, item, m }: { col: ColumnDef; item: ItemDto; m: SpecModel }) {
+  const s = m.since(item.id)
+  if (!s?.before || !s.cells.includes(changeAddress(col))) return null
+  return <span className="specwas">기준선: {cellText(col, s.before, m.ctx) || '—'}</span>
+}
+
+/** The address 기준선 비교 names a column's cell by: 구분 is compared by `origin`. */
+const changeAddress = (c: ColumnDef) => (c.key === 'originLabel' ? 'origin' : c.key)
+const changedHere = (c: ColumnDef, s: ShownChange | undefined) => !!s?.before && s.cells.includes(changeAddress(c))
 
 /** Open 영향확인 flags, their reasons on hover, and open comments. */
 function State({ id, m }: { id: number; m: SpecModel }) {
@@ -441,8 +498,15 @@ function State({ id, m }: { id: number; m: SpecModel }) {
 }
 
 function Facts({ item, m }: { item: ItemDto; m: SpecModel }) {
-  const facts = FACTS.map((c) => [c.label, cellText(c, item, m.ctx)] as const).filter(([, v]) => v !== '')
-  return <>{facts.map(([label, v]) => <span key={label} className="meta">{label} {v}</span>)}</>
+  const s = m.since(item.id)
+  const facts = FACTS.map((c) => ({ c, v: cellText(c, item, m.ctx) })).filter(({ c, v }) => v !== '' || changedHere(c, s))
+  return (
+    <>
+      {facts.map(({ c, v }) => changedHere(c, s) ? (
+        <span key={c.key} className="meta specchanged" title={`기준선: ${cellText(c, s!.before!, m.ctx) || '—'}`}>{c.label} {v || '—'}</span>
+      ) : <span key={c.key} className="meta">{c.label} {v}</span>)}
+    </>
+  )
 }
 
 const wide = (c: ColumnDef) => c.fieldType === 'RICH_TEXT' || c.fieldType === 'LONG_TEXT'
@@ -454,23 +518,32 @@ const wide = (c: ColumnDef) => c.fieldType === 'RICH_TEXT' || c.fieldType === 'L
 function Fields({ item, m, root }: { item: ItemDto; m: SpecModel; root?: boolean }) {
   const cols = m.columns(item.type, item.bizId).filter((c) => c.kind === 'field')
   const doc = m.document(item.id)
+  const s = m.since(item.id)
   if (!cols.length && !doc) return null
   return (
     <dl className="specfields">
       {cols.map((c) => (
-        <div key={c.key} className={wide(c) ? 'wide' : undefined}>
+        <div key={c.key} className={[wide(c) ? 'wide' : '', changedHere(c, s) ? 'changed' : ''].join(' ').trim() || undefined}>
           <dt>
             {c.label}
             {commentField(c) !== null && (
               <Ask target={{ ...askOf(item), field: commentField(c), label: c.label }} open={m.threads(item.id, commentField(c))} />
             )}
           </dt>
-          <dd><Value col={c} item={item} m={m} blank="—" /></dd>
+          <dd><Value col={c} item={item} m={m} blank="—" /><Was col={c} item={item} m={m} /></dd>
         </div>
       ))}
       {doc && (
-        <div className="wide" id={root ? ROOT_DOC_ID : undefined}>
-          <dt>문서</dt>
+        <div className={s?.document ? 'wide changed' : 'wide'} id={root ? ROOT_DOC_ID : undefined}>
+          <dt>
+            문서
+            {s?.document && m.baseline && (
+              <>
+                {' '}<span className="pill chg">기준선 이후 변경</span>
+                {' '}<Link className="specwaslink" to={baselineDocumentPage(m.baseline.id, item.id)}>기준선 문서 보기</Link>
+              </>
+            )}
+          </dt>
           <dd>
             <IoViewContext.Provider value={(screen) => <IoRows screen={m.spec(screen ?? item.id)} m={m} />}>
               <DrawingViewContext.Provider value={() => (
@@ -517,7 +590,8 @@ function Children({ parent, rows, m }: { parent: ItemDto; rows: ItemDto[]; m: Sp
   const type = rows[0].type
   const label = m.type(type)?.label ?? type
   const cols = tableColumns(m.columns(type, parent.bizId))
-  const state = rows.some((r) => m.impact(r.id).length > 0 || m.comments(r.id) > 0)
+  const gone = m.gone(parent.id)
+  const state = gone.length > 0 || rows.some((r) => m.impact(r.id).length > 0 || m.comments(r.id) > 0 || m.since(r.id) !== undefined)
   return (
     <table className="tbl spectable" aria-label={`${parent.code} ${label}`}>
       <caption>{label} {rows.length.toLocaleString('ko-KR')}건</caption>
@@ -528,10 +602,27 @@ function Children({ parent, rows, m }: { parent: ItemDto; rows: ItemDto[]; m: Sp
         </tr>
       </thead>
       <tbody>
-        {rows.map((r) => (
-          <tr key={r.id}>
-            {cols.map((c) => <td key={c.key} className={c.key === 'code' ? 'tcode' : undefined}><Value col={c} item={r} m={m} blank="" /></td>)}
-            {state && <td className="specstate"><State id={r.id} m={m} /></td>}
+        {rows.map((r) => {
+          const s = m.since(r.id)
+          return (
+            <tr key={r.id} className={s?.mark === 'ADDED' ? 'added' : undefined}>
+              {cols.map((c) => {
+                const changed = changedHere(c, s)
+                return (
+                  <td key={c.key} className={[c.key === 'code' ? 'tcode' : '', changed ? 'changed' : ''].join(' ').trim() || undefined}
+                    title={changed ? `기준선: ${cellText(c, s!.before!, m.ctx) || '—'}` : undefined}>
+                    <Value col={c} item={r} m={m} blank="" />
+                  </td>
+                )
+              })}
+              {state && <td className="specstate"><State id={r.id} m={m} /><SinceMark id={r.id} m={m} /></td>}
+            </tr>
+          )
+        })}
+        {gone.map((g) => (
+          <tr key={g.id} className="removed">
+            {cols.map((c) => <td key={c.key} className={c.key === 'code' ? 'tcode' : undefined}>{c.key === 'code' ? g.code : c.key === 'name' ? g.name : ''}</td>)}
+            <td className="specstate"><span className="pill gone">기준선 이후 삭제</span></td>
           </tr>
         ))}
       </tbody>

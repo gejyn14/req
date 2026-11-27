@@ -8,6 +8,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -297,6 +298,29 @@ class BaselineRepository {
                 .query(this::view).optional();
     }
 
+    /** The project's newest baseline that stands for the 단계 of that name. */
+    Optional<Long> newestOfStage(long projectId, String stage) {
+        return jdbc.sql("select b.id from baseline b join baseline_stage s on s.id = b.stage_id where b.project_id = ? and s.name = ? "
+                + "order by b.created_at desc, b.id desc limit 1").param(projectId).param(stage).query(Long.class).optional();
+    }
+
+    /** For each live 프로그램 of the project, how many of {@code used} it is linked to by USES, either way; one using none is left out. */
+    Map<Long, Integer> programsUsing(long projectId, Collection<Long> used) {
+        Map<Long, Integer> out = new HashMap<>();
+        if (used.isEmpty()) return out;
+        Long[] arr = used.toArray(Long[]::new);
+        jdbc.sql("""
+                select u.program, count(distinct u.used) from (
+                  select l.from_id as program, l.to_id as used from link l where l.link_type = 'USES' and l.to_id = any(?)
+                  union all
+                  select l.to_id, l.from_id from link l where l.link_type = 'USES' and l.from_id = any(?)) u
+                join item p on p.id = u.program and p.item_type = 'PROGRAM' and p.project_id = ? and p.deleted_at is null
+                group by u.program""").param(arr).param(arr).param(projectId).query(rs -> {
+                    out.put(rs.getLong(1), rs.getInt(2));
+                });
+        return out;
+    }
+
     Optional<Long> projectOf(long baselineId) {
         return jdbc.sql("select project_id from baseline where id = ?").param(baselineId).query(Long.class).optional();
     }
@@ -564,6 +588,44 @@ class BaselineRepository {
     Optional<DocSide> keptDocument(long baselineId, long itemId) {
         return jdbc.sql("select readable::text, drawing::text, seq from baseline_doc where baseline_id = ? and item_id = ?")
                 .param(baselineId).param(itemId).query((rs, n) -> new DocSide(rs.getString(1), rs.getString(2), rs.getLong(3))).optional();
+    }
+
+    /** Those of {@code ids} the baseline copied, by id. */
+    Map<Long, ItemDto> keptItems(long baselineId, Collection<Long> ids) {
+        Map<Long, ItemDto> out = new LinkedHashMap<>();
+        if (ids.isEmpty()) return out;
+        jdbc.sql("select " + DTO_COLS + " from baseline_item i where i.baseline_id = ? and i.item_id = any(?)").param(baselineId)
+                .param(ids.toArray(Long[]::new)).query(this::dto).list().forEach(d -> out.put(d.id(), d));
+        return out;
+    }
+
+    /** The copied children of those parents, in list order. */
+    List<ItemDto> keptChildren(long baselineId, Collection<Long> parentIds) {
+        if (parentIds.isEmpty()) return List.of();
+        return jdbc.sql("select " + DTO_COLS + " from baseline_item i where i.baseline_id = ? and i.parent_id = any(?) order by i.parent_id, i.sort_key, i.item_id")
+                .param(baselineId).param(parentIds.toArray(Long[]::new)).query(this::dto).list();
+    }
+
+    /** The documents of those items the baseline kept, by item id. */
+    Map<Long, DocSide> keptDocuments(long baselineId, Collection<Long> ids) {
+        Map<Long, DocSide> out = new HashMap<>();
+        if (ids.isEmpty()) return out;
+        jdbc.sql("select item_id, readable::text, drawing::text, seq from baseline_doc where baseline_id = ? and item_id = any(?)").param(baselineId)
+                .param(ids.toArray(Long[]::new)).query(rs -> {
+                    out.put(rs.getLong(1), new DocSide(rs.getString(2), rs.getString(3), rs.getLong(4)));
+                });
+        return out;
+    }
+
+    /** The documents of those items as they are now, by item id. */
+    Map<Long, DocSide> liveDocuments(Collection<Long> ids) {
+        Map<Long, DocSide> out = new HashMap<>();
+        if (ids.isEmpty()) return out;
+        jdbc.sql("select d.item_id, d.readable::text, d.drawing::text, " + LIVE_HEAD + " from doc d where d.item_id = any(?)")
+                .param(ids.toArray(Long[]::new)).query(rs -> {
+                    out.put(rs.getLong(1), new DocSide(rs.getString(2), rs.getString(3), rs.getLong(4)));
+                });
+        return out;
     }
 
     /** The item's document as it is now. */

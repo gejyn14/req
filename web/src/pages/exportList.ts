@@ -1,6 +1,6 @@
 import type { ItemDto } from '../api/types'
 import type { CellContext } from '../grid/cells'
-import type { ColumnDef } from '../grid/columns'
+import { USED_CHANGES, type ColumnDef } from '../grid/columns'
 import { distinctValues, type Filter } from '../grid/viewModel'
 
 /** What goes to POST /api/projects/{p}/export: the rows and columns as the list shows them now. Labels are the server's. */
@@ -72,8 +72,10 @@ export function exportBody(
   conditions?: string[],
 ): ExportBody {
   const widths: Record<string, number> = {}
-  for (const c of columns) widths[c.key] = Math.round(c.width)
-  const body: ExportBody = { type, itemIds: rows.map((r) => r.id).filter((id) => id > 0), columns: columns.map((c) => c.key), widths }
+  // 쓰는 것 변경 comes from a read of its own, which the export does not make (withUsedColumn).
+  const sent = columns.filter((c) => c.key !== USED_CHANGES)
+  for (const c of sent) widths[c.key] = Math.round(c.width)
+  const body: ExportBody = { type, itemIds: rows.map((r) => r.id).filter((id) => id > 0), columns: sent.map((c) => c.key), widths }
   if (baselineId !== undefined) body.baselineId = baselineId
   if (compare) body.compare = compare
   if (conditions?.length) body.conditions = conditions

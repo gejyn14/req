@@ -14,6 +14,8 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import req.baseline.BaselineService;
+import req.baseline.ShownChanges;
 import req.comment.CommentService;
 import req.doc.DocService;
 import req.impact.ImpactService;
@@ -47,23 +49,26 @@ public class DevSpecService {
     private final CommentService comments;
     private final TemplateService templates;
     private final DocService docs;
+    private final BaselineService baselines;
 
     public DevSpecService(ItemService items, TraceService traces, ImpactService impact, CommentService comments, TemplateService templates,
-            DocService docs) {
+            DocService docs, BaselineService baselines) {
         this.items = items;
         this.traces = traces;
         this.impact = impact;
         this.comments = comments;
         this.templates = templates;
         this.docs = docs;
+        this.baselines = baselines;
     }
 
     /**
      * One read-only REPEATABLE READ transaction, so the counts and flags belong to the items and links shown: a change
-     * that commits midway is wholly out. 404 when the item is missing or not live.
+     * that commits midway is wholly out. 404 when the item is missing or not live. {@code baselineId}: also what of the
+     * page changed since that 기준선 (404 for another project's).
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public DevSpec spec(long itemId) {
+    public DevSpec spec(long itemId, Long baselineId) {
         long projectId = items.projectOf(itemId);
         ItemDto root = items.get(itemId);
         List<ItemDto> rootChildren = items.children(List.of(itemId)).getOrDefault(itemId, List.of());
@@ -90,8 +95,16 @@ public class DevSpecService {
         all.addAll(parts.keySet());
         children.values().forEach(c -> all.addAll(ids(c)));
         Map<Long, Map<String, Integer>> threads = comments.openCounts(all);
+        ShownChanges since = null;
+        if (baselineId != null) {
+            List<ItemDto> shown = new ArrayList<>(List.of(root));
+            shown.addAll(linked.values());
+            Map<Long, List<ItemDto>> rows = new LinkedHashMap<>(children);
+            rows.put(itemId, rootChildren);
+            since = baselines.shown(projectId, baselineId, shown, rows);
+        }
         return new DevSpec(new SpecItem(root, List.of(), rootChildren), sections, templates(projectId, root, rootChildren, inFull, linked, children),
-                impact.reasons(all), openComments(threads), threads, traces.reqLinked(all), docs.readable(all));
+                impact.reasons(all), openComments(threads), threads, traces.reqLinked(all), docs.readable(all), since);
     }
 
     /**

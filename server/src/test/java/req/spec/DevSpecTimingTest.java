@@ -16,6 +16,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
+import req.baseline.BaselineService;
 import req.project.ProjectService;
 import req.support.IntegrationTest;
 import req.support.ProjectSeed;
@@ -40,6 +41,7 @@ class DevSpecTimingTest extends IntegrationTest {
     @Autowired TemplateService templates;
     @Autowired UserDirectory directory;
     @Autowired DevSpecService specs;
+    @Autowired BaselineService baselines;
 
     private final List<String> out = new ArrayList<>();
 
@@ -75,9 +77,38 @@ class DevSpecTimingTest extends IntegrationTest {
             out.add("SPEC_TIMING seed: %,d items, %,d links".formatted(count("item", p), count("link", p)));
 
             TestSession s = admin();
-            time(s, "ba", widestBa);
-            time(s, "table300", wide);
-            time(s, "hub", hub);
+            time(s, "ba", widestBa, null);
+            time(s, "table300", wide, null);
+            time(s, "hub", hub, null);
+
+            // Against a 설계 확정 기준선 of every 업무, after 30 of the 300 컬럼 and the hub changed and 5 컬럼 went (F1).
+            long stage = baselines.stages(p).stream().filter(st -> st.name().equals("설계 확정")).findFirst().orElseThrow().id();
+            long t0 = System.nanoTime();
+            var b = baselines.create(admin, p, "명세 시간", stage, null);
+            out.add("SPEC_TIMING 기준선 of every 업무: %.0f ms, %,d items, %,d links".formatted((System.nanoTime() - t0) / 1e6, b.itemCount(), b.linkCount()));
+            jdbc.sql("""
+                    update item set fields = fields || jsonb_build_object('data_type', 'NUMBER(9)'), version = version + 1
+                    where id in (select id from item where parent_id = ? and deleted_at is null order by sort_key limit 30)""").param(wide).update();
+            jdbc.sql("""
+                    update item set deleted_at = now()
+                    where id in (select id from item where parent_id = ? and deleted_at is null order by sort_key desc limit 5)""").param(wide).update();
+            jdbc.sql("update item set name = name || ' 변경', version = version + 1 where id = ?").param(hub).update();
+            time(s, "table300 vs 기준선", wide, b.id());
+            time(s, "hub vs 기준선", hub, b.id());
+            String used = "/api/projects/" + p + "/baselines/used-changes";
+            List<Double> warm = new ArrayList<>();
+            for (int run = 0; run < RUNS; run++) {
+                long u0 = System.nanoTime();
+                TestResponse r = s.get(used, Map.of("Accept-Encoding", "gzip"));
+                double ms = (System.nanoTime() - u0) / 1e6;
+                assertThat(r.status()).isEqualTo(200);
+                if (run == 0) {
+                    byte[] json = "gzip".equals(r.header("Content-Encoding")) ? gunzip(r.body()) : r.body();
+                    out.add("SPEC_TIMING used-changes: %,d 프로그램 counted, JSON %,d bytes; cold GET %.1f ms".formatted(
+                            jsonMapper.readTree(json).path("counts").size(), json.length, ms));
+                } else warm.add(ms);
+            }
+            out.add("SPEC_TIMING used-changes warm GET (%d runs) %s".formatted(warm.size(), stats(warm)));
         } finally {
             out.forEach(System.out::println);
             seed.delete();
@@ -92,8 +123,8 @@ class DevSpecTimingTest extends IntegrationTest {
         return jdbc.sql("select count(*) from " + table + " where project_id = ?").param(p).query(Long.class).single();
     }
 
-    private void time(TestSession s, String name, long id) throws Exception {
-        String path = "/api/items/" + id + "/spec";
+    private void time(TestSession s, String name, long id, Long baseline) throws Exception {
+        String path = "/api/items/" + id + "/spec" + (baseline == null ? "" : "?baseline=" + baseline);
         List<Double> warm = new ArrayList<>();
         for (int run = 0; run < RUNS; run++) {
             long t0 = System.nanoTime();
@@ -105,7 +136,7 @@ class DevSpecTimingTest extends IntegrationTest {
                 continue;
             }
             byte[] json = "gzip".equals(r.header("Content-Encoding")) ? gunzip(r.body()) : r.body();
-            Files.write(Path.of("build", "spec-50k-" + name + ".json"), json);
+            if (baseline == null) Files.write(Path.of("build", "spec-50k-" + name + ".json"), json);
             JsonNode v = jsonMapper.readTree(json);
             StringBuilder sections = new StringBuilder();
             int items = 0, children = v.path("root").path("children").size();
@@ -124,7 +155,7 @@ class DevSpecTimingTest extends IntegrationTest {
         List<Double> service = new ArrayList<>();
         DoubleSupplier once = () -> {
             long t0 = System.nanoTime();
-            specs.spec(id);
+            specs.spec(id, baseline);
             return (System.nanoTime() - t0) / 1e6;
         };
         for (int run = 0; run < RUNS - 1; run++) service.add(once.getAsDouble());

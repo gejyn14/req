@@ -3,6 +3,7 @@ package req.baseline;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -42,6 +43,37 @@ public class BaselineChanges {
     /** The list as of {@code at} (null: now) against {@code against} (null: now). 404 for another project's baseline. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ListChanges between(long projectId, ItemType type, Long at, Long against) {
+        return between(projectId, type, at, against, true);
+    }
+
+    /** The 단계 a 개발자 builds against: 쓰는 것 변경 compares with its newest 기준선 when none is picked. */
+    static final String BUILT_AGAINST = "설계 확정";
+    /** What a 프로그램 uses (USES, either way): a change in these is a change in what it is built with. */
+    private static final List<ItemType> USED = List.of(ItemType.SCREEN, ItemType.TABLE, ItemType.INTERFACE);
+
+    /**
+     * 쓰는 것 변경 (F1): for each live 프로그램, how many of the 화면, 테이블 and 인터페이스 it uses were added or changed
+     * since {@code against} (null: the newest {@link #BUILT_AGAINST} 기준선). Changed is what 기준선 비교 marks, less the
+     * links: another program starting to use a table changes nothing this one is built with. The 기준선 is null and the
+     * counts empty when there is none to compare with.
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public UsedChanges usedChanges(long projectId, Long against) {
+        Long id = against != null ? against : repo.newestOfStage(projectId, BUILT_AGAINST).orElse(null);
+        if (id == null) return new UsedChanges(null, Map.of());
+        Set<Long> changed = new HashSet<>();
+        for (ItemType type : USED) {
+            for (RowChange r : between(projectId, type, null, id, false).rows()) {
+                if (r.mark() == Mark.ADDED || r.mark() == Mark.CHANGED && (!r.cells().isEmpty() || r.document() || r.drawing() || r.children() > 0)) {
+                    changed.add(r.id());
+                }
+            }
+        }
+        return new UsedChanges(baselines.find(projectId, id), repo.programsUsing(projectId, changed));
+    }
+
+    /** {@code links}: count each row's links gained or lost. */
+    private ListChanges between(long projectId, ItemType type, Long at, Long against, boolean withLinks) {
         if (Objects.equals(at, against)) throw new ApiException(HttpStatus.BAD_REQUEST, "SAME_POINT", "같은 시점끼리는 비교할 수 없습니다.");
         BaselineView atView = at == null ? null : baselines.find(projectId, at);
         BaselineView againstView = against == null ? null : baselines.find(projectId, against);
@@ -57,7 +89,7 @@ public class BaselineChanges {
 
         Map<Long, Integer> children = type.child() == null ? Map.of() : children(repo.differingItems(projectId, type.child(), older.id(), newerId));
         Map<Long, Integer> links = new HashMap<>();
-        for (LinkEnd e : repo.differingLinks(projectId, type, older.id(), newerId)) links.merge(e.endId(), 1, Integer::sum);
+        if (withLinks) for (LinkEnd e : repo.differingLinks(projectId, type, older.id(), newerId)) links.merge(e.endId(), 1, Integer::sum);
 
         List<RowChange> rows = new ArrayList<>();
         List<ItemDto> others = new ArrayList<>();

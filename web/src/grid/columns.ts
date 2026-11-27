@@ -28,6 +28,9 @@ export interface ColumnDef {
 
 export const ROW_NUM = 'rowNum'
 export const AI_COUNT = 'count:ai'
+/** 쓰는 것 변경: on the 프로그램 list, how many of the 화면, 테이블 and 인터페이스 a row uses changed since a 기준선. */
+export const USED_CHANGES = 'count:used'
+export const USED_BY_TYPE = 'PROGRAM'
 export const PROPOSAL_COUNT = 'count:proposals'
 
 /** The types a 현행 분석 writes (AnalysisCheck.TYPES): their lists, and their rows', carry its marks. */
@@ -78,6 +81,20 @@ export const ORIGIN_RULE = '구분은 BA 요구사항과 이으면 변경이 됩
 /** How a link cell works (F22): its header says it. */
 export const LINK_RULE = '코드를 쉼표나 줄바꿈으로 나눠 적습니다. 칸에서 지운 코드는 연결이 끊깁니다.'
 const ORIGIN_HINT = `현행, 변경, 신규입니다. ${ORIGIN_RULE}`
+
+/**
+ * The live 프로그램 list's columns with 쓰는 것 변경 right after 상태 (after 담당자 without one). It comes from a read of
+ * its own, so neither a 기준선's list nor the export (ExportColumns, mirrored by buildColumns) has it.
+ */
+export function withUsedColumn(type: string, cols: ColumnDef[]): ColumnDef[] {
+  if (type !== USED_BY_TYPE) return cols
+  const at = cols.findIndex((c) => c.key === 'status') + 1 || cols.findIndex((c) => c.key === 'owner') + 1
+  const used: ColumnDef = {
+    key: USED_CHANGES, label: '쓰는 것 변경', kind: 'count', readOnly: true, required: false, width: 92,
+    hint: '이 프로그램이 쓰는 화면, 테이블, 인터페이스 가운데 기준선 이후 추가되거나 바뀐 것의 수입니다. 기준선 비교를 켜면 고른 기준선과, 끄면 마지막 설계 확정 기준선과 비교합니다.',
+  }
+  return [...cols.slice(0, at), used, ...cols.slice(at)]
+}
 
 /**
  * The columns of a list, in order: row number; code and name; a child's parent code; 업무, 현행 시스템 (unless `system` is

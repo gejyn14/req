@@ -2,6 +2,7 @@ package req.baseline;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -28,6 +29,7 @@ import req.baseline.BaselineDiff.DiffState;
 import req.baseline.BaselineDiff.LinkChange;
 import req.baseline.BaselineLabels.FrozenNames;
 import req.baseline.BaselineLabels.FrozenTemplate;
+import req.baseline.BaselineRepository.DocSide;
 import req.baseline.BaselineRepository.ItemLink;
 import req.baseline.BaselineRepository.ItemPair;
 import req.baseline.BaselineRepository.UserField;
@@ -281,6 +283,46 @@ public class BaselineService {
         FrozenTemplate ct = childType == null ? null : labels.templates().get(childType);
         return new BaselineDiff(view, state, before, after, changed, t == null ? null : t.resolve(shown.type(), shown.bizId()), labels.names(), refs,
                 document, ct == null ? null : ct.resolve(childType, shown.bizId()), children, links);
+    }
+
+    /**
+     * The live items a page shows against the baseline (the 개발 명세's): each one added, changed or 기준선 밖 since, as
+     * 기준선 비교 compares one item, and the child rows of each of {@code children}' parents the baseline kept that are gone.
+     * A child's 업무 is its parent's. Runs in the caller's transaction, so it reads the page's snapshot.
+     */
+    @Transactional(readOnly = true)
+    public ShownChanges shown(long projectId, long baselineId, Collection<ItemDto> items, Map<Long, List<ItemDto>> children) {
+        BaselineView view = find(projectId, baselineId);
+        Map<Long, ItemDto> live = new LinkedHashMap<>();
+        Map<Long, Long> bizOf = new HashMap<>();
+        for (ItemDto it : items) {
+            live.put(it.id(), it);
+            bizOf.put(it.id(), it.bizId());
+        }
+        children.forEach((parent, rows) -> rows.forEach(r -> {
+            live.put(r.id(), r);
+            bizOf.put(r.id(), live.containsKey(parent) ? live.get(parent).bizId() : r.bizId());
+        }));
+        Map<Long, ItemDto> kept = repo.keptItems(baselineId, live.keySet());
+        Map<Long, DocSide> keptDocs = repo.keptDocuments(baselineId, live.keySet());
+        Map<Long, DocSide> liveDocs = repo.liveDocuments(live.keySet());
+        Map<Long, ShownChanges.Shown> out = new LinkedHashMap<>();
+        for (ItemDto now : live.values()) {
+            ItemDto then = kept.get(now.id());
+            if (then == null) {
+                out.put(now.id(), new ShownChanges.Shown(view.covers(bizOf.get(now.id())) ? Mark.ADDED : Mark.OUTSIDE, List.of(), null, false));
+                continue;
+            }
+            List<String> cells = changed(then, now);
+            DocumentDiff doc = DocumentDiff.of(now.type(), keptDocs.get(now.id()), liveDocs.get(now.id()));
+            boolean document = doc != null && (doc.changed() || doc.before() != doc.after());
+            if (!cells.isEmpty() || document) out.put(now.id(), new ShownChanges.Shown(Mark.CHANGED, cells, then, document));
+        }
+        Map<Long, List<ItemLabel>> gone = new LinkedHashMap<>();
+        for (ItemDto c : repo.keptChildren(baselineId, children.keySet())) {
+            if (!live.containsKey(c.id())) gone.computeIfAbsent(c.parentId(), k -> new ArrayList<>()).add(new ItemLabel(c.id(), c.type(), c.code(), c.name()));
+        }
+        return new ShownChanges(view, out, gone);
     }
 
     /** The item's child rows added, removed or changed since the baseline, in list order; a rich text only restyled is no change. */

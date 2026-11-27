@@ -3,6 +3,7 @@ package req.spec;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import req.baseline.ShownChanges;
 import req.impact.ImpactView;
 import req.item.ItemDto;
 import req.meta.ItemType;
@@ -18,10 +19,11 @@ import req.template.ResolvedTemplate;
  * for its document's text), and {@code reqLinked}, the items a live BA 요구사항 or IT 요건 links to (a 현행 one shows
  * 변경). {@code documents}: the
  * readable copy ({doc, text}, and a 화면's {drawing}) of each item's co-edited document, for the items that have one.
+ * {@code baseline}: what of the page changed since the 기준선 asked for (F1), null when none was.
  */
 public record DevSpec(SpecItem root, List<Section> sections, List<Template> templates, Map<Long, List<ImpactView.Reason>> impact,
         Map<Long, Integer> openComments, Map<Long, Map<String, Integer>> openThreads, Set<Long> reqLinked,
-        Map<Long, Map<String, Object>> documents) {
+        Map<Long, Map<String, Object>> documents, ShownChanges baseline) {
 
     /**
      * Where a linked item sits. ABOVE: a requirement the root realizes or a 프로세스명세서 that describes it, and the

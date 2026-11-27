@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/http'
@@ -92,6 +92,20 @@ function open(id = 7) {
   )
 }
 
+const DESIGN = {
+  id: 5, name: '설계 확정 1차', stage: { id: 2, name: '설계 확정' }, biz: null, createdBy: { id: 1, name: '관리자' }, createdAt: '2026-11-20T00:00:00Z',
+  itemCount: 10, linkCount: 5, documentCount: 0,
+}
+const SINCE: DevSpec['baseline'] = {
+  baseline: DESIGN,
+  items: {
+    7: { mark: 'CHANGED', cells: ['fields.source_path'], before: { ...program, fields: { source_path: 'src/limit/Old.java' } }, document: false },
+    9: { mark: 'CHANGED', cells: ['fields.data_type'], before: { ...grade, fields: { data_type: 'CHAR(2)', pk: true } }, document: false },
+    10: { mark: 'ADDED', cells: [], before: null, document: false },
+  },
+  gone: { 8: [{ id: 13, type: 'TABLE_COLUMN', code: 'LIMIT_DT', name: '한도일자' }] },
+}
+
 describe('SpecPage', () => {
   beforeAll(() => {
     const rect = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) }
@@ -113,6 +127,40 @@ describe('SpecPage', () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+  })
+
+  it('against a 기준선 picked in its header, marks each field, 컬럼 and row changed, added or gone since, with the value then', async () => {
+    const get = vi.mocked(api.get)
+    const base = get.getMockImplementation()!
+    get.mockImplementation(async (path: string) => {
+      if (path === '/api/projects/2/baselines') return [DESIGN]
+      if (path === '/api/items/7/spec?baseline=5') return { ...structuredClone(SPEC), baseline: structuredClone(SINCE) }
+      return base(path)
+    })
+    open()
+    const picker = await screen.findByRole('combobox', { name: '비교할 기준선' })
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.change(picker, { target: { value: '5' } })
+
+    expect((await screen.findByRole('status')).textContent).toBe('기준선 설계 확정 1차 이후: 변경 2 · 추가 1 · 삭제된 하위 항목 1')
+    const root = screen.getByRole('region', { name: 'PGM-1 한도 조회 프로그램' })
+    expect(within(root).getByText('기준선 이후 변경')).toBeTruthy()
+    const source = within(root).getByText('소스 위치').parentElement!
+    expect(source.className).toBe('changed')
+    expect(source.querySelector('dd')?.textContent).toBe('src/limit/Query.java기준선: src/limit/Old.java')
+    expect(within(screen.getByRole('region', { name: '테이블' })).getByText('컬럼 변경 3'), 'on the folded card\'s head').toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'TB_LIMIT 펼치기' }))
+    const columns = screen.getByRole('table', { name: 'TB_LIMIT 컬럼' })
+    const row = (code: string) => within(columns).getByRole('row', { name: new RegExp(code) })
+    expect(within(row('GRADE')).getByText('VARCHAR2').closest('td')?.title).toBe('기준선: CHAR(2)')
+    expect(row('AMOUNT').className).toBe('added')
+    expect(within(row('AMOUNT')).getByText('기준선 이후 추가')).toBeTruthy()
+    expect(row('LIMIT_DT').className).toBe('removed')
+    expect(within(row('LIMIT_DT')).getByText('기준선 이후 삭제')).toBeTruthy()
+
+    fireEvent.change(picker, { target: { value: '' } })
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+    expect(get).toHaveBeenLastCalledWith('/api/items/7/spec')
   })
 
   it('reads as a document: the requirement above, the item, what it uses below and who uses it last', async () => {

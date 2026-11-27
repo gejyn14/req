@@ -7,7 +7,7 @@ import { platform } from '../platform'
 import { textOf } from '../richtext/value'
 import { fieldValue } from '../sync/ListStore'
 import { openOnRow, type CommentCounts } from './commentMarks'
-import { AI_COUNT, originLabel, PROPOSAL_COUNT, ROW_NUM, type ColumnDef } from './columns'
+import { AI_COUNT, originLabel, PROPOSAL_COUNT, ROW_NUM, USED_CHANGES, type ColumnDef } from './columns'
 
 /** The other ends of each item's links, by link type and direction. */
 export interface LinkIndex {
@@ -46,6 +46,8 @@ export interface CellContext {
   analysis: AnalysisMarks
   /** Open comment threads by item id, then field address (ListSnapshot.commentCounts). */
   commentCounts: CommentCounts
+  /** 쓰는 것 변경 by 프로그램 id (req.baseline.UsedChanges); a row without any has no entry. */
+  usedChanges: UsedCounts
   /** Codes of the items ITEM_REF values and a child's parent point to, as far as they are loaded (lookups.loadLabels). */
   refs: ReadonlyMap<number, ItemLabel>
   /** A link chip was clicked: the row's item and the item the chip shows. Without it, chips are plain text. */
@@ -73,11 +75,15 @@ export type ImpactCounts = ReadonlyMap<number, number>
 /** 현행 분석 marks by item id; an item no import wrote, or reviewed without proposals, has no entry. */
 export type AnalysisMarks = ReadonlyMap<number, AnalysisMark>
 
+/** 쓰는 것 변경 by item id; a row without any has no entry. */
+export type UsedCounts = ReadonlyMap<number, number>
+
 const NO_REFS: ReadonlyMap<number, ItemLabel> = new Map()
 const NO_COUNTS: CommentCounts = new Map()
 const NO_FILES: AttachmentCounts = new Map()
 const NO_FLAGS: ImpactCounts = new Map()
 const NO_MARKS: AnalysisMarks = new Map()
+export const NO_USED: UsedCounts = new Map()
 
 export function makeCellContext(o: {
   kind: ItemKind
@@ -106,6 +112,7 @@ export function makeCellContext(o: {
     impactCounts: o.impactCounts ?? NO_FLAGS,
     analysis: o.analysis ?? NO_MARKS,
     commentCounts: o.commentCounts ?? NO_COUNTS,
+    usedChanges: NO_USED,
     refs: o.refs ?? NO_REFS,
     onChip: o.onChip,
     outside: o.outside,
@@ -141,6 +148,11 @@ export function withNeed(ctx: CellContext, need: ((item: ItemDto) => ReadonlySet
   return ctx.need === need ? ctx : { ...ctx, need }
 }
 
+/** The context with the 프로그램 list's 쓰는 것 변경. */
+export function withUsedChanges(ctx: CellContext, counts: UsedCounts): CellContext {
+  return ctx.usedChanges === counts ? ctx : { ...ctx, usedChanges: counts }
+}
+
 /** The context with a compare's changes (null: none). */
 export function withChanges(ctx: CellContext, changes: ChangeIndex | null): CellContext {
   return ctx.changes === changes ? ctx : { ...ctx, changes }
@@ -149,7 +161,7 @@ export function withChanges(ctx: CellContext, changes: ChangeIndex | null): Cell
 /** The counts kept apart from the rest of the context, and the count columns each feeds. */
 const COUNT_COLUMNS: Partial<Record<keyof CellContext, readonly string[]>> = {
   commentCounts: ['count:comments'], attachmentCounts: ['count:attachments'], impactCounts: ['count:impact'],
-  analysis: [AI_COUNT, PROPOSAL_COUNT],
+  analysis: [AI_COUNT, PROPOSAL_COUNT], usedChanges: [USED_CHANGES],
 }
 
 /**
@@ -206,6 +218,7 @@ export function cellText(col: ColumnDef, item: ItemDto, ctx: CellContext): strin
     case 'count': {
       const n = col.key === 'count:attachments' ? ctx.attachmentCounts.get(item.id)
         : col.key === 'count:impact' ? ctx.impactCounts.get(item.id)
+          : col.key === USED_CHANGES ? ctx.usedChanges.get(item.id)
           : col.key === AI_COUNT ? (ctx.analysis.get(item.id)?.unreviewed ? 1 : 0)
             : col.key === PROPOSAL_COUNT ? Object.keys(ctx.analysis.get(item.id)?.proposals ?? {}).length
               : openOnRow(ctx.commentCounts, item.id)

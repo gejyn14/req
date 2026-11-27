@@ -23,10 +23,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import req.auth.Role;
 import req.auth.UserDirectory;
 import req.auth.UserPrincipal;
+import req.baseline.BaselineService;
+import req.baseline.ListChanges.Mark;
+import req.baseline.ShownChanges;
 import req.comment.CommentService;
 import req.common.ApiException;
 import req.item.Batch;
+import req.item.FieldEdit;
 import req.item.ItemDto;
+import req.item.ItemLabel;
 import req.item.ItemService;
 import req.item.NewItem;
 import req.meta.FieldType;
@@ -53,6 +58,7 @@ import tools.jackson.databind.JsonNode;
 class DevSpecTest extends IntegrationTest {
 
     @Autowired DevSpecService specs;
+    @Autowired BaselineService baselines;
     @Autowired ItemService items;
     @Autowired ProjectService projects;
     @Autowired TemplateService templates;
@@ -160,7 +166,7 @@ class DevSpecTest extends IntegrationTest {
 
     @Test
     void aBaRequirementHasItsRequirementsAboveAndWhatItAsksForBelow() {
-        DevSpec s = specs.spec(ba);
+        DevSpec s = specs.spec(ba, null);
 
         assertThat(s.root().item().id()).isEqualTo(ba);
         assertThat(s.root().item().fields()).containsKey("content");
@@ -176,7 +182,7 @@ class DevSpecTest extends IntegrationTest {
 
     @Test
     void aProgramHasTheRequirementsAboveItsBaRequirementAndWhatItUsesBelowAndWhoCallsItLast() {
-        DevSpec s = specs.spec(program);
+        DevSpec s = specs.spec(program, null);
 
         assertThat(layout(s)).containsExactly("ABOVE GOAL", "ABOVE BIZ_REQ", "ABOVE BA_REQ",
                 "BELOW PROGRAM", "BELOW INTERFACE", "BELOW TABLE", "BELOW UNIT_TEST",
@@ -202,7 +208,7 @@ class DevSpecTest extends IntegrationTest {
         link(LinkType.DESCRIBES, process, intake);
         link(LinkType.DESCRIBES, process, program);
 
-        DevSpec s = specs.spec(intake);
+        DevSpec s = specs.spec(intake, null);
         assertThat(layout(s)).containsExactly("ABOVE BA_REQ", "ABOVE PROCESS");
         assertThat(item(s, process).via()).extracting(DevSpec.Via::type, DevSpec.Via::up, DevSpec.Via::through)
                 .containsExactly(tuple(LinkType.DESCRIBES, true, null));
@@ -210,15 +216,15 @@ class DevSpecTest extends IntegrationTest {
         assertThat(item(s, order).via()).extracting(DevSpec.Via::type, DevSpec.Via::up, DevSpec.Via::through)
                 .containsExactly(tuple(LinkType.REQ_ITEM, true, process));
 
-        DevSpec ofProcess = specs.spec(process);
+        DevSpec ofProcess = specs.spec(process, null);
         assertThat(layout(ofProcess)).containsExactly("ABOVE BA_REQ", "BELOW PROGRAM");
         assertThat(codes(section(ofProcess, Part.BELOW, ItemType.PROGRAM))).containsExactly("PGM-1", "PGM-7");
-        assertThat(layout(specs.spec(program))).contains("ABOVE PROCESS", "ABOVE BA_REQ");
+        assertThat(layout(specs.spec(program, null))).contains("ABOVE PROCESS", "ABOVE BA_REQ");
     }
 
     @Test
     void aTableHasItsColumnsAndTheRequirementsOfItsColumnsAbove() {
-        DevSpec s = specs.spec(table);
+        DevSpec s = specs.spec(table, null);
 
         assertThat(codes(s.root().children())).containsExactly("GRADE", "AMOUNT");
         assertThat(layout(s)).containsExactly("ABOVE GOAL", "ABOVE BIZ_REQ", "ABOVE BA_REQ", "BELOW ENTITY", "USED_BY PROGRAM");
@@ -230,7 +236,7 @@ class DevSpecTest extends IntegrationTest {
     @Test
     void theTemplatesLabelEachItemAsItsOwn업무SeesIt() {
         templates.addBizField(admin, p, ItemType.PROGRAM, biz, "배포 단위", FieldType.TEXT, Map.of(), false);
-        DevSpec s = specs.spec(ba);
+        DevSpec s = specs.spec(ba, null);
 
         var program = s.templates().stream().filter(t -> t.template().type() == ItemType.PROGRAM).toList();
         assertThat(program).extracting(DevSpec.Template::bizId).containsExactly(biz);
@@ -238,18 +244,53 @@ class DevSpecTest extends IntegrationTest {
         assertThat(s.templates()).extracting(t -> t.template().type()).contains(ItemType.BA_REQ, ItemType.GOAL, ItemType.TABLE_COLUMN);
     }
 
+    /** F1 (re-walk 5): what a 개발자 builds against, since the 설계 확정 기준선, on the one page. */
+    @Test
+    void againstA기준선_eachFieldColumnAndDocumentThatChangedSinceIsMarked_andAColumnRemovedSinceIsNamed() {
+        long baseline = baselines.create(admin, p, "설계 확정", null, null).id();
+        items.apply(admin, p, new Batch(List.of(), List.of(new FieldEdit(program, "fields.source_path", "src/limit/QueryV2.java"),
+                new FieldEdit(column1, "fields.data_type", "CHAR(2)")), List.of(), List.of(), List.of()));
+        long column3 = child(table, "LIMIT_DT", "한도일자", Map.of("fields.data_type", "DATE"));
+        delete(column2);
+        jdbc.sql("insert into doc (item_id, readable, readable_seq) values (?, ?::jsonb, 1)").param(iface)
+                .param("{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"전문 길이 200\"}]}]}")
+                .update();
+
+        assertThat(specs.spec(program, null).baseline()).as("asked for none").isNull();
+        ShownChanges since = specs.spec(program, baseline).baseline();
+        assertThat(since.baseline().id()).isEqualTo(baseline);
+        assertThat(since.items().keySet()).containsExactlyInAnyOrder(program, column1, column3, iface);
+        ShownChanges.Shown root = since.items().get(program);
+        assertThat(root.mark()).isEqualTo(Mark.CHANGED);
+        assertThat(root.cells()).containsExactly("fields.source_path");
+        assertThat(root.before().fields().get("source_path")).as("the value then").isEqualTo("src/limit/Query.java");
+        assertThat(since.items().get(column1).cells()).containsExactly("fields.data_type");
+        assertThat(since.items().get(column1).before().fields().get("data_type")).isEqualTo("VARCHAR2");
+        assertThat(since.items().get(column3).mark()).isEqualTo(Mark.ADDED);
+        assertThat(since.items().get(iface).document()).as("it gained a document").isTrue();
+        assertThat(since.items().get(iface).cells()).isEmpty();
+        assertThat(since.gone().get(table)).extracting(ItemLabel::code).containsExactly("AMOUNT");
+
+        long other = projects.createBiz(p, "SQ", "다른 업무").id();
+        long scoped = baselines.create(admin, p, "명세 업무만", null, List.of(biz)).id();
+        long newcomer = create(ItemType.TABLE, "TB_NEW", "새 테이블", Map.of());
+        items.apply(admin, p, new Batch(List.of(), List.of(new FieldEdit(newcomer, "biz", other)), List.of(), List.of(), List.of()));
+        link(LinkType.USES, program, newcomer);
+        assertThat(specs.spec(program, scoped).baseline().items().get(newcomer).mark()).as("its 업무 is not in the 기준선").isEqualTo(Mark.OUTSIDE);
+    }
+
     @Test
     void deletedItemsAndDeletedChildrenAreLeftOut() {
         delete(unitTest);
         delete(column2);
 
-        DevSpec s = specs.spec(program);
+        DevSpec s = specs.spec(program, null);
         assertThat(ids(s)).doesNotContain(unitTest);
         assertThat(layout(s)).doesNotContain("BELOW UNIT_TEST");
         assertThat(codes(item(s, table).children())).containsExactly("GRADE");
 
         delete(program);
-        assertThatThrownBy(() -> specs.spec(program)).isInstanceOfSatisfying(ApiException.class,
+        assertThatThrownBy(() -> specs.spec(program, null)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.status().value()).isEqualTo(404));
     }
 
@@ -258,12 +299,12 @@ class DevSpecTest extends IntegrationTest {
         long other = create(ItemType.TABLE, "TB_GONE", "지운 테이블", Map.of());
         long orphan = child(other, "GONE_COL", "지운 컬럼", Map.of());
         link(LinkType.REQ_ITEM, ba, orphan);
-        assertThat(ids(specs.spec(ba))).contains(orphan);
+        assertThat(ids(specs.spec(ba, null))).contains(orphan);
 
         delete(other);
         assertThat(jdbc.sql("select deleted_at is null from item where id = ?").param(orphan).query(Boolean.class).single())
                 .as("the column itself is not deleted, only its table").isFalse();
-        assertThat(ids(specs.spec(ba))).doesNotContain(orphan);
+        assertThat(ids(specs.spec(ba, null))).doesNotContain(orphan);
     }
 
     @Test
@@ -287,7 +328,7 @@ class DevSpecTest extends IntegrationTest {
         comments.create(admin, callee, null, "공통 모듈 확인 필요");
         comments.create(admin, column1, "fields.data_type", "길이 확인");
 
-        DevSpec s = specs.spec(program);
+        DevSpec s = specs.spec(program, null);
         assertThat(s.impact().get(callee)).extracting(r -> r.source().code()).containsExactly("TB_LIMIT");
         assertThat(s.impact()).doesNotContainKey(program);
         assertThat(s.openComments()).containsEntry(callee, 1).containsEntry(column1, 1).doesNotContainKey(program);
@@ -301,7 +342,7 @@ class DevSpecTest extends IntegrationTest {
         comments.create(admin, column1, "fields.data_type", "길이 확인");
         comments.create(admin, column1, "fields.data_type", "바이트인가요");
 
-        DevSpec s = specs.spec(program);
+        DevSpec s = specs.spec(program, null);
         assertThat(s.openThreads()).containsEntry(callee, Map.of("_row", 1)).containsEntry(column1, Map.of("fields.data_type", 2))
                 .doesNotContainKey(program);
     }
@@ -314,7 +355,7 @@ class DevSpecTest extends IntegrationTest {
                 .param("[{\"id\":1,\"kind\":\"button\",\"x\":10,\"y\":20,\"w\":80,\"h\":30,\"z\":0,\"text\":\"조회\",\"picture\":null}]")
                 .update();
 
-        Map<String, Object> copy = specs.spec(screen).documents().get(screen);
+        Map<String, Object> copy = specs.spec(screen, null).documents().get(screen);
         assertThat(copy).containsKeys("doc", "text");
         assertThat((List<?>) copy.get("drawing")).singleElement().satisfies(e -> assertThat(((Map<?, ?>) e).get("text")).isEqualTo("조회"));
     }
@@ -330,7 +371,7 @@ class DevSpecTest extends IntegrationTest {
             try (Statement st = lock.createStatement()) {
                 st.execute("lock table comment_thread in access exclusive mode");
             }
-            Future<DevSpec> during = pool.submit(() -> specs.spec(program));
+            Future<DevSpec> during = pool.submit(() -> specs.spec(program, null));
             long until = System.nanoTime() + 10_000_000_000L;
             while (waitingCommentReads(watch) == 0 && System.nanoTime() < until) Thread.sleep(10);
             assertThat(waitingCommentReads(watch)).as("the read waits on the comment threads").isEqualTo(1);
@@ -342,7 +383,7 @@ class DevSpecTest extends IntegrationTest {
 
             assertThat(during.get(30, TimeUnit.SECONDS).openComments()).doesNotContainKey(callee);
         }
-        assertThat(specs.spec(program).openComments()).containsEntry(callee, 1);
+        assertThat(specs.spec(program, null).openComments()).containsEntry(callee, 1);
     }
 
     private Connection raw() throws SQLException {

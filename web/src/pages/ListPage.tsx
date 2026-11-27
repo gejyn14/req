@@ -9,10 +9,11 @@ import { useBiz } from '../biz/BizContext'
 import { WriteButton } from '../compose/WriteButton'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
 import { CompareBar, CompareToggle, useCompared, useListCompare } from '../baseline/ListCompare'
+import { useUsedChanges } from '../baseline/usedChanges'
 import { CopyLink } from '../CopyLink'
-import { makeCellContext, refIds, withAnalysis, withAttachments, withChanges, withComments, withImpact, withNeed } from '../grid/cells'
+import { makeCellContext, refIds, withAnalysis, withAttachments, withChanges, withComments, withImpact, withNeed, withUsedChanges } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
-import { AI_COUNT, buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
+import { AI_COUNT, buildColumns, ROW_NUM, USED_BY_TYPE, withUsedColumn, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
 import { Grid, type GridCursor, type GridHandle } from '../grid/Grid'
 import type { HeaderControls } from '../grid/HeaderRow'
@@ -147,7 +148,7 @@ function TypeList({ type }: { type: string }) {
   const { users, systems, systemsShown } = useNames(projectId)
   const withSystem = systemsShown === null ? null : systemsShown || scope.system !== null
   const columns = useMemo(
-    () => (meta && template && template.type === type && withSystem !== null ? buildColumns(meta, template, type, bizId, { system: withSystem }) : null),
+    () => (meta && template && template.type === type && withSystem !== null ? withUsedColumn(type, buildColumns(meta, template, type, bizId, { system: withSystem })) : null),
     [meta, template, type, bizId, withSystem],
   )
   const refIdList = useMemo(
@@ -201,8 +202,12 @@ function TypeList({ type }: { type: string }) {
       : null,
     [meta, typeMeta, snap.links, bizList, users, systems, refs, onChip],
   )
+  // 기준선 비교: the list against a baseline, its rows marked and the rows deleted since shown beside them (read only).
+  const compare = useListCompare(projectId, typeMeta?.code, null, snap.loaded ? snap.items : null)
+  // 쓰는 것 변경 of a 프로그램 list: since the 기준선 compared with, else the newest 설계 확정.
+  const used = useUsedChanges(projectId, typeMeta?.code === USED_BY_TYPE, compare.on ? compare.against : undefined)
   // A 문서화 미완료 list marks each row's empty required cells: on the cells every view of the list starts from.
-  const cells = useMemo(() => (looked ? withNeed(looked, needOf) : null), [looked, needOf])
+  const cells = useMemo(() => (looked ? withUsedChanges(withNeed(looked, needOf), used) : null), [looked, needOf, used])
   const ctx = useMemo(
     () => (cells
       ? withAnalysis(withImpact(withAttachments(withComments(cells, snap.commentCounts), snap.attachmentCounts), snap.impactCounts), snap.analysis)
@@ -230,8 +235,6 @@ function TypeList({ type }: { type: string }) {
   const { view: ownedView, setView } = lv
   const view = useMemo(() => scopedView(ownedView, scope), [ownedView, scope])
   const mine = scope.mine && user ? user.id : null
-  // 기준선 비교: the list against a baseline, its rows marked and the rows deleted since shown beside them (read only).
-  const compare = useListCompare(projectId, typeMeta?.code, null, snap.loaded ? snap.items : null)
   const childLabel = meta?.itemTypes.find((t) => t.parent === typeMeta?.code)?.label ?? null
   // A 문서화 미완료 list puts the cells to fill right after the frozen columns, and marks the empty ones.
   const need = gapRows?.required ?? null
