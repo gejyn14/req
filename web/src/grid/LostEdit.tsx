@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { keymap, matches } from '../keymap'
+import { keyLabel, keymap, matches } from '../keymap'
 import { platform } from '../platform'
 
 /** The text of an edit whose row someone else deleted; `blocked` until the user acts deliberately. */
@@ -87,7 +87,7 @@ export function LostEdit({ text, onClose }: { text: string; onClose: () => void 
       <button type="button" className="btn ghost sm" onMouseDown={(e) => e.preventDefault()} onClick={onClose}>닫기</button>
       {copied === 'no' && (
         <div className="lostcopy">
-          <span>복사하지 못했습니다. 아래 글이 선택되어 있으니 Ctrl+C(Mac은 ⌘C)로 복사하세요.</span>
+          <span>복사하지 못했습니다. 아래 글이 선택되어 있으니 {keyLabel(String(keymap.copy))}로 복사하세요.</span>
           <textarea ref={byHand} readOnly aria-label="복사할 글" value={text} rows={Math.min(4, text.split('\n').length)} />
         </div>
       )}

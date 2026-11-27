@@ -5,7 +5,7 @@ import { FilePicker } from '../attachments/DropZone'
 import { dragsFiles, filesOf } from '../attachments/files'
 import { UploadList } from '../attachments/UploadList'
 import { useUploads } from '../attachments/useUploads'
-import { isImeKey, keymap, matches } from '../keymap'
+import { isImeKey, keyLabel, keymap, matches } from '../keymap'
 import { useProjectId } from '../biz/BizContext'
 import { searchUsers, type UserRef } from '../lookups'
 import { searchProject, type ItemHit } from '../search/api'
@@ -254,7 +254,7 @@ export function Composer({
       )}
       {failedAfterSave && <p className="meta">댓글은 등록되었습니다. 올리지 못한 파일은 다시 시도하거나 빼세요.</p>}
       <div className="composerbar">
-        <span className="meta">@이름, #항목으로 언급{attachments ? ' · 파일 붙여넣기' : ''} · Ctrl+Enter 등록</span>
+        <span className="meta">@이름, #항목으로 언급{attachments ? ' · 파일 붙여넣기' : ''} · {keyLabel(String(keymap.commentSubmit))} 등록</span>
         {attachments && savedId === null && (
           <>
             <button type="button" className="btn ghost sm" onClick={() => fileInput.current?.click()}>파일 첨부</button>

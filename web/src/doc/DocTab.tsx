@@ -10,6 +10,7 @@ import type { BizItem } from '../biz/BizContext'
 import type { RangeAnchor, ThreadView } from '../comments/types'
 import { loadUsers } from '../lookups'
 import type { Meta } from '../meta'
+import { keyLabel, keymap } from '../keymap'
 import { platform } from '../platform'
 import { DrawingPreview } from '../drawing/DrawingPreview'
 import { DrawingViewContext, type DrawingViewRenderer } from '../richtext/drawingView'
@@ -399,7 +400,7 @@ function ImportChoice({ onChoose, onClose }: { onChoose: (how: 'append' | 'repla
       }}>
         <h3 id={titleId}>가져오기</h3>
         <p>문서에 이미 내용이 있습니다. 가져온 내용을 어디에 넣을까요?</p>
-        <p className="meta">바꾸기를 해도 지금 내용은 Ctrl+Z로 다시 살릴 수 있습니다.</p>
+        <p className="meta">바꾸기를 해도 지금 내용은 {keyLabel(String(keymap.undo))}로 다시 살릴 수 있습니다.</p>
         <div className="mactions">
           <div className="grow" />
           <button type="button" className="btn" onClick={onClose}>취소</button>
@@ -499,7 +500,7 @@ function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; 
               shown.onRestored()
             }}>이 버전으로 되돌리기</button>
           )}
-          {restored && <p className="meta" role="status">되돌렸습니다. 지금 내용은 Ctrl+Z로 다시 살릴 수 있습니다.</p>}
+          {restored && <p className="meta" role="status">되돌렸습니다. 지금 내용은 {keyLabel(String(keymap.undo))}로 다시 살릴 수 있습니다.</p>}
         </div>
       )}
     </aside>

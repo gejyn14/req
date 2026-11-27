@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { keyLabel } from '../keymap'
 import { createPortal } from 'react-dom'
 import type { ItemDto } from '../api/types'
 import { RichBody } from '../richtext/RichBody'
@@ -54,7 +55,7 @@ export function RichCellDialog({ col, item, typed, upload, onSave, onClose }: Ri
           onSubmit={save} onUploading={setUploading} onError={setNote} />
         {note && <p className="error" role="alert">{note}</p>}
         <div className="mactions">
-          <span className="meta">Ctrl+Enter 저장 · Esc 취소</span>
+          <span className="meta">{keyLabel('Mod+Enter')} 저장 · Esc 취소</span>
           <div className="grow" />
           <button type="button" className="btn" onClick={onClose}>취소</button>
           <button type="button" className="btn primary" disabled={uploading > 0} onClick={() => save()}>저장</button>

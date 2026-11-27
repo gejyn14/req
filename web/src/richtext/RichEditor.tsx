@@ -5,6 +5,7 @@ import { filesOf } from '../attachments/files'
 import { useProjectId } from '../biz/BizContext'
 import { askLabels, noteLabel, searchUsers, type UserRef } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
+import { keyLabel } from '../keymap'
 import { platform } from '../platform'
 import { searchProject, type ItemHit } from '../search/api'
 import { hitCode } from '../search/hits'
@@ -427,8 +428,8 @@ export function Toolbar({ editor, uploading, onPick, io }: ToolbarProps) {
       {button('제목 2', 'H2', s.h2, () => chain().toggleHeading({ level: 2 }).run(), '제목 2 (## 띄어쓰기)')}
       {button('제목 3', 'H3', s.h3, () => chain().toggleHeading({ level: 3 }).run(), '제목 3 (### 띄어쓰기)')}
       <span className="rtsep" />
-      {button('굵게', 'B', s.bold, () => chain().toggleBold().run(), '굵게 (Ctrl+B)')}
-      {button('기울임', 'I', s.italic, () => chain().toggleItalic().run(), '기울임 (Ctrl+I)')}
+      {button('굵게', 'B', s.bold, () => chain().toggleBold().run(), `굵게 (${keyLabel('Mod+B')})`)}
+      {button('기울임', 'I', s.italic, () => chain().toggleItalic().run(), `기울임 (${keyLabel('Mod+I')})`)}
       <span className="rtsep" />
       {button('글머리 목록', '• 목록', s.bullet, () => chain().toggleBulletList().run(), '글머리 목록 (- 띄어쓰기)')}
       {button('번호 목록', '1. 목록', s.ordered, () => chain().toggleOrderedList().run(), '번호 목록 (1. 띄어쓰기)')}

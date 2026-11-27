@@ -5,6 +5,7 @@ import { attachmentApi } from '../attachments/api'
 import type { AttachmentView } from '../attachments/types'
 import { resetLookups, type UserRef } from '../lookups'
 import { resetMetaCache } from '../meta'
+import { platform } from '../platform'
 import type { ItemHit } from '../search/api'
 import { Composer } from './Composer'
 import { MentionText } from './MentionText'
@@ -56,6 +57,17 @@ describe('Composer', () => {
     })
     expect(onSubmit).toHaveBeenCalledWith('확인 부탁드립니다')
     expect(box.value).toBe('')
+  })
+
+  it('says the keys that send as this computer names them: ⌘Enter on a Mac, Ctrl+Enter on Windows (W1 개발자 v2 finding 10)', () => {
+    const mac = vi.spyOn(platform, 'isMac').mockReturnValue(true)
+    setup()
+    expect(screen.getByText(/Enter 등록$/).textContent).toContain('⌘Enter 등록')
+    cleanup()
+    mac.mockReturnValue(false)
+    setup()
+    expect(screen.getByText(/Enter 등록$/).textContent).toContain('Ctrl+Enter 등록')
+    mac.mockRestore()
   })
 
   it('Enter alone is a line break, nothing is sent blank, and Esc cancels', async () => {
