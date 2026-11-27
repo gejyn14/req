@@ -221,10 +221,12 @@ function TypeList({ type }: { type: string }) {
   const mine = scope.mine && user ? user.id : null
   // 기준선 비교: the list against a baseline, its rows marked and the rows deleted since shown beside them (read only).
   const compare = useListCompare(projectId, typeMeta?.code, null, snap.loaded ? snap.items : null)
-  const cmp = useCompared(compare, { columns, view, items: snap.items, cells, rights })
+  const childLabel = meta?.itemTypes.find((t) => t.parent === typeMeta?.code)?.label ?? null
+  const cmp = useCompared(compare, { columns, view, items: snap.items, cells, rights, childLabel })
   const shown = cmp.shown
   const impactOnly = view.filters.some((f) => f.key === IMPACT && f.op === 'gt' && f.value === 0)
-  const { pins, pin, hold } = usePins(store, [view.sort, view.filters, view.groupBy, bizId, mine, type, gapRows])
+  // 바뀐 행만 is a filter too: turning it on or off lets the pins go, as any other filter does.
+  const { pins, pin, hold } = usePins(store, [view.sort, cmp.listView.filters, view.groupBy, bizId, mine, type, gapRows])
   const rowsMemo = useState(createRowsMemo)[0]
   const rowCells = useMemo(() => (ctx ? withChanges(ctx, cmp.index) : null), [ctx, cmp.index])
   const rctx = useMemo(

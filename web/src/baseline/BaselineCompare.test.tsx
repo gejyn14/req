@@ -45,14 +45,14 @@ describe('BaselineCompareView', () => {
   })
 
   it('CHANGED: the changed cell is marked, the others not', () => {
-    show({ ...diffOf('CHANGED'), document: null })
+    show({ ...diffOf('CHANGED'), document: null, children: [], links: [] })
     expect(screen.getByRole('status').textContent).toBe('기준선 이후 1개 값이 바뀌었습니다.')
     expect(cells('화면명')).toEqual(['계좌조회', '위탁계좌조회'])
     expect(screen.getAllByText('변경')).toHaveLength(1)
   })
 
   it('CHANGED with its document: each block edit in order, the drawing, and the document as kept', () => {
-    show(diffOf('CHANGED'))
+    show({ ...diffOf('CHANGED'), children: [], links: [] })
     expect(screen.getByRole('status').textContent).toBe('기준선 이후 1개 값과 문서가 바뀌었습니다.')
     const doc = screen.getByRole('region', { name: '문서 비교' })
     const edits = within(doc).getAllByRole('listitem').map((li) => li.textContent)
@@ -67,11 +67,30 @@ describe('BaselineCompareView', () => {
 
   it('a document only restyled, or the same, reads as the same; only its document changed reads so', () => {
     const d = diffOf('CHANGED')
-    show({ ...d, changed: [], document: { before: true, after: true, blocks: [], drawingChanged: true } })
+    show({ ...d, changed: [], document: { before: true, after: true, blocks: [], drawingChanged: true }, children: [], links: [] })
     expect(screen.getByRole('status').textContent).toBe('기준선 이후 문서가 바뀌었습니다.')
     cleanup()
     show({ ...diffOf('SAME'), document: { before: true, after: true, blocks: [], drawingChanged: false } })
     expect(within(screen.getByRole('region', { name: '문서 비교' })).getByText('문서는 기준선과 같습니다.')).toBeTruthy()
+  })
+
+  it('names each child row added, removed or changed with its cells then and now, and each link gained or lost', () => {
+    show(diffOf('CHANGED'))
+    expect(screen.getByRole('status').textContent).toBe('기준선 이후 1개 값, 문서, 화면 IO 항목 2건, 연결 2건이 바뀌었습니다.')
+    const children = screen.getByRole('region', { name: '화면 IO 항목 비교' })
+    expect(within(children).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '변경ORD_NO 주문번호데이터 타입CHAR(10)CHAR(12)',
+      '추가ORD_DT 주문일자',
+    ])
+    const links = screen.getByRole('region', { name: '연결 비교' })
+    expect(within(links).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '추가사용PGM-0007 주문 조회',
+      '삭제단위테스트UT-0008 주문 조회 시험',
+    ])
+    cleanup()
+    show({ ...diffOf('CHANGED'), changed: [], document: null, links: [] })
+    expect(screen.getByRole('status').textContent).toBe('기준선 이후 화면 IO 항목 2건이 바뀌었습니다.')
+    expect(screen.queryByRole('region', { name: '연결 비교' })).toBeNull()
   })
 
   it('ADDED_SINCE: 기준선 이후 추가, and only the current side', () => {

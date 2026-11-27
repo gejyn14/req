@@ -104,9 +104,9 @@ final class ExportColumns {
 
     /**
      * The two columns of a list compared with another point (web/src/baseline/changes.ts): 비교 (추가, 삭제, 변경) and
-     * 바뀐 곳 (the labels of the changed cells, then 문서 and 그림).
+     * 바뀐 곳 (the labels of the changed cells, then 문서, 그림, the child rows and the links that changed, each with a count).
      */
-    static void addChanges(Map<String, Column> cols, ListChanges changes) {
+    static void addChanges(Map<String, Column> cols, ItemType type, ListChanges changes) {
         Map<Long, RowChange> byId = new HashMap<>();
         for (RowChange r : changes.rows()) byId.put(r.id(), r);
         Map<String, String> labels = new HashMap<>();
@@ -122,6 +122,8 @@ final class ExportColumns {
             for (String k : r.cells()) what.add(labels.getOrDefault(k.equals("origin") ? "originLabel" : k, k));
             if (r.document()) what.add("문서");
             if (r.drawing()) what.add("그림");
+            if (r.children() > 0) what.add(type.child().label() + " " + r.children() + "건");
+            if (r.links() > 0) what.add("연결 " + r.links() + "건");
             return what.isEmpty() ? null : String.join(", ", what);
         });
     }

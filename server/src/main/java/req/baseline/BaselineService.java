@@ -2,8 +2,10 @@ package req.baseline;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -19,10 +21,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import req.auth.UserPrincipal;
+import req.baseline.BaselineDiff.ChildChange;
 import req.baseline.BaselineDiff.DiffState;
+import req.baseline.BaselineDiff.LinkChange;
 import req.baseline.BaselineLabels.FrozenNames;
 import req.baseline.BaselineLabels.FrozenTemplate;
+import req.baseline.BaselineRepository.ItemLink;
+import req.baseline.BaselineRepository.ItemPair;
 import req.baseline.BaselineRepository.UserField;
+import req.baseline.ListChanges.Mark;
 import req.common.ApiException;
 import req.doc.YProtocol;
 import req.item.ItemDto;
@@ -244,17 +251,50 @@ public class BaselineService {
         ItemDto before = repo.item(baselineId, itemId).orElse(null);
         ItemDto after = repo.liveItem(itemId).orElse(null);
         if (before == null && after == null) throw notFound("기준선에도 지금 목록에도 없는 항목입니다.");
-        List<String> changed = before != null && after != null ? changed(before, after) : List.of();
+        boolean both = before != null && after != null;
+        List<String> changed = both ? changed(before, after) : List.of();
         ItemDto shown = before != null ? before : after;
         DocumentDiff document = DocumentDiff.of(shown.type(), before == null ? null : repo.keptDocument(baselineId, itemId).orElse(null),
                 after == null ? null : repo.liveDocument(itemId).orElse(null));
+        List<ChildChange> children = both ? children(projectId, itemId, baselineId) : List.of();
+        List<LinkChange> links = both ? links(baselineId, itemId) : List.of();
         DiffState state = before == null ? DiffState.ADDED_SINCE
                 : after == null ? DiffState.REMOVED_SINCE
-                : changed.isEmpty() && (document == null || !document.changed()) ? DiffState.SAME : DiffState.CHANGED;
+                : changed.isEmpty() && (document == null || !document.changed()) && children.isEmpty() && links.isEmpty() ? DiffState.SAME
+                : DiffState.CHANGED;
         FrozenTemplate t = labels.templates().get(shown.type());
         List<ItemLabel> refs = before == null ? List.of() : repo.labels(baselineId, refIds(List.of(before), t));
+        ItemType childType = shown.type().child();
+        FrozenTemplate ct = childType == null ? null : labels.templates().get(childType);
         return new BaselineDiff(view, state, before, after, changed, t == null ? null : t.resolve(shown.type(), shown.bizId()), labels.names(), refs,
-                document);
+                document, ct == null ? null : ct.resolve(childType, shown.bizId()), children, links);
+    }
+
+    /** The item's child rows added, removed or changed since the baseline, in list order; a rich text only restyled is no change. */
+    private List<ChildChange> children(long projectId, long itemId, long baselineId) {
+        List<ChildChange> out = new ArrayList<>();
+        for (ItemPair p : repo.differingChildren(projectId, itemId, baselineId)) {
+            if (p.older() == null) out.add(new ChildChange(p.newer().id(), Mark.ADDED, null, p.newer(), List.of()));
+            else if (p.newer() == null) out.add(new ChildChange(p.older().id(), Mark.REMOVED, p.older(), null, List.of()));
+            else {
+                List<String> cells = changed(p.older(), p.newer());
+                if (!cells.isEmpty()) out.add(new ChildChange(p.older().id(), Mark.CHANGED, p.older(), p.newer(), cells));
+            }
+        }
+        return out;
+    }
+
+    /** The links the item gained or lost since the baseline, in link id order. */
+    private List<LinkChange> links(long baselineId, long itemId) {
+        Map<Long, ItemLink> kept = new LinkedHashMap<>();
+        for (ItemLink l : repo.keptLinks(baselineId, itemId)) kept.put(l.id(), l);
+        List<LinkChange> out = new ArrayList<>();
+        for (ItemLink l : repo.liveLinks(itemId)) {
+            if (kept.remove(l.id()) == null) out.add(new LinkChange(l.id(), Mark.ADDED, l.type(), l.outgoing(), l.other()));
+        }
+        for (ItemLink l : kept.values()) out.add(new LinkChange(l.id(), Mark.REMOVED, l.type(), l.outgoing(), l.other()));
+        out.sort(Comparator.comparingLong(LinkChange::id));
+        return out;
     }
 
     /**

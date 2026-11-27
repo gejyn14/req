@@ -81,7 +81,23 @@
       "users" : { }
     },
     "refs" : [ ],
-    "document" : null
+    "document" : null,
+    "childTemplate" : {
+      "type" : "SCREEN_IO",
+      "version" : 2,
+      "statuses" : [ ],
+      "fields" : [ {
+        "key" : "data_type",
+        "label" : "데이터 타입",
+        "type" : "TEXT",
+        "options" : { },
+        "required" : false,
+        "bizId" : null
+      } ],
+      "document" : false
+    },
+    "children" : [ ],
+    "links" : [ ]
   }, {
     "baseline" : {
       "id" : 7,
@@ -196,7 +212,114 @@
         "after" : null
       } ],
       "drawingChanged" : true
-    }
+    },
+    "childTemplate" : {
+      "type" : "SCREEN_IO",
+      "version" : 2,
+      "statuses" : [ ],
+      "fields" : [ {
+        "key" : "data_type",
+        "label" : "데이터 타입",
+        "type" : "TEXT",
+        "options" : { },
+        "required" : false,
+        "bizId" : null
+      } ],
+      "document" : false
+    },
+    "children" : [ {
+      "id" : 51,
+      "change" : "CHANGED",
+      "before" : {
+        "id" : 51,
+        "type" : "SCREEN_IO",
+        "code" : "ORD_NO",
+        "name" : "주문번호",
+        "bizId" : 3,
+        "systemId" : null,
+        "origin" : "CURRENT",
+        "ownerId" : null,
+        "status" : null,
+        "parentId" : 41,
+        "sortKey" : "b51",
+        "fields" : {
+          "data_type" : "CHAR(10)"
+        },
+        "version" : 1,
+        "createdBy" : 1,
+        "updatedBy" : 1,
+        "updatedAt" : "2026-11-25T01:00:00Z"
+      },
+      "after" : {
+        "id" : 51,
+        "type" : "SCREEN_IO",
+        "code" : "ORD_NO",
+        "name" : "주문번호",
+        "bizId" : 3,
+        "systemId" : null,
+        "origin" : "CURRENT",
+        "ownerId" : null,
+        "status" : null,
+        "parentId" : 41,
+        "sortKey" : "b51",
+        "fields" : {
+          "data_type" : "CHAR(12)"
+        },
+        "version" : 1,
+        "createdBy" : 1,
+        "updatedBy" : 1,
+        "updatedAt" : "2026-11-25T01:00:00Z"
+      },
+      "cells" : [ "fields.data_type" ]
+    }, {
+      "id" : 52,
+      "change" : "ADDED",
+      "before" : null,
+      "after" : {
+        "id" : 52,
+        "type" : "SCREEN_IO",
+        "code" : "ORD_DT",
+        "name" : "주문일자",
+        "bizId" : 3,
+        "systemId" : null,
+        "origin" : "CURRENT",
+        "ownerId" : null,
+        "status" : null,
+        "parentId" : 41,
+        "sortKey" : "b52",
+        "fields" : {
+          "data_type" : "DATE"
+        },
+        "version" : 1,
+        "createdBy" : 1,
+        "updatedBy" : 1,
+        "updatedAt" : "2026-11-25T01:00:00Z"
+      },
+      "cells" : [ ]
+    } ],
+    "links" : [ {
+      "id" : 61,
+      "change" : "ADDED",
+      "type" : "USES",
+      "outgoing" : true,
+      "other" : {
+        "id" : 7,
+        "type" : "PROGRAM",
+        "code" : "PGM-0007",
+        "name" : "주문 조회"
+      }
+    }, {
+      "id" : 62,
+      "change" : "REMOVED",
+      "type" : "TESTS",
+      "outgoing" : true,
+      "other" : {
+        "id" : 8,
+        "type" : "UNIT_TEST",
+        "code" : "UT-0008",
+        "name" : "주문 조회 시험"
+      }
+    } ]
   }, {
     "baseline" : {
       "id" : 7,
@@ -259,7 +382,23 @@
       "users" : { }
     },
     "refs" : [ ],
-    "document" : null
+    "document" : null,
+    "childTemplate" : {
+      "type" : "SCREEN_IO",
+      "version" : 2,
+      "statuses" : [ ],
+      "fields" : [ {
+        "key" : "data_type",
+        "label" : "데이터 타입",
+        "type" : "TEXT",
+        "options" : { },
+        "required" : false,
+        "bizId" : null
+      } ],
+      "document" : false
+    },
+    "children" : [ ],
+    "links" : [ ]
   }, {
     "baseline" : {
       "id" : 7,
@@ -322,7 +461,23 @@
       "users" : { }
     },
     "refs" : [ ],
-    "document" : null
+    "document" : null,
+    "childTemplate" : {
+      "type" : "SCREEN_IO",
+      "version" : 2,
+      "statuses" : [ ],
+      "fields" : [ {
+        "key" : "data_type",
+        "label" : "데이터 타입",
+        "type" : "TEXT",
+        "options" : { },
+        "required" : false,
+        "bizId" : null
+      } ],
+      "document" : false
+    },
+    "children" : [ ],
+    "links" : [ ]
   } ],
   "marks" : [ "ADDED", "REMOVED", "CHANGED" ],
   "blockKinds" : [ "PARAGRAPH", "HEADING", "LIST_ITEM", "TABLE_ROW", "CODE", "IMAGE", "IO", "DRAWING", "RULE" ],
@@ -349,19 +504,33 @@
       "mark" : "CHANGED",
       "cells" : [ "name", "fields.menu_path" ],
       "document" : true,
-      "drawing" : true
+      "drawing" : true,
+      "children" : 2,
+      "links" : 2
     }, {
       "id" : 42,
       "mark" : "REMOVED",
       "cells" : [ ],
       "document" : false,
-      "drawing" : false
+      "drawing" : false,
+      "children" : 0,
+      "links" : 0
     }, {
       "id" : 43,
       "mark" : "ADDED",
       "cells" : [ ],
       "document" : false,
-      "drawing" : false
+      "drawing" : false,
+      "children" : 0,
+      "links" : 0
+    }, {
+      "id" : 44,
+      "mark" : "CHANGED",
+      "cells" : [ ],
+      "document" : false,
+      "drawing" : false,
+      "children" : 1,
+      "links" : 0
     } ],
     "others" : [ {
       "id" : 41,

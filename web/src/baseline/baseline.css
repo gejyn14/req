@@ -125,11 +125,33 @@
 }
 
 /* 기준선 비교 of a document: each block edit, the old words struck through, the new underlined. */
-.bdoc {
+.bdoc,
+.bchildren,
+.blinks {
   margin-top: 16px;
 }
-.bdoc h4 {
+.bdoc h4,
+.bchildren h4,
+.blinks h4 {
   margin: 0 0 6px;
+}
+/* A child row: its code and name, then each changed cell's label and its value then and now. */
+.bblocks .bwho {
+  white-space: nowrap;
+}
+.bblocks .bcells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.bblocks .bcell {
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.bblocks .bcell .btexts {
+  flex-direction: row;
+  gap: 6px;
 }
 .bblocks {
   margin: 6px 0 0;

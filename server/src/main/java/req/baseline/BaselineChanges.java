@@ -2,16 +2,20 @@ package req.baseline;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import req.baseline.BaselineRepository.DocPair;
 import req.baseline.BaselineRepository.ItemPair;
+import req.baseline.BaselineRepository.LinkEnd;
 import req.baseline.ListChanges.Mark;
 import req.baseline.ListChanges.RowChange;
 import req.common.ApiException;
@@ -20,8 +24,9 @@ import req.meta.ItemType;
 
 /**
  * 무엇이 바뀌었나: one list between two points, each a baseline or now. The database hands over only the rows that differ
- * (a cell, the fields, the document or its drawing), from one snapshot; each is then compared as 기준선 비교 compares one
- * item, so a rich text only restyled, or a document only restyled, is no change.
+ * (a cell, the fields, the document or its drawing), the child rows that differ, and the links one point holds alone,
+ * from one snapshot; each is then compared as 기준선 비교 compares one item, so a rich text only restyled, or a document
+ * only restyled, is no change. A row whose child rows or links changed is 변경 even when its own cells are the same.
  */
 @Service
 public class BaselineChanges {
@@ -50,31 +55,62 @@ public class BaselineChanges {
         Map<Long, DocPair> docs = new LinkedHashMap<>();
         for (DocPair d : repo.differingDocuments(projectId, type, older.id(), newerId)) docs.put(d.itemId(), d);
 
+        Map<Long, Integer> children = type.child() == null ? Map.of() : children(repo.differingItems(projectId, type.child(), older.id(), newerId));
+        Map<Long, Integer> links = new HashMap<>();
+        for (LinkEnd e : repo.differingLinks(projectId, type, older.id(), newerId)) links.merge(e.endId(), 1, Integer::sum);
+
         List<RowChange> rows = new ArrayList<>();
         List<ItemDto> others = new ArrayList<>();
         for (ItemPair p : items.values()) {
             if (p.older() == null || p.newer() == null) {
                 boolean added = p.older() == null;
-                rows.add(new RowChange(added ? p.newer().id() : p.older().id(), added ? Mark.ADDED : Mark.REMOVED, List.of(), false, false));
+                rows.add(new RowChange(added ? p.newer().id() : p.older().id(), added ? Mark.ADDED : Mark.REMOVED, List.of(), false, false, 0, 0));
                 if (added == atIsOlder) others.add(added ? p.newer() : p.older());
                 continue;
             }
-            DocPair d = docs.remove(p.older().id());
+            long id = p.older().id();
+            DocPair d = docs.remove(id);
             DocumentDiff doc = d == null ? null : DocumentDiff.of(type, d.older(), d.newer());
-            changed(rows, p.older().id(), BaselineService.changed(p.older(), p.newer()), doc);
+            changed(rows, id, BaselineService.changed(p.older(), p.newer()), doc, children.getOrDefault(id, 0), links.getOrDefault(id, 0));
         }
-        for (DocPair d : docs.values()) {
-            if (items.containsKey(d.itemId())) continue;
-            changed(rows, d.itemId(), List.of(), DocumentDiff.of(type, d.older(), d.newer()));
+        // Rows the same in their own cells: at both points (a row at one only is in items), so 변경 when anything of theirs changed.
+        Set<Long> rest = new LinkedHashSet<>(docs.keySet());
+        rest.addAll(children.keySet());
+        rest.addAll(links.keySet());
+        for (long id : rest) {
+            if (items.containsKey(id)) continue;
+            DocPair d = docs.get(id);
+            changed(rows, id, List.of(), d == null ? null : DocumentDiff.of(type, d.older(), d.newer()), children.getOrDefault(id, 0),
+                    links.getOrDefault(id, 0));
         }
         others.sort(Comparator.comparing(ItemDto::sortKey).thenComparingLong(ItemDto::id));
         return new ListChanges(older, newer, rows, others);
     }
 
-    private static void changed(List<RowChange> rows, long id, List<String> cells, DocumentDiff doc) {
+    /**
+     * How many child rows changed under each parent: one added or removed counts for its parent, one moved for both, one
+     * whose cells differ (by text, as 기준선 비교) for its parent.
+     */
+    private static Map<Long, Integer> children(List<ItemPair> pairs) {
+        Map<Long, Integer> out = new HashMap<>();
+        for (ItemPair p : pairs) {
+            ItemDto a = p.older(), b = p.newer();
+            if (a == null) out.merge(b.parentId(), 1, Integer::sum);
+            else if (b == null) out.merge(a.parentId(), 1, Integer::sum);
+            else if (!Objects.equals(a.parentId(), b.parentId())) {
+                out.merge(a.parentId(), 1, Integer::sum);
+                out.merge(b.parentId(), 1, Integer::sum);
+            } else if (!BaselineService.changed(a, b).isEmpty()) out.merge(a.parentId(), 1, Integer::sum);
+        }
+        return out;
+    }
+
+    private static void changed(List<RowChange> rows, long id, List<String> cells, DocumentDiff doc, int children, int links) {
         boolean document = doc != null && !doc.blocks().isEmpty();
         boolean drawing = doc != null && doc.drawingChanged();
-        if (!cells.isEmpty() || document || drawing) rows.add(new RowChange(id, Mark.CHANGED, cells, document, drawing));
+        if (!cells.isEmpty() || document || drawing || children > 0 || links > 0) {
+            rows.add(new RowChange(id, Mark.CHANGED, cells, document, drawing, children, links));
+        }
     }
 
     private static boolean takenBefore(BaselineView a, BaselineView b) {

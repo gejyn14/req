@@ -21,11 +21,12 @@ describe('무엇이 바뀌었나', () => {
     expect(Object.keys(BLOCK_KIND_LABELS)).toEqual(fixture.blockKinds)
   })
 
-  it('marks each row, and names a changed row\'s cells by the list\'s labels, then 문서 and 그림', () => {
-    const ctx = withChanges(gridContext(), changeIndex(CHANGES, GRID_COLS))
+  it('marks each row, and names a changed row\'s cells by the list\'s labels, then 문서, 그림, its child rows and links', () => {
+    const ctx = withChanges(gridContext(), changeIndex(CHANGES, GRID_COLS, '화면 IO 항목'))
     const text = (id: number, key: string) => cellText(colOf(key), [...ITEMS, ...OTHERS].find((i) => i.id === id)!, ctx)
     expect([40, 41, 42, 43].map((id) => text(id, CHANGE_MARK))).toEqual(['', '변경', '삭제', '추가'])
-    expect(text(41, CHANGE_CELLS)).toBe('화면명, 메뉴 경로, 문서, 그림')
+    expect(text(41, CHANGE_CELLS)).toBe('화면명, 메뉴 경로, 문서, 그림, 화면 IO 항목 2건, 연결 2건')
+    expect(ctx.changes?.rows.get(44)).toEqual({ mark: 'CHANGED', keys: new Set(), text: '화면 IO 항목 1건' })
     expect(text(42, CHANGE_CELLS)).toBe('')
     expect(ctx.changes?.rows.get(41)?.keys).toEqual(new Set(['name', 'fields.menu_path']))
   })

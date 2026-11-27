@@ -10,7 +10,10 @@ import { usePanelCells } from '../panels/usePanelCells'
 import { RichBody } from '../richtext/RichBody'
 import { docOf, textOf } from '../richtext/value'
 import { seoulText } from '../time'
-import { baselineDiffPath, baselineDocumentPage, type BaselineDiff, type BaselineView, type BlockEdit, type DocBlock, type DocumentDiff } from './api'
+import {
+  baselineDiffPath, baselineDocumentPage, type BaselineDiff, type BaselineView, type BlockEdit, type ChildChange, type DocBlock, type DocumentDiff,
+  type LinkChange,
+} from './api'
 import { BLOCK_KIND_LABELS, MARK_LABELS } from './changes'
 import { frozenContext } from './FrozenStore'
 import './baseline.css'
@@ -43,11 +46,29 @@ export const baselineOption = (b: BaselineView) => `${b.name} · ${b.stage.name}
 
 const documentChanged = (d: DocumentDiff | null) => !!d && (d.blocks.length > 0 || d.drawingChanged || d.before !== d.after)
 
-function stateNote(diff: BaselineDiff): string {
+/** Whether a word's last syllable ends in a consonant: 값이, 문서가; 값과, 문서와. */
+function closed(word: string): boolean {
+  const c = word.charCodeAt(word.length - 1) - 0xac00
+  return c >= 0 && c < 11172 && c % 28 !== 0
+}
+
+/** The parts that changed as one subject: `A이`, `A과 B가`, `A, B, C가`. */
+function subject(parts: string[]): string {
+  const last = parts[parts.length - 1]
+  const tail = last + (closed(last) ? '이' : '가')
+  if (parts.length === 1) return tail
+  if (parts.length === 2) return `${parts[0]}${closed(parts[0]) ? '과' : '와'} ${tail}`
+  return [...parts.slice(0, -1), tail].join(', ')
+}
+
+function stateNote(diff: BaselineDiff, childLabel: string | null): string {
   if (diff.state !== 'CHANGED') return STATE_NOTE[diff.state]
-  const doc = documentChanged(diff.document)
-  if (diff.changed.length === 0) return doc ? '기준선 이후 문서가 바뀌었습니다.' : STATE_NOTE.SAME
-  return `기준선 이후 ${diff.changed.length}개 값${doc ? '과 문서가' : '이'} 바뀌었습니다.`
+  const parts: string[] = []
+  if (diff.changed.length > 0) parts.push(`${diff.changed.length}개 값`)
+  if (documentChanged(diff.document)) parts.push('문서')
+  if (diff.children.length > 0) parts.push(`${childLabel ?? '하위 항목'} ${diff.children.length}건`)
+  if (diff.links.length > 0) parts.push(`연결 ${diff.links.length}건`)
+  return parts.length ? `기준선 이후 ${subject(parts)} 바뀌었습니다.` : STATE_NOTE.SAME
 }
 
 /**
@@ -98,7 +119,8 @@ export function BaselineCompareView({ diff, meta, live }: BaselineCompareViewPro
   const kind = meta.itemTypes.find((t) => t.code === shown?.type)?.kind ?? 'DELIVERABLE'
   const frozen = useMemo(() => frozenContext(meta, kind, { names: diff.names, links: NO_LINKS, refs: diff.refs }), [meta, kind, diff])
   const rows = useMemo(() => compareRows(diff, meta, live.columns), [diff, meta, live.columns])
-  const note = stateNote(diff)
+  const childType = meta.itemTypes.find((t) => t.parent === shown?.type) ?? null
+  const note = stateNote(diff, childType?.label ?? null)
   return (
     <div className={`bcompare ${diff.state.toLowerCase()}`}>
       <p className="bstate" role="status">
@@ -120,8 +142,85 @@ export function BaselineCompareView({ diff, meta, live }: BaselineCompareViewPro
           ))}
         </tbody>
       </table>
+      {childType && diff.children.length > 0 && shown && (
+        <ChildrenCompare children={diff.children} diff={diff} meta={meta} type={childType.code} label={childType.label} bizId={shown.bizId}
+          frozen={frozen} live={live.ctx} />
+      )}
+      {diff.links.length > 0 && <LinksCompare links={diff.links} meta={meta} />}
       {diff.document && shown && <DocumentCompare doc={diff.document} baselineId={diff.baseline.id} itemId={shown.id} />}
     </div>
+  )
+}
+
+const pillOf = (m: BlockEdit['change']) => (m === 'ADDED' ? 'new' : m === 'REMOVED' ? 'gone' : 'chg')
+
+/** The item's child rows (컬럼, IO 항목, 속성) added, removed or changed since: each by its code and name, a changed one with its cells then and now. */
+function ChildrenCompare({ children, diff, meta, type, label, bizId, frozen, live }: {
+  children: ChildChange[]
+  diff: BaselineDiff
+  meta: Meta
+  type: string
+  label: string
+  bizId: number | null
+  frozen: CellContext
+  live: CellContext
+}) {
+  const columns = useMemo(() => {
+    const cols = diff.childTemplate ? buildColumns(meta, diff.childTemplate, type, bizId) : []
+    return new Map(cols.filter((c) => c.kind === 'core' || c.kind === 'field').map((c) => [changeKey(c), c]))
+  }, [diff.childTemplate, meta, type, bizId])
+  return (
+    <section className="bchildren" aria-label={`${label} 비교`}>
+      <h4>{label}</h4>
+      <ol className="bblocks">
+        {children.map((c) => {
+          const row = c.after ?? c.before!
+          return (
+            <li key={c.id} className={c.change.toLowerCase()}>
+              <span className={`pill ${pillOf(c.change)}`}>{MARK_LABELS[c.change]}</span>
+              <span className="bwho">{row.code} {row.name}</span>
+              {c.cells.length > 0 && (
+                <span className="bcells">
+                  {c.cells.map((k) => {
+                    const col = columns.get(k)
+                    return (
+                      <span key={k} className="bcell">
+                        <span className="bkind">{col?.label ?? k}</span>
+                        <span className="btexts">
+                          <del>{col && c.before ? cellText(col, c.before, frozen) : ''}</del>
+                          <ins>{col && c.after ? cellText(col, c.after, live) : ''}</ins>
+                        </span>
+                      </span>
+                    )
+                  })}
+                </span>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
+
+/** The links gained or lost since: each by what the link is to this item (사용, 단위테스트…) and the item at its other end. */
+function LinksCompare({ links, meta }: { links: LinkChange[]; meta: Meta }) {
+  return (
+    <section className="blinks" aria-label="연결 비교">
+      <h4>연결</h4>
+      <ol className="bblocks">
+        {links.map((l) => {
+          const t = meta.linkTypes.find((x) => x.code === l.type)
+          return (
+            <li key={l.id} className={l.change.toLowerCase()}>
+              <span className={`pill ${pillOf(l.change)}`}>{MARK_LABELS[l.change]}</span>
+              <span className="bkind">{t ? (l.outgoing ? t.forwardLabel : t.reverseLabel) : l.type}</span>
+              <span className="bwho">{l.other.code} {l.other.name}</span>
+            </li>
+          )
+        })}
+      </ol>
+    </section>
   )
 }
 
@@ -132,10 +231,9 @@ const blockText = (b: DocBlock | null) => (b && !TEXTLESS.has(b.kind) ? b.text :
 
 function Edit({ e }: { e: BlockEdit }) {
   const at = e.after ?? e.before!
-  const pill = e.change === 'ADDED' ? 'new' : e.change === 'REMOVED' ? 'gone' : 'chg'
   return (
     <li className={e.change.toLowerCase()}>
-      <span className={`pill ${pill}`}>{MARK_LABELS[e.change]}</span>
+      <span className={`pill ${pillOf(e.change)}`}>{MARK_LABELS[e.change]}</span>
       <span className="bkind">{blockLabel(at)}</span>
       <span className="btexts">
         {e.before && blockText(e.before) && <del>{blockText(e.before)}</del>}

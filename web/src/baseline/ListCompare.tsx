@@ -108,15 +108,19 @@ export function useCompared(compare: ListCompare, o: {
   items: ItemDto[] | null
   cells: CellContext | null
   rights: ListRights | undefined
+  /** The label of the list's child rows (컬럼), which 바뀐 곳 counts; null for a type without. */
+  childLabel: string | null
 }) {
   const { changes, changedOnly } = compare
-  const { columns, view, items, cells, rights } = o
-  const index = useMemo(() => (changes && columns ? changeIndex(changes, columns) : null), [changes, columns])
+  const { columns, view, items, cells, rights, childLabel } = o
+  const index = useMemo(() => (changes && columns ? changeIndex(changes, columns, childLabel) : null), [changes, columns, childLabel])
   const others = index && changes ? changes.others : NONE
   const rows = useMemo(() => (items && others.length ? [...items, ...others] : items), [items, others])
   const ctx = useMemo(() => (cells ? withChanges(cells, index) : null), [cells, index])
   const listColumns = useMemo(() => (columns && index ? [...columns, ...CHANGE_COLUMNS] : columns), [columns, index])
-  const listView = useMemo(() => (index && changedOnly ? { ...view, filters: [...view.filters, CHANGED_ONLY] } : view), [index, changedOnly, view])
+  // Kept while only the changes are read again, so the list's pins (pins.ts) last until 바뀐 행만 or the view changes.
+  const filtering = !!index && changedOnly
+  const listView = useMemo(() => (filtering ? { ...view, filters: [...view.filters, CHANGED_ONLY] } : view), [filtering, view])
   const shown = useMemo(() => {
     if (!columns) return null
     const s = applyView(columns, view)

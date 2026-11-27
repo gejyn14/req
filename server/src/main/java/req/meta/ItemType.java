@@ -86,6 +86,12 @@ public enum ItemType {
         return parent;
     }
 
+    /** The child type that lives inside this one (컬럼 in a 테이블), or null. */
+    public ItemType child() {
+        for (ItemType t : values()) if (t.parent == this) return t;
+        return null;
+    }
+
     public Kind kind() {
         return kind;
     }

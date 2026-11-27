@@ -99,7 +99,7 @@ public class XlsxExporter {
     private ExportRows compared(ExportSpec spec, Map<String, ExportColumns.Column> available, ExportRows own) {
         if (spec.compare() == null) return own;
         Long against = spec.compare().against();
-        ExportColumns.addChanges(available, compare.between(spec.projectId(), spec.type(), spec.baselineId(), against));
+        ExportColumns.addChanges(available, spec.type(), compare.between(spec.projectId(), spec.type(), spec.baselineId(), against));
         ExportRows other = against == null ? repo : repo.frozen(against, baselines.labels(spec.projectId(), against).names());
         return new ComparedExportRows(own, other);
     }

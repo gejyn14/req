@@ -131,7 +131,7 @@ async function addButton(page: Page, screenId: number, buttons: number) {
   await expect(page.locator('.drawtab .docstatus')).toHaveText('저장됨')
 }
 
-test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after ba1 edits a paragraph, the drawing and a cell, the 화면 list against it marks 변경 on that row only and 기준선 비교 shows the paragraph and the cell', async ({ browser }, info) => {
+test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after ba1 edits a paragraph, the drawing and a cell, the 화면 list against it marks 변경 on that row only and 기준선 비교 shows the paragraph and the cell; a 컬럼 widened and a link added mark its 테이블', async ({ browser }, info) => {
   const t = Date.now()
   const here = (await admin.post(`/api/admin/projects/${projectId}/biz`, { code: `B${t}`, name: `기준선 문서 ${t}` })) as { id: number }
   const ba1Id = ((await ba1.get('/api/auth/me')) as { id: number }).id
@@ -144,6 +144,16 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     expect(r.rejected).toEqual([])
     const id = r.createdIds[0]!
     await batch({ moves: [{ itemId: id, afterId: null }] })
+    // A 테이블 with one 컬럼, and a 프로그램 that will come to use it.
+    const made = await batch({ creates: [
+      { type: 'TABLE', values: { name: `계좌 테이블 ${t}`, biz: here.id } },
+      { type: 'PROGRAM', values: { name: `계좌 조회 프로그램 ${t}`, biz: here.id } },
+    ] })
+    expect(made.rejected).toEqual([])
+    const [table, program] = made.createdIds as number[]
+    const col = await batch({ creates: [{ type: 'TABLE_COLUMN', parentId: table, values: { name: '계좌번호', 'fields.data_type': 'CHAR(10)' } }] })
+    expect(col.rejected).toEqual([])
+    const column = col.createdIds[0]!
     const before = `kq${t}a`
     const after = `kq${t}b`
     const search = async (word: string) => ((await ba1.get(`/api/projects/${projectId}/documents/search?q=${word}`)) as unknown[]).length
@@ -186,6 +196,9 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     await expect(a.locator('.docstatus')).toHaveText('저장됨')
     await expect.poll(() => search(after), { timeout: 20_000 }).toBe(1)
     await batch({ edits: [{ itemId: id, field: 'name', value: `고객 계좌 조회 ${t}` }] })
+    // ... and widens the 테이블's 컬럼, and the 프로그램 comes to use the 테이블.
+    await batch({ edits: [{ itemId: column, field: 'fields.data_type', value: 'CHAR(12)' }] })
+    await ba1.post('/api/links', { type: 'USES', fromId: program, toId: table, attrs: {} })
 
     // 4. The 화면 list against the 기준선: 변경 on that row only, with what changed.
     await m.goto('/lists/SCREEN')
@@ -233,6 +246,33 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     await expect(m.getByText(`기준선 · ${name} · 현행 확정`)).toBeVisible()
     await expect(kept.locator('.drawpreview .dwat')).toHaveCount(1)
     await m.screenshot({ path: info.outputPath('baseline-document-1440.png') })
+
+    // 7. The 테이블 list against the 기준선: its row 변경 for the 컬럼 and the link, and its 기준선 비교 names both.
+    await m.goto('/lists/TABLE')
+    await expect(m.locator('section.listpage[data-live="true"]')).toBeVisible()
+    await m.getByRole('button', { name: '기준선 비교', exact: true }).click()
+    const tables = m.getByRole('grid', { name: '테이블' })
+    await expect(m.getByRole('group', { name: '기준선 비교' }).getByLabel('비교 결과')).toHaveText('변경 1 · 추가 0 · 삭제 0')
+    await m.getByRole('group', { name: '기준선 비교' }).getByRole('button', { name: '바뀐 행만' }).click()
+    await expect(tables.locator('[role=gridcell][data-r="1"]')).toHaveCount(0)
+    await expect(await cell(tables, 0, '테이블 논리명')).toHaveText(`계좌 테이블 ${t}`)
+    await expect(await cell(tables, 0, '비교')).toHaveText('변경')
+    await expect(await cell(tables, 0, '바뀐 곳')).toHaveText('컬럼 1건, 연결 1건')
+    await (await cell(tables, 0, '테이블 논리명')).click()
+    await m.keyboard.press('ControlOrMeta+Enter')
+    const detail = m.getByLabel('항목 상세', { exact: true })
+    await detail.getByRole('tab', { name: '기준선 비교' }).click()
+    await expect(detail.getByRole('status')).toHaveText('기준선 이후 컬럼 1건과 연결 1건이 바뀌었습니다.')
+    const columns = detail.getByRole('region', { name: '컬럼 비교' })
+    await expect(columns.getByRole('listitem')).toHaveCount(1)
+    await expect(columns.getByRole('listitem')).toContainText('계좌번호')
+    await expect(columns.locator('.bcell .bkind')).toHaveText('데이터 타입')
+    await expect(columns.locator('.bcell del')).toHaveText('CHAR(10)')
+    await expect(columns.locator('.bcell ins')).toHaveText('CHAR(12)')
+    const programCode = ((await ba1.get(`/api/items/${program}`)) as { code: string }).code
+    const linked = detail.getByRole('region', { name: '연결 비교' })
+    await expect(linked.getByRole('listitem')).toHaveText([`추가사용처${programCode} 계좌 조회 프로그램 ${t}`])
+    await m.screenshot({ path: info.outputPath('baseline-compare-children-links-1440.png') })
   } finally {
     await a.context().close()
     await m.context().close()

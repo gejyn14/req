@@ -41,7 +41,7 @@ export interface ChangeIndex {
 const columnKey = (cell: string) => (cell === 'origin' ? 'originLabel' : cell)
 
 /** The changes by row, each changed cell named by the list's column label (its address when the list has no such column). */
-export function changeIndex(changes: ListChanges, columns: readonly ColumnDef[]): ChangeIndex {
+export function changeIndex(changes: ListChanges, columns: readonly ColumnDef[], childLabel: string | null = null): ChangeIndex {
   const labels = new Map(columns.map((c) => [c.key, c.label]))
   const rows = new Map<number, ChangedRow>()
   for (const r of changes.rows) {
@@ -49,6 +49,8 @@ export function changeIndex(changes: ListChanges, columns: readonly ColumnDef[])
     const what = keys.map((k) => labels.get(k) ?? k)
     if (r.document) what.push('문서')
     if (r.drawing) what.push('그림')
+    if (r.children > 0) what.push(`${childLabel ?? '하위 항목'} ${r.children}건`)
+    if (r.links > 0) what.push(`연결 ${r.links}건`)
     rows.set(r.id, { mark: r.mark, keys: new Set(keys), text: what.join(', ') })
   }
   return { rows }

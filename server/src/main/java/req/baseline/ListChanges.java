@@ -15,7 +15,9 @@ public record ListChanges(BaselineView older, BaselineView newer, List<RowChange
 
     /**
      * {@code cells}: the cell addresses whose values differ (as BaselineDiff#changed); {@code document}: the document's
-     * text changed, by block; {@code drawing}: its drawing changed (DocumentDiff).
+     * text changed, by block; {@code drawing}: its drawing changed (DocumentDiff); {@code children}: how many of its child
+     * rows (컬럼, IO 항목, 속성) were added, removed or changed; {@code links}: how many links it gained or lost. A row
+     * added or removed carries none of these.
      */
-    public record RowChange(long id, Mark mark, List<String> cells, boolean document, boolean drawing) {}
+    public record RowChange(long id, Mark mark, List<String> cells, boolean document, boolean drawing, int children, int links) {}
 }

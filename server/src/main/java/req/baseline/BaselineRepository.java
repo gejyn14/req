@@ -338,6 +338,12 @@ class BaselineRepository {
     /** A document at both points; a side is null when that point holds no document of the item. */
     record DocPair(long itemId, DocSide older, DocSide newer) {}
 
+    /** A link at one point only, seen from one of its ends: {@code added} when only the newer point holds it. */
+    record LinkEnd(long linkId, long endId, boolean added) {}
+
+    /** A link that touches an item, with its other end as that point holds it. */
+    record ItemLink(long id, LinkType type, boolean outgoing, ItemLabel other) {}
+
     private static final String SIDE_COLS = "id, item_type, code, name, biz_id, system_id, origin, owner_id, status, parent_id, sort_key, fields, version, "
             + "created_by, updated_by, updated_at";
     private static final String LIVE_OF_TYPE = LiveItems.WHERE + " and i.item_type = ?";
@@ -384,12 +390,82 @@ class BaselineRepository {
      */
     List<ItemPair> differingItems(long projectId, ItemType type, Long older, Long newer) {
         var spec = jdbc.sql("select " + prefixed("a") + ", " + prefixed("b") + " from (" + itemsAt(older) + ") a full join (" + itemsAt(newer)
-                + ") b on b.id = a.id where a.id is null or b.id is null"
-                + " or (a.code, a.name, a.biz_id, a.system_id, a.origin, a.owner_id, a.status)"
-                + " is distinct from (b.code, b.name, b.biz_id, b.system_id, b.origin, b.owner_id, b.status) or a.fields <> b.fields");
+                + ") b on b.id = a.id where " + DIFFERS);
         for (Object p : params(older, projectId, type)) spec = spec.param(p);
         for (Object p : params(newer, projectId, type)) spec = spec.param(p);
         return spec.query((rs, n) -> new ItemPair(dto(rs, "a_"), dto(rs, "b_"))).list();
+    }
+
+    /** A row at one point only, or whose core cells, parent or fields JSON differ between {@code a} and {@code b}. */
+    private static final String DIFFERS = "a.id is null or b.id is null"
+            + " or (a.code, a.name, a.biz_id, a.system_id, a.origin, a.owner_id, a.status, a.parent_id)"
+            + " is distinct from (b.code, b.name, b.biz_id, b.system_id, b.origin, b.owner_id, b.status, b.parent_id) or a.fields <> b.fields";
+
+    /** One item's children that differ between a baseline and now, or are at only one, in list order. */
+    List<ItemPair> differingChildren(long projectId, long parentId, long baselineId) {
+        return jdbc.sql("select " + prefixed("a") + ", " + prefixed("b") + " from (select item_id as " + SIDE_COLS
+                        + " from baseline_item where baseline_id = ? and parent_id = ?) a full join ("
+                        + "select i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, i.parent_id, i.sort_key, "
+                        + "i.fields, i.version, i.created_by, i.updated_by, i.updated_at from " + LiveItems.FROM + " where " + LiveItems.WHERE
+                        + " and i.parent_id = ?) b on b.id = a.id where " + DIFFERS
+                        + " order by coalesce(a.sort_key, b.sort_key), coalesce(a.id, b.id)")
+                .param(baselineId).param(parentId).param(projectId).param(parentId)
+                .query((rs, n) -> new ItemPair(dto(rs, "a_"), dto(rs, "b_"))).list();
+    }
+
+    /**
+     * The links one point holds and the other does not, each seen from its ends of the type (a link between two of the
+     * type comes twice). A point holds a link whose two ends it holds: a baseline's copy, or two live items.
+     */
+    List<LinkEnd> differingLinks(long projectId, ItemType type, Long older, Long newer) {
+        var spec = jdbc.sql("select coalesce(a.link_id, b.link_id) as link_id, coalesce(a.end_id, b.end_id) as end_id, a.link_id is null as added "
+                + "from (" + linkEndsAt(older) + ") a full join (" + linkEndsAt(newer) + ") b on b.link_id = a.link_id and b.end_id = a.end_id "
+                + "where a.link_id is null or b.link_id is null");
+        for (Long point : new Long[] {older, newer}) {
+            for (int side = 0; side < 2; side++) for (Object p : params(point, projectId, type)) spec = spec.param(p);
+        }
+        return spec.query((rs, n) -> new LinkEnd(rs.getLong("link_id"), rs.getLong("end_id"), rs.getBoolean("added"))).list();
+    }
+
+    /** link_id and end_id of each link with an end of the type at a point, once per such end; binds {@link #params} twice. */
+    private static String linkEndsAt(Long baselineId) {
+        if (baselineId != null) {
+            return "select l.link_id, i.item_id as end_id from baseline_item i join baseline_link l on l.baseline_id = i.baseline_id "
+                    + "and l.from_id = i.item_id where i.baseline_id = ? and i.item_type = ? "
+                    + "union all select l.link_id, i.item_id from baseline_item i join baseline_link l on l.baseline_id = i.baseline_id "
+                    + "and l.to_id = i.item_id where i.baseline_id = ? and i.item_type = ?";
+        }
+        return "select l.id as link_id, i.id as end_id from " + LiveItems.FROM + " join link l on l.from_id = i.id " + LIVE_OTHER + "l.to_id "
+                + "where " + LIVE_OF_TYPE + LIVE_OTHER_WHERE
+                + " union all select l.id, i.id from " + LiveItems.FROM + " join link l on l.to_id = i.id " + LIVE_OTHER + "l.from_id "
+                + "where " + LIVE_OF_TYPE + LIVE_OTHER_WHERE;
+    }
+
+    /** The other end of a live link, live itself (not in 휴지통, nor its parent). */
+    private static final String LIVE_OTHER = "join item o on o.id = ";
+    private static final String LIVE_OTHER_WHERE = " and o.deleted_at is null and not exists (select 1 from item op where op.id = o.parent_id "
+            + "and op.deleted_at is not null)";
+
+    /** The links the baseline copied with the item at an end, the other end as the copy holds it. */
+    List<ItemLink> keptLinks(long baselineId, long itemId) {
+        return jdbc.sql("""
+                select l.link_id, l.link_type, l.from_id = ? as outgoing, o.item_id, o.item_type, o.code, o.name
+                from baseline_link l join baseline_item o on o.baseline_id = l.baseline_id
+                  and o.item_id = case when l.from_id = ? then l.to_id else l.from_id end
+                where l.baseline_id = ? and (l.from_id = ? or l.to_id = ?)""")
+                .param(itemId).param(itemId).param(baselineId).param(itemId).param(itemId).query(this::itemLink).list();
+    }
+
+    /** The live links with the item at an end and the other end live, as it is now. */
+    List<ItemLink> liveLinks(long itemId) {
+        return jdbc.sql("select l.id, l.link_type, l.from_id = ? as outgoing, o.id, o.item_type, o.code, o.name from link l "
+                        + LIVE_OTHER + "case when l.from_id = ? then l.to_id else l.from_id end where (l.from_id = ? or l.to_id = ?)" + LIVE_OTHER_WHERE)
+                .param(itemId).param(itemId).param(itemId).param(itemId).query(this::itemLink).list();
+    }
+
+    private ItemLink itemLink(ResultSet rs, int n) throws SQLException {
+        return new ItemLink(rs.getLong(1), LinkType.valueOf(rs.getString(2)), rs.getBoolean(3),
+                new ItemLabel(rs.getLong(4), ItemType.valueOf(rs.getString(5)), rs.getString(6), rs.getString(7)));
     }
 
     /** The type's documents whose readable copy, drawing or last update differ between two points, or that are at only one. */

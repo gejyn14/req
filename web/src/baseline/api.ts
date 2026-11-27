@@ -79,18 +79,48 @@ export interface BaselineDiff {
   refs: ItemLabel[]
   /** Null when neither side has a document. */
   document: DocumentDiff | null
+  /** The child type's frozen template, which draws `children`; null for a type without children. */
+  childTemplate: ResolvedTemplate | null
+  /** Its child rows added, removed or changed since, in list order. */
+  children: ChildChange[]
+  /** The links it gained or lost since, in link id order. */
+  links: LinkChange[]
 }
 
 /** req.baseline.ListChanges.Mark: a row of a list compared with another point. */
 export type ChangeMark = 'ADDED' | 'REMOVED' | 'CHANGED'
 
-/** One row that differs (req.baseline.ListChanges.RowChange): its changed cells by BaselineDiff.changed's addresses. */
+/** A child row between the two points (req.baseline.BaselineDiff.ChildChange): `cells` as BaselineDiff.changed. */
+export interface ChildChange {
+  id: number
+  change: ChangeMark
+  before: ItemDto | null
+  after: ItemDto | null
+  cells: string[]
+}
+
+/** A link one point holds and the other not (req.baseline.BaselineDiff.LinkChange): `other` as that point names it. */
+export interface LinkChange {
+  id: number
+  change: ChangeMark
+  type: string
+  /** The item is the link's from end. */
+  outgoing: boolean
+  other: ItemLabel
+}
+
+/**
+ * One row that differs (req.baseline.ListChanges.RowChange): its changed cells by BaselineDiff.changed's addresses, and
+ * how many of its child rows and links changed.
+ */
 export interface RowChange {
   id: number
   mark: ChangeMark
   cells: string[]
   document: boolean
   drawing: boolean
+  children: number
+  links: number
 }
 
 /**

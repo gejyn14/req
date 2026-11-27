@@ -89,7 +89,8 @@ export function BaselineListPage() {
   const [view, setView] = useState<ViewState>(DEFAULT_VIEW)
   useEffect(() => setView(DEFAULT_VIEW), [type])
   const compare = useListCompare(projectId, typeMeta?.code, baselineId, null)
-  const cmp = useCompared(compare, { columns, view, items: data?.items ?? null, cells: ctx, rights: FROZEN_RIGHTS })
+  const childLabel = meta?.itemTypes.find((t) => t.parent === type)?.label ?? null
+  const cmp = useCompared(compare, { columns, view, items: data?.items ?? null, cells: ctx, rights: FROZEN_RIGHTS, childLabel })
   const shown = cmp.shown
   const rowsMemo = useState(createRowsMemo)[0]
   const rctx = useMemo(() => (cmp.ctx ? { cells: cmp.ctx, bizId } : null), [cmp.ctx, bizId])

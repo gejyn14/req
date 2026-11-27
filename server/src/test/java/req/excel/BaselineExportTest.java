@@ -75,9 +75,12 @@ class BaselineExportTest extends ExportFixture {
         long same = item(ItemType.SCREEN, Map.of("name", "그대로", "biz", "증거금"));
         long renamed = item(ItemType.SCREEN, Map.of("name", "계좌조회", "biz", "증거금"));
         long removed = item(ItemType.SCREEN, Map.of("name", "지울 화면", "biz", "증거금", "fields.menu_path", "증거금 > 삭제"));
+        long program = item(ItemType.PROGRAM, Map.of("code", "PGM-1", "biz", "증거금"));
         long b = baseline("현행 기준선");
         items.apply(admin, project, new Batch(List.of(), List.of(new FieldEdit(renamed, "name", "위탁계좌조회"), new FieldEdit(renamed,
                 "fields.menu_path", "증거금 > 조회")), List.of(), List.of(), List.of()));
+        item(ItemType.SCREEN_IO, renamed, Map.of("name", "계좌번호", "fields.io", "입력"));
+        link(LinkType.USES, renamed, program);
         delete(removed);
         long added = item(ItemType.SCREEN, Map.of("name", "새 화면", "biz", "증거금"));
 
@@ -88,7 +91,7 @@ class BaselineExportTest extends ExportFixture {
         assertThat(texts(rows.get(0))).containsExactly("비교", "바뀐 곳", "화면명", "메뉴 경로", "댓글");
         assertThat(rows).hasSize(5);
         assertThat(texts(rows.get(1)).subList(0, 3)).containsExactly("", "", "그대로");
-        assertThat(texts(rows.get(2)).subList(0, 4)).containsExactly("변경", "화면명, 메뉴 경로", "위탁계좌조회", "증거금 > 조회");
+        assertThat(texts(rows.get(2)).subList(0, 4)).containsExactly("변경", "화면명, 메뉴 경로, 화면 IO 항목 1건, 연결 1건", "위탁계좌조회", "증거금 > 조회");
         assertThat(texts(rows.get(3)).subList(0, 3)).containsExactly("추가", "", "새 화면");
         assertThat(texts(rows.get(4)).subList(0, 4)).containsExactly("삭제", "", "지울 화면", "증거금 > 삭제");
 

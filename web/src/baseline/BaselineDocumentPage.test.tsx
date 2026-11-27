@@ -58,7 +58,10 @@ beforeEach(() => {
     if (url.pathname === '/api/projects/1/biz') return [{ id: 3, code: 'BD', name: '증거금', active: true }]
     if (url.pathname === '/api/meta') return TEST_META
     if (url.pathname === '/api/items/5/baseline-diff') {
-      return { baseline: BASELINE, state: 'SAME', before: SCREEN, after: SCREEN, changed: [], template: null, names: NAMES, refs: [], document: null } satisfies BaselineDiff
+      return {
+        baseline: BASELINE, state: 'SAME', before: SCREEN, after: SCREEN, changed: [], template: null, names: NAMES, refs: [], document: null,
+        childTemplate: null, children: [], links: [],
+      } satisfies BaselineDiff
     }
     if (url.pathname === '/api/projects/1/baselines/7/documents/5') return new Blob([frames(kept()) as BlobPart])
     if (url.pathname === '/api/projects/1/baselines/7/items' && url.searchParams.get('parent') === '5') {
