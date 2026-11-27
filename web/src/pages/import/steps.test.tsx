@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { platform } from '../../platform'
 import type { ImportRequest, ImportResult } from './api'
+import { MappingStep } from './MappingStep'
 import { ResultStep } from './ResultStep'
 import { SheetStep } from './SheetStep'
 
@@ -26,6 +27,26 @@ describe('SheetStep', () => {
     rerender(<SheetStep sheets={sheets} request={{ ...REQUEST, headerRow: 2, dataStartRow: 5 }} onChange={onChange} onBack={() => {}} onNext={() => {}} />)
     fireEvent.change(screen.getByRole('spinbutton', { name: '머리글 행' }), { target: { value: '1' } })
     expect(onChange).toHaveBeenLastCalledWith({ ...REQUEST, headerRow: 1, dataStartRow: 2 })
+  })
+})
+
+describe('MappingStep', () => {
+  it('while busy nothing in the mapping can change: a 형식 on its way replaces the whole mapping when it lands', () => {
+    const sheets = [{ index: 0, name: '목록', rowCount: 3, colCount: 2, sample: [['화면ID', '화면명'], ['S1', '가']] }]
+    const props = {
+      type: 'SCREEN', kind: 'DESIGN' as const, sheets, request: REQUEST,
+      targets: [{ target: 'code', label: '화면ID', required: false }, { target: 'name', label: '화면명', required: true }],
+      bizChoices: [{ id: 3, code: 'MG', name: '증거금' }], systems: [], saved: [{ name: '저장 1', request: REQUEST }],
+      suggestedName: null, notices: [], onChange: () => {}, onPickSaved: () => {}, onPreset: () => {}, onSave: () => {},
+      onBack: () => {}, onPreview: () => {},
+    } as unknown as Parameters<typeof MappingStep>[0]
+    const { rerender } = render(<MappingStep {...props} busy={false} />)
+    const controls = () => [...screen.getAllByRole('combobox'), ...screen.getAllByRole('checkbox'),
+      screen.getByRole('textbox', { name: '이 글자가 있는 행은 건너뜀' })] as (HTMLSelectElement | HTMLInputElement)[]
+    expect(controls().length).toBeGreaterThanOrEqual(9)
+    expect(controls().filter((c) => c.disabled)).toEqual([])
+    rerender(<MappingStep {...props} busy />)
+    expect(controls().filter((c) => !c.disabled).map((c) => c.getAttribute('aria-label') ?? c.closest('label')?.textContent)).toEqual([])
   })
 })
 

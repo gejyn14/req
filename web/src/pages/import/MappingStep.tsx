@@ -49,6 +49,7 @@ export function MappingStep(p: Props) {
   const preset = PRESETS.find((x) => x.name === r.preset)
   const child = p.kind === 'CHILD'
   const mapped = r.mapping.length > 0
+  // While busy a 형식's answer may be on its way, and it replaces the whole request: an edit made meanwhile would go.
 
   return (
     <div className="istep">
@@ -70,7 +71,7 @@ export function MappingStep(p: Props) {
       {p.saved.length > 0 && (
         <label className="field">
           <span>저장된 매핑</span>
-          <select className="sel" value="" onChange={(e) => {
+          <select className="sel" value="" disabled={p.busy} onChange={(e) => {
             const m = p.saved.find((x) => x.name === e.target.value)
             if (!m) return
             setName(m.name)
@@ -93,7 +94,7 @@ export function MappingStep(p: Props) {
               <tr key={t.target} className={t.mark ? 'imark' : undefined}>
                 <td>{t.label}{(t.target === 'parent' || t.required) && <span className="meta"> (필수)</span>}</td>
                 <td>
-                  <select className="sel sm" aria-label={`${t.label} 열`} value={col ?? ''}
+                  <select className="sel sm" aria-label={`${t.label} 열`} value={col ?? ''} disabled={p.busy}
                     onChange={(e) => onChange({ ...r, mapping: withColumn(r.mapping, t.target, e.target.value === '' ? null : Number(e.target.value)) })}>
                     <option value="">가져오지 않음</option>
                     {columns.map((c) => <option key={c.col} value={c.col}>{c.text}</option>)}
@@ -111,16 +112,16 @@ export function MappingStep(p: Props) {
 
       <div className="inline-form">
         <label className="check">
-          <input type="checkbox" checked={r.matchOnCode} onChange={(e) => onChange({ ...r, matchOnCode: e.target.checked })} />
+          <input type="checkbox" checked={r.matchOnCode} disabled={p.busy} onChange={(e) => onChange({ ...r, matchOnCode: e.target.checked })} />
           <span>코드가 같은 항목은 갱신</span>
         </label>
         <label className="check">
-          <input type="checkbox" checked={r.createMissing} onChange={(e) => onChange({ ...r, createMissing: e.target.checked })} />
+          <input type="checkbox" checked={r.createMissing} disabled={p.busy} onChange={(e) => onChange({ ...r, createMissing: e.target.checked })} />
           <span>목록에 없는 코드는 새로 추가</span>
         </label>
         <label className="field">
           <span>이 글자가 있는 행은 건너뜀</span>
-          <input className="inp" value={r.skipIfContains ?? ''} placeholder="예: 예시"
+          <input className="inp" value={r.skipIfContains ?? ''} placeholder="예: 예시" disabled={p.busy}
             onChange={(e) => onChange({ ...r, skipIfContains: e.target.value === '' ? null : e.target.value })} />
         </label>
       </div>
@@ -129,7 +130,7 @@ export function MappingStep(p: Props) {
         {!child && (
           <label className="field">
             <span>기본 업무</span>
-            <select className="sel" value={typeof r.defaults.biz === 'number' ? r.defaults.biz : ''}
+            <select className="sel" value={typeof r.defaults.biz === 'number' ? r.defaults.biz : ''} disabled={p.busy}
               onChange={(e) => onChange(withDefault(r, 'biz', e.target.value === '' ? '' : Number(e.target.value)))}>
               <option value="">내 업무</option>
               {p.bizChoices.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -142,7 +143,7 @@ export function MappingStep(p: Props) {
         {!child && (
           <label className="field">
             <span>기본 현행 시스템</span>
-            <select className="sel" value={typeof r.defaults.system === 'number' ? r.defaults.system : ''}
+            <select className="sel" value={typeof r.defaults.system === 'number' ? r.defaults.system : ''} disabled={p.busy}
               onChange={(e) => onChange(withDefault(r, 'system', e.target.value === '' ? '' : Number(e.target.value)))}>
               <option value="">없음</option>
               {p.systems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -155,7 +156,7 @@ export function MappingStep(p: Props) {
         {p.kind !== 'REQUIREMENT' && (
           <label className="field">
             <span>기본 구분</span>
-            <select className="sel" value={typeof r.defaults.origin === 'string' ? r.defaults.origin : ''}
+            <select className="sel" value={typeof r.defaults.origin === 'string' ? r.defaults.origin : ''} disabled={p.busy}
               onChange={(e) => onChange(withDefault(r, 'origin', e.target.value))}>
               <option value="">현행 (지정 안 함)</option>
               <option value="CURRENT">현행</option>
