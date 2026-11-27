@@ -140,12 +140,9 @@ class SearchRepository {
      * The live items of the types closest to a text being written, best first. With a name: of the
      * {@value #NEAREST_NAMES} items whose names are nearest it (for requirements, the V26 index walked in trigram distance
      * order), the mean of the name's similarity to the item's name and of the text's to the item's search text. Without
-     * one: the text's similarity, over every live item of the types. Parameters in order: project, the id left out, the
-     * name twice and the text; without a name, the text, project and the id left out.
-     */
-    /**
-     * Positional parameters: the text when not {@code named}, then the project, the item excluded, the viewer, then with
-     * {@code named} the name twice and the text. Another person's 작성중 is no one's requirement yet: it is left out.
+     * one: the text's similarity, over every live item of the types. Another person's 작성중 is no one's requirement yet: it
+     * is left out. Positional parameters: the text when not {@code named}, then the project, the item excluded, the viewer,
+     * then with {@code named} the name twice and the text.
      */
     static String similarSql(Set<ItemType> types, boolean named, int limit) {
         String live = "from item i left join item p on p.id = i.parent_id where i.project_id = ? and " + LIVE + typeFilter(types)
