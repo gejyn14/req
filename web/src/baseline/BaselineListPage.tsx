@@ -19,7 +19,7 @@ import { seoulText } from '../time'
 import { baselineDocumentPage, baselineItemsPath, baselineTemplatePath, type BaselineList } from './api'
 import { BaselineCompare } from './BaselineCompare'
 import { FROZEN_RIGHTS, frozenColumns, frozenContext, frozenStore } from './FrozenStore'
-import { CompareControls, useCompared, useListCompare } from './ListCompare'
+import { CompareBar, CompareToggle, useCompared, useListCompare } from './ListCompare'
 import './baseline.css'
 
 const NO_CELLS = new Map()
@@ -131,7 +131,7 @@ export function BaselineListPage() {
           {meta.itemTypes.map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
         </select>
         <div className="grow" />
-        {data && <CompareControls compare={compare} at={baselineId} />}
+        {data && <CompareToggle compare={compare} />}
         <Link className="btn" to="/baselines">기준선 목록</Link>
         <Link className="btn" to={`/lists/${typeMeta.code}`}>현재 목록</Link>
         {split && shown && projectId !== undefined && (
@@ -142,6 +142,7 @@ export function BaselineListPage() {
           })}>{exporting ?? '엑셀 내보내기'}</button>
         )}
       </header>
+      {data && <CompareBar compare={compare} at={baselineId} />}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="listbody">
         {!error && (!split || !shown || !cmp.ctx || !store || !list) ? (

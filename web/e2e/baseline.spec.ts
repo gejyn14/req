@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { apiAs, loginAs, type ApiClient } from './support'
 
 test.describe.configure({ mode: 'serial' })
@@ -106,6 +106,137 @@ test('a user who is not ADMIN reads the baselines but neither takes nor deletes 
     await expect(page.getByRole('button', { name: '기준선 만들기' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: '삭제' })).toHaveCount(0)
   } finally {
+    for (const b of (await admin.get(`/api/projects/${projectId}/baselines`)) as Baseline[]) {
+      await admin.del(`/api/projects/${projectId}/baselines/${b.id}`)
+    }
+  }
+})
+
+async function person(browser: Browser, login: string): Promise<Page> {
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+  await loginAs(page, login)
+  return page
+}
+
+const drawingRegion = (page: Page) => page.getByRole('region', { name: '화면 그림' })
+
+/** ba1 puts one more 버튼 on the 화면's drawing and waits until it is saved. */
+async function addButton(page: Page, screenId: number, buttons: number) {
+  await page.goto(`/items/${screenId}?tab=drawing`)
+  await expect(drawingRegion(page)).toBeVisible()
+  await expect(page.locator('.drawtab .docstatus')).toHaveText('저장됨')
+  await page.getByRole('complementary', { name: '그림 요소' }).getByRole('button', { name: '버튼', exact: true })
+    .dragTo(drawingRegion(page), { targetPosition: { x: 80, y: 60 + 60 * buttons } })
+  await expect(drawingRegion(page).locator('.react-flow__node')).toHaveCount(buttons + 1)
+  await expect(page.locator('.drawtab .docstatus')).toHaveText('저장됨')
+}
+
+test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after ba1 edits a paragraph, the drawing and a cell, the 화면 list against it marks 변경 on that row only and 기준선 비교 shows the paragraph and the cell', async ({ browser }, info) => {
+  const t = Date.now()
+  const here = (await admin.post(`/api/admin/projects/${projectId}/biz`, { code: `B${t}`, name: `기준선 문서 ${t}` })) as { id: number }
+  const ba1Id = ((await ba1.get('/api/auth/me')) as { id: number }).id
+  const ba1Biz = ((await admin.get(`/api/admin/projects/${projectId}/user-biz`)) as Record<string, number[]>)[String(ba1Id)] ?? []
+  await admin.put(`/api/admin/users/${ba1Id}/biz`, { bizIds: [...ba1Biz, here.id] })
+  const a = await person(browser, 'ba1')
+  const m = await person(browser, 'admin')
+  try {
+    const r = await batch({ creates: [{ type: 'SCREEN', values: { name: `계좌 조회 ${t}`, biz: here.id } }] })
+    expect(r.rejected).toEqual([])
+    const id = r.createdIds[0]!
+    await batch({ moves: [{ itemId: id, afterId: null }] })
+    const before = `kq${t}a`
+    const after = `kq${t}b`
+    const search = async (word: string) => ((await ba1.get(`/api/projects/${projectId}/documents/search?q=${word}`)) as unknown[]).length
+
+    // 1. ba1 draws a 버튼 and writes the 화면설계서: a paragraph and the drawing; the word typed last is in the readable copy.
+    await addButton(a, id, 0)
+    await a.getByRole('tab', { name: '문서' }).click()
+    await expect(a.locator('.docstatus')).toHaveText('저장됨')
+    const body = a.getByRole('textbox', { name: '문서' })
+    await body.click()
+    await a.keyboard.type('계좌번호로 조회한다.')
+    await a.keyboard.press('Enter')
+    await a.getByRole('button', { name: '화면 그림 넣기' }).click()
+    await expect(body.locator('[data-type="screenDrawing"] .dwat')).toHaveCount(1)
+    await body.locator('p', { hasText: '계좌번호로' }).click()
+    await a.keyboard.press('End')
+    await a.keyboard.type(` ${before}`)
+    await expect(a.locator('.docstatus')).toHaveText('저장됨')
+    await expect.poll(() => search(before), { timeout: 20_000 }).toBe(1)
+
+    // 2. admin takes a 기준선 at 현행 확정.
+    await m.goto('/baselines')
+    const name = `문서 기준선 ${t}`
+    await m.getByLabel('새 기준선 이름').fill(name)
+    await m.getByRole('combobox', { name: '단계' }).selectOption({ label: '현행 확정' })
+    await m.getByRole('button', { name: '기준선 만들기' }).click()
+    const row = m.getByRole('table', { name: '기준선 목록' }).getByRole('row', { name })
+    await expect(row.getByRole('cell').nth(1)).toHaveText('현행 확정')
+    const baseline = ((await admin.get(`/api/projects/${projectId}/baselines`)) as (Baseline & { documentCount: number })[]).find((b) => b.name === name)!
+    expect(baseline.documentCount).toBeGreaterThanOrEqual(1)
+    await m.screenshot({ path: info.outputPath('baselines-stages-1440.png'), fullPage: true })
+
+    // 3. ba1 adds a 버튼 to the drawing, a sentence to the paragraph, and renames the 화면.
+    await addButton(a, id, 1)
+    await a.getByRole('tab', { name: '문서' }).click()
+    await expect(a.locator('.docstatus')).toHaveText('저장됨')
+    await body.locator('p', { hasText: '계좌번호로' }).click()
+    await a.keyboard.press('End')
+    await a.keyboard.type(` 고객번호로도 조회한다 ${after}`)
+    await expect(a.locator('.docstatus')).toHaveText('저장됨')
+    await expect.poll(() => search(after), { timeout: 20_000 }).toBe(1)
+    await batch({ edits: [{ itemId: id, field: 'name', value: `고객 계좌 조회 ${t}` }] })
+
+    // 4. The 화면 list against the 기준선: 변경 on that row only, with what changed.
+    await m.goto('/lists/SCREEN')
+    await expect(m.locator('section.listpage[data-live="true"]')).toBeVisible()
+    await m.getByRole('button', { name: '기준선 비교', exact: true }).click()
+    const controls = m.getByRole('group', { name: '기준선 비교' })
+    await expect(controls.getByLabel('비교할 시점')).toHaveValue(String(baseline.id))
+    await expect(controls.getByLabel('비교 결과')).toHaveText('변경 1 · 추가 0 · 삭제 0')
+    const grid = m.getByRole('grid', { name: '화면' })
+    await expect(await cell(grid, 0, '비교')).toHaveText('변경')
+    await expect(await cell(grid, 0, '바뀐 곳')).toHaveText('화면명, 문서, 그림')
+    await expect(await cell(grid, 0, '화면명')).toHaveClass(/\bchg\b/)
+    await expect(await cell(grid, 1, '비교')).toHaveText('')
+    await controls.getByRole('button', { name: '바뀐 행만' }).click()
+    await expect(controls.getByRole('button', { name: '바뀐 행만' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(grid.locator('[role=gridcell][data-r="1"]')).toHaveCount(0)
+    await expect(await cell(grid, 0, '화면명')).toHaveText(`고객 계좌 조회 ${t}`)
+    await m.screenshot({ path: info.outputPath('list-compare-1440.png') })
+
+    // 5. 기준선 비교 in its detail: the cell then and now, the paragraph, and the drawing.
+    await (await cell(grid, 0, '화면명')).click()
+    await m.keyboard.press('ControlOrMeta+Enter')
+    const drawer = m.getByRole('region', { name: '항목 상세' })
+    await drawer.getByRole('tab', { name: '기준선 비교' }).click()
+    await expect(drawer.getByLabel('비교할 기준선')).toHaveValue(String(baseline.id))
+    await expect(drawer.getByRole('status')).toHaveText('기준선 이후 1개 값과 문서가 바뀌었습니다.')
+    const compare = drawer.getByRole('table', { name: '기준선 비교' })
+    await expect(compare.getByRole('row', { name: '화면명' }).getByRole('cell')).toHaveText([`계좌 조회 ${t}`, `고객 계좌 조회 ${t}`])
+    const doc = drawer.getByRole('region', { name: '문서 비교' })
+    const edit = doc.getByRole('listitem')
+    await expect(edit).toHaveCount(1)
+    await expect(edit.locator('.bkind')).toHaveText('문단')
+    await expect(edit.locator('del')).toHaveText(`계좌번호로 조회한다. ${before}`)
+    await expect(edit.locator('ins')).toHaveText(`계좌번호로 조회한다. ${before} 고객번호로도 조회한다 ${after}`)
+    await expect(doc.getByText('그림이 바뀌었습니다.')).toBeVisible()
+    await m.screenshot({ path: info.outputPath('baseline-compare-document-1440.png') })
+
+    // 6. The document as the 기준선 keeps it: read only, the paragraph then, the drawing with its one 버튼.
+    await doc.getByRole('link', { name: '기준선 문서 보기' }).click()
+    await expect(m).toHaveURL(new RegExp(`/baselines/${baseline.id}/items/${id}$`))
+    const kept = m.getByRole('textbox', { name: '문서 (기준선)' })
+    await expect(kept).toContainText(`계좌번호로 조회한다. ${before}`)
+    await expect(kept).not.toContainText(after)
+    await expect(kept).toHaveAttribute('contenteditable', 'false')
+    await expect(m.getByText(`기준선 · ${name} · 현행 확정`)).toBeVisible()
+    await expect(kept.locator('.drawpreview .dwat')).toHaveCount(1)
+    await m.screenshot({ path: info.outputPath('baseline-document-1440.png') })
+  } finally {
+    await a.context().close()
+    await m.context().close()
+    await admin.put(`/api/admin/users/${ba1Id}/biz`, { bizIds: ba1Biz })
     for (const b of (await admin.get(`/api/projects/${projectId}/baselines`)) as Baseline[]) {
       await admin.del(`/api/projects/${projectId}/baselines/${b.id}`)
     }

@@ -127,22 +127,27 @@ export function useCompared(compare: ListCompare, o: {
 }
 
 
+/** The list toolbar's 기준선 비교: turns the compare on, and off again. */
+export function CompareToggle({ compare }: { compare: ListCompare }) {
+  return (
+    <button type="button" className="btn" aria-pressed={compare.on} title="기준선과 비교해 추가, 삭제, 변경된 행을 표시합니다"
+      onClick={compare.on ? compare.stop : compare.start}>기준선 비교</button>
+  )
+}
+
 /**
- * The list's 기준선 비교: one button while off; on, the point to compare with, how many rows are marked, 바뀐 행만 and
- * 비교 끄기. `at`: the baseline the list is opened at (its options are 현재 and the other baselines), or null for the live list.
+ * The bar under a compared list's toolbar: the point to compare with, how many rows are marked, and 바뀐 행만. `at`: the
+ * baseline the list is opened at (its options are 현재 and the other baselines), or null for the live list.
  */
-export function CompareControls({ compare, at }: { compare: ListCompare; at: number | null }) {
+export function CompareBar({ compare, at }: { compare: ListCompare; at: number | null }) {
   const { on, against, baselines, changes, error } = compare
-  if (!on) {
-    return (
-      <button type="button" className="btn" title="기준선과 비교해 추가, 삭제, 변경된 행을 표시합니다" onClick={compare.start}>기준선 비교</button>
-    )
-  }
+  if (!on) return null
   const choices = (baselines ?? []).filter((b) => b.id !== at)
   const counts = changes ? count(changes) : null
   const none = at === null && baselines !== null && baselines.length === 0
   return (
-    <span className="lcompare" role="group" aria-label="기준선 비교">
+    <div className="lcompare" role="group" aria-label="기준선 비교">
+      <span className="lcompare-title">기준선 비교</span>
       {none ? <span className="meta">아직 기준선이 없습니다.</span> : (
         <select className="inp" aria-label="비교할 시점" value={against === undefined ? '' : against === null ? 'now' : String(against)}
           onChange={(e) => compare.pick(e.target.value === 'now' ? null : Number(e.target.value))}>
@@ -159,9 +164,8 @@ export function CompareControls({ compare, at }: { compare: ListCompare; at: num
       {!counts && !error && !none && <span className="meta">비교하는 중…</span>}
       <button type="button" className="btn" aria-pressed={compare.changedOnly} disabled={!changes}
         onClick={() => compare.setChangedOnly(!compare.changedOnly)}>바뀐 행만</button>
-      <button type="button" className="btn ghost" onClick={compare.stop}>비교 끄기</button>
       {error && <span className="error" role="alert">{error}</span>}
-    </span>
+    </div>
   )
 }
 

@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { WriteButton } from '../compose/WriteButton'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
-import { CompareControls, useCompared, useListCompare } from '../baseline/ListCompare'
+import { CompareBar, CompareToggle, useCompared, useListCompare } from '../baseline/ListCompare'
 import { makeCellContext, refIds, withAttachments, withChanges, withComments, withImpact } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
 import { buildColumns, ROW_NUM, type ColumnDef } from '../grid/columns'
@@ -330,7 +330,7 @@ function TypeList({ type }: { type: string }) {
           gap: gapRows?.label ?? null,
           parent: (id) => refs.get(id)?.code ?? `#${id}`,
         }} />
-        {snap.loaded && !trash && <CompareControls compare={compare} at={null} />}
+        {snap.loaded && !trash && <CompareToggle compare={compare} />}
         <button type="button" className="btn" aria-pressed={impactOnly} title="다른 항목이 바뀌어 다시 확인할 행만 (필터 영향 > 0)"
           onClick={() => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED))}>영향확인 필요</button>
         <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="한 줄 / 세 줄"
@@ -369,6 +369,7 @@ function TypeList({ type }: { type: string }) {
           <span className="connstate" role="status">{status.state === 'connecting' ? '연결 중…' : '연결 끊김 · 다시 연결하는 중…'}</span>
         )}
       </header>
+      {snap.loaded && !trash && <CompareBar compare={compare} at={null} />}
       {snap.error && <p className="error" role="alert">{snap.error}</p>}
       {snap.notice && noticeShown === snap.notice.at && <p className="error" role="status">{snap.notice.message}</p>}
       <div className="listbody" style={{ '--rownum-w': `${rowNum}px` } as CSSProperties}>

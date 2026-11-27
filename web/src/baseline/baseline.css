@@ -76,17 +76,41 @@
 }
 
 /* 기준선 비교 on a list: the controls in the header, a changed cell filled, the mark coloured by what it says. */
+.bdocpage .bdocbody {
+  max-width: 1100px;
+  margin-top: 12px;
+  padding: 16px 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+/* Under a compared list's toolbar: the point compared with, the counts, 바뀐 행만. */
 .lcompare {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--violet);
+  border-radius: var(--r);
+  background: var(--surface);
 }
+.lcompare-title {
+  font-weight: 600;
+  color: var(--violet);
+}
+.lcompare select {
+  max-width: 420px;
+}
+/* Violet, not the amber of a required cell still empty: a changed cell reads apart from one to fill. */
 .gcell.chg {
-  background: var(--warn-weak);
+  background: var(--violet-weak);
+  box-shadow: inset 2px 0 0 var(--violet);
 }
 .gcell.mk-changed {
-  color: var(--warn);
+  color: var(--violet);
   font-weight: 600;
 }
 .gcell.mk-added {

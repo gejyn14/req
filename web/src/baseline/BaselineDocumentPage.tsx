@@ -127,7 +127,7 @@ export function BaselineDocumentPage() {
       </header>
       <IoViewContext.Provider value={ioView}>
         <DrawingViewContext.Provider value={drawingView}>
-          <DocEditor doc={doc} editable={false} label="문서 (기준선)" projectId={projectId} />
+          <div className="bdocbody"><DocEditor doc={doc} editable={false} label="문서 (기준선)" projectId={projectId} /></div>
         </DrawingViewContext.Provider>
       </IoViewContext.Provider>
     </section>
