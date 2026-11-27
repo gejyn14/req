@@ -380,7 +380,7 @@ export interface NotificationView {
   count: number
   at: string
   read: boolean
-  opens: 'item' | 'comments' | 'document' | 'recheck' | 'my-items'
+  opens: 'item' | 'history' | 'comments' | 'document' | 'recheck' | 'my-items'
   /** The thread of a MENTION, REPLY or COMMENT; with `opens` 'document', the one to show on the document. */
   thread: number | null
 }

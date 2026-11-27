@@ -1,12 +1,19 @@
 import type { ItemLabel, Todo } from '../api/types'
 import { seoulText } from '../time'
 
-/** 영향확인 대기 by the change that flagged the user's items; 확인 clears that change's flags on them. Bell and 내 할 일. */
-export function RecheckGroups({ groups, onOpen, onAck }: { groups: Todo['recheck']; onOpen: (item: ItemLabel) => void; onAck: (sourceId: number) => void }) {
+/**
+ * 영향확인 대기 by the change that flagged the user's items; 확인 clears that change's flags on them. Bell and 내 할 일. The
+ * change opens on its 변경 이력 ('history'), each item on its page.
+ */
+export function RecheckGroups({ groups, onOpen, onAck }: {
+  groups: Todo['recheck']
+  onOpen: (item: ItemLabel, tab?: 'history') => void
+  onAck: (sourceId: number) => void
+}) {
   return groups.map((g) => (
     <section key={g.source.id} className="recheck" role="group" aria-label={`${g.source.code} 변경`}>
       <div className="rhead">
-        <button type="button" className="linkbtn" onClick={() => onOpen(g.source)}>
+        <button type="button" className="linkbtn" onClick={() => onOpen(g.source, 'history')}>
           <span className="tcode">{g.source.code}</span> {g.source.name}
         </button>
         <span className="nmeta">{g.by.name} 변경 · {seoulText(g.at)}</span>

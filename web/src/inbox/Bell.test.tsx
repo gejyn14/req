@@ -30,7 +30,7 @@ class FakeSocket {
 function note(id: number, over: Partial<NotificationView> = {}): NotificationView {
   return {
     id, kind: 'CHANGE', item: { id: 100 + id, type: 'SCREEN', code: `SCR-${id}`, name: `화면 ${id}` },
-    summary: `김민준님이 SCR-${id} 내용을 바꿨습니다`, count: 1, at: '2026-11-25T01:00:00Z', read: false, opens: 'item', thread: null, ...over,
+    summary: `김민준님이 SCR-${id} 내용을 바꿨습니다`, count: 1, at: '2026-11-25T01:00:00Z', read: false, opens: 'history', thread: null, ...over,
   }
 }
 
@@ -99,7 +99,7 @@ describe('Bell', () => {
     expect(get).toHaveBeenCalledWith(`/api/projects/${P}/notifications/unread`)
   })
 
-  it('lists the notifications newest first by 50, and a click marks it read and opens the item or its 댓글', async () => {
+  it('lists the notifications newest first by 50, and a click marks it read and opens its 댓글 or, for a change, its 변경 이력', async () => {
     const page1 = { items: [note(1, { kind: 'MENTION', opens: 'comments', summary: '김민준님이 언급했습니다' }), note(2)], next: 'c1', unread: 2 }
     const page2 = { items: [note(3, { read: true })], next: null, unread: 2 }
     const { post } = mount({ [FIRST]: page1, [`${FIRST}?before=c1`]: page2 })
@@ -118,12 +118,25 @@ describe('Bell', () => {
 
     const again = await openPanel()
     fireEvent.click(await within(again).findByText(/SCR-2 내용을 바꿨습니다/))
-    await vi.waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/items/102'))
+    await vi.waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/items/102?tab=history'))
+  })
+
+  it('in 영향확인 대기 the change opens on its 변경 이력, and each of my items on its page', async () => {
+    mount({ [FIRST]: { items: [], next: null, unread: 0 } })
+    const panel = await openPanel()
+    fireEvent.click(within(panel).getByRole('tab', { name: /영향확인 대기/ }))
+    const group = await within(panel).findByRole('group', { name: /TBL-0012/ })
+    fireEvent.click(within(group).getByRole('button', { name: /TBL-0012/ }))
+    await vi.waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/items/12?tab=history'))
+    const again = await openPanel()
+    fireEvent.click(within(again).getByRole('tab', { name: /영향확인 대기/ }))
+    fireEvent.click(within(await within(again).findByRole('group', { name: /TBL-0012/ })).getByRole('button', { name: /PGM-30/ }))
+    await vi.waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/items/30'))
   })
 
   it('an ASSIGNED note that counts several items opens 내 담당 항목 on the home; one that counts one opens its item', async () => {
     const many = note(6, { kind: 'ASSIGNED', opens: 'my-items', count: 300, summary: '김민준님이 담당자로 지정한 항목 300개' })
-    const one = note(7, { kind: 'ASSIGNED', summary: 'SCR-7 담당자로 지정됨 · 김민준' })
+    const one = note(7, { kind: 'ASSIGNED', opens: 'item', summary: 'SCR-7 담당자로 지정됨 · 김민준' })
     const { post } = mount({ [FIRST]: { items: [many, one], next: null, unread: 2 } })
     const panel = await openPanel()
     fireEvent.click(await within(panel).findByText('김민준님이 담당자로 지정한 항목 300개'))

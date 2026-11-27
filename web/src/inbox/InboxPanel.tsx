@@ -47,9 +47,9 @@ export function InboxPanel({ projectId, initial = 'notes', onClose, onRead }: {
     }, (e) => setError(failed(e, '알림')))
   }
 
-  const go = (item: ItemLabel) => {
+  const go = (item: ItemLabel, tab?: 'history') => {
     onClose()
-    navigate(`/items/${item.id}`)
+    navigate(`/items/${item.id}${tab ? `?tab=${tab}` : ''}`)
   }
 
   const openNote = (n: NotificationView) => {
@@ -138,7 +138,7 @@ export function InboxPanel({ projectId, initial = 'notes', onClose, onRead }: {
         {view === 'recheck' && (todo === null ? <p className="empty">불러오는 중…</p> : (
           <>
             {todo.recheck.length === 0 && <p className="empty">영향확인할 항목이 없습니다</p>}
-            <RecheckGroups groups={todo.recheck} onOpen={(i) => go(i)} onAck={ack} />
+            <RecheckGroups groups={todo.recheck} onOpen={go} onAck={ack} />
           </>
         ))}
       </div>

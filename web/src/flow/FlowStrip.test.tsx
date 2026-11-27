@@ -153,6 +153,7 @@ describe('FlowStrip', () => {
       expect(within(box).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
         'TBL-0012 · 김민준 · 11-25 14:03', 'SCR-0003 · 이서연 · 11-25 08:30',
       ])
+      expect(within(box).getByRole('link', { name: /TBL-0012/ }).getAttribute('href'), 'the cause, on its 변경 이력').toBe(`/items/${table.id}?tab=history`)
       expect(screen.queryByLabelText('상태')).toBeNull() // a type without a workflow shows its status in the header
       fireEvent.click(within(box).getByRole('button', { name: '확인' }))
       await vi.waitFor(() => expect(screen.queryByRole('group', { name: '영향확인 필요' })).toBeNull())

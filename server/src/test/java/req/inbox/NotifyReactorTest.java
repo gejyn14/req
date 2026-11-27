@@ -291,7 +291,17 @@ class NotifyReactorTest extends IntegrationTest {
 
         rename(ba, column);
         drain();
-        assertThat(notes(dev)).containsExactly(note("ASSIGNED", table, admin, 1, Map.of()), note("CHANGE", table, ba, 1, Map.of()));
+        assertThat(notes(dev)).containsExactly(note("ASSIGNED", table, admin, 1, Map.of()), note("CHANGE", table, ba, 1, Map.of("childId", Math.toIntExact(column))));
+        NotificationView v = inbox.page(dev, p, null).items().getFirst();
+        String tableCode = jdbc.sql("select code from item where id = ?").param(table).query(String.class).single();
+        String columnCode = jdbc.sql("select code from item where id = ?").param(column).query(String.class).single();
+        assertThat(v.summary()).isEqualTo(ba.displayName() + "님이 " + tableCode + " · " + columnCode + " 내용을 바꿨습니다");
+        assertThat(v.opens()).as("what changed is in its 변경 이력").isEqualTo("history");
+
+        rename(admin, column);
+        drain();
+        assertThat(inbox.page(dev, p, null).items().getFirst().summary())
+                .isEqualTo(admin.displayName() + "님이 " + tableCode + " 내용을 바꿨습니다 (2건, 마지막 " + columnCode + ")");
     }
 
     @Test

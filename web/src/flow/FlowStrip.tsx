@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import type { FlowRound, FlowView, ImpactView, ItemDto } from '../api/types'
 import { HelpMark } from '../help/HelpLink'
 import { seoulText } from '../time'
@@ -71,7 +72,7 @@ function RoundLine({ round }: { round: FlowRound }) {
   )
 }
 
-/** 영향확인 필요: each change that flagged the item (its code, who made it, when in MM-DD HH:mm), newest first. */
+/** 영향확인 필요: each change that flagged the item (its code, to its 변경 이력; who made it; when in MM-DD HH:mm), newest first. */
 function ImpactLine({ impact, busy, onAck }: { impact: ImpactView; busy: boolean; onAck: () => void }) {
   return (
     <div className="flowimpact" role="group" aria-label="영향확인 필요">
@@ -79,7 +80,7 @@ function ImpactLine({ impact, busy, onAck }: { impact: ImpactView; busy: boolean
       <ul className="flowrecips">
         {impact.reasons.map((r) => (
           <li key={r.source.id} className="recip" title={r.source.name ?? undefined}>
-            {r.source.code} · {r.by.name} · {seoulText(r.at).slice(5)}
+            <Link to={`/items/${r.source.id}?tab=history`}>{r.source.code}</Link> · {r.by.name} · {seoulText(r.at).slice(5)}
           </li>
         ))}
       </ul>

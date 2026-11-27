@@ -118,7 +118,8 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
       {home === null ? <p className="meta">불러오는 중…</p> : (
         <div className="hsections">
           {home.sections.map((s) => (
-            <Section key={s.key} s={s} role={home.role} typeLabel={typeLabel} onOpen={(i) => navigate(`/items/${i.id}`)} onAck={ack} />
+            <Section key={s.key} s={s} role={home.role} typeLabel={typeLabel} onOpen={(i, tab) => navigate(`/items/${i.id}${tab ? `?tab=${tab}` : ''}`)}
+              onAck={ack} />
           ))}
         </div>
       )}
@@ -130,7 +131,7 @@ function Section({ s, role, typeLabel, onOpen, onAck }: {
   s: HomeSection
   role: Role
   typeLabel: (type: string) => string
-  onOpen: (item: ItemLabel) => void
+  onOpen: (item: ItemLabel, tab?: 'history') => void
   onAck: (sourceId: number) => void
 }) {
   const spec = role === 'DEV' && s.key === 'MY_ITEMS' ? { ...SECTIONS.MY_ITEMS, open: specLink } : SECTIONS[s.key]

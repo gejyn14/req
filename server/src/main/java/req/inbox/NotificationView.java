@@ -7,7 +7,7 @@ import req.mention.MentionIndex;
 
 /**
  * One bell entry as the client draws it. The server writes the sentence, so the client keeps no text per kind.
- * {@code opens}: "item", "comments" (MENTION, REPLY), "document" (a TEXT_MENTION in the item's co-edited document, or a
+ * {@code opens}: "item", "history" (CHANGE: its 변경 이력), "comments" (MENTION, REPLY, COMMENT), "document" (a TEXT_MENTION in the item's co-edited document, or a
  * MENTION or REPLY in a thread on its text: its 문서 tab), "recheck" (IMPACT: the bell's 영향확인 대기 list) or
  * "my-items" (an ASSIGNED note that counts several items: the home's 내 담당 항목). {@code thread}: the thread of a
  * MENTION or REPLY, else null.
@@ -43,9 +43,12 @@ public record NotificationView(long id, NoteKind kind, ItemLabel item, String su
             case IMPACT -> code + " 변경: 내 항목 " + count + "개 영향확인 필요";
             case STATUS -> code + " 상태: " + label(d.get("from")) + " → " + label(d.get("to")) + times;
             // The edit and the reset it caused are two events (FLOW resets in its own pass): no count for them.
+            // A coalesced row keeps the newest change's child: the others may have been other children.
             case CHANGE -> yes(d, "reset") ? code + " 내용이 바뀌어 다시 확인해야 합니다"
                     : yes(d, "deleted") ? actor + "님이 " + code + " 항목을 삭제했습니다" + times
-                    : actor + "님이 " + code + " 내용을 바꿨습니다" + times;
+                    : !(d.get("childCode") instanceof String child) ? actor + "님이 " + code + " 내용을 바꿨습니다" + times
+                    : count > 1 ? actor + "님이 " + code + " 내용을 바꿨습니다 (" + count + "건, 마지막 " + child + ")"
+                    : actor + "님이 " + code + " · " + child + " 내용을 바꿨습니다";
         };
     }
 

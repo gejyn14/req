@@ -19,7 +19,7 @@ public enum NoteKind {
     ASSIGNED(Repeat.ADD_COUNT, Per.ACTOR, Opens.ITEM, Opens.MY_ITEMS),
     IMPACT(Repeat.REPLACE_COUNT, Opens.RECHECK),
     STATUS(Repeat.ADD_COUNT, Opens.ITEM),
-    CHANGE(Repeat.ADD_COUNT, Opens.ITEM);
+    CHANGE(Repeat.ADD_COUNT, Opens.HISTORY);
 
     /**
      * NEW_ROW: every note is its own row. ADD_COUNT: one unread row counts the repeats. REPLACE_COUNT: one unread row
@@ -33,9 +33,12 @@ public enum NoteKind {
      */
     public enum Per { ITEM, ACTOR }
 
-    /** ITEM: the item's page; COMMENTS: its 댓글 tab; RECHECK: the bell's 영향확인 대기 list; MY_ITEMS: the home's 내 담당 항목. */
+    /**
+     * ITEM: the item's page; COMMENTS: its 댓글 tab; HISTORY: its 변경 이력 tab; RECHECK: the bell's 영향확인 대기 list; MY_ITEMS:
+     * the home's 내 담당 항목.
+     */
     public enum Opens {
-        ITEM("item"), COMMENTS("comments"), RECHECK("recheck"), MY_ITEMS("my-items");
+        ITEM("item"), COMMENTS("comments"), HISTORY("history"), RECHECK("recheck"), MY_ITEMS("my-items");
 
         public final String wire;
 

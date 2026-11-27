@@ -65,7 +65,10 @@ class InboxRepository {
 
     private static final String ROW_COLS = """
             n.id, n.kind, n.item_id, i.item_type, i.code, i.name, n.actor_id, u.display_name, n.count, n.detail, n.updated_at,
-            n.read_at is not null as read""";
+            n.read_at is not null as read, ch.code as child_code""";
+    /** The item, the actor, and the child a CHANGE names (detail.childId). */
+    private static final String ROW_JOINS = " join item i on i.id = n.item_id join app_user u on u.id = n.actor_id"
+            + " left join item ch on ch.id = (n.detail->>'childId')::bigint";
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -125,7 +128,7 @@ class InboxRepository {
                 from unnest(?::bigint[]) x(user_id)
                   cross join lateral (select * from notification n where n.user_id = x.user_id and n.project_id = ? and n.read_at is null
                     order by n.updated_at desc, n.id desc limit 1) n
-                  join item i on i.id = n.item_id join app_user u on u.id = n.actor_id""".formatted(ROW_COLS))
+                """.formatted(ROW_COLS) + ROW_JOINS)
                 .param(userIds.toArray(Long[]::new)).param(projectId)
                 .query(rs -> {
                     out.put(rs.getLong("for_user"), row(rs, 0));
@@ -136,9 +139,8 @@ class InboxRepository {
     /** Newest first by (updated_at, id); {@code before} null for the first page; at most {@code limit} rows. */
     List<Row> page(long userId, long projectId, Cursor before, int limit) {
         String after = before == null ? "" : " and (n.updated_at, n.id) < (?, ?)";
-        var q = jdbc.sql("select " + ROW_COLS + """
-                 from notification n join item i on i.id = n.item_id join app_user u on u.id = n.actor_id
-                where n.user_id = ? and n.project_id = ?""" + after + " order by n.updated_at desc, n.id desc limit ?")
+        var q = jdbc.sql("select " + ROW_COLS + " from notification n" + ROW_JOINS + " where n.user_id = ? and n.project_id = ?" + after
+                        + " order by n.updated_at desc, n.id desc limit ?")
                 .param(userId).param(projectId);
         if (before != null) q = q.param(utc(before.at())).param(before.id());
         return q.param(limit).query(this::row).list();
@@ -182,9 +184,14 @@ class InboxRepository {
 
     private Row row(ResultSet rs, int n) throws SQLException {
         ItemLabel item = new ItemLabel(rs.getLong("item_id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"));
+        Map<String, Object> detail = json.readValue(rs.getString("detail"), DETAIL);
+        String child = rs.getString("child_code");
+        if (child != null) {
+            detail = new HashMap<>(detail);
+            detail.put("childCode", child);
+        }
         return new Row(rs.getLong("id"), NoteKind.valueOf(rs.getString("kind")), item, rs.getLong("actor_id"), rs.getString("display_name"),
-                rs.getInt("count"), json.readValue(rs.getString("detail"), DETAIL), rs.getObject("updated_at", OffsetDateTime.class).toInstant(),
-                rs.getBoolean("read"));
+                rs.getInt("count"), detail, rs.getObject("updated_at", OffsetDateTime.class).toInstant(), rs.getBoolean("read"));
     }
 
     private static OffsetDateTime utc(Instant at) {

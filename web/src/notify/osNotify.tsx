@@ -37,6 +37,8 @@ export function noteLink(n: NotificationView): string {
       return `/items/${n.item.id}?tab=comments`
     case 'document':
       return `/items/${n.item.id}?tab=document${n.thread ? `&thread=${n.thread}` : ''}`
+    case 'history':
+      return `/items/${n.item.id}?tab=history`
     case 'item':
       return `/items/${n.item.id}`
   }

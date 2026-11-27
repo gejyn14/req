@@ -27,10 +27,10 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) 
 
     static List<Ask> of(Change c) {
         return switch (c) {
-            // P5b: a child's change is its parent's, and a delete is a change.
-            case Change.Content x -> List.of(change(x.parentId() == null ? x.itemId() : x.parentId(), Map.of()));
-            case Change.Deleted x -> List.of(change(x.parentId() == null ? x.itemId() : x.parentId(),
-                    x.parentId() == null ? Map.of("deleted", true) : Map.of()));
+            // P5b: a child's change is its parent's, naming the child, and a delete is a change.
+            case Change.Content x -> List.of(x.parentId() == null ? change(x.itemId(), Map.of()) : change(x.parentId(), Map.of("childId", x.itemId())));
+            case Change.Deleted x -> List.of(x.parentId() == null ? change(x.itemId(), Map.of("deleted", true))
+                    : change(x.parentId(), Map.of("childId", x.itemId())));
             case Change.Status x -> List.of(new Ask(NoteKind.STATUS, x.itemId(), new Audience.Linked(x.itemId()),
                     Map.of("from", x.from() == null ? "" : x.from(), "to", x.to() == null ? "" : x.to())));
             case Change.Commented x -> commented(x);
