@@ -13,8 +13,11 @@ sealed interface Writer {
 
     Origin origin();
 
-    /** A person's cells, each checked against Permissions. IMPORT: an Excel import. */
-    record Person(UserPrincipal user, Origin origin) implements Writer {
+    /**
+     * A person's cells, each checked against Permissions. IMPORT: an Excel import. {@code continues}: an edit may go on
+     * with the person's edit of the same field minutes ago ({@link BatchRun#EDIT_WINDOW}) instead of starting a history row.
+     */
+    record Person(UserPrincipal user, Origin origin, boolean continues) implements Writer {
         @Override
         public long actorId() {
             return user.id();

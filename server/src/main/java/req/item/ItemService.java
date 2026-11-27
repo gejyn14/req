@@ -104,11 +104,20 @@ public class ItemService {
      * Inside a caller's transaction it joins that and waits as long as it takes, like {@link #applyImport}.
      */
     public BatchResult apply(UserPrincipal u, long projectId, Batch b) {
+        return apply(u, projectId, b, true);
+    }
+
+    /** {@link #apply} whose edits never go on with the person's edit of minutes ago: a restore is a change of its own. */
+    BatchResult applyAlone(UserPrincipal u, long projectId, Batch b) {
+        return apply(u, projectId, b, false);
+    }
+
+    private BatchResult apply(UserPrincipal u, long projectId, Batch b, boolean continues) {
         if (b.creates().size() + b.edits().size() > MAX_CELLS) {
             throw new ApiException(HttpStatus.CONTENT_TOO_LARGE, "BATCH_TOO_LARGE", "한 번에 10,000칸까지 바꿀 수 있습니다.");
         }
-        if (TransactionSynchronizationManager.isActualTransactionActive()) return run(u, Origin.USER, projectId, b);
-        Writer w = new Writer.Person(u, Origin.USER);
+        Writer w = new Writer.Person(u, Origin.USER, continues);
+        if (TransactionSynchronizationManager.isActualTransactionActive()) return run(w, projectId, b);
         return withLockRetry(status -> new BatchRun(deps, w, projectId, clock.instant(), status).run(b));
     }
 
@@ -171,11 +180,11 @@ public class ItemService {
      * is one, and waits for its locks as long as it takes. After commit an {@link ItemsChangedEvent} is published.
      */
     public BatchResult applyImport(UserPrincipal u, long projectId, Batch b) {
-        return run(u, Origin.IMPORT, projectId, b);
+        return run(new Writer.Person(u, Origin.IMPORT, false), projectId, b);
     }
 
-    private BatchResult run(UserPrincipal u, Origin origin, long projectId, Batch b) {
-        return tx.execute(status -> new BatchRun(deps, new Writer.Person(u, origin), projectId, clock.instant(), status).run(b));
+    private BatchResult run(Writer w, long projectId, Batch b) {
+        return tx.execute(status -> new BatchRun(deps, w, projectId, clock.instant(), status).run(b));
     }
 
     /**

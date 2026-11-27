@@ -565,6 +565,29 @@ public class ItemRepository {
                 .update();
     }
 
+    /** The newest history row of an item. */
+    record LastEdit(long id, long itemId, String op, String field, long changedBy, Instant changedAt, String cause, Object oldValue) {}
+
+    List<LastEdit> lastHistory(Collection<Long> itemIds) {
+        return jdbc.sql("""
+                select h.id, h.item_id, h.op, h.field, h.changed_by, h.changed_at, h.cause, h.old_value::text as old_value
+                from unnest(?::bigint[]) as i(id)
+                  cross join lateral (select * from item_history h where h.item_id = i.id order by h.id desc limit 1) h""")
+                .param(itemIds.toArray(Long[]::new))
+                .query((rs, n) -> new LastEdit(rs.getLong("id"), rs.getLong("item_id"), rs.getString("op"), rs.getString("field"),
+                        rs.getLong("changed_by"), instant(rs, "changed_at"), rs.getString("cause"), fromJson(rs.getString("old_value"))))
+                .list();
+    }
+
+    /** The row takes a later value of the same edit, and the batch that wrote it. */
+    void continueHistory(long id, UUID batchId, Object newValue) {
+        jdbc.sql("update item_history set new_value = ?::jsonb, batch_id = ? where id = ?").param(toJson(newValue)).param(batchId).param(id).update();
+    }
+
+    void deleteHistory(long id) {
+        jdbc.sql("delete from item_history where id = ?").param(id).update();
+    }
+
     private HistoryEntry entry(ResultSet rs, int n) throws SQLException {
         return new HistoryEntry(rs.getLong("id"), rs.getLong("item_id"), rs.getObject("batch_id", UUID.class), rs.getLong("changed_by"),
                 rs.getString("display_name"), instant(rs, "changed_at"), rs.getString("op"), rs.getString("field"),

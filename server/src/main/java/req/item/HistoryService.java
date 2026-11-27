@@ -66,7 +66,7 @@ public class HistoryService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "이 이력은 값을 되돌릴 수 없습니다.");
         }
         long projectId = repo.projectOf(h.itemId()).orElseThrow(ItemService::notFound);
-        return items.apply(u, projectId, new Batch(List.of(), List.of(new FieldEdit(h.itemId(), h.field(), h.oldValue())), List.of(),
+        return items.applyAlone(u, projectId, new Batch(List.of(), List.of(new FieldEdit(h.itemId(), h.field(), h.oldValue())), List.of(),
                 List.of(), List.of()));
     }
 }

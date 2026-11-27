@@ -173,9 +173,11 @@ final class BatchRun {
         enter(Phase.DELETES);
         b.deletes().forEach(this::delete);
         enter(Phase.HISTORY);
-        repo.insertHistory(batchId, actor, now, history);
+        Set<Long> continued = continueEdits();
+        repo.insertHistory(batchId, actor, now, continued.isEmpty() ? history
+                : history.stream().filter(h -> !continued.contains(h.itemId())).toList());
         enter(Phase.MENTIONS);
-        List<Change> queued = historyChanges();
+        List<Change> queued = historyChanges(continued);
         queued.addAll(mentions());
         enter(Phase.QUEUE);
         changes.append(projectId, new Cause(actor, writer.origin(), now), queued);
@@ -750,11 +752,46 @@ final class BatchRun {
     }
 
     /**
+     * One person's edits of one field within this are one edit: one history row, and one change told. The detail saves
+     * the body after each pause in typing.
+     */
+    static final java.time.Duration EDIT_WINDOW = java.time.Duration.ofMinutes(10);
+
+    /**
+     * The items whose one history row of this try, a person's UPDATE of a content field, goes on with the item's last row:
+     * the same person's UPDATE of that field with no cause, written less than {@link #EDIT_WINDOW} ago. That row takes the
+     * new value and keeps its old value and time, or goes when the value is back to its old one.
+     */
+    private Set<Long> continueEdits() {
+        if (!(writer instanceof Writer.Person p && p.continues())) return Set.of();
+        Map<Long, HistoryRow> only = new LinkedHashMap<>();
+        Set<Long> several = new HashSet<>();
+        for (HistoryRow h : history) {
+            if (only.putIfAbsent(h.itemId(), h) != null) several.add(h.itemId());
+        }
+        several.forEach(only::remove);
+        only.values().removeIf(h -> !h.op().equals("UPDATE") || h.cause() != null
+                || FieldAddress.parse(h.field()).changeKind() != FieldAddress.ChangeKind.CONTENT);
+        if (only.isEmpty()) return Set.of();
+        Set<Long> continued = new HashSet<>();
+        Instant since = now.minus(EDIT_WINDOW);
+        for (ItemRepository.LastEdit last : repo.lastHistory(only.keySet())) {
+            HistoryRow h = only.get(last.itemId());
+            if (!last.op().equals("UPDATE") || last.changedBy() != actor || last.cause() != null || !h.field().equals(last.field())
+                    || !last.changedAt().isAfter(since)) continue;
+            if (Objects.equals(last.oldValue(), h.newValue())) repo.deleteHistory(last.id());
+            else repo.continueHistory(last.id(), batchId, h.newValue());
+            continued.add(last.itemId());
+        }
+        return continued;
+    }
+
+    /**
      * What this try's history rows tell the reactors, in their order: a content change once per item, each status change,
      * each owner someone else was made (by a create too), each delete and restore. Moves and placement changes tell them
-     * nothing.
+     * nothing. A content change that {@code continued} an edit says so.
      */
-    private List<Change> historyChanges() {
+    private List<Change> historyChanges(Set<Long> continued) {
         List<Change> out = new ArrayList<>();
         Set<Long> content = new HashSet<>();
         for (HistoryRow h : history) {
@@ -764,7 +801,7 @@ final class BatchRun {
                 case "UPDATE" -> {
                     switch (FieldAddress.parse(h.field()).changeKind()) {
                         case CONTENT -> {
-                            if (content.add(r.id)) out.add(new Change.Content(r.id, r.type, r.parentId));
+                            if (content.add(r.id)) out.add(new Change.Content(r.id, r.type, r.parentId, continued.contains(r.id)));
                         }
                         case STATUS -> out.add(new Change.Status(r.id, r.type, (String) h.oldValue(), (String) h.newValue()));
                         case OWNER -> assigned(out, r, h.newValue());

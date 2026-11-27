@@ -339,6 +339,38 @@ class NotifyReactorTest extends IntegrationTest {
         assertThat(notes(dev)).containsExactly(assigned, note("CHANGE", screen, ba, 3, Map.of()), note("CHANGE", screen, admin, 1, Map.of()));
     }
 
+    /** The detail's auto-save writes after each 1 s pause: one person's edits to one field within 10 minutes are one edit. */
+    @Test
+    void twentyAutoSavesOfOneFieldWithinTenMinutesAreOneHistoryRowAndOneNote_theNextWindowIsAnother() {
+        long biz = create(biz1, ItemType.BIZ_REQ, "현업 요구사항");
+        long req = create(ba, ItemType.BA_REQ, "BA 요구사항");
+        links.add(admin, LinkType.REFINES, biz, req, Map.of());
+        drain();
+
+        for (int i = 1; i <= 20; i++) {
+            edit(ba, req, "fields.content", "고친 내용 " + i);
+            drain();
+        }
+        List<Map<String, Object>> rows = jdbc.sql("select op, field, old_value::text as old, new_value::text as new from item_history where item_id = ? and field is distinct from 'link.REFINES' order by id")
+                .param(req).query().listOfRows();
+        assertThat(rows).extracting(r -> r.get("op")).containsExactly("CREATE", "UPDATE");
+        assertThat((String) rows.get(1).get("old")).as("the value before the first save").contains("BA 요구사항의 내용");
+        assertThat((String) rows.get(1).get("new")).as("the last save's value").contains("고친 내용 20");
+        assertThat(notes(biz1)).containsExactly(note("CHANGE", req, ba, 1, Map.of()));
+
+        clock.advance(Duration.ofMinutes(10));
+        edit(ba, req, "fields.content", "다음 날 고친 내용");
+        drain();
+        assertThat(jdbc.sql("select count(*) from item_history where item_id = ? and field = 'fields.content'").param(req).query(Long.class).single())
+                .as("ten minutes on, a new edit").isEqualTo(2);
+        assertThat(notes(biz1)).containsExactly(note("CHANGE", req, ba, 2, Map.of()));
+
+        edit(admin, req, "fields.content", "관리자가 고친 내용");
+        edit(ba, req, "fields.content", "BA가 다시 고친 내용");
+        assertThat(jdbc.sql("select count(*) from item_history where item_id = ? and field = 'fields.content'").param(req).query(Long.class).single())
+                .as("someone else's edit between ends it").isEqualTo(4);
+    }
+
     @Test
     void twoCommitsAreTwoEventsHoweverOnePassBatchesThem() {
         long screen = create(ba, ItemType.SCREEN, "화면");

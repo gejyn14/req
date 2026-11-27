@@ -27,8 +27,19 @@ import req.meta.LinkType;
         @JsonSubTypes.Type(value = Change.Mentioned.class, name = "Mentioned")})
 public sealed interface Change {
 
-    /** Code, name or a template field changed. {@code parentId}: a child's parent, else null. */
-    record Content(long itemId, ItemType type, Long parentId) implements Change {}
+    /**
+     * Code, name or a template field changed. {@code parentId}: a child's parent, else null. {@code continued}: the change
+     * only went on with the same person's edit of the field minutes ago, which was told already.
+     */
+    record Content(long itemId, ItemType type, Long parentId, Boolean continued) implements Change {
+        public Content {
+            continued = Boolean.TRUE.equals(continued); // a row queued before the field existed has none
+        }
+
+        public Content(long itemId, ItemType type, Long parentId) {
+            this(itemId, type, parentId, false);
+        }
+    }
 
     record Status(long itemId, ItemType type, String from, String to) implements Change {}
 
