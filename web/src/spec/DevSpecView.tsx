@@ -1,7 +1,9 @@
 import { useEffect, useMemo, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { erdLink } from '../erd/erdLink'
 import type { DevSpec, ImpactReason, ItemDto, ItemLabel, SpecItem, SpecSection, SpecVia } from '../api/types'
+import { StoredDrawing } from '../drawing/Stage'
+import type { Element as DrawingElement } from '../drawing/model'
 import type { BizItem } from '../biz/BizContext'
 import { cellText, isEmpty, makeCellContext, rawValue, type CellContext } from '../grid/cells'
 import { buildColumns, originLabel, tableColumns, type ColumnDef } from '../grid/columns'
@@ -9,6 +11,7 @@ import type { ItemTypeMeta, Meta } from '../meta'
 import { attrText, OriginPill } from '../panels/TraceTree'
 import { platform } from '../platform'
 import { RichBody } from '../richtext/RichBody'
+import { DrawingViewContext } from '../richtext/drawingView'
 import { IoViewContext } from '../richtext/ioView'
 import { docOf, type RichNode } from '../richtext/value'
 import { seoulText } from '../time'
@@ -34,7 +37,7 @@ interface SpecModel {
   code(id: number): string
   via(v: SpecVia): string
   /** The readable copy of the item's co-edited document, when it has one. */
-  document(id: number): { doc: RichNode; text: string } | undefined
+  document(id: number): { doc: RichNode; text: string; drawing?: DrawingElement[] } | undefined
   /** An item of the page with its children; none when the page does not show it. */
   spec(id: number): SpecItem | undefined
   /** The item's children are printed in its document (an IO view of its own), so not again under it. */
@@ -290,7 +293,9 @@ function Fields({ item, m }: { item: ItemDto; m: SpecModel }) {
           <dt>문서</dt>
           <dd>
             <IoViewContext.Provider value={(screen) => <IoRows screen={m.spec(screen ?? item.id)} m={m} />}>
-              <RichBody doc={doc.doc} text={doc.text} label="문서" editable={false} document />
+              <DrawingViewContext.Provider value={() => <SpecDrawing item={item} elements={doc.drawing} m={m} />}>
+                <RichBody doc={doc.doc} text={doc.text} label="문서" editable={false} document />
+              </DrawingViewContext.Provider>
             </IoViewContext.Provider>
           </dd>
         </div>
@@ -306,6 +311,15 @@ function Value({ col, item, m, blank }: { col: ColumnDef; item: ItemDto; m: Spec
   }
   if (text === '') return blank ? <span className="specnone">{blank}</span> : null
   return wide(col) ? <span className="speclong">{text}</span> : <>{text}</>
+}
+
+/** A document's 화면 그림 on the page: the drawing its readable copy came with, its IO 항목 as the page read them. */
+function SpecDrawing({ item, elements, m }: { item: ItemDto; elements: DrawingElement[] | undefined; m: SpecModel }) {
+  const navigate = useNavigate()
+  const children = m.spec(item.id)?.children
+  const rows = useMemo(() => new Map((children ?? []).map((r) => [r.id, r])), [children])
+  if (!elements) return <p className="meta">화면 그림: 화면의 그림 탭에서 봅니다.</p>
+  return <StoredDrawing elements={elements} screen={item} rows={rows} open={() => navigate(`/items/${item.id}?tab=drawing`)} />
 }
 
 /** A document's IO view on the page: the 화면's IO 항목 as the page read them. */

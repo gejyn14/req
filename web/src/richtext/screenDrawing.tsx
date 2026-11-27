@@ -9,7 +9,7 @@ function DrawingNodeView({ editor, selected }: NodeViewProps) {
   const doc = (editor.extensionManager.extensions.find((e) => e.name === 'collaboration')?.options as { document?: Y.Doc } | undefined)?.document
   return (
     <NodeViewWrapper className={selected ? 'rtio rtdraw on' : 'rtio rtdraw'} data-type="screenDrawing">
-      {render && doc ? render(doc) : <p className="meta">화면 그림: 화면의 그림 탭에서 봅니다.</p>}
+      {render ? render(doc ?? null) : <p className="meta">화면 그림: 화면의 그림 탭에서 봅니다.</p>}
     </NodeViewWrapper>
   )
 }

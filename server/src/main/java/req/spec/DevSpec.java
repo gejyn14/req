@@ -15,7 +15,7 @@ import req.template.ResolvedTemplate;
  * type. {@code templates} label the fields of the root, of every ABOVE and BELOW item and of their children. The state
  * maps are keyed by item id and leave out the items without any: open 영향확인 reasons (newest first), open comment
  * threads, and {@code reqLinked}, the items a live BA 요구사항 or IT 요건 links to (a 현행 one shows 변경). {@code documents}: the
- * readable copy ({doc, text}) of each item's co-edited document, for the items that have one.
+ * readable copy ({doc, text}, and a 화면's {drawing}) of each item's co-edited document, for the items that have one.
  */
 public record DevSpec(SpecItem root, List<Section> sections, List<Template> templates, Map<Long, List<ImpactView.Reason>> impact,
         Map<Long, Integer> openComments, Set<Long> reqLinked, Map<Long, Map<String, Object>> documents) {

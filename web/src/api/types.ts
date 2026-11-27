@@ -1,3 +1,4 @@
+import type { Element as DrawingElement } from '../drawing/model'
 import type { RichNode } from '../richtext/value'
 
 export type Role = 'ADMIN' | 'BA' | 'DEV' | 'BUSINESS' | 'VIEWER'
@@ -256,8 +257,11 @@ export interface DevSpec {
   openComments: Record<string, number>
   /** The items a live BA 요구사항 links to: a 현행 one shows 변경. */
   reqLinked: number[]
-  /** The readable copy of each item's co-edited document, for the items that have one. */
-  documents?: Record<string, { doc: RichNode; text: string }>
+  /**
+   * The readable copy of each item's co-edited document, for the items that have one; a 화면's with the drawing it came
+   * with (its elements, bottom first).
+   */
+  documents?: Record<string, { doc: RichNode; text: string; drawing?: DrawingElement[] }>
 }
 
 /** ABOVE: the requirements the root realizes and those above them. USED_BY: what uses the root, listed. BELOW: the rest, in full. */

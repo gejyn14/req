@@ -292,10 +292,19 @@ public class DocService {
         return new UserRef(id, users.find(id).map(UserPrincipal::displayName).orElse("(알 수 없음)"));
     }
 
-    /** The readable copies ({doc, text}) of those items that have one, by item id. */
+    /**
+     * The readable copies ({doc, text}) of those items that have one, by item id; a 화면's with its drawing as the copy
+     * brought it ({@code drawing}: its elements, bottom first).
+     */
     public Map<Long, Map<String, Object>> readable(java.util.Collection<Long> itemIds) {
         Map<Long, Map<String, Object>> out = new java.util.LinkedHashMap<>();
-        repo.readable(itemIds).forEach((id, copy) -> out.put(id, Map.of("doc", JSON.readValue(copy.json(), Map.class), "text", copy.text())));
+        repo.readable(itemIds).forEach((id, copy) -> {
+            Map<String, Object> c = new LinkedHashMap<>();
+            c.put("doc", JSON.readValue(copy.json(), Map.class));
+            c.put("text", copy.text());
+            if (copy.drawing() != null) c.put("drawing", JSON.readValue(copy.drawing(), List.class));
+            out.put(id, c);
+        });
         return out;
     }
 

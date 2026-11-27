@@ -232,15 +232,16 @@ class DocRepository {
                 .param(new SqlParameterValue(Types.VARCHAR, cause)).update();
     }
 
-    record Copy(String json, String text) {}
+    /** A readable copy, and the drawing that came with it (JSON; null when none came). */
+    record Copy(String json, String text, String drawing) {}
 
     /** The readable copies of those items that have one. */
     Map<Long, Copy> readable(Collection<Long> itemIds) {
         Map<Long, Copy> out = new LinkedHashMap<>();
         if (itemIds.isEmpty()) return out;
-        jdbc.sql("select item_id, readable::text, text from doc where item_id = any(?::bigint[]) and readable is not null")
+        jdbc.sql("select item_id, readable::text, text, drawing::text from doc where item_id = any(?::bigint[]) and readable is not null")
                 .param(arrayText(List.copyOf(itemIds)))
-                .query((rs, n) -> out.put(rs.getLong(1), new Copy(rs.getString(2), rs.getString(3)))).list();
+                .query((rs, n) -> out.put(rs.getLong(1), new Copy(rs.getString(2), rs.getString(3), rs.getString(4)))).list();
         return out;
     }
 

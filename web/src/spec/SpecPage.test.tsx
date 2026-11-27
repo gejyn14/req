@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/http'
 import { AuthProvider } from '../auth/AuthContext'
 import type { DevSpec, FieldDef, ItemDto, ResolvedTemplate } from '../api/types'
@@ -56,6 +56,30 @@ const SPEC: DevSpec = {
   reqLinked: [7],
 }
 
+/** A 화면 whose 화면설계서 holds its drawing: an input bound to its one IO 항목, and a 조회 button. */
+const io12 = item(12, 'SCREEN_IO', 'SIO-12', { name: '주문번호', status: '', parentId: 11, bizId: null, fields: { io: '입력' } })
+const SCREEN_SPEC: DevSpec = {
+  root: { item: screenItem, via: [], children: [io12] },
+  sections: [],
+  templates: [
+    { bizId: MG, template: template('SCREEN', []) },
+    { bizId: MG, template: template('SCREEN_IO', [field('io', '입출력', 'SELECT')], []) },
+  ],
+  impact: {},
+  openComments: {},
+  reqLinked: [],
+  documents: {
+    11: {
+      doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '주문을 조회한다' }] }, { type: 'screenDrawing' }] },
+      text: '주문을 조회한다',
+      drawing: [
+        { id: 1, kind: 'input', item: 12, x: 0, y: 0, w: 160, h: 24, z: 0 },
+        { id: 2, kind: 'button', text: '조회', picture: null, x: 180, y: 0, w: 60, h: 24, z: 1 },
+      ],
+    },
+  },
+}
+
 function open(id = 7) {
   render(
     <MemoryRouter initialEntries={[`/items/${id}/spec`]}>
@@ -69,6 +93,11 @@ function open(id = 7) {
 }
 
 describe('SpecPage', () => {
+  beforeAll(() => {
+    const rect = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) }
+    Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList
+    Range.prototype.getBoundingClientRect = () => rect as DOMRect
+  })
   beforeEach(() => {
     vi.spyOn(metaModule, 'loadMeta').mockResolvedValue(META)
     vi.spyOn(lookups, 'loadUsers').mockResolvedValue([{ id: 40, displayName: '김민준' }, { id: 41, displayName: '이서연' }] as never)
@@ -77,6 +106,7 @@ describe('SpecPage', () => {
       if (path === '/api/projects') return [{ id: 2, code: 'P', name: '프로젝트' }]
       if (path === '/api/projects/2/biz') return [{ id: MG, code: 'MG', name: '증거금', active: true }]
       if (path === '/api/items/7/spec') return structuredClone(SPEC)
+      if (path === '/api/items/11/spec') return structuredClone(SCREEN_SPEC)
       throw new Error(`unexpected GET ${path}`)
     })
   })
@@ -183,6 +213,16 @@ describe('SpecPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '새 단위테스트' }))
     expect(await screen.findByText('열린 항목')).toBeTruthy()
     expect(post.mock.calls[1]).toEqual(['/api/links', { type: 'TESTS', fromId: 7, toId: 43, attrs: {} }])
+  })
+
+  it('a 화면 명세 draws the 화면 그림 its 문서 tab keeps, read-only, with its IO 항목 as the page has them', async () => {
+    open(11)
+    const picture = await screen.findByText('SCR-1 화면 그림 · 요소 2개', {}, { timeout: 3000 })
+    const stage = picture.closest('.drawpreview') as HTMLElement
+    expect(within(stage).getByText('주문번호')).toBeTruthy()
+    expect(within(stage).getByText('조회')).toBeTruthy()
+    expect(within(stage).getByRole('link', { name: '그림 탭에서 열기' }).getAttribute('href')).toBe('/items/11?tab=drawing')
+    expect(screen.queryByText('화면 그림: 화면의 그림 탭에서 봅니다.')).toBeNull()
   })
 
   it('says so when the item is gone', async () => {

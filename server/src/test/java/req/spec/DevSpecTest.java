@@ -294,6 +294,19 @@ class DevSpecTest extends IntegrationTest {
         assertThat(s.reqLinked()).contains(program, screen, column1).doesNotContain(callee, table);
     }
 
+    /** D1, F29: a 화면's drawing, as its 문서 tab last sent it, comes with its document for the page to draw. */
+    @Test
+    void aScreensDocumentComesWithItsDrawing() {
+        jdbc.sql("insert into doc (item_id, readable, text, markdown, readable_seq, drawing) values (?, ?::jsonb, '', '', 1, ?::jsonb)")
+                .param(screen).param("{\"type\":\"doc\",\"content\":[{\"type\":\"screenDrawing\"}]}")
+                .param("[{\"id\":1,\"kind\":\"button\",\"x\":10,\"y\":20,\"w\":80,\"h\":30,\"z\":0,\"text\":\"조회\",\"picture\":null}]")
+                .update();
+
+        Map<String, Object> copy = specs.spec(screen).documents().get(screen);
+        assertThat(copy).containsKeys("doc", "text");
+        assertThat((List<?>) copy.get("drawing")).singleElement().satisfies(e -> assertThat(((Map<?, ?>) e).get("text")).isEqualTo("조회"));
+    }
+
     /**
      * One snapshot: a comment that commits while the read waits on the comment table is not counted, though that table
      * is read after the wait. The read is held by a lock on comment_thread taken first.
