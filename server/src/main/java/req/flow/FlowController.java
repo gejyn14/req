@@ -1,5 +1,6 @@
 package req.flow;
 
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,7 +18,7 @@ public class FlowController {
      * {@code seenStatus}: the status the user acted on; {@code seenVersion}: the item version they read. A change in between
      * answers 409 STALE (the version only for an answer, which must refer to the text the 현업 saw).
      */
-    record Act(String action, String text, String seenStatus, Long seenVersion) {}
+    record Act(String action, String text, String seenStatus, Long seenVersion, List<Long> recipients) {}
 
     private final WorkflowService workflow;
 
@@ -32,7 +33,7 @@ public class FlowController {
 
     @PostMapping("/api/items/{id}/flow")
     FlowView act(UserPrincipal u, @PathVariable long id, @RequestBody Act b) {
-        return workflow.act(u, id, action(b.action()), b.text(), b.seenStatus(), b.seenVersion());
+        return workflow.act(u, id, action(b.action()), b.text(), b.seenStatus(), b.seenVersion(), b.recipients());
     }
 
     private static Action action(String name) {

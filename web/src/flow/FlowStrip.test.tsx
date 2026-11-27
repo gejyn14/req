@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render as rtlRender, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -94,6 +94,38 @@ describe('FlowStrip', () => {
     fireEvent.click(screen.getByRole('button', { name: '확인 취소' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(post).toHaveBeenCalledWith('/api/items/1/flow', { action: 'UNCONFIRM', text: null, seenStatus: '확인완료', seenVersion: 4 })
+  })
+
+  it('확인요청 asks first: whom (to leave out or add to), what changed since round 1, and a 한마디', async () => {
+    const asking: FlowView = {
+      itemId: 1, status: '보완요청', actions: [{ action: 'REQUEST_CONFIRM', label: '확인요청', needsText: false, refusal: null }], round: null,
+      impact: NO_FLAGS, ask: { recipients: [{ id: 7, name: '김현업' }, { id: 8, name: '이현업' }] }, changed: ['요구사항', '우선순위'],
+    }
+    vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
+      if (path === '/api/items/1/flow') return asking
+      if (path.startsWith('/api/users?q=')) return [{ id: 9, login: 'biz9', displayName: '최현업', department: '', active: true }]
+      throw new Error(`not needed here: ${path}`)
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue(requested)
+    render(<FlowStrip item={gridItem(1, { type: 'BA_REQ', status: '보완요청', version: 4 })} workflow again="" />)
+    fireEvent.click(await screen.findByRole('button', { name: '확인요청' }))
+    const dialog = await screen.findByRole('dialog', { name: '확인요청' })
+    expect(within(dialog).getByLabelText('1차 뒤로 바뀐 칸').textContent).toBe('1차 뒤로 바뀐 칸: 요구사항, 우선순위')
+    fireEvent.click(within(dialog).getByRole('button', { name: '이현업 빼기' }))
+    fireEvent.change(within(dialog).getByRole('searchbox', { name: '받는 사람 찾기' }), { target: { value: '최현' } })
+    fireEvent.click(await within(dialog).findByRole('button', { name: /최현업/ }))
+    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['김현업×', '최현업×'])
+    fireEvent.change(within(dialog).getByLabelText('한마디'), { target: { value: ' 한도 문구를 봐 주세요 ' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '확인요청' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/items/1/flow',
+      { action: 'REQUEST_CONFIRM', text: '한도 문구를 봐 주세요', seenStatus: '보완요청', seenVersion: 4, recipients: [7, 9] }))
+  })
+
+  it('the round shows the BA\'s 한마디, and while open from round 2 on what changed since round 1', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ ...requested, round: { ...requested.round!, note: '한도 문구를 봐 주세요' }, changed: ['요구사항'] })
+    render(<FlowStrip item={item} workflow again="" />)
+    expect((await screen.findByLabelText('한마디')).textContent).toBe('한도 문구를 봐 주세요')
+    expect(screen.getByLabelText('1차 뒤로 바뀐 칸').textContent).toBe('1차 뒤로 바뀐 칸: 요구사항')
   })
 
   it('a refused action is disabled with the reason as its title', async () => {

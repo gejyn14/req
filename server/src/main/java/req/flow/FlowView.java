@@ -11,7 +11,13 @@ import req.impact.ImpactView;
  * {@code origins}: for a BA 요구사항 whose latest round asks the user, the live 현업 요구사항 it refines, to read beside it.
  */
 public record FlowView(long itemId, String status, List<ActionView> actions, RoundView round, ImpactView impact, Rejection rejection,
-        List<Origin> origins) {
+        List<Origin> origins, Ask ask, List<String> changed) {
+
+    /**
+     * What 확인요청 would do when the user may take it: whom it asks unless the user chooses others. {@code changed} (on the
+     * view): the parts changed since round 1, by label, for the one asking from round 2 on and for the ones asked.
+     */
+    public record Ask(List<UserRef> recipients) {}
 
     /** A 현업 요구사항 as its writer wrote it: {@code content} is its 요구 내용 as stored. */
     public record Origin(long id, String code, String name, Object content) {}
@@ -22,8 +28,9 @@ public record FlowView(long itemId, String status, List<ActionView> actions, Rou
     /** {@code refusal}: why the action cannot be taken now, or null when it can. */
     public record ActionView(Action action, String label, boolean needsText, String refusal) {}
 
+    /** {@code note}: what the BA asked the recipients to look at; null without one. */
     public record RoundView(long id, int seq, UserRef requestedBy, Instant requestedAt, String reasonLabel, boolean open,
-            String outcomeLabel, List<RecipientView> recipients) {}
+            String outcomeLabel, List<RecipientView> recipients, String note) {}
 
     /** {@code answer}: null while waiting, CONFIRMED or REVISION. {@code active}: false once the user was deactivated (O5). */
     public record RecipientView(UserRef user, String answer, String answerLabel, Instant answeredAt, boolean active) {}

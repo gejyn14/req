@@ -65,9 +65,14 @@ public sealed interface Change {
     record Resolved(long itemId, long threadId, boolean resolved) implements Change {}
 
     /** A BA 요구사항's confirmation round opened, asking {@code recipients} (by a request, or by a content change). */
-    record RoundOpened(long itemId, long roundId, List<Long> recipients) implements Change {
+    /** {@code note}: what the BA asked them to look at; null without one. */
+    record RoundOpened(long itemId, long roundId, List<Long> recipients, String note) implements Change {
         public RoundOpened {
             recipients = List.copyOf(recipients);
+        }
+
+        public RoundOpened(long itemId, long roundId, List<Long> recipients) {
+            this(itemId, roundId, recipients, null);
         }
     }
 

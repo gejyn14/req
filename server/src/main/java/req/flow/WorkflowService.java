@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -44,6 +45,7 @@ import req.meta.BaReqStatus;
 import req.meta.BizReqStatus;
 import req.meta.ItemType;
 import req.project.Permissions;
+import req.template.FieldDef;
 import req.template.TemplateService;
 
 /**
@@ -56,6 +58,8 @@ public class WorkflowService {
 
     static final String NOT_FOUND = "항목을 찾을 수 없습니다.";
     static final String TEXT_CHANGED = "그 사이에 내용이 바뀌었습니다. 바뀐 내용을 읽고 다시 답해 주세요.";
+    /** The longest 한마디 of a 확인요청 (V35). */
+    static final int NOTE_MAX = 2000;
     private static final Logger log = LoggerFactory.getLogger(WorkflowService.class);
 
     private final FlowRepository repo;
@@ -85,7 +89,7 @@ public class WorkflowService {
 
     /** Any item, deleted or not; 404 when there is none. */
     public FlowView view(UserPrincipal u, long itemId) {
-        return tx.execute(s -> snapshot(u, repo.find(itemId).orElseThrow(WorkflowService::notFound)).view(impact.view(u, itemId)));
+        return tx.execute(s -> snapshot(u, repo.find(itemId).orElseThrow(WorkflowService::notFound), null).view(impact.view(u, itemId)));
     }
 
     /**
@@ -97,13 +101,28 @@ public class WorkflowService {
      * 400 TEXT_REQUIRED. A null {@code seenStatus} or {@code seenVersion} is not checked.
      */
     public FlowView act(UserPrincipal u, long itemId, Action action, String text, String seenStatus, Long seenVersion) {
+        return act(u, itemId, action, text, seenStatus, seenVersion, null);
+    }
+
+    /**
+     * {@code recipients}: for 확인요청, whom it asks instead of the writers of what the item refines (any active user but
+     * the actor; 400 INVALID_RECIPIENT otherwise); {@code text} is then its 한마디, which may be empty.
+     */
+    public FlowView act(UserPrincipal u, long itemId, Action action, String text, String seenStatus, Long seenVersion, List<Long> recipients) {
         String body = text == null ? "" : text.strip();
         if (action.needsText() && body.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "TEXT_REQUIRED", action == Action.REJECT ? "반려 사유를 적어 주세요." : "보완할 내용을 적어 주세요.");
         }
+        if (action == Action.REQUEST_CONFIRM && body.length() > NOTE_MAX) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TEXT_TOO_LONG", "한마디는 " + NOTE_MAX + "자까지 씁니다.");
+        }
+        List<Long> chosen = action == Action.REQUEST_CONFIRM && recipients != null ? recipients.stream().distinct().toList() : null;
+        if (chosen != null && (chosen.isEmpty() || chosen.contains(u.id()) || !repo.active(chosen).containsAll(chosen))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RECIPIENT", "받는 사람을 다시 고르세요. 나를 뺀 활성 사용자만 받습니다.");
+        }
         items.withLockRetry(status -> {
             FlowItem it = repo.lock(List.of(itemId)).stream().findFirst().orElseThrow(WorkflowService::notFound);
-            Snapshot s = snapshot(u, it);
+            Snapshot s = snapshot(u, it, chosen);
             if (Flow.holds(action, s.facts)) return null;
             if (seenStatus != null && !seenStatus.equals(it.label())) {
                 throw new ApiException(HttpStatus.CONFLICT, "STALE", "그 사이에 상태가 바뀌었습니다(" + display(it.label()) + ").",
@@ -116,7 +135,7 @@ public class WorkflowService {
                 throw new ApiException(HttpStatus.CONFLICT, "REFUSED", why.reason(),
                         why.blank().isEmpty() ? Map.of() : Map.of("missing", why.blank().stream().map(Flow.Blank::address).toList()));
             });
-            take(u, it, s, action, body);
+            take(u, it, s, action, body, chosen);
             return null;
         });
         return view(u, itemId);
@@ -141,7 +160,7 @@ public class WorkflowService {
 
     // ---- one action
 
-    private void take(UserPrincipal u, FlowItem it, Snapshot s, Action action, String body) {
+    private void take(UserPrincipal u, FlowItem it, Snapshot s, Action action, String body, List<Long> chosen) {
         Instant now = clock.instant();
         Cause cause = Cause.user(u, now);
         Flow.Rule rule = Flow.RULES.get(action);
@@ -154,11 +173,12 @@ public class WorkflowService {
             case SUBMIT, WITHDRAW, START_ANALYSIS, RESUBMIT -> { }
             case REJECT -> comments.create(u, it.id(), null, action.comment(body));
             case REQUEST_CONFIRM -> {
-                List<Long> recipients = repo.recipients(it.id(), u.id());
-                long round = repo.openRound(it.projectId(), it.id(), u.id(), now, Reason.REQUEST.name(), recipients);
+                List<Long> recipients = chosen != null ? chosen : repo.recipients(it.id(), u.id());
+                String note = body.isEmpty() ? null : body;
+                long round = repo.openRound(it.projectId(), it.id(), u.id(), now, Reason.REQUEST.name(), recipients, note);
                 int seq = s.round.map(r -> r.seq() + 1).orElse(1);
                 history.add(new HistoryEvent(it.id(), HistoryEvent.Kind.ROUND, null, roundEvent(seq, Reason.REQUEST, recipients), why));
-                queued.add(new Change.RoundOpened(it.id(), round, recipients));
+                queued.add(new Change.RoundOpened(it.id(), round, recipients, note));
             }
             case CANCEL_REQUEST -> {
                 if (open != null) repo.close(open.id(), Outcome.CANCELLED, now);
@@ -232,7 +252,7 @@ public class WorkflowService {
 
     /** The item as one user sees it: the facts that decide each action, the latest round, and what it refines when asked. */
     private record Snapshot(FlowItem item, Facts facts, Optional<RoundRow> round, List<RecipientRow> recipients, FlowRepository repo,
-            List<FlowView.Origin> origins) {
+            List<FlowView.Origin> origins, List<FlowView.UserRef> wouldAsk, List<String> changed) {
 
         FlowView view(ImpactView impact) {
             boolean workflow = item.type().hasWorkflow();
@@ -240,7 +260,9 @@ public class WorkflowService {
             FlowView.Rejection rejection = item.type() == ItemType.BIZ_REQ && BizReqStatus.REJECTED.label().equals(item.label())
                     ? repo.lastComment(item.id(), Action.REJECT.comment("")).orElse(null)
                     : null;
-            return new FlowView(item.id(), item.status(), actions, round.map(this::roundView).orElse(null), impact, rejection, origins);
+            FlowView.Ask ask = actions.stream().anyMatch(a -> a.action() == Action.REQUEST_CONFIRM) ? new FlowView.Ask(wouldAsk) : null;
+            return new FlowView(item.id(), item.status(), actions, round.map(this::roundView).orElse(null), impact, rejection, origins, ask,
+                    changed);
         }
 
         private FlowView.RoundView roundView(RoundRow r) {
@@ -252,11 +274,12 @@ public class WorkflowService {
                     .toList();
             String outcome = r.outcome() == null ? null : Outcome.valueOf(r.outcome()).label;
             return new FlowView.RoundView(r.id(), r.seq(), new FlowView.UserRef(r.requestedBy(), repo.userName(r.requestedBy())), r.requestedAt(),
-                    Reason.valueOf(r.reason()).label, r.open(), outcome, rs);
+                    Reason.valueOf(r.reason()).label, r.open(), outcome, rs, r.note());
         }
     }
 
-    private Snapshot snapshot(UserPrincipal u, FlowItem it) {
+    /** {@code chosen}: whom a 확인요청 being taken asks, or null for the writers of what the item refines. */
+    private Snapshot snapshot(UserPrincipal u, FlowItem it, List<Long> chosen) {
         Optional<RoundRow> round = it.type() == ItemType.BA_REQ ? repo.latestRound(it.id()) : Optional.empty();
         List<RecipientRow> recipients = round.map(r -> repo.recipientsOf(r.id())).orElse(List.of());
         Answer mine = recipients.stream().filter(r -> r.userId() == u.id()).findFirst().map(r -> Answer.of(r.answer())).orElse(null);
@@ -264,17 +287,26 @@ public class WorkflowService {
         boolean admin = u.role() == Role.ADMIN;
         boolean editing = permissions.canEdit(u, it.type(), it.bizId(), it.createdBy());
         boolean rewriter = permissions.canRewrite(u, it.type(), it.bizId(), it.createdBy());
-        int wouldAsk = it.type() == ItemType.BA_REQ && !roundOpen && rewriter ? repo.recipients(it.id(), u.id()).size() : 0;
-        List<Flow.Blank> blank = it.type().hasWorkflow()
-                ? Flow.blanks(it.type(), it.bizId(), templates.resolve(it.projectId(), it.type(), it.bizId()).fields(), repo.filled(it.id()))
-                : List.of();
+        boolean asking = it.type() == ItemType.BA_REQ && !roundOpen && rewriter;
+        List<FlowView.UserRef> wouldAsk = asking && chosen == null ? repo.recipientRefs(it.id(), u.id()) : List.of();
+        List<FieldDef> fields = it.type().hasWorkflow() ? templates.resolve(it.projectId(), it.type(), it.bizId()).fields() : List.of();
+        List<Flow.Blank> blank = it.type().hasWorkflow() ? Flow.blanks(it.type(), it.bizId(), fields, repo.filled(it.id())) : List.of();
         Facts f = new Facts(it.type(), it.label(), it.live(), admin, it.createdBy() == u.id(), u.role() == Role.BA && editing, rewriter,
-                roundOpen, mine, wouldAsk, blank);
+                roundOpen, mine, !asking ? 0 : chosen != null ? chosen.size() : wouldAsk.size(), blank);
+        List<String> changed = round.isPresent() && (asking || mine != null) ? changedLabels(repo.changedSinceFirstRound(it.id()), fields) : List.of();
         List<FlowView.Origin> origins = mine == null ? List.of() : repo.liveRefined(it.id()).stream().map(id -> {
             ItemDto o = items.get(id);
             return new FlowView.Origin(o.id(), o.code(), o.name(), o.fields().get("content"));
         }).toList();
-        return new Snapshot(it, f, round, recipients, repo, origins);
+        return new Snapshot(it, f, round, recipients, repo, origins, wouldAsk, changed);
+    }
+
+    /** The changed addresses by label, the name first, then the fields in the template's order. */
+    private static List<String> changedLabels(Set<String> addresses, List<FieldDef> fields) {
+        List<String> out = new ArrayList<>();
+        if (addresses.contains("name")) out.add("이름");
+        for (FieldDef d : fields) if (addresses.contains("fields." + d.key())) out.add(d.label());
+        return out;
     }
 
     private static String display(String label) {

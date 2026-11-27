@@ -137,7 +137,7 @@ class FlowReactor implements LaneHandler {
                 List<Long> recipients = repo.recipients(id, q.cause().actorId());
                 BaReqStatus to = recipients.isEmpty() ? BaReqStatus.DRAFT : BaReqStatus.REQUESTED;
                 if (!recipients.isEmpty()) {
-                    long r = repo.openRound(ba.projectId(), id, q.cause().actorId(), now, Reason.CONTENT_CHANGED.name(), recipients);
+                    long r = repo.openRound(ba.projectId(), id, q.cause().actorId(), now, Reason.CONTENT_CHANGED.name(), recipients, null);
                     int seq = round.map(x -> x.seq() + 1).orElse(1);
                     plan.history.add(new HistoryEvent(id, HistoryEvent.Kind.ROUND, null,
                             WorkflowService.roundEvent(seq, Reason.CONTENT_CHANGED, recipients), Auto.CONTENT_CHANGED.cause()));

@@ -568,6 +568,37 @@ main > .meta {
   max-height: 240px;
   overflow: auto;
 }
+.roundnote {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 2px 8px;
+  border-left: 3px solid var(--accent);
+  white-space: pre-wrap;
+}
+.recipients {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+.recipfound {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chipx {
+  margin-left: 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
 .flowreject {
   border-left: 3px solid var(--warn);
   padding: 2px 8px;

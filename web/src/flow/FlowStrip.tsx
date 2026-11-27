@@ -5,13 +5,17 @@ import { HelpMark } from '../help/HelpLink'
 import { RichBody } from '../richtext/RichBody'
 import { docOf, textOf } from '../richtext/value'
 import { seoulText } from '../time'
+import { Recipients, type Person } from './Recipients'
 import { TextDialog } from './TextDialog'
 import { useFlow } from './useFlow'
 
 type ActionView = FlowView['actions'][number]
 
-/** The actions asked once before they are taken: those that take a text, and 확인, which hands the text on. */
-const asks = (a: ActionView) => a.needsText || a.action === 'CONFIRM'
+/**
+ * The actions asked once before they are taken: those that take a text; 확인, which hands the text on; and 확인요청,
+ * whose recipients and 한마디 are chosen first.
+ */
+const asks = (a: ActionView) => a.needsText || a.action === 'CONFIRM' || a.action === 'REQUEST_CONFIRM'
 export const CONFIRM_NOTE = 'BA 요구사항을 이대로 받아들입니다. BA가 고치거나 다음 일을 하기 전에는 확인 취소로 되돌릴 수 있습니다.'
 
 export interface FlowStripProps {
@@ -50,10 +54,14 @@ export function FlowStrip({ item, workflow, watch, again }: FlowStripProps) {
       )}
       {workflow && view?.rejection && <RejectionLine rejection={view.rejection} />}
       {workflow && view?.origins && view.origins.length > 0 && <Origins origins={view.origins} />}
-      {workflow && view?.round && <RoundLine round={view.round} />}
+      {workflow && view?.round && <RoundLine round={view.round} changed={view.round.open ? view.changed ?? [] : []} />}
       {view && view.impact.reasons.length > 0 && <ImpactLine impact={view.impact} busy={busy !== null} onAck={flow.acknowledge} />}
       {error && !asking && <p className="error" role="alert">{error}</p>}
-      {asking && !asking.needsText && (
+      {asking?.action === 'REQUEST_CONFIRM' && view && (
+        <RequestDialog view={view} label={asking.label} onSubmit={(text, to) => flow.act('REQUEST_CONFIRM', text, to)}
+          onClose={() => setAsking(null)} />
+      )}
+      {asking && !asking.needsText && asking.action !== 'REQUEST_CONFIRM' && (
         <TextDialog title={`${asking.label}할까요?`} note={CONFIRM_NOTE} submitLabel={asking.label}
           onSubmit={async () => {
             await flow.act(asking.action) // a refusal shows in the strip, with the view it came with
@@ -93,13 +101,40 @@ function RejectionLine({ rejection }: { rejection: FlowRejection }) {
   )
 }
 
-/** The latest round: its number, why it opened, who asked, how it ended, and each recipient's answer. */
-function RoundLine({ round }: { round: FlowRound }) {
+/**
+ * 확인요청 asked once: whom it asks (the writers of what the item refines, to leave out or add to), from round 2 the parts
+ * changed since round 1, and an optional 한마디 the recipients read with it.
+ */
+function RequestDialog({ view, label, onSubmit, onClose }: {
+  view: FlowView
+  label: string
+  onSubmit: (text: string, recipients: number[]) => Promise<string | null>
+  onClose: () => void
+}) {
+  const [to, setTo] = useState<Person[]>(view.ask?.recipients ?? [])
+  const changed = view.changed ?? []
+  return (
+    <TextDialog title={label} label="한마디" optional note="받는 사람에게 알림이 갑니다. 한마디는 확인 화면과 알림에 함께 보입니다."
+      submitLabel={label} onClose={onClose}
+      onSubmit={(text) => (to.length === 0 ? Promise.resolve('받는 사람을 한 명 이상 넣으세요.') : onSubmit(text, to.map((p) => p.id)))}>
+      <Recipients itemId={view.itemId} value={to} onChange={setTo} />
+      {changed.length > 0 && <p className="meta" aria-label="1차 뒤로 바뀐 칸">1차 뒤로 바뀐 칸: {changed.join(', ')}</p>}
+    </TextDialog>
+  )
+}
+
+/**
+ * The latest round: its number, why it opened, who asked, how it ended, and each recipient's answer; the BA's 한마디, and
+ * while it is open from round 2 on, the parts changed since round 1.
+ */
+function RoundLine({ round, changed }: { round: FlowRound; changed: string[] }) {
   return (
     <div className="flowround" aria-label="확인 회차">
       <span className="meta">
         {round.seq}차 {round.reasonLabel} · {round.requestedBy.name} · {round.open ? '진행 중' : round.outcomeLabel}
       </span>
+      {round.note && <p className="roundnote" aria-label="한마디">{round.note}</p>}
+      {changed.length > 0 && <span className="meta" aria-label="1차 뒤로 바뀐 칸">1차 뒤로 바뀐 칸: {changed.join(', ')}</span>}
       <ul className="flowrecips">
         {round.recipients.map((r) => (
           <li key={r.user.id} className={`recip ${r.answer === null ? 'waiting' : r.answer.toLowerCase()}${r.active ? '' : ' gone'}`}>

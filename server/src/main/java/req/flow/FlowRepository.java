@@ -8,6 +8,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,7 +30,9 @@ class FlowRepository {
         }
     }
 
-    record RoundRow(long id, long projectId, long itemId, int seq, long requestedBy, Instant requestedAt, String reason, String outcome) {
+    /** {@code note}: what the BA asked the recipients to look at; null without one. */
+    record RoundRow(long id, long projectId, long itemId, int seq, long requestedBy, Instant requestedAt, String reason, String outcome,
+            String note) {
         boolean open() {
             return outcome == null;
         }
@@ -42,7 +45,7 @@ class FlowRepository {
     record Waiting(long projectId, long itemId, long roundId) {}
 
     private static final String ITEM_COLS = "i.id, i.project_id, i.item_type, i.status, i.created_by, i.biz_id, i.parent_id, i.deleted_at is null as live, i.version";
-    private static final String ROUND_COLS = "r.id, r.project_id, r.item_id, r.seq, r.requested_by, r.requested_at, r.reason, r.outcome";
+    private static final String ROUND_COLS = "r.id, r.project_id, r.item_id, r.seq, r.requested_by, r.requested_at, r.reason, r.outcome, r.note";
 
     private final JdbcClient jdbc;
 
@@ -133,11 +136,11 @@ class FlowRepository {
     }
 
     /** A new round asking {@code recipients}; its id. The caller holds the item's row lock, so seq cannot race. */
-    long openRound(long projectId, long itemId, long requestedBy, Instant at, String reason, List<Long> recipients) {
+    long openRound(long projectId, long itemId, long requestedBy, Instant at, String reason, List<Long> recipients, String note) {
         long id = jdbc.sql("""
-                insert into confirm_round (project_id, item_id, seq, requested_by, requested_at, reason)
-                values (?, ?, (select coalesce(max(seq), 0) + 1 from confirm_round where item_id = ?), ?, ?, ?) returning id""")
-                .param(projectId).param(itemId).param(itemId).param(requestedBy).param(utc(at)).param(reason)
+                insert into confirm_round (project_id, item_id, seq, requested_by, requested_at, reason, note)
+                values (?, ?, (select coalesce(max(seq), 0) + 1 from confirm_round where item_id = ?), ?, ?, ?, ?) returning id""")
+                .param(projectId).param(itemId).param(itemId).param(requestedBy).param(utc(at)).param(reason).param(note)
                 .query(Long.class).single();
         jdbc.sql("insert into confirm_recipient (round_id, user_id) select ?, unnest(?::bigint[])")
                 .param(id).param(recipients.toArray(Long[]::new)).update();
@@ -159,6 +162,29 @@ class FlowRepository {
     void answer(long roundId, long userId, Flow.Answer answer, Long commentId, Instant at) {
         jdbc.sql("update confirm_recipient set answer = ?, answered_at = ?, comment_id = ? where round_id = ? and user_id = ?")
                 .param(answer.name()).param(utc(at)).param(commentId).param(roundId).param(userId).update();
+    }
+
+    /** {@link #recipients} with their names, in the same order. */
+    List<FlowView.UserRef> recipientRefs(long baReqId, long actorId) {
+        List<Long> ids = recipients(baReqId, actorId);
+        if (ids.isEmpty()) return List.of();
+        return jdbc.sql("select id, display_name from app_user where id = any(?) order by id").param(ids.toArray(Long[]::new))
+                .query((rs, n) -> new FlowView.UserRef(rs.getLong(1), rs.getString(2))).list();
+    }
+
+    /** Which of these users are active. */
+    Set<Long> active(Collection<Long> userIds) {
+        if (userIds.isEmpty()) return Set.of();
+        return new HashSet<>(jdbc.sql("select id from app_user where id = any(?) and active").param(userIds.toArray(Long[]::new))
+                .query(Long.class).list());
+    }
+
+    /** The name and stored-field addresses of the item that an edit changed after its first 확인요청; empty before one. */
+    Set<String> changedSinceFirstRound(long itemId) {
+        return new HashSet<>(jdbc.sql("""
+                select distinct h.field from item_history h join confirm_round r on r.item_id = h.item_id and r.seq = 1
+                where h.item_id = ? and h.op = 'UPDATE' and h.changed_at > r.requested_at and (h.field = 'name' or starts_with(h.field, 'fields.'))""")
+                .param(itemId).query(String.class).list());
     }
 
     /** The user's answer goes back to waiting. */
@@ -216,7 +242,7 @@ class FlowRepository {
 
     private static RoundRow round(ResultSet rs, int n) throws SQLException {
         return new RoundRow(rs.getLong("id"), rs.getLong("project_id"), rs.getLong("item_id"), rs.getInt("seq"), rs.getLong("requested_by"),
-                instant(rs, "requested_at"), rs.getString("reason"), rs.getString("outcome"));
+                instant(rs, "requested_at"), rs.getString("reason"), rs.getString("outcome"), rs.getString("note"));
     }
 
     private static Instant instant(ResultSet rs, String col) throws SQLException {

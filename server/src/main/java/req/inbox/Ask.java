@@ -36,7 +36,7 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail) 
                     Map.of("from", x.from() == null ? "" : x.from(), "to", x.to() == null ? "" : x.to())));
             case Change.Commented x -> commented(x);
             case Change.RoundOpened x -> List.of(new Ask(NoteKind.CONFIRM_REQUEST, x.itemId(), new Audience.Users(x.recipients()),
-                    Map.of("roundId", x.roundId())));
+                    x.note() == null ? Map.of("roundId", x.roundId()) : Map.of("roundId", x.roundId(), "line", x.note())));
             case Change.Answered x -> List.of(new Ask(NoteKind.CONFIRM_RESULT, x.itemId(), new Audience.Users(List.of(x.requestedBy())),
                     Map.of("roundId", x.roundId(), "confirmed", x.confirmed(), "closed", x.roundClosed())));
             // P3a: the 확인 they gave no longer counts.

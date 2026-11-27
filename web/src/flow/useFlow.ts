@@ -8,8 +8,11 @@ export interface Flow {
   error: string | null
   /** The action on its way to the server ('IMPACT': 영향확인 확인). */
   busy: FlowAction | 'IMPACT' | null
-  /** Takes the action on the status shown; resolves to null when done, else why not (also in `error`). */
-  act: (action: FlowAction, text?: string) => Promise<string | null>
+  /**
+   * Takes the action on the status shown; resolves to null when done, else why not (also in `error`). `recipients`: whom
+   * a 확인요청 asks, by id, instead of the writers of what the item refines.
+   */
+  act: (action: FlowAction, text?: string, recipients?: number[]) => Promise<string | null>
   /** 영향확인 확인: clears every flag of the item; the view shows the reasons left (none). */
   acknowledge: () => Promise<void>
 }
@@ -43,11 +46,12 @@ export function useFlow(itemId: number, version: number, watch: ((cb: (itemId: n
   }, [itemId, version, tick, again])
 
   const seen = view?.status ?? null
-  const act = useCallback(async (action: FlowAction, text?: string): Promise<string | null> => {
+  const act = useCallback(async (action: FlowAction, text?: string, recipients?: number[]): Promise<string | null> => {
     setBusy(action)
     setError(null)
     try {
-      setView(await api.post<FlowView>(`/api/items/${itemId}/flow`, { action, text: text ?? null, seenStatus: seen, seenVersion: version }))
+      const body = { action, text: text ?? null, seenStatus: seen, seenVersion: version }
+      setView(await api.post<FlowView>(`/api/items/${itemId}/flow`, recipients ? { ...body, recipients } : body))
       return null
     } catch (e) {
       if (e instanceof ApiError && e.code === 'STALE' && isView(e.extra.view)) setView(e.extra.view)

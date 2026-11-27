@@ -282,6 +282,10 @@ export interface FlowView {
   rejection?: FlowRejection | null
   /** A BA 요구사항 whose latest round asks the user: the live 현업 요구사항 it refines, as written. */
   origins?: FlowOrigin[]
+  /** When the user may take 확인요청: whom it asks unless others are chosen. */
+  ask?: { recipients: { id: number; name: string }[] } | null
+  /** From round 2 on, for the one asking and the ones asked: the parts changed since round 1, by label. */
+  changed?: string[]
 }
 
 export interface FlowOrigin {
@@ -320,6 +324,8 @@ export interface FlowRound {
   open: boolean
   outcomeLabel: string | null
   recipients: FlowRecipient[]
+  /** What the BA asked the recipients to look at; null without one. */
+  note?: string | null
 }
 
 export interface FlowRecipient {

@@ -211,6 +211,38 @@ class WorkflowServiceTest extends IntegrationTest {
     // ---- BA 요구사항 (P3)
 
     @Test
+    void aConfirmRequestGoesToWhomTheBaChoseWithANote_andFromRoundTwoSaysWhatChangedSinceRoundOne() {
+        long h = create(biz1, ItemType.BIZ_REQ, "하나");
+        long req = create(ba, ItemType.BA_REQ, "BA 요구사항");
+        refines(h, req);
+        FlowView before = workflow.view(ba, req);
+        assertThat(before.ask().recipients()).extracting(FlowView.UserRef::id).as("the writers of what it refines").containsExactly(biz1.id());
+        assertThat(before.ask().recipients()).extracting(FlowView.UserRef::name).containsExactly(biz1.displayName());
+        assertThat(before.changed()).isEmpty();
+        assertThat(workflow.view(biz1, req).ask()).as("not one who may ask").isNull();
+
+        refused(() -> workflow.act(ba, req, Action.REQUEST_CONFIRM, null, status(req), null, List.of(ba.id())), "INVALID_RECIPIENT", null);
+        refused(() -> workflow.act(ba, req, Action.REQUEST_CONFIRM, null, status(req), null, List.of(-1L)), "INVALID_RECIPIENT", null);
+        clock.advance(Duration.ofSeconds(1));
+        FlowView asked = workflow.act(ba, req, Action.REQUEST_CONFIRM, "  한도 문구를 봐 주세요 ", status(req), null, List.of(biz2.id(), biz2.id()));
+        assertThat(asked.round().recipients()).extracting(r -> r.user().id()).containsExactly(biz2.id());
+        assertThat(asked.round().note()).isEqualTo("한도 문구를 봐 주세요");
+        assertThat(queued("NOTIFY", "RoundOpened")).singleElement().satisfies(c -> assertThat(c.path("note").asString()).isEqualTo("한도 문구를 봐 주세요"));
+        assertThat(asked.changed()).isEmpty();
+
+        act(biz2, req, Action.ASK_REVISION, "문구를 고쳐 주세요");
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(items.apply(ba, p, new Batch(List.of(), List.of(new FieldEdit(req, "fields.content", "고친 내용"), new FieldEdit(req, "fields.priority", "상")),
+                List.of(), List.of(), List.of())).rejected()).isEmpty();
+        assertThat(workflow.view(ba, req).changed()).containsExactly("요구사항", "우선순위");
+        FlowView two = act(ba, req, Action.REQUEST_CONFIRM);
+        assertThat(two.round().seq()).isEqualTo(2);
+        assertThat(two.round().note()).isNull();
+        assertThat(two.round().recipients()).extracting(r -> r.user().id()).as("none chosen: the writers").containsExactly(biz1.id());
+        assertThat(workflow.view(biz1, req).changed()).as("the 현업 reads the same").containsExactly("요구사항", "우선순위");
+    }
+
+    @Test
     void everyRecipientConfirmsAndTheBaReqIsConfirmed() {
         long h1 = create(biz1, ItemType.BIZ_REQ, "하나"), h2 = create(biz2, ItemType.BIZ_REQ, "둘"), mine = create(ba, ItemType.BIZ_REQ, "BA 가 씀");
         long req = create(ba, ItemType.BA_REQ, "BA 요구사항");
