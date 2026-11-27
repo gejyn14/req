@@ -22,6 +22,7 @@ import req.auth.UserPrincipal;
 import req.change.LaneHandler;
 import req.change.RecordingLanes;
 import req.comment.CommentService;
+import req.comment.RangeAnchor;
 import req.flow.Action;
 import req.flow.WorkflowService;
 import req.item.Batch;
@@ -236,6 +237,13 @@ class HomeTest extends IntegrationTest {
         drain();
         assertThat(section(home(ba), "TO_ANSWER").path("count").asInt()).as("a thread on a child of the BA's screen is its writer's").isZero();
         assertThat(rowItems(section(home(admin), "TO_ANSWER"))).containsExactly(io);
+
+        clock.advance(Duration.ofSeconds(1));
+        comments.createOnRange(dev, screen, new RangeAnchor(RangeAnchor.RANGE, "AAAA", "AAAA", "조회 기간"),
+                "@[" + biz.displayName() + "](user:" + biz.id() + ") 이 문구가 맞나요?");
+        drain();
+        assertThat(section(home(biz), "TO_ANSWER").path("count").asInt()).as("named in a 문서's words: the bell's, not 답할 댓글").isZero();
+        assertThat(rowItems(section(home(ba), "TO_ANSWER"))).as("on the BA's own 문서").containsExactly(screen);
     }
 
     // ---- 현업

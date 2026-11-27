@@ -165,7 +165,8 @@ class HomeRepository {
      * 답할 댓글: the open threads on live items the user owns or wrote, whose last comment is someone else's, and the open
      * threads whose comment @-names the user with no comment of theirs after it, the newest last comment first. Not a
      * parent's: a thread on a column is its own writer's. The author is counted as req.inbox.Recipients counts one: not
-     * for an imported item. An @ in an item's text or document is no thread: it reaches the user through the bell.
+     * for an imported item. An @ in an item's text or document, or in a thread on a 문서's words, reaches the user
+     * through the bell: a 문서 under review holds hundreds of them.
      */
     Rows toAnswer(long userId, long projectId, int limit) {
         int[] total = {0};
@@ -181,7 +182,7 @@ class HomeRepository {
                     join comment_thread t on t.id = m.thread_id
                     join item i on i.id = t.item_id
                   where m.mentions @> array[:u]::bigint[] and m.deleted_at is null
-                    and t.project_id = :p and t.resolved_at is null and i.deleted_at is null
+                    and t.project_id = :p and t.resolved_at is null and t.anchor is null and i.deleted_at is null
                     and not exists (select 1 from comment r where r.thread_id = m.thread_id and r.author_id = :u and r.id > m.id
                                       and r.deleted_at is null)),
                 waiting as (
