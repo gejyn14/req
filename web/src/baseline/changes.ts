@@ -18,7 +18,7 @@ export const CHANGE_CELLS = 'change:cells'
 
 /** The two columns a compared list shows first: 비교 (the mark) and 바뀐 곳 (the changed cells, then 문서 and 그림). */
 export const CHANGE_COLUMNS: ColumnDef[] = [
-  { key: CHANGE_MARK, label: '비교', kind: 'change', readOnly: true, required: false, width: 64 },
+  { key: CHANGE_MARK, label: '비교', kind: 'change', readOnly: true, required: false, width: 84 },
   { key: CHANGE_CELLS, label: '바뀐 곳', kind: 'change', readOnly: true, required: false, width: 180 },
 ]
 
