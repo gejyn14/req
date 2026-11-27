@@ -16,6 +16,14 @@ export function seoulText(iso: string): string {
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`
 }
 
+/** A stored instant as a day people say: `11/20` in Asia/Seoul; '' when it is not a time. */
+export function seoulMonthDay(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const p = seoulParts(d)
+  return `${Number(p.month)}/${Number(p.day)}`
+}
+
 /** A `<input type="datetime-local">` value read as Seoul time (UTC+9, no daylight saving), as an ISO instant. */
 export function fromSeoulLocal(local: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(local)) return null
