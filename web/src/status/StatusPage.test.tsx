@@ -201,7 +201,8 @@ describe('StatusPage', () => {
     expect(cells(/^합계/)).toEqual(['4', '4', '52'])
     expect(href('합계 해당 없음 52')).toBe('/trace-matrix?tab=gaps&gap=NEW_WITHOUT_REQ&na=1&system=30')
     expect(cells(/업무 없음/)).toEqual(['0', '0', '0'])
-    expect(screen.getByText(/해당 없음은 누락에서 뺀 항목이고, 누르면 사유를 봅니다\./)).toBeTruthy()
+    expect(screen.getByText(/해당 없음: 요구사항이 필요 없다고 사유와 함께 정해 누락에서 뺀 신규 항목입니다\. 합계에 넣지 않고 따로 셉니다\. 해당 없음 수를 누르면 추적표에서 사유를 봅니다\./))
+      .toBeTruthy()
   })
 
   it('keeps the 요구사항 없는 신규 항목 table while only 해당 없음 is left in it, and no 해당 없음 column on the other lists', async () => {

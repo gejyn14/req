@@ -12,8 +12,8 @@ import { statusApi, type StatusView } from './api'
 import { BizPicker } from './BizPicker'
 import {
   bizRuleText, CONFIRM_RULE, confirmRate, docCounts, docLink, docTypes, DONE_RULE, doneRate, fileSafe, gapCount, gapLink, gapTotal, gapTypes,
-  notApplicableCount, notApplicableLink, number, ORIGIN_RULE, percent, readStatusFilter, requiredText, rowBiz, seoulDay, shortDay, statusColumns,
-  statusCounts, statusLink, WEEK_CHOICES, weeklyLink, writeStatusFilter, type Row, type StatusFilter,
+  NOT_APPLICABLE_RULE, notApplicableCount, notApplicableLink, number, ORIGIN_RULE, percent, readStatusFilter, requiredText, rowBiz, seoulDay,
+  shortDay, statusColumns, statusCounts, statusLink, WEEK_CHOICES, weeklyLink, writeStatusFilter, type Row, type StatusFilter,
 } from './model'
 import './status.css'
 
@@ -314,7 +314,7 @@ function GapSection({ view, filter, types, typeLabel, onPick }: {
       )}
       <p className="snote">
         {view.gapRules[gap]} 요구사항추적표의 누락 점검과 같은 기준입니다. {COUNT_NOTE}
-        {setAside && ' 해당 없음은 누락에서 뺀 항목이고, 누르면 사유를 봅니다.'}
+        {setAside && ` ${NOT_APPLICABLE_RULE} 해당 없음 수를 누르면 추적표에서 사유를 봅니다.`}
       </p>
     </>
   )

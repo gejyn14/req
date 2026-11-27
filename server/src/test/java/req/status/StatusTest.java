@@ -232,6 +232,8 @@ class StatusTest extends IntegrationTest {
         assertThat(keys(v.path("gapLabels"))).containsExactly(
                 "BIZ_WITHOUT_BA", "BA_WITHOUT_DELIVERABLE", "NEW_WITHOUT_REQ", "UNTESTED", "UNDOCUMENTED", "IMPACT");
         assertThat(v.path("gapLabels").path("UNDOCUMENTED").asString()).isEqualTo("문서화 미완료");
+        assertThat(v.path("gapRules").path("NEW_WITHOUT_REQ").asString()).isEqualTo(
+                "어느 요구사항에도 이어지지 않은 신규 산출물입니다. 하위 항목은 상위 항목이 이어져 있으면 빠집니다. 해당 없음으로 정한 항목도 빠집니다. 상위 항목의 해당 없음은 하위 항목을 빼지 않습니다.");
         assertThat(statuses(v)).containsExactly(
                 "SA BA_REQ 보완요청 1", "SA BA_REQ 작성중 1", "SA BA_REQ 확인완료 1", "SA BA_REQ 확인요청 1",
                 "SA BIZ_REQ 반려 1", "SA BIZ_REQ 분석중 1", "SA BIZ_REQ 작성중 1", "SB BIZ_REQ 제출 1");

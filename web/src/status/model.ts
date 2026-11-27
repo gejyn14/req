@@ -211,6 +211,7 @@ export function bizRuleText(name: string, b: RequiredRule['biz'][number]): strin
 export const CONFIRM_RULE = '확인율 = 확인완료 ÷ (확인요청 + 확인완료 + 보완요청). 작성중은 빼고 셉니다.'
 export const DONE_RULE = '완료율 = (전체 − 미완료) ÷ 전체.'
 export const ORIGIN_RULE = '구분: 신규는 새로 만드는 것, 변경은 BA 요구사항과 이어진 현행 항목, 현행은 이어지지 않은 현행 항목입니다.'
+export const NOT_APPLICABLE_RULE = '해당 없음: 요구사항이 필요 없다고 사유와 함께 정해 누락에서 뺀 신규 항목입니다. 합계에 넣지 않고 따로 셉니다.'
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`)
 const iso = (d: Date) => d.toISOString().slice(0, 10)
