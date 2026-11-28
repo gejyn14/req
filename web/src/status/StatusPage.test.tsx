@@ -365,7 +365,7 @@ describe('StatusPage', () => {
       await screen.findByRole('table', { name: '화면 문서화' })
       // The router commits a navigation in a transition: a second choice can come before the page renders the first.
       act(() => {
-        fireEvent.click(within(screen.getByRole('group', { name: '업무' })).getByRole('button', { name: '현황 가' }))
+        fireEvent.click(within(screen.getByRole('toolbar', { name: '업무' })).getByRole('button', { name: '현황 가' }))
         fireEvent.change(screen.getByRole('combobox', { name: '비교 기준' }), { target: { value: 'week' } })
       })
       await waitFor(() => expect(screen.getByTestId('where').textContent).toBe(`/status?biz=${GA}&compare=week`))

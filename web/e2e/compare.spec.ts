@@ -69,7 +69,7 @@ test('the PM sets the 현황 beside 지난주 and reads 업무 7\'s 화면 완�
   await loginAs(page, 'admin')
   await page.goto('/status')
   await expect(page.getByRole('table', { name: '현업 요구사항' })).toBeVisible()
-  await page.getByRole('group', { name: '업무' }).getByRole('button', { name: seven.name, exact: true }).click()
+  await page.getByRole('toolbar', { name: '업무' }).getByRole('button', { name: seven.name, exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/status\\?biz=${seven.id}$`))
   await page.getByRole('combobox', { name: '비교 기준' }).selectOption('week')
   await expect(page).toHaveURL(new RegExp(`/status\\?biz=${seven.id}&compare=week$`))
@@ -87,6 +87,8 @@ test('admin takes 현행 확정 of 업무 3 only; its 화면 list holds 업무 3
   await page.setViewportSize({ width: 1440, height: 900 })
   await loginAs(page, 'admin')
   await page.goto('/baselines')
+  // the list first: when it comes back empty the page puts 현행 기준선 in the name, which would land in the middle of a fill
+  await expect(page.getByRole('table', { name: '기준선 목록' }).or(page.getByText('아직 기준선이 없습니다.'))).toBeVisible()
   await page.getByLabel('새 기준선 이름').fill('현행 확정')
   await page.getByRole('combobox', { name: '단계' }).selectOption({ label: '현행 확정' })
   const scope = page.getByRole('group', { name: '담을 업무' })

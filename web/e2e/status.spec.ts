@@ -52,7 +52,7 @@ async function openStatus(page: Page): Promise<void> {
   await loginAs(page, 'ba1')
   await page.getByRole('navigation', { name: '목록' }).getByRole('link', { name: '현황', exact: true }).click()
   await expect(page.getByRole('table', { name: '현업 요구사항' })).toBeVisible()
-  await page.getByRole('group', { name: '업무' }).getByRole('button', { name: here.name, exact: true }).click()
+  await page.getByRole('toolbar', { name: '업무' }).getByRole('button', { name: here.name, exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/status\\?biz=${here.id}$`))
   await expect(page.getByRole('table', { name: '현업 요구사항' }).getByRole('rowheader')).toHaveText([here.name, '합계'])
 }
@@ -134,7 +134,7 @@ test("the PM's Monday: 업무 7's 화면 완료율, its 미완료 rows with the 
   // 조회 opens the 현황, picks 업무 7 and 화면, and reads its 완료율 and how it is counted.
   await loginAs(page, 'viewer1')
   await page.getByRole('navigation', { name: '목록' }).getByRole('link', { name: '현황', exact: true }).click()
-  await page.getByRole('group', { name: '업무' }).getByRole('button', { name: seven.name, exact: true }).click()
+  await page.getByRole('toolbar', { name: '업무' }).getByRole('button', { name: seven.name, exact: true }).click()
   await page.getByRole('group', { name: '문서화 산출물 종류' }).getByRole('button', { name: '화면 33%', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/status\\?biz=${seven.id}&doc=SCREEN$`))
   const doc = page.getByRole('table', { name: '화면 문서화' })
