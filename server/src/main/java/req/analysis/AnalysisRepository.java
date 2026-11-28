@@ -36,9 +36,9 @@ class AnalysisRepository {
     record Run(long id, long projectId, long userId, String userName, String fileName, String label, String state, String phase, int total,
             int done, Instant startedAt, Instant finishedAt, String summary, String problems, String error) {}
 
-    /** What the import wrote into one item (see V37). */
+    /** What the import wrote into one item (see V37); {@code made}: the import created it (V52). */
     record Prov(long itemId, long projectId, ItemType type, long runId, Long reviewedBy, Instant reviewedAt, Map<String, Object> seen,
-            Map<String, Object> wrote, Map<String, Object> proposals, Long docSeq, String docHash) {
+            Map<String, Object> wrote, Map<String, Object> proposals, Long docSeq, String docHash, boolean made) {
 
         boolean reviewed() {
             return reviewedAt != null;
@@ -200,12 +200,12 @@ class AnalysisRepository {
 
     // ---- provenance
 
-    private static final String PROV_COLS = "item_id, project_id, item_type, run_id, reviewed_by, reviewed_at, seen::text, wrote::text, proposals::text, doc_seq, doc_hash";
+    private static final String PROV_COLS = "item_id, project_id, item_type, run_id, reviewed_by, reviewed_at, seen::text, wrote::text, proposals::text, doc_seq, doc_hash, made";
 
     private static Prov prov(ResultSet rs, int n) throws SQLException {
         return new Prov(rs.getLong(1), rs.getLong(2), ItemType.valueOf(rs.getString(3)), rs.getLong(4), rs.getObject(5, Long.class),
                 instant(rs, "reviewed_at"), map(rs.getString(7)), map(rs.getString(8)), map(rs.getString(9)), rs.getObject(10, Long.class),
-                rs.getString(11));
+                rs.getString(11), rs.getBoolean(12));
     }
 
     Map<Long, Prov> provs(Collection<Long> itemIds) {
@@ -231,13 +231,49 @@ class AnalysisRepository {
 
     void save(Prov p) {
         jdbc.sql("""
-                insert into analysis_item (item_id, project_id, item_type, run_id, reviewed_by, reviewed_at, seen, wrote, proposals, doc_seq, doc_hash)
-                values (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?)
+                insert into analysis_item (item_id, project_id, item_type, run_id, reviewed_by, reviewed_at, seen, wrote, proposals, doc_seq, doc_hash, made)
+                values (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, ?)
                 on conflict (item_id) do update set run_id = excluded.run_id, reviewed_by = excluded.reviewed_by, reviewed_at = excluded.reviewed_at,
-                  seen = excluded.seen, wrote = excluded.wrote, proposals = excluded.proposals, doc_seq = excluded.doc_seq, doc_hash = excluded.doc_hash""")
+                  seen = excluded.seen, wrote = excluded.wrote, proposals = excluded.proposals, doc_seq = excluded.doc_seq, doc_hash = excluded.doc_hash,
+                  made = analysis_item.made or excluded.made""")
                 .param(p.itemId()).param(p.projectId()).param(p.type().name()).param(p.runId()).param(p.reviewedBy()).param(utc(p.reviewedAt()))
                 .param(JSON.writeValueAsString(p.seen())).param(JSON.writeValueAsString(p.wrote())).param(JSON.writeValueAsString(p.proposals()))
-                .param(p.docSeq()).param(text(p.docHash())).update();
+                .param(p.docSeq()).param(text(p.docHash())).param(p.made()).update();
+    }
+
+    /**
+     * Up to {@code limit} live top-level items of the 업무 and type an import made (V52) and did not find gone before, whose
+     * codes are none of {@code codes}; of those 현행 시스템 only, unless {@code systems} is null.
+     */
+    List<Long> absent(long projectId, long bizId, ItemType type, Collection<Long> systems, Collection<String> codes, int limit) {
+        String sql = """
+                select a.item_id from analysis_item a join item i on i.id = a.item_id
+                where a.project_id = ? and a.item_type = ? and a.made and a.seen -> 'absent' is null
+                  and i.parent_id is null and i.deleted_at is null and i.biz_id = ? and i.code <> all(?)"""
+                + (systems == null ? "" : " and i.system_id = any(?)") + " order by a.item_id limit ?";
+        var q = jdbc.sql(sql).param(projectId).param(type.name()).param(bizId).param(codes.toArray(String[]::new));
+        if (systems != null) q = q.param(systems.toArray(Long[]::new));
+        return q.param(limit).query(Long.class).list();
+    }
+
+    /** The live items of the project among {@code ids} with a 삭제 제안. */
+    List<Long> proposedDeletions(long projectId, Collection<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return jdbc.sql("""
+                select a.item_id from analysis_item a join item i on i.id = a.item_id
+                where a.item_id = any(?) and a.project_id = ? and i.deleted_at is null and a.proposals -> 'delete' is not null order by a.item_id""")
+                .param(ids.toArray(Long[]::new)).param(projectId).query(Long.class).list();
+    }
+
+    /** Live links touching the items or their live rows whose other end is live: what goes with them to 휴지통. */
+    int linksOf(Collection<Long> itemIds) {
+        if (itemIds.isEmpty()) return 0;
+        return jdbc.sql("""
+                with ends as (select id from item where id = any(?) and deleted_at is null
+                              union select id from item where parent_id = any(?) and deleted_at is null)
+                select count(*) from link l join item f on f.id = l.from_id join item t on t.id = l.to_id
+                where (l.from_id in (select id from ends) or l.to_id in (select id from ends)) and f.deleted_at is null and t.deleted_at is null""")
+                .param(itemIds.toArray(Long[]::new)).param(itemIds.toArray(Long[]::new)).query(Integer.class).single();
     }
 
     /** AI 작성 · 검토 전, as {@link AnalysisRunner#unreviewed} says it. */

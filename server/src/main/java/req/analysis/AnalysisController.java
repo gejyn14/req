@@ -62,6 +62,19 @@ public class AnalysisController {
         return Map.of("reviewed", analysis.review(u, p, r.ids() == null ? List.of() : r.ids()));
     }
 
+    /** What 삭제 제안 받아들이기 of the rows would take: {@code {"items": n, "links": m}}. */
+    @PostMapping("/api/projects/{p}/analysis/deletions/preview")
+    AnalysisService.Deletions deletionsPreview(UserPrincipal u, @PathVariable long p, @RequestBody Review r) {
+        return analysis.deletionsOf(u, p, r.ids() == null ? List.of() : r.ids());
+    }
+
+    /** 삭제 제안 받아들이기: the rows with one go to 휴지통; {@code {"deleted": n, "links": m}}. */
+    @PostMapping("/api/projects/{p}/analysis/deletions")
+    Map<String, Integer> acceptDeletions(UserPrincipal u, @PathVariable long p, @RequestBody Review r) {
+        AnalysisService.Deletions d = analysis.acceptDeletions(u, p, r.ids() == null ? List.of() : r.ids());
+        return Map.of("deleted", d.items(), "links", d.links());
+    }
+
     record Proposal(String field) {}
 
     @PostMapping("/api/items/{id}/analysis/apply")

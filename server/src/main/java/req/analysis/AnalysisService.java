@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -37,9 +38,14 @@ import req.item.FieldEdit;
 import req.item.HistoryEvent;
 import req.item.ItemDto;
 import req.item.ItemService;
+import req.item.ItemLabel;
 import req.link.LinkCells;
 import req.link.LinkColumn;
+import req.link.LinkService;
+import req.link.LinkSet;
+import req.link.LinkView;
 import req.meta.ItemType;
+import req.meta.LinkType;
 import req.project.Permissions;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -68,18 +74,20 @@ public class AnalysisService {
     private final AnalysisRunner runner;
     private final ItemService items;
     private final LinkCells linkCells;
+    private final LinkService links;
     private final Permissions permissions;
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final TransactionTemplate tx;
 
-    AnalysisService(AnalysisRepository repo, AnalysisCheck check, AnalysisRunner runner, ItemService items, LinkCells linkCells,
+    AnalysisService(AnalysisRepository repo, AnalysisCheck check, AnalysisRunner runner, ItemService items, LinkCells linkCells, LinkService links,
             Permissions permissions, ApplicationEventPublisher events, Clock clock, PlatformTransactionManager txManager) {
         this.repo = repo;
         this.check = check;
         this.runner = runner;
         this.items = items;
         this.linkCells = linkCells;
+        this.links = links;
         this.permissions = permissions;
         this.events = events;
         this.clock = clock;
@@ -207,7 +215,7 @@ public class AnalysisService {
             for (Prov p : provs.values()) {
                 if (p.reviewed()) continue;
                 Prov done = new Prov(p.itemId(), p.projectId(), p.type(), p.runId(), u.id(), now, p.seen(), p.wrote(), p.proposals(), p.docSeq(),
-                        p.docHash());
+                        p.docHash(), p.made());
                 repo.save(done);
                 if (!parentOf.containsKey(p.itemId())) {
                     count++;
@@ -234,14 +242,18 @@ public class AnalysisService {
         if (!p.proposals().containsKey(address)) throw noProposal();
         long projectId = projectOf(it);
         if ("document".equals(address)) {
-            Mark dropped = tx.execute(s -> dropProposal(itemId, address));
+            Mark dropped = tx.execute(s -> dropProposal(it, address));
             publish(projectId, dropped == null ? List.of() : List.of(dropped));
             return;
         }
         Object value = p.proposals().get(address);
-        String label = repo.run(p.runId()).map(AnalysisRepository.Run::label).orElse("");
-        String cause = "PROPOSAL:" + p.runId() + ":" + label;
+        String cause = cause(p);
         Mark mark = tx.execute(s -> {
+            if (AnalysisRunner.DELETE.equals(address)) {
+                delete(u, projectId, List.of(itemId), cause);
+                return dropProposal(it, address);
+            }
+            if (address.startsWith(AnalysisRunner.DELETE + ":")) return unlink(u, projectId, it, address, AnalysisRunner.codes(value));
             LinkColumn col = LinkColumn.parse(address);
             if (col != null) {
                 @SuppressWarnings("unchecked")
@@ -254,9 +266,87 @@ public class AnalysisService {
                         List.of()), cause);
                 if (!r.rejected().isEmpty()) throw new ApiException(HttpStatus.CONFLICT, r.rejected().getFirst().code(), r.rejected().getFirst().message());
             }
-            return dropProposal(itemId, address);
+            return dropProposal(it, address);
         });
         publish(projectId, mark == null ? List.of() : List.of(mark));
+    }
+
+    /** What a bulk accept of 삭제 제안 takes: the items (or rows) of {@code ids} with one, and the links that go with them. */
+    public record Deletions(int items, int links) {}
+
+    public Deletions deletionsOf(UserPrincipal u, long projectId, Collection<Long> itemIds) {
+        List<ItemDto> its = proposedDeletions(u, projectId, itemIds);
+        return new Deletions(its.size(), repo.linksOf(its.stream().map(ItemDto::id).toList()));
+    }
+
+    /**
+     * 삭제 제안 받아들이기 of the selected rows: those with one go to 휴지통 as {@code u}'s own delete (one batch per run
+     * that proposed them), told as a person's delete is. Returns how many went, and the links that went with them.
+     */
+    public Deletions acceptDeletions(UserPrincipal u, long projectId, Collection<Long> itemIds) {
+        List<ItemDto> its = proposedDeletions(u, projectId, itemIds);
+        if (its.isEmpty()) return new Deletions(0, 0);
+        List<Long> ids = its.stream().map(ItemDto::id).toList();
+        int links = repo.linksOf(ids);
+        List<Mark> marks = tx.execute(s -> {
+            Map<Long, Prov> provs = repo.lockProvs(ids);
+            Map<String, List<Long>> byCause = new LinkedHashMap<>();
+            for (ItemDto it : its) {
+                Prov p = provs.get(it.id());
+                if (p != null && p.proposals().containsKey(AnalysisRunner.DELETE)) byCause.computeIfAbsent(cause(p), c -> new ArrayList<>()).add(it.id());
+            }
+            byCause.forEach((cause, some) -> delete(u, projectId, some, cause));
+            List<Mark> m = new ArrayList<>();
+            for (ItemDto it : its) {
+                Mark d = dropProposal(it, AnalysisRunner.DELETE);
+                if (d != null) m.add(d);
+            }
+            return m;
+        });
+        publish(projectId, marks);
+        return new Deletions(marks.size(), links);
+    }
+
+    /** The live items of {@code ids} with a 삭제 제안, each one the user may review; 403 for any other they may not. */
+    private List<ItemDto> proposedDeletions(UserPrincipal u, long projectId, Collection<Long> itemIds) {
+        List<ItemDto> out = items.get(repo.proposedDeletions(projectId, new TreeSet<>(itemIds)));
+        for (ItemDto it : out) if (!canReview(u, it)) throw Permissions.forbidden();
+        return out;
+    }
+
+    private void delete(UserPrincipal u, long projectId, List<Long> ids, String cause) {
+        var r = items.applyWithCause(u, projectId, new Batch(List.of(), List.of(), ids, List.of(), List.of()), cause);
+        if (!r.rejected().isEmpty()) throw new ApiException(HttpStatus.CONFLICT, r.rejected().getFirst().code(), r.rejected().getFirst().message());
+    }
+
+    /**
+     * Removes the item's links of the column to {@code codes} as {@code u}'s own cell edit, and drops the proposal: those
+     * links are no longer the import's, and the codes leave a proposal of the column beside them.
+     */
+    private Mark unlink(UserPrincipal u, long projectId, ItemDto it, String address, List<String> codes) {
+        String column = address.substring(AnalysisRunner.DELETE.length() + 1);
+        LinkCells.Diff now = linkCells.plan(u, projectId, List.of(new LinkCells.Cell(it.id(), it.type(), column, ""))).getFirst();
+        List<String> keep = now.before().stream().map(l -> l.code()).filter(c -> !codes.contains(c)).toList();
+        LinkCells.Diff d = linkCells.apply(u, projectId, List.of(new LinkCells.Cell(it.id(), it.type(), column, String.join(", ", keep)))).cells()
+                .getFirst();
+        if (d.refusal() != null) throw new ApiException(HttpStatus.CONFLICT, d.refusal().code(), d.refusal().message());
+        Prov p = repo.lockProvs(List.of(it.id())).get(it.id());
+        Map<String, Object> wrote = new LinkedHashMap<>(p.wrote());
+        Map<String, Object> proposals = new LinkedHashMap<>(p.proposals());
+        proposals.remove(address);
+        if (wrote.get(column) instanceof List<?>) wrote.put(column, AnalysisRunner.codes(wrote.get(column)).stream().filter(c -> !codes.contains(c)).toList());
+        if (proposals.get(column) instanceof List<?>) {
+            proposals.put(column, AnalysisRunner.codes(proposals.get(column)).stream().filter(c -> !codes.contains(c)).toList());
+        }
+        Prov next = new Prov(p.itemId(), p.projectId(), p.type(), p.runId(), p.reviewedBy(), p.reviewedAt(), p.seen(), wrote, proposals, p.docSeq(),
+                p.docHash(), p.made());
+        repo.save(next);
+        return new Mark(it.id(), p.type(), it.parentId(), AnalysisRunner.unreviewed(next), proposals);
+    }
+
+    /** The cause of a proposal's history rows: the run that made it. */
+    private String cause(Prov p) {
+        return "PROPOSAL:" + p.runId() + ":" + repo.run(p.runId()).map(AnalysisRepository.Run::label).orElse("");
     }
 
     /** Dismisses the item's proposal at {@code address}: the same value from a later run stays dismissed. */
@@ -271,21 +361,21 @@ public class AnalysisService {
             before.put("field", address);
             before.put("value", p.proposals().get(address));
             items.recordEvents(u.id(), now, List.of(new HistoryEvent(itemId, HistoryEvent.Kind.PROPOSAL, before, null, null)));
-            return dropProposal(itemId, address);
+            return dropProposal(it, address);
         });
         publish(projectOf(it), mark == null ? List.of() : List.of(mark));
     }
 
-    private Mark dropProposal(long itemId, String address) {
-        Prov p = repo.lockProvs(List.of(itemId)).get(itemId);
+    /** Drops the proposal; what the run last saw stays, so a 삭제 제안 accepted or rejected is not made again. */
+    private Mark dropProposal(ItemDto it, String address) {
+        Prov p = repo.lockProvs(List.of(it.id())).get(it.id());
         if (p == null) return null;
         Map<String, Object> proposals = new LinkedHashMap<>(p.proposals());
         proposals.remove(address);
         Prov next = new Prov(p.itemId(), p.projectId(), p.type(), p.runId(), p.reviewedBy(), p.reviewedAt(), p.seen(), p.wrote(), proposals, p.docSeq(),
-                p.docHash());
+                p.docHash(), p.made());
         repo.save(next);
-        ItemDto it = items.get(itemId);
-        return new Mark(itemId, p.type(), it.parentId(), AnalysisRunner.unreviewed(next), proposals);
+        return new Mark(it.id(), p.type(), it.parentId(), AnalysisRunner.unreviewed(next), proposals);
     }
 
     // ---- what people see
@@ -307,10 +397,14 @@ public class AnalysisService {
 
     /**
      * One item's mark for 정보 and 문서: {@code fields} are those the import wrote that still hold its value (AI 작성);
-     * null when no import wrote or proposed anything of it.
+     * null when no import wrote or proposed anything of it. {@code linked}: with a 삭제 제안, what the item is linked to
+     * now, as its 연결 탭 names it.
      */
     public record ItemMark(boolean unreviewed, String run, Instant reviewedAt, String reviewedBy, List<String> fields, Map<String, Object> proposals,
-            boolean document, boolean canReview) {}
+            boolean document, boolean canReview, List<Linked> linked) {}
+
+    /** One link of an item: its label from the item's side (사용, 사용처), the other end's code and name. */
+    public record Linked(String what, String code, String name) {}
 
     public ItemMark mark(UserPrincipal u, long itemId) {
         Prov p = repo.prov(itemId).orElse(null);
@@ -324,7 +418,18 @@ public class AnalysisService {
         });
         String run = repo.run(p.runId()).map(AnalysisRepository.Run::label).orElse("");
         String by = p.reviewedBy() == null ? null : repo.userName(p.reviewedBy());
-        return new ItemMark(AnalysisRunner.unreviewed(p), run, p.reviewedAt(), by, fields, p.proposals(), p.docSeq() != null, canReview(u, it));
+        List<Linked> linked = new ArrayList<>();
+        if (p.proposals().containsKey(AnalysisRunner.DELETE)) {
+            LinkSet set = links.touching(List.of(itemId), EnumSet.allOf(LinkType.class));
+            Map<Long, ItemLabel> ends = new HashMap<>();
+            for (ItemLabel l : set.ends()) ends.put(l.id(), l);
+            for (LinkView l : set.links()) {
+                boolean out = l.fromId() == itemId;
+                ItemLabel other = ends.get(out ? l.toId() : l.fromId());
+                if (other != null) linked.add(new Linked(out ? l.type().forwardLabel() : l.type().reverseLabel(), other.code(), other.name()));
+            }
+        }
+        return new ItemMark(AnalysisRunner.unreviewed(p), run, p.reviewedAt(), by, fields, p.proposals(), p.docSeq() != null, canReview(u, it), linked);
     }
 
     /** The top-level items of one place a 현행 분석 wrote, and those confirmed: 현황's 검토율. */

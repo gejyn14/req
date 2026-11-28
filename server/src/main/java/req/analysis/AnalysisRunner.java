@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -44,11 +45,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Writes a checked 현행 분석 file in the background, one run at a time for the whole server, so everyone else's lists,
- * documents and bell keep their pace. Three passes: the items and their child rows, then the links (they may name items
- * the file makes), then the documents (their chips too). Each pass goes in small transactions, each of which writes its
- * part whole and moves {@code done} on: a run stopped part way (an error, a restart) is FAILED with what it did, and goes
- * on from {@code done} when resumed. A part written twice is the same as once (the rerun rules), so nothing is written
- * half and nothing twice.
+ * documents and bell keep their pace. Four passes: the items and their child rows, then the links (they may name items
+ * the file makes), then the documents (their chips too), then what the file no longer has. Each pass goes in small
+ * transactions, each of which writes its part whole and moves {@code done} on: a run stopped part way (an error, a
+ * restart) is FAILED with what it did, and goes on from {@code done} when resumed. A part written twice is the same as
+ * once (the rerun rules), so nothing is written half and nothing twice. A run removes nothing: what an earlier run made
+ * and this file no longer has waits as a 삭제 제안 for the BA (the user's ruling of 2026-11-28).
  */
 @Service
 class AnalysisRunner {
@@ -58,6 +60,10 @@ class AnalysisRunner {
     /** Rows (items and child rows) one transaction of the first pass writes at most: about a quarter second of locks. */
     static final int CHUNK_ROWS = 300;
     static final int LINK_CHUNK = 100;
+    /** The {@code seen} key of an item the analysis last found gone: that run's label. */
+    static final String ABSENT = "absent";
+    /** The proposal of an item or child row the file no longer has: {@code {"run": label}}. */
+    static final String DELETE = "delete";
     private static final Pattern ITEM_LINK = Pattern.compile("\\]\\(item:([^/)\\s]+)/([^)\\s]+)\\)");
 
     private final AnalysisRepository repo;
@@ -94,6 +100,8 @@ class AnalysisRunner {
         public int links;
         public int documents;
         public int versions;
+        /** 삭제 제안 made: items, child rows and links an earlier run made that the file no longer has. */
+        public int deletions;
         public List<String> warnings = new ArrayList<>();
 
         void warn(String w) {
@@ -153,7 +161,7 @@ class AnalysisRunner {
             this.cause = cause(runId, plan.label());
             this.linked = plan.items().stream().filter(p -> !p.links().isEmpty()).toList();
             this.documented = plan.items().stream().filter(p -> p.doc() != null).toList();
-            this.total = plan.items().size() + linked.size() + documented.size();
+            this.total = plan.items().size() + linked.size() + documented.size() + 1;
         }
 
         void run() {
@@ -193,6 +201,8 @@ class AnalysisRunner {
                 List<Mark> marks = writeDocument(documented.get(i), base + i + 1);
                 publish(marks);
             }
+            base += documented.size();
+            if (base + 1 > from) writeDeletions(base + 1);
         }
 
         private void progress(String phase, int upTo) {
@@ -214,6 +224,7 @@ class AnalysisRunner {
             final Map<String, Object> proposals;
             final Set<String> written = new LinkedHashSet<>();
             boolean touched;
+            boolean made;
 
             Pending(long itemId, ItemType type, Long parentId, Prov was, boolean reviewed) {
                 this.itemId = itemId;
@@ -224,6 +235,59 @@ class AnalysisRunner {
                 this.seen = was == null ? new LinkedHashMap<>() : new LinkedHashMap<>(was.seen());
                 this.wrote = was == null ? new LinkedHashMap<>() : new LinkedHashMap<>(was.wrote());
                 this.proposals = was == null ? new LinkedHashMap<>() : new LinkedHashMap<>(was.proposals());
+                this.made = was != null && was.made();
+            }
+
+            /** In the file again: a 삭제 제안 waiting for it goes, and the next time it is gone it is proposed again. */
+            void back() {
+                if (seen.remove(ABSENT) == null) return;
+                proposals.remove(DELETE);
+                touched = true;
+            }
+
+            /** Gone from the file: a 삭제 제안 of what an earlier run made, once, unless rejected since it was last gone. */
+            void gone() {
+                if (!made || seen.containsKey(ABSENT)) return;
+                seen.put(ABSENT, plan.label());
+                proposals.put(DELETE, Map.of("run", plan.label()));
+                touched = true;
+                sum.deletions++;
+            }
+
+            /**
+             * A link column's news. The codes the file adds are written in place while the cell is still as the import
+             * wrote it (and the item not reviewed), else proposed beside what the cell holds. The links the import made
+             * that the file no longer names are a 삭제 제안: while still linked, and once, unless rejected since the file
+             * last named them. Nothing is removed here. Returns the cell to write, or null.
+             */
+            List<String> links(String address, List<String> now, List<String> next) {
+                boolean hasSeen = seen.containsKey(address);
+                if (hasSeen && AnalysisRules.same(seen.get(address), next)) return null;
+                List<String> before = hasSeen ? codes(seen.get(address)) : List.of();
+                List<String> mine = wrote.containsKey(address) ? codes(wrote.get(address)) : List.of();
+                String del = deleteOf(address);
+                List<String> waiting = codes(proposals.get(del));
+                seen.put(address, next);
+                touched = true;
+                Set<String> gone = new TreeSet<>();
+                for (String c : mine) if (now.contains(c) && !next.contains(c) && (before.contains(c) || waiting.contains(c))) gone.add(c);
+                for (String c : gone) if (!waiting.contains(c)) sum.deletions++;
+                if (gone.isEmpty()) proposals.remove(del);
+                else proposals.put(del, List.copyOf(gone));
+                Set<String> cell = new TreeSet<>(now);
+                if (!cell.addAll(next)) {
+                    proposals.remove(address);
+                    return null;
+                }
+                boolean ours = wrote.containsKey(address) ? AnalysisRules.same(now, mine) : now.isEmpty();
+                if (!reviewed && ours) {
+                    proposals.remove(address);
+                    written.add(address);
+                    return List.copyOf(cell);
+                }
+                proposals.put(address, List.copyOf(cell));
+                sum.proposed++;
+                return null;
             }
 
             /** Applies the rules to one field; returns the value to write, or null. */
@@ -264,7 +328,7 @@ class AnalysisRunner {
 
             Prov prov() {
                 return new Prov(itemId, projectId, type, runId, was == null ? null : was.reviewedBy(), was == null ? null : was.reviewedAt(), seen, wrote,
-                        proposals, was == null ? null : was.docSeq(), was == null ? null : was.docHash());
+                        proposals, was == null ? null : was.docSeq(), was == null ? null : was.docHash(), made);
             }
 
             Mark mark(Prov p) {
@@ -305,6 +369,7 @@ class AnalysisRunner {
                 Prov prov = provs.get(x.id());
                 boolean reviewed = prov != null && prov.reviewed();
                 Pending pd = pending.computeIfAbsent(x.id(), id -> new Pending(id, p.type(), null, prov, reviewed));
+                pd.back();
                 Map<String, Object> cur = current.getOrDefault(x.id(), Map.of());
                 int before = pd.written.size();
                 p.values().forEach((a, v) -> {
@@ -322,12 +387,21 @@ class AnalysisRunner {
                         continue;
                     }
                     Pending kd = pending.computeIfAbsent(kid, id -> new Pending(id, c.type(), x.id(), provs.get(id), reviewed));
+                    kd.back();
                     Map<String, Object> kc = current.getOrDefault(kid, Map.of());
                     c.values().forEach((a, v) -> {
                         Object w = kd.field(a, kc.get(a), v);
                         if (w != null) edits.add(new FieldEdit(kid, a, w));
                     });
                 }
+                if (p.children().isEmpty()) continue; // a file without its rows says nothing of them
+                Set<String> inFile = new HashSet<>();
+                for (PlannedChild c : p.children()) inFile.add(c.code());
+                mine.forEach((code, kid) -> {
+                    Prov kp = provs.get(kid);
+                    if (inFile.contains(code) || kp == null) return;
+                    pending.computeIfAbsent(kid, id -> new Pending(id, kp.type(), x.id(), kp, reviewed)).gone();
+                });
             }
 
             BatchResult first = items.applyAnalysis(u, projectId, new Batch(creates, edits, List.of(), List.of(), List.of()), cause);
@@ -408,6 +482,7 @@ class AnalysisRunner {
         private Pending made(long id, ItemType type, Long parentId, Map<String, Object> values, boolean reviewed) {
             Pending pd = new Pending(id, type, parentId, null, reviewed);
             pd.touched = true;
+            pd.made = true;
             values.forEach((a, v) -> {
                 if (AnalysisRules.empty(v)) return;
                 pd.seen.put(a, v);
@@ -455,10 +530,10 @@ class AnalysisRunner {
                     Pending pd = pending.computeIfAbsent(c.itemId(), id -> new Pending(id, c.type(), null, prov, prov != null && prov.reviewed()));
                     List<String> now = AnalysisRules.sorted(d.before().stream().map(l -> l.code()).toList());
                     List<String> next = AnalysisRules.sorted(LinkCells.parse(c.text()));
-                    Object w = pd.field(c.column(), now, next);
+                    List<String> w = pd.links(c.column(), now, next);
                     if (w != null) {
-                        writes.add(c);
-                        written.computeIfAbsent(c.itemId(), k -> new HashMap<>()).put(c.column(), next);
+                        writes.add(new LinkCells.Cell(c.itemId(), c.type(), c.column(), String.join(", ", w)));
+                        written.computeIfAbsent(c.itemId(), k -> new HashMap<>()).put(c.column(), w);
                     }
                 }
                 if (!writes.isEmpty()) {
@@ -545,11 +620,53 @@ class AnalysisRunner {
                 else proposals.remove("document");
                 Prov next = new Prov(id, projectId, p.type(), runId, held == null ? null : held.reviewedBy(), held == null ? null : held.reviewedAt(),
                         held == null ? new LinkedHashMap<>() : held.seen(), held == null ? new LinkedHashMap<>() : held.wrote(), proposals,
-                        wroteSeq != null ? wroteSeq : held == null ? null : held.docSeq(), d.hash());
+                        wroteSeq != null ? wroteSeq : held == null ? null : held.docSeq(), d.hash(), held != null && held.made());
                 repo.save(next);
                 progress("documents", upTo);
                 return List.of(new Mark(id, p.type(), null, unreviewed(next), next.proposals()));
             });
+        }
+
+        // ---- what the file no longer has
+
+        /**
+         * The items an earlier run made that this file no longer has, among the 업무 and 유형 it covers (and only the 현행
+         * 시스템 it names there, when each of its items there names one): each a 삭제 제안 the BA accepts (휴지통) or
+         * rejects. One unit of the run, in chunks of {@link #CHUNK_ROWS}: a proposed item drops out of what is left, so a
+         * run stopped in it goes on with the rest.
+         */
+        private void writeDeletions(int upTo) {
+            Map<ItemType, Set<String>> codes = new HashMap<>();
+            Map<String, Scope> scopes = new LinkedHashMap<>();
+            for (Planned p : plan.items()) {
+                codes.computeIfAbsent(p.type(), t -> new HashSet<>()).add(p.code());
+                String k = p.bizId() + ":" + p.type();
+                Scope sc = scopes.computeIfAbsent(k, x -> new Scope(p.bizId(), p.type(), new HashSet<>()));
+                if (sc.systems() == null) continue;
+                if (p.values().get("system") instanceof Number n) sc.systems().add(n.longValue());
+                else scopes.put(k, new Scope(p.bizId(), p.type(), null));
+            }
+            for (Scope sc : scopes.values()) {
+                while (true) {
+                    List<Mark> marks = tx.execute(s -> {
+                        List<Long> ids = repo.absent(projectId, sc.bizId(), sc.type(), sc.systems(), codes.get(sc.type()), CHUNK_ROWS);
+                        List<Mark> m = new ArrayList<>();
+                        for (Prov held : repo.lockProvs(ids).values()) {
+                            Pending pd = new Pending(held.itemId(), held.type(), null, held, held.reviewed());
+                            pd.gone();
+                            if (!pd.touched) continue;
+                            Prov next = pd.prov();
+                            repo.save(next);
+                            m.add(pd.mark(next));
+                        }
+                        if (!m.isEmpty()) progress("deletions", done);
+                        return m;
+                    });
+                    if (marks == null || marks.isEmpty()) break;
+                    publish(marks);
+                }
+            }
+            tx.executeWithoutResult(s -> progress("deletions", upTo));
         }
 
         private Map<String, Long> ids(List<Planned> ps) {
@@ -571,6 +688,20 @@ class AnalysisRunner {
         }
     }
 
+    /** The proposal of the links of {@code column} the import made that the file no longer names: their codes. */
+    static String deleteOf(String column) {
+        return DELETE + ":" + column;
+    }
+
+    /** The 업무 and 유형 a file covers; {@code systems}: the 현행 시스템 its items there name, or null for any. */
+    private record Scope(long bizId, ItemType type, Set<Long> systems) {}
+
+    /** Link codes as a run keeps them in seen, wrote and proposals: none when not a list. */
+    static List<String> codes(Object v) {
+        if (!(v instanceof List<?> l)) return List.of();
+        return l.stream().map(String::valueOf).toList();
+    }
+
     /** AI 작성 · 검토 전: not reviewed, and the import wrote something of it (a field, a child row or its document). */
     static boolean unreviewed(Prov p) {
         return !p.reviewed() && (!p.wrote().isEmpty() || p.docSeq() != null);
@@ -578,7 +709,7 @@ class AnalysisRunner {
 
     private static Prov withReview(Prov p, Prov held) {
         return new Prov(p.itemId(), p.projectId(), p.type(), p.runId(), held.reviewedBy(), held.reviewedAt(), p.seen(), p.wrote(), p.proposals(),
-                p.docSeq(), p.docHash());
+                p.docSeq(), p.docHash(), p.made());
     }
 
     private static String key(ItemType type, String code) {
