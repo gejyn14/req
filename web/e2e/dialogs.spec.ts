@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { apiAs, loginAs, type ApiClient } from './support'
 
 /**
@@ -33,8 +33,16 @@ test.afterAll(async () => {
   await admin.put(`/api/admin/users/${baId}/biz`, { bizIds: baIds })
 })
 
+/** Closed after each test: an open one keeps ba1 on a list cell, and presence.spec then sees ba1's mark. */
+const opened: BrowserContext[] = []
+test.afterEach(async () => {
+  for (const c of opened.splice(0)) await c.close()
+})
+
 async function signedIn(browser: Browser, login: string): Promise<Page> {
-  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  opened.push(context)
+  const page = await context.newPage()
   await loginAs(page, login)
   return page
 }
