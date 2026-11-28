@@ -291,6 +291,7 @@ svg.lucide {
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   border: 1px solid var(--line-strong);
   background: var(--surface);
