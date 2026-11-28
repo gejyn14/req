@@ -4,6 +4,7 @@ import { ApiError, api } from '../api/http'
 import type { ResolvedTemplate } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
+import { josa } from '../josa'
 import { loadSystems, type SystemRef } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
 import { useNotify } from '../sync/SyncContext'
@@ -139,7 +140,7 @@ export function ImportPage() {
     if (!upload || projectId === undefined) return
     await importApi.saveMapping(upload.importId, name, request)
     setSaved(await importApi.mappings(projectId, typeMeta.code))
-    notify(`매핑 '${name}'을(를) 저장했습니다.`)
+    notify(`매핑 '${name}'${josa(name, '을/를')} 저장했습니다.`)
   }, '매핑을 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
   const doPreview = () => run(async () => {

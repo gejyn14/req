@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import req.auth.BizAssigner;
 import req.auth.UserDirectory;
 import req.common.ApiException;
+import req.common.Josa;
 
 @Service
 public class ProjectService implements BizAssigner {
@@ -111,7 +112,7 @@ public class ProjectService implements BizAssigner {
     }
 
     private static String requireText(String v, String what) {
-        if (v == null || v.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", what + "을(를) 입력하세요.");
+        if (v == null || v.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", Josa.object(what) + " 입력하세요.");
         return v.trim();
     }
 

@@ -4,8 +4,8 @@ import type { FlowOrigin, FlowRound, FlowView, ImpactView, ItemDto } from '../ap
 import { HelpMark } from '../help/HelpLink'
 import { RichBody } from '../richtext/RichBody'
 import { docOf, textOf } from '../richtext/value'
-import { seoulText } from '../time'
 import type { Person as LinePerson } from './progress'
+import { ReasonSentence } from './ImpactReason'
 import { ASK_TITLE, ProgressLine } from './ProgressLine'
 import { Recipients, type Person } from './Recipients'
 import { SameKindAck } from '../inbox/SameKindAck'
@@ -172,8 +172,7 @@ function ImpactLine({ itemId, impact, busy, onAck, onSame }: {
       <ul className="flowrecips">
         {impact.reasons.map((r) => (
           <li key={r.source.id} className="recip" title={r.source.name ?? undefined}>
-            <Link to={`/items/${r.source.id}?tab=history`}>{r.source.code}</Link>
-            {r.summary && <> <span className="impactchanges">{r.summary}</span></>} · {r.by.name} · {seoulText(r.at).slice(5)}
+            <ReasonSentence r={r} code={<Link to={`/items/${r.source.id}?tab=history`}>{r.source.code}</Link>} />
             {r.same && r.same.rows > 1 && <> <SameKindAck itemId={itemId} code={r.source.code} kind={r.kind} same={r.same} onDone={onSame} /></>}
           </li>
         ))}

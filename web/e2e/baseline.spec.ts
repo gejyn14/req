@@ -85,7 +85,7 @@ test('admin takes 현행 기준선; after ba1 renames a 화면, the baseline\'s 
   // 5. admin deletes it after the dialog that names it.
   await page.goto('/baselines')
   await row.getByRole('button', { name: '삭제' }).click()
-  const confirm = page.getByRole('alertdialog', { name: '기준선 ‘현행 기준선’을(를) 삭제할까요?' })
+  const confirm = page.getByRole('alertdialog', { name: '기준선 ‘현행 기준선’을 삭제할까요?' })
   await expect(confirm).toBeVisible()
   await confirm.getByRole('button', { name: '취소' }).click()
   await expect(confirm).toBeHidden()

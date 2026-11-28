@@ -15,7 +15,7 @@ public enum Kind {
     REVISION("보완요청"),
     LINKED("연결 추가"),
     IMPACT_RAISED("영향확인 발생"),
-    IMPACT_CLEARED("영향확인 확인");
+    IMPACT_CLEARED("영향확인 처리");
 
     private static final Map<ItemType, Kind> CREATED = Map.of(ItemType.BIZ_REQ, CREATED_BIZ, ItemType.BA_REQ, CREATED_BA);
 

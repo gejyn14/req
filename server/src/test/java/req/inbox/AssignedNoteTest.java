@@ -127,7 +127,7 @@ class AssignedNoteTest extends IntegrationTest {
 
         assertThat(notes(dev)).containsExactly(List.of("ASSIGNED", program, ba.id()));
         NotificationView v = inbox.page(dev, p, null).items().getFirst();
-        assertThat(v.summary()).isEqualTo(code(program) + " 담당자로 지정됨 · " + ba.displayName());
+        assertThat(v.summary()).isEqualTo(ba.displayName() + "님이 나를 " + code(program) + "의 담당자로 정했습니다");
         assertThat(v.opens()).isEqualTo("item");
     }
 
@@ -175,10 +175,10 @@ class AssignedNoteTest extends IntegrationTest {
         assertThat(rows(dev)).as("the newest item, the count, still unread")
                 .containsExactly(List.of("ASSIGNED", second, ba.id(), 2, true), List.of("ASSIGNED", other, dev2.id(), 1, true));
         NotificationView many = view(dev, ba.id());
-        assertThat(many.summary()).isEqualTo(ba.displayName() + "님이 담당자로 지정한 항목 2개");
+        assertThat(many.summary()).isEqualTo(ba.displayName() + "님이 나를 항목 2개의 담당자로 정했습니다");
         assertThat(many.opens()).as("the home's 내 담당 항목").isEqualTo("my-items");
         NotificationView one = view(dev, dev2.id());
-        assertThat(one.summary()).isEqualTo(code(other) + " 담당자로 지정됨 · " + dev2.displayName());
+        assertThat(one.summary()).isEqualTo(dev2.displayName() + "님이 나를 " + code(other) + "의 담당자로 정했습니다");
         assertThat(one.opens()).isEqualTo("item");
 
         inbox.readAll(dev, p);
@@ -204,6 +204,6 @@ class AssignedNoteTest extends IntegrationTest {
         List<InboxChangedEvent> pushes = events.stream(InboxChangedEvent.class).filter(e -> e.unreadByUser().containsKey(dev.id())).toList();
         assertThat(pushes).hasSize(1);
         assertThat(pushes.getFirst().unreadByUser()).containsEntry(dev.id(), 1);
-        assertThat(pushes.getFirst().newestByUser().get(dev.id()).summary()).isEqualTo(ba.displayName() + "님이 담당자로 지정한 항목 300개");
+        assertThat(pushes.getFirst().newestByUser().get(dev.id()).summary()).isEqualTo(ba.displayName() + "님이 나를 항목 300개의 담당자로 정했습니다");
     }
 }

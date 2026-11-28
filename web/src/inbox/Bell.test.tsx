@@ -137,14 +137,14 @@ describe('Bell', () => {
 
   it('an ASSIGNED note that counts several items opens 내 담당 항목 on the home; one that counts one opens its item', async () => {
     const many = note(6, { kind: 'ASSIGNED', opens: 'my-items', count: 300, summary: '김민준님이 담당자로 지정한 항목 300개' })
-    const one = note(7, { kind: 'ASSIGNED', opens: 'item', summary: 'SCR-7 담당자로 지정됨 · 김민준' })
+    const one = note(7, { kind: 'ASSIGNED', opens: 'item', summary: '김민준님이 나를 SCR-7의 담당자로 정했습니다' })
     const { post } = mount({ [FIRST]: { items: [many, one], next: null, unread: 2 } })
     const panel = await openPanel()
     fireEvent.click(await within(panel).findByText('김민준님이 담당자로 지정한 항목 300개'))
     await vi.waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/#my-items'))
     expect(post).toHaveBeenCalledWith('/api/notifications/6/read')
 
-    fireEvent.click(await within(await openPanel()).findByText('SCR-7 담당자로 지정됨 · 김민준'))
+    fireEvent.click(await within(await openPanel()).findByText('김민준님이 나를 SCR-7의 담당자로 정했습니다'))
     await vi.waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/items/107'))
   })
 
@@ -168,10 +168,10 @@ describe('Bell', () => {
   })
 
   it('영향확인 대기 groups my items by the change, and its 확인 clears the group; an IMPACT note leads there', async () => {
-    const impact = note(5, { kind: 'IMPACT', opens: 'recheck', item: TODO.recheck[0].source, summary: 'TBL-0012 변경: 내 항목 37개 영향확인 필요', count: 37 })
+    const impact = note(5, { kind: 'IMPACT', opens: 'recheck', item: TODO.recheck[0].source, summary: 'TBL-0012가 바뀌었습니다. 내 항목 37개를 다시 보세요', count: 37 })
     const { post, get } = mount({ [FIRST]: { items: [impact], next: null, unread: 1 } })
     const panel = await openPanel()
-    fireEvent.click(await within(panel).findByText('TBL-0012 변경: 내 항목 37개 영향확인 필요'))
+    fireEvent.click(await within(panel).findByText('TBL-0012가 바뀌었습니다. 내 항목 37개를 다시 보세요'))
     await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/api/notifications/5/read'))
     expect(within(panel).getByRole('tab', { name: '영향확인 대기 37', selected: true })).toBeTruthy()
 
@@ -188,11 +188,11 @@ describe('Bell', () => {
 
   it('an IMPACT note and its 영향확인 대기 group say what the change did, in the same words', async () => {
     const said = 'C0 길이: 없음 → 20, C1 길이: 10 → 20'
-    const impact = note(6, { kind: 'IMPACT', opens: 'recheck', item: TODO.recheck[0].source, summary: 'TBL-0012 변경: 내 항목 37개 영향확인 필요', changes: said })
+    const impact = note(6, { kind: 'IMPACT', opens: 'recheck', item: TODO.recheck[0].source, summary: 'TBL-0012가 바뀌었습니다. 내 항목 37개를 다시 보세요', changes: said })
     mount({ [FIRST]: { items: [impact], next: null, unread: 1 } }, { todo: { ...TODO, recheck: [{ ...TODO.recheck[0], summary: said }] } })
     const panel = await openPanel()
     expect(await within(panel).findByText(said)).toBeTruthy()
-    fireEvent.click(within(panel).getByText('TBL-0012 변경: 내 항목 37개 영향확인 필요'))
+    fireEvent.click(within(panel).getByText('TBL-0012가 바뀌었습니다. 내 항목 37개를 다시 보세요'))
     const group = await within(panel).findByRole('group', { name: /TBL-0012/ })
     expect(within(group).getByText(said)).toBeTruthy()
   })

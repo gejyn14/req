@@ -111,7 +111,7 @@ test("a 신규 table's rename waits under dev1's 영향확인 대기, grouped by
   expect((await batch(ba1, { edits: [{ itemId: table, field: 'name', value: `알림 테이블 ${t} 수정` }] })).rejected).toEqual([])
   await expect(bell(d)).toHaveAccessibleName('알림 1건 읽지 않음')
   const panel = await openBell(d)
-  await panel.getByText(`${code} 변경: 내 항목 2개 영향확인 필요`).click()
+  await panel.getByText(`${code}의 이름이 바뀌었습니다. 내 항목 2개를 다시 보세요`).click()
   await expect(panel.getByRole('tab', { name: /^영향확인 대기/ })).toHaveAttribute('aria-selected', 'true')
   const group = panel.getByRole('group', { name: `${code} 변경` })
   await expect(group).toContainText('내 항목 2개')

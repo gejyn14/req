@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
+import { josa } from '../josa'
 import { loadMeta, type Meta } from '../meta'
 import { can } from '../permissions'
 import { seoulText } from '../time'
@@ -249,7 +250,7 @@ function DeleteBaseline({ baseline, onConfirm, onClose }: {
   onClose: () => void
 }) {
   return (
-    <ConfirmDialog title={<>기준선 &lsquo;{baseline.name}&rsquo;을(를) 삭제할까요?</>} submitLabel="삭제" onConfirm={onConfirm} onClose={onClose}
+    <ConfirmDialog title={`기준선 ‘${baseline.name}’${josa(baseline.name, '을/를')} 삭제할까요?`} submitLabel="삭제" onConfirm={onConfirm} onClose={onClose}
       note={`${baseline.itemCount.toLocaleString('ko-KR')}개 항목, ${baseline.linkCount.toLocaleString('ko-KR')}개 연결과 ${baseline.documentCount.toLocaleString('ko-KR')}개 문서의 사본이 지워지며 되돌릴 수 없습니다. 현재 항목은 바뀌지 않습니다.`} />
   )
 }

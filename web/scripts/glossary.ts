@@ -53,7 +53,6 @@ export const TERMS: Term[] = [
 export const ALLOW: Allow[] = [
   { file: 'server/src/main/java/req/auth/Role.java', text: '설계/개발', why: '예전 사용자 엑셀의 역할 칸을 그대로 읽는다.' },
   { file: 'server/src/main/java/req/excel/ImportService.java', text: '반영 항목', why: '이름을 바꾸기 전에 내보낸 엑셀의 산출물 열을 그대로 맞춘다.' },
-  { file: 'server/src/main/java/req/inbox/NotificationView.java', text: '님이 확인했습니다 (확인 완료)', why: '종의 알림 글은 F2가 맡는다. 보고서에 고칠 말을 넘겼다.' },
 ]
 
 /** Rows a person reads that a banned variant appears in: migrations are left out, they run once and can't change. */

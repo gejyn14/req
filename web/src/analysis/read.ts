@@ -163,7 +163,7 @@ function readJson(up: Upload, name: string, text: string, mds: ReadonlyMap<strin
   for (const [key, field] of [['format', 'format'], ['analyzedAt', 'analyzedAt'], ['tool', 'tool']] as const) {
     const v = str(root[key])
     if (v === undefined) continue
-    if (up[field] !== null && up[field] !== v) problem('', key, `${key}이(가) 다른 파일과 다릅니다: ${v} / ${up[field]}`)
+    if (up[field] !== null && up[field] !== v) problem('', key, `${key} 값이 다른 파일과 다릅니다: ${v} / ${up[field]}`)
     else up[field] = v
   }
   if (!Array.isArray(root.items)) {

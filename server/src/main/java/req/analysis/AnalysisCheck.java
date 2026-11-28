@@ -24,6 +24,7 @@ import req.analysis.AnalysisUpload.Entry;
 import req.analysis.AnalysisUpload.Problem;
 import req.analysis.AnalysisUpload.Ref;
 import req.auth.UserPrincipal;
+import req.common.Josa;
 import req.link.LinkCells;
 import req.link.LinkColumn;
 import req.meta.ItemType;
@@ -314,7 +315,7 @@ class AnalysisCheck {
                 }
                 boolean found = byCode.getOrDefault(r.code(), List.of()).stream().anyMatch(o -> o.type == type)
                         || live.getOrDefault(r.code(), List.of()).contains(type);
-                if (!found) problem(h, field, "문서가 가리키는 " + type.label() + "을(를) 찾을 수 없습니다: " + r.code() + ".");
+                if (!found) problem(h, field, "문서가 가리키는 " + Josa.object(type.label()) + " 찾을 수 없습니다: " + r.code() + ".");
             }
             String md = d.markdown() == null ? "" : d.markdown();
             return new PlannedDoc(d.doc(), md, d.refs(), sha256(md));

@@ -88,7 +88,7 @@ test("a saved mapping's 기본 업무 another user may not use is left out, with
   await page.getByRole('combobox', { name: '기본 업무' }).selectOption({ label: '증거금' })
   await page.getByRole('textbox', { name: '매핑 이름' }).fill(name)
   await page.getByRole('button', { name: '이 매핑 저장' }).click()
-  await expect(page.getByText(`매핑 '${name}'을(를) 저장했습니다.`)).toBeVisible()
+  await expect(page.getByText(`매핑 '${name}'을 저장했습니다.`)).toBeVisible()
 
   // ba2 (회계) uploads a file with the same header row: the mapping is suggested without 증거금
   const other = await browser.newContext({ baseURL: BASE_URL })
@@ -99,7 +99,7 @@ test("a saved mapping's 기본 업무 another user may not use is left out, with
     await page2.getByLabel('엑셀 파일').setInputFiles(FIXTURE)
     await page2.getByRole('button', { name: '올리기' }).click()
     await page2.getByRole('button', { name: '다음' }).click()
-    await expect(page2.getByText(`머리글이 같은 저장된 매핑 '${name}'을(를) 적용했습니다.`)).toBeVisible()
+    await expect(page2.getByText(`머리글이 같은 저장된 매핑 '${name}'을 적용했습니다.`)).toBeVisible()
     await expect(page2.getByRole('status').filter({ hasText: '저장된 매핑의 기본 업무(증거금)는 사용할 수 없어 비웠습니다.' })).toBeVisible()
     await expect(page2.getByRole('combobox', { name: '기본 업무' })).toHaveValue('')
     await expect(page2.getByRole('combobox', { name: '화면ID 열' })).toHaveValue('1')

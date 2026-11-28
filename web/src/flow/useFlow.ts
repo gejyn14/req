@@ -6,14 +6,14 @@ export interface Flow {
   view: FlowView | null
   /** Why loading or the last action failed. */
   error: string | null
-  /** The action on its way to the server ('IMPACT': 영향확인 확인). */
+  /** The action on its way to the server ('IMPACT': 영향확인 처리). */
   busy: FlowAction | 'IMPACT' | null
   /**
    * Takes the action on the status shown; resolves to null when done, else why not (also in `error`). `recipients`: whom
    * a 확인요청 asks, by id, instead of the writers of what the item refines.
    */
   act: (action: FlowAction, text?: string, recipients?: number[]) => Promise<string | null>
-  /** 영향확인 확인: clears every flag of the item; the view shows the reasons left (none). */
+  /** 영향확인 처리: clears every flag of the item; the view shows the reasons left (none). */
   acknowledge: () => Promise<void>
   /** Reads the view again (after 같은 내용 모두 확인 cleared some of its reasons). */
   reload: () => void

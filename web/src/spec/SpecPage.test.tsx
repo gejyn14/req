@@ -205,9 +205,9 @@ describe('SpecPage', () => {
     const below = await screen.findByRole('region', { name: '테이블' })
     expect(below.textContent).toContain('사용 · CR')
     const flag = within(below).getByText('영향확인 1')
-    expect(flag.getAttribute('title')).toContain('REQ-B-1 한도 기준: 월 → 일')
+    expect(flag.getAttribute('title')).toBe('김민준님이 11-20 10:00에 REQ-B-1을 바꿨습니다. 한도 기준: 월 → 일')
     expect(within(within(below).getByRole('list', { name: '영향확인 필요' })).getByRole('listitem').textContent, 'what changed it, on the card')
-      .toBe('REQ-B-1 한도 기준: 월 → 일 · 김민준 · 11-20 10:00')
+      .toBe('김민준님이 11-20 10:00에 REQ-B-1을 바꿨습니다. 한도 기준: 월 → 일')
 
     expect(within(below).getByRole('link', { name: 'TB_LIMIT ERD에서 보기' }).getAttribute('href')).toBe('/erd/physical?focus=8')
     fireEvent.click(within(below).getByRole('button', { name: 'TB_LIMIT 펼치기' }))

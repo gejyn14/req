@@ -144,5 +144,5 @@ test('dev1, who owns the 프로그램, gets 영향확인 once the 프로세스�
 
   const flow = detail(d).getByRole('region', { name: '진행' })
   await expect(flow).toBeVisible()
-  await expect(flow.getByRole('group', { name: '영향확인 필요' }).getByRole('listitem')).toHaveText(new RegExp(`^${processCode} .+ · 김민준 · `))
+  await expect(flow.getByRole('group', { name: '영향확인 필요' }).getByRole('listitem')).toHaveText(new RegExp(`^김민준님이 \\d{2}-\\d{2} \\d{2}:\\d{2}에 ${processCode}[을를] 바꿨습니다\\. .+`))
 })

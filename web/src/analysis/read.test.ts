@@ -41,7 +41,7 @@ describe('readAnalysis', () => {
       { file: 'a.json', item: 'items[1]', field: '', message: '항목은 객체여야 합니다.' },
       { file: 'a.json', item: 'S3', field: 'fields', message: 'fields는 { "키나 이름": 값 } 객체여야 합니다.' },
       { file: 'b.json', item: '', field: '', message: expect.stringContaining('JSON을 읽지 못했습니다') },
-      { file: 'c.json', item: '', field: 'format', message: 'format이(가) 다른 파일과 다릅니다: other/2 / req-analysis/1' },
+      { file: 'c.json', item: '', field: 'format', message: 'format 값이 다른 파일과 다릅니다: other/2 / req-analysis/1' },
     ])
     expect(up.items.map((i) => i.code)).toEqual(['S1', 'S3'])
     const single = await readAnalysis(file('one.json', JSON.stringify({ ...one, items: [{ type: '화면', code: 'S1', document: 'x.md' }] })))

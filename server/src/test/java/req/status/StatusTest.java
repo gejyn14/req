@@ -706,7 +706,7 @@ class StatusTest extends IntegrationTest {
             List<Row> summary = wb.getSheets().findFirst().orElseThrow().read();
             List<String> head = cells(summary.get(1));
             assertThat(head).containsExactly("업무", "새 현업 요구사항", "새 BA 요구사항", "제출", "반려", "확인완료", "보완요청", "연결 추가", "영향확인 발생",
-                    "영향확인 확인");
+                    "영향확인 처리");
             assertThat(cells(summary.get(2))).containsExactly("현황 가", "3", "4", "2", "1", "1", "1", "6", "1", "0");
             assertThat(cells(summary.get(3))).containsExactly("현황 나", "1", "0", "1", "0", "0", "0", "1", "1", "1");
             assertThat(cells(summary.get(4))).containsExactly("합계", "4", "4", "3", "1", "1", "1", "6", "2", "1");

@@ -184,7 +184,7 @@ class WorkflowServiceTest extends IntegrationTest {
         act(admin, req, Action.START_ANALYSIS);
         refused(() -> act(biz1, req, Action.REJECT, "아니요"), "REFUSED", byBa);
         assertThat(status(req)).isEqualTo("분석중");
-        refused(() -> act(biz1, req, Action.RESUBMIT), "REFUSED", "지금 상태(분석중)에서는 '재제출'을(를) 할 수 없습니다.");
+        refused(() -> act(biz1, req, Action.RESUBMIT), "REFUSED", "지금 상태(분석중)에서는 '재제출'을 할 수 없습니다.");
     }
 
     @Test

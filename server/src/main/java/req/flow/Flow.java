@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import req.common.Josa;
 import req.meta.BaReqStatus;
 import req.meta.BizReqStatus;
 import req.meta.ItemType;
@@ -142,9 +143,9 @@ final class Flow {
     /** Why the action is refused now; empty when it is allowed. */
     static Optional<Refusal> refusal(Action a, Facts f) {
         Rule r = RULES.get(a);
-        if (a.type() != f.type()) return because(f.type().label() + "에는 '" + a.label() + "'을(를) 할 수 없습니다.");
+        if (a.type() != f.type()) return because(f.type().label() + "에는 " + Josa.object("'" + a.label() + "'") + " 할 수 없습니다.");
         if (!f.live()) return because("삭제된 항목입니다.");
-        if (!reaches(r, f)) return because("지금 상태(" + (f.label().isEmpty() ? "없음" : f.label()) + ")에서는 '" + a.label() + "'을(를) 할 수 없습니다.");
+        if (!reaches(r, f)) return because("지금 상태(" + (f.label().isEmpty() ? "없음" : f.label()) + ")에서는 " + Josa.object("'" + a.label() + "'") + " 할 수 없습니다.");
         if (!is(r.who(), f)) return because(whoRefusal(r.who(), f));
         if (HANDS_OVER.contains(a) && !f.blank().isEmpty()) {
             return Optional.of(new Refusal(BLANK + f.blank().stream().map(Blank::label).collect(Collectors.joining(", ")), f.blank()));

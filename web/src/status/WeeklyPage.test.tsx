@@ -13,7 +13,7 @@ const NA = 2
 
 const KINDS: Record<Kind, string> = {
   CREATED_BIZ: '새 현업 요구사항', CREATED_BA: '새 BA 요구사항', SUBMITTED: '제출', REJECTED: '반려', CONFIRMED: '확인완료',
-  REVISION: '보완요청', LINKED: '연결 추가', IMPACT_RAISED: '영향확인 발생', IMPACT_CLEARED: '영향확인 확인',
+  REVISION: '보완요청', LINKED: '연결 추가', IMPACT_RAISED: '영향확인 발생', IMPACT_CLEARED: '영향확인 처리',
 }
 const zero = Object.fromEntries(Object.keys(KINDS).map((k) => [k, 0])) as Record<Kind, number>
 const KIM = { id: 3, name: '김현업' }

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { josa } from '../josa'
 import { FormDialog } from '../ui/Dialog'
 
 export interface TextDialogProps {
@@ -20,7 +21,7 @@ export interface TextDialogProps {
 /** An action asked once, with a text when it takes one (반려, 보완요청, 확인요청). */
 export function TextDialog({ title, label, optional, note, children, submitLabel, onSubmit, onClose }: TextDialogProps) {
   const [text, setText] = useState('')
-  const submit = () => label && !optional && text.trim() === '' ? Promise.resolve(`${label}을(를) 적어 주세요.`) : onSubmit(text.trim())
+  const submit = () => label && !optional && text.trim() === '' ? Promise.resolve(`${label}${josa(label, '을/를')} 적어 주세요.`) : onSubmit(text.trim())
   return (
     <FormDialog title={title} note={note} submitLabel={submitLabel} onSubmit={submit} onClose={onClose}>
       {children}

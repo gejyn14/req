@@ -158,7 +158,7 @@ class ImpactNotesTest extends IntegrationTest {
         RecordingLanes.with(context, reactor, notify).drainNow();
         assertThat(notes(dev).stream().filter(n -> !n.read()).toList()).as("one change, one note").containsExactly(new N("IMPACT", t, ba.id(), 5, false));
         JsonNode first = session(dev).get("/api/projects/" + p + "/notifications").json().path("items").get(0);
-        assertThat(first.path("summary").asString()).isEqualTo(code(t) + " 변경: 내 항목 5개 영향확인 필요");
+        assertThat(first.path("summary").asString()).isEqualTo(code(t) + "의 이름이 바뀌었습니다. 내 항목 5개를 다시 보세요");
         assertThat(first.path("changes").asString()).startsWith("이름: 허브 테이블 0 → 고친 이름");
     }
 
@@ -189,7 +189,7 @@ class ImpactNotesTest extends IntegrationTest {
         assertThat(notes(ba)).as("the actor's own program").isEmpty();
 
         JsonNode first = s.get("/api/projects/" + p + "/notifications").json().path("items").get(0);
-        assertThat(first.path("summary").asString()).isEqualTo(code(t) + " 변경: 내 항목 37개 영향확인 필요");
+        assertThat(first.path("summary").asString()).isEqualTo(code(t) + "의 이름이 바뀌었습니다. 내 항목 37개를 다시 보세요");
         assertThat(first.path("opens").asString()).isEqualTo("recheck");
         assertThat(first.path("item").path("id").asLong()).isEqualTo(t);
     }

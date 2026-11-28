@@ -26,6 +26,7 @@ import req.change.Origin;
 import req.change.Change;
 import req.change.ChangeLog;
 import req.common.ApiException;
+import req.common.Josa;
 import req.item.ItemLabel;
 import req.link.LinkRepository.Endpoint;
 import req.link.LinkRepository.LinkRow;
@@ -80,7 +81,7 @@ public class LinkService {
             requireEdit(u, from, to);
             if (!type.allows(from.type(), to.type())) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH",
-                        from.type().label() + "에서 " + to.type().label() + "(으)로는 '" + type.forwardLabel() + "' 연결을 만들 수 없습니다.");
+                        from.type().label() + "에서 " + Josa.toward(to.type().label()) + "는 '" + type.forwardLabel() + "' 연결을 만들 수 없습니다.");
             }
             Map<String, Object> clean = validate(type, from.type(), to.type(), attrs);
             Integer max = type.maxIncomingPerTarget();
@@ -130,7 +131,7 @@ public class LinkService {
                 }
                 if (!type.allows(from.type(), to.type())) {
                     throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH",
-                            from.type().label() + "에서 " + to.type().label() + "(으)로는 '" + type.forwardLabel() + "' 연결을 만들 수 없습니다.");
+                            from.type().label() + "에서 " + Josa.toward(to.type().label()) + "는 '" + type.forwardLabel() + "' 연결을 만들 수 없습니다.");
                 }
                 tos.add(to);
             }

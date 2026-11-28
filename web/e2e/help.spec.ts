@@ -81,13 +81,13 @@ test('ba1 pastes dev1 as 담당자 of 3 rows: dev1 gets one 알림 counting them
 
   const unread = async () => ((await dev1.get(`/api/projects/${projectId}/notifications`)) as { items: Note[] }).items
     .filter((n) => n.kind === 'ASSIGNED' && !n.read)
-  await expect.poll(unread).toEqual([expect.objectContaining({ count: 3, summary: '김민준님이 담당자로 지정한 항목 3개', opens: 'my-items' })])
+  await expect.poll(unread).toEqual([expect.objectContaining({ count: 3, summary: '김민준님이 나를 항목 3개의 담당자로 정했습니다', opens: 'my-items' })])
 
   const d = await (await browser.newContext()).newPage()
   await signedIn(d, 'dev1')
   await d.getByRole('button', { name: /^알림 \d+건 읽지 않음$/ }).click()
   // An earlier run's note of the same words may still be listed, read: this run's names one of its rows.
-  await d.getByRole('dialog', { name: '알림' }).getByRole('button', { name: new RegExp(`^김민준님이 담당자로 지정한 항목 3개 .*${tag}`) }).click()
+  await d.getByRole('dialog', { name: '알림' }).getByRole('button', { name: new RegExp(`^김민준님이 나를 항목 3개의 담당자로 정했습니다 .*${tag}`) }).click()
   await expect(d).toHaveURL(/\/#my-items$/)
   const mine = d.getByRole('main').getByRole('region', { name: '내 담당 항목', exact: true })
   await expect(mine).toBeInViewport()

@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import req.common.ApiException;
+import req.common.Josa;
 import req.meta.ItemType;
 import req.meta.LinkType;
 
@@ -168,7 +169,7 @@ public class SearchService {
                     .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "항목을 찾을 수 없습니다."));
             if (!(out ? type.allows(x.type(), other) : type.allows(other, x.type())) && !(type.lateral() && type.allows(other, x.type()))) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "LINK_TYPE_MISMATCH",
-                        x.type().label() + "와(과) " + other.label() + " 사이에는 '" + type.forwardLabel() + "' 연결을 만들 수 없습니다.");
+                        Josa.with(x.type().label()) + " " + other.label() + " 사이에는 '" + type.forwardLabel() + "' 연결을 만들 수 없습니다.");
             }
             Integer max = type.maxIncomingPerTarget();
             if (!out && max != null && repo.incoming(type, itemId) >= max) return List.<LinkRanking.Candidate>of();

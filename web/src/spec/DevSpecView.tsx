@@ -11,6 +11,7 @@ import { commentApi } from '../comments/api'
 import { Composer } from '../comments/Composer'
 import { cellText, isEmpty, makeCellContext, rawValue, type CellContext } from '../grid/cells'
 import { commentField } from '../grid/commentMarks'
+import { ReasonSentence, reasonText } from '../flow/ImpactReason'
 import { buildColumns, originLabel, tableColumns, type ColumnDef } from '../grid/columns'
 import type { ItemTypeMeta, Meta } from '../meta'
 import { attrText, OriginPill } from '../panels/TraceTree'
@@ -300,9 +301,6 @@ function AskDialog({ target, onClose, onAsked }: { target: AskTarget; onClose: (
   )
 }
 
-const reasonText = (r: ImpactReason) =>
-  `${r.source.code}${r.summary ? ` ${r.summary}` : ''} · ${r.by.name} · ${seoulText(r.at).slice(5)}`
-
 /** The item's open 영향확인 flags: what changed it, in the words the bell and 내 할 일 use, by whom and when. */
 function Reasons({ id, m }: { id: number; m: SpecModel }) {
   const reasons = m.impact(id)
@@ -311,8 +309,7 @@ function Reasons({ id, m }: { id: number; m: SpecModel }) {
     <ul className="specreasons" aria-label="영향확인 필요">
       {reasons.map((r) => (
         <li key={r.source.id}>
-          <span className="tcode">{r.source.code}</span>
-          {r.summary && <> <span className="specchanges">{r.summary}</span></>} · {r.by.name} · {seoulText(r.at).slice(5)}
+          <ReasonSentence r={r} code={<span className="tcode">{r.source.code}</span>} />
         </li>
       ))}
     </ul>

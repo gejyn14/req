@@ -100,7 +100,7 @@ describe('DetailPanel', () => {
     cleanup()
     setup('info', 'drawer', 1)
     const strip = await screen.findByRole('region', { name: '진행' })
-    expect(within(await within(strip).findByRole('group', { name: '영향확인 필요' })).getByRole('listitem').textContent).toMatch(/^TBL-9 · 김민준 · /)
+    expect(within(await within(strip).findByRole('group', { name: '영향확인 필요' })).getByRole('listitem').textContent).toMatch(/^김민준님이 \d{2}-\d{2} \d{2}:\d{2}에 TBL-9를 바꿨습니다\.$/)
   })
 
   it('a 프로세스명세서 opens on 문서, its first tab; a 화면 opens on 정보, with 문서 after it', async () => {

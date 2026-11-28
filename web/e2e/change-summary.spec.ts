@@ -78,7 +78,7 @@ test('a BA changes a 컬럼\'s 길이 and links a requirement to the 테이블; 
   // the banner of the program
   await d.goto(`/items/${programId}`)
   const why = d.getByRole('region', { name: '진행' }).getByRole('group', { name: '영향확인 필요' })
-  await expect(why.getByRole('listitem')).toHaveText([new RegExp(`^${tableCode} ${said} · 김민준 · \\d{2}-\\d{2} \\d{2}:\\d{2}$`)])
+  await expect(why.getByRole('listitem')).toHaveText([new RegExp(`^김민준님이 \\d{2}-\\d{2} \\d{2}:\\d{2}에 ${tableCode}[을를] 바꿨습니다\\. ${said}$`)])
 
   // the spec: the root's reasons, the 목차, the folded table card; a question from the card
   await d.goto(`/items/${programId}/spec`)

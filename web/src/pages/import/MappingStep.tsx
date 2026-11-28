@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { BizItem } from '../../biz/BizContext'
+import { josa } from '../../josa'
 import type { SystemRef } from '../../lookups'
 import type { ItemKind } from '../../meta'
 import { PRESETS, type ImportRequest, type PresetName, type SavedMapping, type SheetInfo } from './api'
@@ -82,7 +83,7 @@ export function MappingStep(p: Props) {
           </select>
         </label>
       )}
-      {p.suggestedName && <p className="meta">머리글이 같은 저장된 매핑 '{p.suggestedName}'을(를) 적용했습니다.</p>}
+      {p.suggestedName && <p className="meta">머리글이 같은 저장된 매핑 '{p.suggestedName}'{josa(p.suggestedName, '을/를')} 적용했습니다.</p>}
       {p.notices.map((n) => <p key={n} className="inotice" role="status">{n}</p>)}
 
       <table className="tbl imapping" aria-label="열 매핑">

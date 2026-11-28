@@ -207,7 +207,7 @@ describe('FlowStrip', () => {
     fireEvent.click(await screen.findByRole('button', { name: '보완요청' }))
     const dialog = screen.getByRole('dialog', { name: '보완요청' })
     fireEvent.click(within(dialog).getByRole('button', { name: '보완요청' }))
-    expect((await within(dialog).findByRole('alert')).textContent).toContain('보완할 내용')
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('보완할 내용을 적어 주세요.')
     expect(post).not.toHaveBeenCalled()
 
     fireEvent.change(within(dialog).getByLabelText('보완할 내용'), { target: { value: '  금액 단위를 적어 주세요 ' } })
@@ -254,7 +254,7 @@ describe('FlowStrip', () => {
       render(<FlowStrip item={program} workflow={false} again="" />)
       const box = await screen.findByRole('group', { name: '영향확인 필요' })
       expect(within(box).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-        'TBL-0012 C0 길이: 없음 → 20 · 김민준 · 11-25 14:03', 'SCR-0003 · 이서연 · 11-25 08:30',
+        '김민준님이 11-25 14:03에 TBL-0012를 바꿨습니다. C0 길이: 없음 → 20', '이서연님이 11-25 08:30에 SCR-0003을 바꿨습니다.',
       ])
       expect(within(box).getByRole('link', { name: /TBL-0012/ }).getAttribute('href'), 'the cause, on its 변경 이력').toBe(`/items/${table.id}?tab=history`)
       expect(screen.queryByLabelText('상태')).toBeNull() // a type without a workflow shows its status in the header
