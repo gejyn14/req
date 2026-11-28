@@ -405,6 +405,23 @@ main > .meta {
 .copybiz .changes dd {
   margin: 0;
 }
+/* The first Tab stop of every page: hidden until it has the focus, then above the top bar. */
+.skip {
+  position: absolute;
+  z-index: 100;
+  left: 8px;
+  top: -40px;
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+}
+.skip:focus {
+  top: 6px;
+}
+main:focus {
+  outline: none;
+}
 .sr {
   position: absolute;
   width: 1px;

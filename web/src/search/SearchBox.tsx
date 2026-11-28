@@ -90,10 +90,13 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
   const options = useMemo(() => rows.filter((r) => r.kind !== 'head'), [rows])
   const current = options[Math.min(hi, options.length - 1)]
 
+  /** After opening a hit: the focus goes to the page it opened, so the next Tab is there and not back in the top bar. */
   const done = () => {
     setOpen(false)
     setQuery('')
-    input.current?.blur()
+    const main = document.getElementById('main')
+    if (main) main.focus({ preventScroll: true })
+    else input.current?.blur()
   }
   const openItem = (r: Row | undefined) => {
     if (!r || r.kind === 'head') return

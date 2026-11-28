@@ -132,6 +132,10 @@ function Shell() {
 
   return (
     <div className="app">
+      <a className="skip" href="#main" onClick={(e) => {
+        e.preventDefault()
+        document.getElementById('main')?.focus()
+      }}>본문으로 건너뛰기</a>
       <header className="top">
         <div className="brand">
           <Link to="/" className="logo">req</Link>
@@ -156,7 +160,7 @@ function Shell() {
       </header>
       <div className="appbody">
         <SideNav role={user.role} capabilities={user.capabilities} />
-        <main>
+        <main id="main" tabIndex={-1}>
           <Outlet />
         </main>
       </div>

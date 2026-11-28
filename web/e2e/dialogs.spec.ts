@@ -8,6 +8,9 @@ import { apiAs, loginAs, type ApiClient } from './support'
 test.describe.configure({ mode: 'serial' })
 test.use({ viewport: { width: 1440, height: 900 } })
 
+/** With SHOTS_DIR set, the screenshots are kept there. */
+const shotPath = (name: string) => (process.env.SHOTS_DIR ? `${process.env.SHOTS_DIR}/${name}.png` : test.info().outputPath(`${name}.png`))
+
 const t = Date.now()
 let admin: ApiClient
 let ba1: ApiClient
@@ -53,7 +56,7 @@ test('a dialog opened by keyboard keeps Tab inside it, and Esc gives the focus b
   }
   await page.keyboard.press('Shift+Tab')
   expect(await inDialog(page)).toBe(true)
-  await page.screenshot({ path: test.info().outputPath('m1-dialog-focus-1440.png') })
+  await page.screenshot({ path: shotPath('m1-dialog-focus-1440') })
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
   await expect(button).toBeFocused()
@@ -96,10 +99,12 @@ test('a column menu opened from the grid by Alt+↓ moves by arrows, and Esc put
   await page.keyboard.press('ArrowDown')
   await expect(menu.getByRole('menuitem', { name: '내림차순 정렬' })).toBeFocused()
   await page.keyboard.press('End')
-  await page.screenshot({ path: test.info().outputPath('m1-menu-focus-1440.png') })
+  await page.screenshot({ path: shotPath('m1-menu-focus-1440') })
   await page.keyboard.press('Escape')
   await expect(menu).toBeHidden()
   await expect(sink).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await page.screenshot({ path: shotPath('m1-grid-focus-1440') })
 })
 
 test('the bell opens by keyboard with the focus on its tabs; arrows move between them, and Esc gives the focus back to the bell', async ({ browser }) => {

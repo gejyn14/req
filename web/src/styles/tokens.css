@@ -54,7 +54,9 @@ body {
   line-height: 1.5;
 }
 
-:focus-visible {
+:focus-visible,
+/* A date field's calendar button has the focus inside the field, where :focus-visible does not reach. */
+input[type='date']:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

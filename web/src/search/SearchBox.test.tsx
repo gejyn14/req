@@ -31,7 +31,7 @@ function setup() {
     <MemoryRouter initialEntries={['/lists/SCREEN']}>
       <button type="button">앞선 곳</button>
       <SearchBox projectId={1} />
-      <Routes><Route path="*" element={<Where />} /></Routes>
+      <main id="main" tabIndex={-1}><Routes><Route path="*" element={<Where />} /></Routes></main>
     </MemoryRouter>,
   )
   return screen.getByRole('combobox', { name: '검색' })
@@ -95,6 +95,14 @@ describe('SearchBox', () => {
     fireEvent.keyDown(box, { key: 'ArrowDown' }) // on the second hit (SIO-1, id 2)
     fireEvent.keyDown(box, { key: 'Enter' })
     expect(screen.getByTestId('where').textContent).toBe('/items/2|null')
+  })
+
+  it('puts the focus on the page it opens, so the next Tab is in the item and not back in the top bar', async () => {
+    const box = setup()
+    box.focus()
+    await typeAndWait(box, '화면')
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(document.activeElement).toBe(screen.getByRole('main'))
   })
 
   it('Shift+Enter and the 연결 보기 button open /items/:id/trace', async () => {
