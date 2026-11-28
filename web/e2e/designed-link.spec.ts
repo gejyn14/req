@@ -52,6 +52,8 @@ const notes = async () => ((await dev1.get(`/api/projects/${projectId}/notificat
 const bell = (page: Page) => page.locator('.bell').getByRole('button', { name: /^알림/ })
 
 test('a link to a 테이블 past 설계 확정 raises one 영향확인 for the 프로그램 that uses it, naming the link', async ({ page }) => {
+  // ba1's 연결 notes to dev1 fold into one unread note that names five links, so another spec's unread note would hide ours
+  await dev1.post(`/api/projects/${projectId}/notifications/read-all`)
   const table = `TDL${t}`
   const tableId = await create('TABLE', { code: table, name: `설계 테이블 ${t}`, origin: 'NEW', owner: 'dev1' })
   const programId = await create('PROGRAM', { code: `PDL${t}`, name: `설계 프로그램 ${t}`, owner: 'dev1', origin: 'NEW' })
