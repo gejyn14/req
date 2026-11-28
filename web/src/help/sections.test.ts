@@ -5,7 +5,7 @@ import { HELP, helpLink } from './sections'
 describe('help sections', () => {
   it('cover every screen, each with an anchor of its own', () => {
     expect(HELP.map((s) => s.title)).toEqual([
-      '내 할 일', '요구사항 쓰기', '목록', '상세', '연결 보기', '요구사항추적표', '개발 명세', 'ERD', '화면 그림', '현황과 주간 보고', '기준선', '엑셀 가져오기·내보내기', '현행 분석 가져오기', '알림',
+      '내 할 일', '요구사항 쓰기', '목록', '상세', '연결 보기', '요구사항추적표', '개발 명세', 'ERD', '화면 그림', '현황과 주간 보고', '기준선', '엑셀 가져오기·내보내기', '현행 분석 가져오기', '현행 분석 파일 형식', '알림',
       '의견 보내기', '관리',
     ])
     expect(new Set(HELP.map((s) => s.id)).size).toBe(HELP.length)
@@ -120,6 +120,16 @@ describe('help sections', () => {
     for (const w of ['그림 탭', 'IO 항목', '입력칸', '출력', '버튼', '필수', '목록에서 고쳐도', '[removeBoxes]', '휴지통', '되살리면', '[undo]', '[copy]', '화면설계서']) {
       expect(all).toContain(w)
     }
+  })
+
+  it('현행 분석 가져오기 has the file format\'s essentials, so nobody needs docs/import/analysis.md', () => {
+    const a = HELP.find((s) => s.id === 'analysis-format')!
+    expect(a.title).toBe('현행 분석 파일 형식')
+    const all = [a.about, ...a.items.map((i) => i.text)].join(' ')
+    for (const w of ['req-analysis/1', 'analyzedAt', 'items', 'type', 'biz', 'code', 'name', 'fields', 'children', 'links', 'document', '20,000', 'true나 false', '[코드](item:유형/코드)', '.md']) {
+      expect(all).toContain(w)
+    }
+    expect(all).not.toContain('docs/import')
   })
 
   it('the ? of each page opens the section of that page', () => {

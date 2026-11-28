@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ApiError } from '../api/http'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
+import { HelpMark } from '../help/HelpLink'
 import { platform } from '../platform'
 import { seoulText } from '../time'
 import { ErrorNote, Loading } from '../ui/State'
@@ -23,7 +24,7 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청�
 const going = (r: AnalysisRun) => r.state === 'QUEUED' || r.state === 'RUNNING'
 
 /**
- * /analysis: 현행 분석 가져오기. A file another tool wrote (docs/import/analysis.md) is read here, checked whole by the
+ * /analysis: 현행 분석 가져오기. A file another tool wrote (docs/import/analysis.md; its essentials in 도움말) is read here, checked whole by the
  * server, and written in the background while this page shows how far it is. Nothing is written when the check finds a
  * problem: the page lists each with its file, item and field, and 오류 목록 받기 gives them all. A run stopped part way
  * goes on from where it stopped with 이어서 하기. ADMIN, or a BA (each item only in 업무 they are a BA of).
@@ -119,7 +120,7 @@ export function AnalysisPage() {
         </p>
         <p className="meta">
           가져온 항목에는 AI 작성 · 검토 전 표시가 붙습니다. 같은 파일을 다시 가져오면 아무것도 바뀌지 않습니다. 내용이 바뀐 파일을 가져오면 검토하지
-          않았고 사람이 고치지 않은 칸만 바뀝니다. 나머지는 제안으로 남습니다. 형식은 docs/import/analysis.md에 있습니다.
+          않았고 사람이 고치지 않은 칸만 바뀝니다. 나머지는 제안으로 남습니다. 파일 형식은 도움말에 있습니다. <HelpMark at="analysis-format" what="파일 형식" />
         </p>
         <div className="apick">
           <label className="btn primary">
