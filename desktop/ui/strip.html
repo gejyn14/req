@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>req 탭</title>
+    <link rel="stylesheet" href="app.css" />
+    <script src="strip.js" defer></script>
+  </head>
+  <body class="strip">
+    <div id="tabs" role="tablist" aria-label="열린 탭"></div>
+    <button type="button" id="new" class="icon" title="새 탭 (Ctrl+T)" aria-label="새 탭">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+    </button>
+    <div id="notice" role="status" hidden>
+      <span id="notice-text"></span>
+      <button type="button" id="reveal">폴더 열기</button>
+    </div>
+    <button type="button" id="server" class="icon" title="서버 주소" aria-label="서버 주소">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" />
+        <circle cx="10" cy="4.5" r="1.5" />
+        <circle cx="6" cy="11.5" r="1.5" />
+      </svg>
+    </button>
+  </body>
+</html>

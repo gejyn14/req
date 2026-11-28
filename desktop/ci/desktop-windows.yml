@@ -1,0 +1,57 @@
+# req 데스크톱 Windows 설치파일(x64, NSIS, 사용자별 설치, 한국어). 사람이 직접 돌린다.
+# 켜지 않은 상태로 둔다: 쓰려면 이 파일을 .github/workflows/로 옮긴다.
+#   gh workflow run desktop-windows.yml [-f server=<서버 주소>]
+# 빌드(desktop/scripts/build-windows.ps1) → 조용히 설치해 실행 파일이 생기고 켜지는지 본다 → 설치파일을 artifact로 올린다.
+name: req-desktop-windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: "설치파일에 넣을 서버 주소 (비우면 처음 켤 때 묻는다)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: req-desktop-windows
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: 빌드
+        shell: powershell  # 팀원 PC와 같은 Windows PowerShell 5.1로 (스크립트는 UTF-8 BOM)
+        env:
+          SERVER: ${{ inputs.server }}
+        run: |
+          & desktop\scripts\build-windows.ps1 -Server $env:SERVER -Out C:\req-out
+          if (-not $?) { exit 1 }
+
+      - name: 설치·실행 시험
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = Get-ChildItem C:\req-out -Filter "*-setup.exe" | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList "/S" -Wait
+          $app = Get-ChildItem $env:LOCALAPPDATA -Filter req.exe -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $app) { throw "설치된 req.exe가 없습니다" }
+          Write-Host "설치 위치 $($app.FullName)"
+          $proc = Start-Process $app.FullName -PassThru
+          for ($i = 0; $i -lt 60 -and $proc.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 500; $proc.Refresh() }
+          if ($proc.MainWindowHandle -eq 0) { throw "창이 뜨지 않았습니다" }
+          Write-Host "창이 떴습니다"
+          Stop-Process -Id $proc.Id -Force
+
+      - name: 설치파일 올리기
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: req-desktop-windows
+          path: C:\req-out\*-setup.exe
+          if-no-files-found: error

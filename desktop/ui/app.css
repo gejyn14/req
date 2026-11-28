@@ -1,0 +1,244 @@
+/* The same tokens as the web app (web/src/styles/tokens.css), the few this needs. */
+:root {
+  --bg: #f5f7fa;
+  --surface: #ffffff;
+  --surface-2: #eef2f6;
+  --line: #d8dee7;
+  --field-edge: #7a8594;
+  --fg: #16202b;
+  --muted: #566271;
+  --accent: #1d5c8a;
+  --on-accent: #ffffff;
+  --bad: #b0352a;
+  --r: 6px;
+  --font-ui: 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+  --font-code: Consolas, 'D2Coding', ui-monospace, monospace;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  font: 13px/1.4 var(--font-ui);
+  color: var(--fg);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The tab strip: 40px, the height main.rs gives it. */
+body.strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 6px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+#tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  flex: 0 1 220px;
+  min-width: 72px;
+  height: 32px;
+  margin-bottom: -1px;
+  padding: 0 4px 0 12px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--r) var(--r) 0 0;
+  color: var(--muted);
+}
+.tab:hover {
+  background: rgb(255 255 255 / 0.55);
+}
+.tab[aria-selected='true'] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--fg);
+}
+.tab .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tab .close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--muted);
+}
+.tab .close:hover {
+  background: var(--line);
+  color: var(--fg);
+}
+
+button.icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  color: var(--muted);
+}
+button.icon:hover:not(:disabled) {
+  background: var(--line);
+  color: var(--fg);
+}
+button.icon:disabled {
+  opacity: 0.4;
+}
+button.icon svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+#server {
+  margin-left: auto;
+}
+
+#notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  max-width: 50%;
+  margin: 0 0 6px auto;
+  padding: 3px 4px 3px 10px;
+  border-radius: var(--r);
+  background: var(--fg);
+  color: var(--bg);
+  white-space: nowrap;
+}
+#notice:not([hidden]) + #server {
+  margin-left: 0;
+}
+#notice-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#reveal {
+  padding: 1px 8px;
+  border: 1px solid rgb(255 255 255 / 0.4);
+  border-radius: 4px;
+  background: none;
+}
+
+/* The server address page. */
+body.setup {
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+}
+.setup main {
+  width: min(440px, 100% - 32px);
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.setup .logo {
+  display: inline-block;
+  margin: 0 0 16px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: var(--fg);
+  color: var(--bg);
+  font: 500 15px var(--font-code);
+}
+.setup h1 {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+.setup p {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+.setup label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.setup input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--r);
+  font: 14px var(--font-code);
+}
+.setup #error {
+  min-height: 1.4em;
+  margin: 6px 0 10px;
+  color: var(--bad);
+}
+.setup .buttons {
+  display: flex;
+  gap: 8px;
+}
+.setup .buttons button {
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.setup .buttons .primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.setup .buttons button:disabled {
+  opacity: 0.6;
+}
+.setup .hint {
+  margin: 16px 0 0;
+  font-size: 12px;
+}

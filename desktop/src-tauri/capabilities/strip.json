@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "strip",
+  "description": "The tab strip. The server's pages get only allow-tab-key, added at run time for the server's origin.",
+  "local": true,
+  "webviews": ["strip"],
+  "permissions": ["allow-tab-key", "allow-strip"],
+  "platforms": ["macOS", "windows"]
+}
