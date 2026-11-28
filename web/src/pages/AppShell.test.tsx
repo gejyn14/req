@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
 import { resetMetaCache } from '../meta'
 import { TEST_META } from '../panels/testing'
-import { SideNav } from './AppShell'
+import { reloadSide } from '../ui/sideState'
+import { SideNav, SideToggle } from './AppShell'
 
 describe('SideNav', () => {
   afterEach(() => {
@@ -103,25 +104,50 @@ describe('SideNav', () => {
     expect(screen.queryByRole('heading', { name: '관리' })).toBeNull()
   })
 
-  it('folds to its marks and back, every list still named, and stays folded on the next visit', async () => {
+  it('tucks away from the top bar button like Notion, shows over the page on hover, and stays tucked on the next visit', async () => {
     localStorage.removeItem('req.sideFolded')
+    reloadSide()
+    vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
+    render(<MemoryRouter><SideToggle /><SideNav role="BA" /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: '목록' })
+    await within(nav).findByRole('link', { name: 'BA 요구사항' })
+    const button = screen.getByRole('button', { name: '메뉴 접기' })
+    expect(nav.contains(button)).toBe(false)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(button)
+    expect(nav.classList.contains('folded')).toBe(true)
+    expect(nav.classList.contains('peek')).toBe(false)
+    fireEvent.mouseEnter(screen.getByRole('button', { name: '메뉴 펼치기' }))
+    expect(nav.classList.contains('peek')).toBe(true)
+    cleanup()
+    reloadSide()
+    render(<MemoryRouter><SideToggle /><SideNav role="BA" /></MemoryRouter>)
+    const again = screen.getByRole('navigation', { name: '목록' })
+    expect(again.classList.contains('folded')).toBe(true)
+    expect(screen.queryByRole('separator', { name: '메뉴 너비' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '메뉴 펼치기' }))
+    expect(again.classList.contains('folded')).toBe(false)
+    localStorage.removeItem('req.sideFolded')
+  })
+
+  it('is 240px wide at first; its edge steps with the arrow keys between 200 and 400, is kept, and a double click resets it', async () => {
+    localStorage.removeItem('req.sideWidth')
+    reloadSide()
     vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
     render(<MemoryRouter><SideNav role="BA" /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: '목록' })
-    await within(nav).findByRole('link', { name: 'BA 요구사항' })
-    expect(nav.classList.contains('folded')).toBe(false)
-    fireEvent.click(within(nav).getByRole('button', { name: '메뉴 접기' }))
-    expect(nav.classList.contains('folded')).toBe(true)
-    const link = within(nav).getByRole('link', { name: '화면' })
-    expect(link.getAttribute('title')).toBe('화면')
-    expect(link.querySelector('svg')).not.toBeNull()
-    cleanup()
-    render(<MemoryRouter><SideNav role="BA" /></MemoryRouter>)
-    const again = screen.getByRole('navigation', { name: '목록' })
-    expect(again.classList.contains('folded')).toBe(true)
-    fireEvent.click(within(again).getByRole('button', { name: '메뉴 펼치기' }))
-    expect(again.classList.contains('folded')).toBe(false)
-    localStorage.removeItem('req.sideFolded')
+    const edge = screen.getByRole('separator', { name: '메뉴 너비' })
+    expect(nav.style.getPropertyValue('--side-w')).toBe('240px')
+    fireEvent.keyDown(edge, { key: 'ArrowRight' })
+    expect(edge.getAttribute('aria-valuenow')).toBe('256')
+    expect(localStorage.getItem('req.sideWidth')).toBe('256')
+    for (let i = 0; i < 20; i++) fireEvent.keyDown(edge, { key: 'ArrowRight' })
+    expect(nav.style.getPropertyValue('--side-w')).toBe('400px')
+    for (let i = 0; i < 30; i++) fireEvent.keyDown(edge, { key: 'ArrowLeft' })
+    expect(edge.getAttribute('aria-valuenow')).toBe('200')
+    fireEvent.doubleClick(edge)
+    expect(nav.style.getPropertyValue('--side-w')).toBe('240px')
+    localStorage.removeItem('req.sideWidth')
   })
 
   it('opens ERD from 산출물, lit on both 논리 and 물리 ERD', async () => {

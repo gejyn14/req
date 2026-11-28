@@ -68,11 +68,12 @@ body.strip {
 .tab {
   display: flex;
   align-items: center;
-  flex: 0 1 220px;
-  min-width: 72px;
+  /* Wide like Notion's: 280px each while they fit, then all shrink evenly to 120px before the strip scrolls. */
+  flex: 0 1 280px;
+  min-width: 120px;
   height: 32px;
   margin-bottom: -1px;
-  padding: 0 4px 0 12px;
+  padding: 0 6px 0 14px;
   border: 1px solid transparent;
   border-bottom: 0;
   border-radius: var(--r) var(--r) 0 0;

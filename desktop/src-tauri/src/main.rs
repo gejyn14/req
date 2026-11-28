@@ -33,6 +33,7 @@ const SERVER_FILE: &str = "server.txt";
 const PRESET_FILE: &str = "req-server.txt";
 /// The open tabs for the next start: the active tab's index, then one `url<TAB>title` line per tab.
 const TABS_FILE: &str = "tabs.txt";
+const WINDOW_FILE: &str = "window.txt";
 const PAGE_JS: &str = include_str!("page.js");
 /// The server's sign-in page. A tab sent there (the session ended with the last run) keeps the page it was on.
 const SIGN_IN: &str = "/login";
@@ -82,6 +83,7 @@ fn main() {
             thread::spawn(move || show_setup(&app));
         }
         "quit" => {
+            save_window(app);
             save_tabs(app);
             app.exit(0);
         }
@@ -89,17 +91,20 @@ fn main() {
     });
     builder.build(tauri::generate_context!()).expect("req").run(|app, event| {
         if let RunEvent::ExitRequested { .. } = event {
+            save_window(app);
             save_tabs(app);
         }
     });
 }
 
 fn start(app: &AppHandle) -> tauri::Result<()> {
-    let win = WindowBuilder::new(app, WINDOW)
-        .title("req")
-        .inner_size(1440.0, 900.0)
+    let win = WindowBuilder::new(app, WINDOW).title("req");
+    let win = match window_place(app) {
+        Some((at, size, max)) => win.inner_size(size.width, size.height).position(at.x, at.y).maximized(max),
+        None => win.inner_size(1440.0, 900.0).center(),
+    };
+    let win = win
         .min_inner_size(720.0, 480.0)
-        .center()
         // The pages are light; a dark system theme would otherwise give light title text on the strip's colour.
         .theme(Some(tauri::Theme::Light))
         // The strip's colour (ui/app.css --surface-2), under a macOS title bar that shows it.
@@ -118,7 +123,10 @@ fn start(app: &AppHandle) -> tauri::Result<()> {
     let handle = app.clone();
     win.on_window_event(move |e| match e {
         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => layout(&handle),
-        WindowEvent::CloseRequested { .. } => save_tabs(&handle),
+        WindowEvent::CloseRequested { .. } => {
+            save_window(&handle);
+            save_tabs(&handle);
+        }
         _ => {}
     });
     let Some(server) = read_server(app) else { return show_setup(app) };
@@ -545,6 +553,48 @@ fn read_tabs(app: &AppHandle, server: &Url) -> (usize, Vec<(Url, String)>) {
         })
         .collect();
     (active, saved)
+}
+
+/// Where the window opens: where it was last left while its title bar still lies on a screen, or else 90% of the
+/// main screen's free area, centred.
+fn window_place(app: &AppHandle) -> Option<(LogicalPosition<f64>, LogicalSize<f64>, bool)> {
+    let area = |m: &tauri::Monitor| {
+        let (f, a) = (m.scale_factor(), m.work_area());
+        (a.position.to_logical::<f64>(f), a.size.to_logical::<f64>(f))
+    };
+    let saved = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .and_then(|d| fs::read_to_string(d.join(WINDOW_FILE)).ok())
+        .map(|s| s.split_whitespace().filter_map(|x| x.parse::<f64>().ok()).collect::<Vec<_>>())
+        .filter(|v| v.len() == 5);
+    if let Some(v) = saved {
+        let (at, size) = (LogicalPosition::new(v[0], v[1]), LogicalSize::new(v[2], v[3]));
+        let seen = app.available_monitors().unwrap_or_default().iter().map(area).any(|(p, s)| {
+            at.x + 120.0 < p.x + s.width && at.x + size.width - 120.0 > p.x && at.y >= p.y - 8.0 && at.y + 32.0 < p.y + s.height
+        });
+        if seen && size.width >= 720.0 && size.height >= 480.0 {
+            return Some((at, size, v[4] != 0.0));
+        }
+    }
+    let (p, s) = area(&app.primary_monitor().ok().flatten()?);
+    let size = LogicalSize::new((s.width * 0.9).clamp(720.0_f64.min(s.width), s.width), (s.height * 0.9).clamp(480.0_f64.min(s.height), s.height));
+    Some((LogicalPosition::new(p.x + (s.width - size.width) / 2.0, p.y + (s.height - size.height) / 2.0), size, false))
+}
+
+/// Keeps where the window was left, unless it is hidden in the Dock or full screen.
+fn save_window(app: &AppHandle) {
+    let Some(win) = app.get_window(WINDOW) else { return };
+    if win.is_minimized().unwrap_or(true) || win.is_fullscreen().unwrap_or(true) {
+        return;
+    }
+    let (Ok(f), Ok(at), Ok(size), Ok(max)) = (win.scale_factor(), win.outer_position(), win.inner_size(), win.is_maximized())
+    else {
+        return;
+    };
+    let (at, size) = (at.to_logical::<f64>(f), size.to_logical::<f64>(f));
+    let _ = write_config(app, WINDOW_FILE, &format!("{} {} {} {} {}\n", at.x, at.y, size.width, size.height, u8::from(max)));
 }
 
 fn save_tabs(app: &AppHandle) {

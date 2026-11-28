@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
   Activity, AppWindow, Box, ChartColumn, ClipboardList, Ellipsis, FileCode, Flag,
   FlaskConical, FolderCog, KeyRound, LayoutTemplate, ListTodo, LogOut, MessageCircle, MessageSquareText, Milestone, MonitorCog,
@@ -15,6 +15,7 @@ import { loadMeta, type ItemKind, type Meta } from '../meta'
 import { useOsNotify } from '../notify/osNotify'
 import { SearchBox } from '../search/SearchBox'
 import { SyncProvider, useSync } from '../sync/SyncContext'
+import { peekSide, setSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, toggleSide, useSide } from '../ui/sideState'
 import { useRouteTitle } from '../ui/title'
 
 /** Top bar (brand, project, 업무 filter, user menu) and the left list menu around every signed-in page. */
@@ -55,13 +56,13 @@ const ADMIN_PAGES: { to: string; label: string; needs: Capability; icon: LucideI
   { to: '/admin/feedback', label: '의견', needs: 'FEEDBACK', icon: MessageCircle },
 ]
 
-/** Each list's mark in the menu, which is all a folded menu shows. */
+/** Each list's mark in the menu. */
 const TYPE_ICONS: Record<string, LucideIcon> = {
   GOAL: Flag, BIZ_REQ: MessageSquareText, BA_REQ: ClipboardList, IT_REQ: MonitorCog,
   ENTITY: Box, SCREEN: AppWindow, PROCESS: Workflow, PROGRAM: FileCode, INTERFACE: Plug, TABLE: Table, UNIT_TEST: FlaskConical,
 }
 
-/** A menu entry: its mark, and its name, which a folded menu keeps for screen readers and shows on hover. */
+/** A menu entry: its mark and its name. */
 function Entry({ to, icon: Icon, end, under, children }: {
   to: string
   icon: LucideIcon
@@ -73,7 +74,7 @@ function Entry({ to, icon: Icon, end, under, children }: {
   const { pathname } = useLocation()
   return (
     <li>
-      <NavLink to={to} end={end} title={children} className={({ isActive }) => (isActive || (under && pathname.startsWith(under)) ? 'active' : '')}>
+      <NavLink to={to} end={end} className={({ isActive }) => (isActive || (under && pathname.startsWith(under)) ? 'active' : '')}>
         <Icon />
         <span className="navlabel">{children}</span>
       </NavLink>
@@ -81,26 +82,51 @@ function Entry({ to, icon: Icon, end, under, children }: {
   )
 }
 
-const FOLDED_KEY = 'req.sideFolded'
+/** The top bar's first control, where Notion keeps it: tucks the left menu away, and shows it over the page on hover. */
+export function SideToggle() {
+  const { folded } = useSide()
+  const Icon = folded ? PanelLeftOpen : PanelLeftClose
+  const label = folded ? '메뉴 펼치기' : '메뉴 접기'
+  return (
+    <button type="button" className="sidetoggle" aria-label={label} title={label} aria-expanded={!folded} aria-controls="sidenav"
+      onClick={toggleSide} onMouseEnter={() => peekSide(true)} onMouseLeave={() => peekSide(false)}>
+      <Icon />
+    </button>
+  )
+}
 
-/** Whether the left menu is folded to its marks, kept per browser. */
-function useFolded(): [boolean, () => void] {
-  const [folded, setFolded] = useState(() => {
-    try {
-      return localStorage.getItem(FOLDED_KEY) === '1'
-    } catch {
-      return false
+/** The menu's right edge: drag it, or step it with the arrow keys; a double click puts it back to 240px. */
+function SideResize({ width }: { width: number }) {
+  const [dragging, setDragging] = useState(false)
+  const start = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const el = e.currentTarget
+    el.setPointerCapture?.(e.pointerId)
+    const [x0, w0] = [e.clientX, width]
+    setDragging(true)
+    const move = (m: PointerEvent) => setSideWidth(w0 + m.clientX - x0)
+    const end = () => {
+      setDragging(false)
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', end)
+      el.removeEventListener('pointercancel', end)
     }
-  })
-  const toggle = () => setFolded((f) => {
-    try {
-      localStorage.setItem(FOLDED_KEY, f ? '0' : '1')
-    } catch {
-      // A browser that keeps nothing still folds for this visit.
-    }
-    return !f
-  })
-  return [folded, toggle]
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', end)
+    el.addEventListener('pointercancel', end)
+  }
+  return (
+    <div className={dragging ? 'sideresize dragging' : 'sideresize'} role="separator" aria-orientation="vertical" aria-label="메뉴 너비"
+      tabIndex={0} aria-valuemin={SIDE_MIN} aria-valuemax={SIDE_MAX} aria-valuenow={width} title="끌어서 메뉴 너비 바꾸기"
+      onPointerDown={start} onDoubleClick={() => setSideWidth(SIDE_DEFAULT)}
+      onKeyDown={(e) => {
+        const step = e.key === 'ArrowLeft' ? -16 : e.key === 'ArrowRight' ? 16 : 0
+        if (step === 0) return
+        e.preventDefault()
+        setSideWidth(width + step)
+      }} />
+  )
 }
 
 /** The lists by group, labelled from /api/meta, then the 관리 pages the user may open; a 현업's few lists first and the rest folded. */
@@ -112,7 +138,7 @@ export function SideNav({ role, capabilities = [], hidden = [] }: { role: Role; 
   }, [])
   const daily = DAILY[role]?.filter((c) => !hidden.includes(c))
   const admin = ADMIN_PAGES.filter((a) => capabilities.includes(a.needs))
-  const [folded, toggle] = useFolded()
+  const { folded, width, peek } = useSide()
   const lists = <ListGroups meta={meta} skip={[...(daily ?? []), ...hidden]} admin={admin} erd={!(hidden.includes('ENTITY') && hidden.includes('TABLE'))} />
   const inFolded = daily !== undefined && /^\/(lists|trace-matrix|erd|status|baselines|admin)\b/.test(pathname) && !daily.some((c) => pathname === `/lists/${c}`)
   let body: ReactNode = lists
@@ -134,13 +160,16 @@ export function SideNav({ role, capabilities = [], hidden = [] }: { role: Role; 
       </>
     )
   }
-  const Toggle = folded ? PanelLeftOpen : PanelLeftClose
+  const cls = ['side', folded && 'folded', folded && peek && 'peek'].filter(Boolean).join(' ')
   return (
-    <nav className={folded ? 'side folded' : 'side'} aria-label="목록">
-      <button type="button" className="sidetoggle" aria-label={folded ? '메뉴 펼치기' : '메뉴 접기'} title={folded ? '메뉴 펼치기' : '메뉴 접기'}
-        onClick={toggle}><Toggle /></button>
-      {body}
-    </nav>
+    <>
+      {folded && <div className="sideedge" aria-hidden onMouseEnter={() => peekSide(true)} onMouseLeave={() => peekSide(false)} />}
+      <nav id="sidenav" className={cls} aria-label="목록" style={{ '--side-w': `${width}px` } as CSSProperties}
+        onMouseEnter={() => peekSide(true)} onMouseLeave={() => peekSide(false)}>
+        <div className="sidescroll">{body}</div>
+        {!folded && <SideResize width={width} />}
+      </nav>
+    </>
   )
 }
 
@@ -199,6 +228,7 @@ function Shell() {
       }}>본문으로 건너뛰기</a>
       <header className="top">
         <div className="brand">
+          <SideToggle />
           <Link to="/" className="logo">req</Link>
           <span className="proj">{project ? `${project.name} 프로젝트` : ''}</span>
           <select className="sel" aria-label="업무" value={bizId ?? ''}
