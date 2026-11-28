@@ -4,6 +4,7 @@ import { useHashTarget } from '../hashTarget'
 import { homeApi } from '../home/api'
 import { keyLabel, keymap, type KeyAction } from '../keymap'
 import { ErrorNote } from '../ui/State'
+import { GUIDES, guideShot } from './guides'
 import { HELP } from './sections'
 import { SHORTCUTS } from './shortcuts'
 
@@ -30,12 +31,37 @@ export default function HelpPage() {
         <button type="button" className="btn" onClick={guideAgain}>안내 다시 보기</button>
       </header>
       {error && <ErrorNote>{error}</ErrorNote>}
+      <section className="guides" aria-labelledby="guides-title">
+        <h3 id="guides-title">상황별 안내</h3>
+        <ul className="guidecards">
+          {GUIDES.map((g) => (
+            <li key={g.id}><Link to={`/help#${g.id}`}><span className="guidewho">{g.who}</span>{g.title}</Link></li>
+          ))}
+        </ul>
+      </section>
       <nav className="helptoc" aria-label="차례">
         <ul>
           {HELP.map((s) => <li key={s.id}><Link to={`/help#${s.id}`}>{s.title}</Link></li>)}
           <li><Link to="/help#keys">단축키</Link></li>
         </ul>
       </nav>
+      {GUIDES.map((g) => (
+        <section key={g.id} id={g.id} className="helpsec guide" aria-labelledby={`${g.id}-title`}>
+          <h3 id={`${g.id}-title`}><span className="guidewho">{g.who}</span>{g.title}</h3>
+          <ol>
+            {g.steps.map((st, n) => (
+              <li key={n}>
+                <p>{st.text}</p>
+                {st.shot && (
+                  <a href={guideShot(st.shot)} target="_blank" rel="noreferrer" title="크게 보기">
+                    <img src={guideShot(st.shot)} alt={st.alt ?? ''} width={1440} height={900} loading="lazy" />
+                  </a>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ))}
       {HELP.map((s) => (
         <section key={s.id} id={s.id} className="helpsec" aria-labelledby={`${s.id}-title`}>
           <h3 id={`${s.id}-title`}>{s.title}</h3>

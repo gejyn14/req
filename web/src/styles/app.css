@@ -2623,6 +2623,61 @@ dialog.dlg.full img {
 .helpkeys {
   inline-size: 100%;
 }
+.guides h3 {
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+.guidecards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guidecards a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  color: var(--fg);
+  text-decoration: none;
+}
+.guidecards a:hover {
+  border-color: var(--accent);
+}
+.guidewho {
+  flex: none;
+  margin-right: 8px;
+  padding: 1px 6px;
+  border-radius: var(--r);
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.guidecards .guidewho {
+  margin-right: 0;
+}
+.helpsec.guide ol {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.helpsec.guide img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
 .helpkeys kbd {
   font-family: var(--font-code);
   font-size: 12px;
