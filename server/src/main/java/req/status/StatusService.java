@@ -23,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import req.common.ApiException;
 import req.common.SharedReads;
+import req.flow.BuildReader;
 import req.matrix.Gap;
 import req.matrix.ItemTally;
 import req.matrix.TraceMatrixService;
@@ -95,6 +96,7 @@ public class StatusService {
     private record Slot(Kind kind, Long bizId) {}
 
     private final StatusRepository repo;
+    private final BuildReader builds;
     private final TraceMatrixService matrices;
     private final ProjectService projects;
     private final TemplateService templates;
@@ -105,8 +107,9 @@ public class StatusService {
     private final SharedReads<Long, GapFacts> gapReads = new SharedReads<>();
 
     StatusService(StatusRepository repo, TraceMatrixService matrices, ProjectService projects, TemplateService templates, AnalysisService analysis,
-            BaselineService baselines, JsonMapper json, Clock clock) {
+            BaselineService baselines, BuildReader builds, JsonMapper json, Clock clock) {
         this.repo = repo;
+        this.builds = builds;
         this.matrices = matrices;
         this.projects = projects;
         this.templates = templates;
@@ -146,6 +149,7 @@ public class StatusService {
         // 현황 to 558 ms at p95 in R1's launch day (docs/perf/phase4.md, 리허설).
         CompletableFuture<List<Week>> trend = CompletableFuture.supplyAsync(() -> trend(projectId, scope, weeks, at), BESIDE);
         StatusNumbers n = numbers(projectId, scope, gapFacts(projectId));
+        List<BuildReader.BuildCount> built = builds.byBiz(projectId, scope.bizIds(), scope.systemId()); // now only: no record keeps it
         Set<Long> counted = new HashSet<>();
         n.statuses().forEach(s -> counted.add(s.bizId()));
         n.gaps().forEach(g -> counted.add(g.bizId()));
@@ -160,7 +164,7 @@ public class StatusService {
         Map<Long, String> names = new HashMap<>();
         for (Place b : places) if (b.id() != null) names.put(b.id(), b.name());
         List<TemplateService.RequiredRule> rules = templates.requiredRules(projectId);
-        return new StatusView(at, places, n.statuses(), n.gaps(), n.notApplicable(), n.documents(), n.reviews(), GAP_LABELS, GAP_RULES,
+        return new StatusView(at, places, n.statuses(), n.gaps(), n.notApplicable(), n.documents(), n.reviews(), built, GAP_LABELS, GAP_RULES,
                 rules, StatusRules.sentences(rules, names), joined(trend), repo.recordedSince(projectId).orElse(null), then);
     }
 

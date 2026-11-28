@@ -21,7 +21,7 @@ describe('causeLabel', () => {
   it('marks an automatic transition with its rule', () => {
     expect(causeLabel('AUTO:ALL_CONFIRMED')).toBe('자동 · 모두 확인')
     expect(causeLabel('AUTO:CONTENT_CHANGED')).toBe('자동 · 내용 변경')
-    expect(causeLabel('AUTO:ROLLUP')).toBe('자동 · BA 요구사항 확인 상태')
+    expect(causeLabel('AUTO:ROLLUP')).toBe('자동 · 연결된 요구사항 상태')
     expect(causeLabel('AUTO:SOMETHING_NEW')).toBe('자동 · SOMETHING_NEW')
   })
 
@@ -38,6 +38,13 @@ describe('causeLabel', () => {
 })
 
 describe('eventNote', () => {
+  it('a roll-up says what held and the status it set', () => {
+    expect(eventNote(row({ field: 'rollup', newValue: { rule: 'GOAL_DONE', to: '완료', why: '현업 요구사항이 모두 반영완료 또는 반려입니다.' }, cause: 'AUTO:ROLLUP' }), names))
+      .toEqual({ op: '자동 · 상태', field: '상태', text: '현업 요구사항이 모두 반영완료 또는 반려입니다. 완료로 바꿨습니다.' })
+    expect(eventNote(row({ field: 'rollup', newValue: { rule: 'GOAL_DONE', to: '진행중', why: '반영완료 또는 반려가 아닌 현업 요구사항이 있습니다.' } }), names)?.text)
+      .toBe('반영완료 또는 반려가 아닌 현업 요구사항이 있습니다. 진행중으로 바꿨습니다.')
+  })
+
   it('a review says which 현행 분석 was confirmed; a dismissed proposal its field and value', () => {
     expect(eventNote(row({ field: 'review', newValue: { run: '현행 분석 2026-12-01' } }), names))
       .toEqual({ op: '검토 완료', field: '현행 분석', text: '현행 분석 2026-12-01' })

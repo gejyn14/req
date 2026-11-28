@@ -120,7 +120,7 @@ describe('StatusPage', () => {
     expect(screen.queryByRole('link', { name: '현황 나 현업 요구사항 작성중 0' })).toBeNull()
 
     const ba = screen.getByRole('table', { name: 'BA 요구사항' })
-    expect(within(ba).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '작성중', '확인요청', '확인완료', '보완요청', '합계', '확인율'])
+    expect(within(ba).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '작성중', '확인요청', '확인완료', '보완요청', '합계', '확인율', '구현 진행'])
     expect(href('현황 가 BA 요구사항 보완요청 1')).toBe('/lists/BA_REQ?status=보완요청&biz=1')
     // 확인완료 2 over the 4 that left 작성중.
     expect(within(within(ba).getByRole('row', { name: /현황 가/ })).getByLabelText('현황 가 BA 요구사항 확인율').textContent).toBe('50%')
@@ -262,18 +262,22 @@ describe('StatusPage', () => {
       .toEqual(['업무', '화면', '프로그램', '합계']))
   })
 
-  it('counts IT 요건 by 업무 and status beside the 현업 and BA 요구사항, each count opening its list', async () => {
+  it('counts IT 요건 by 업무 and status beside the 현업 and BA 요구사항, each count opening its list, and sums its 구현 진행', async () => {
     read.mockResolvedValue({
       ...VIEW,
       statuses: [...VIEW.statuses, { bizId: GA, type: 'IT_REQ', status: '작성중', count: 2 }, { bizId: GA, type: 'IT_REQ', status: '확정', count: 5 },
         { bizId: NA, type: 'IT_REQ', status: '검토중', count: 1 }],
+      builds: [{ bizId: GA, type: 'IT_REQ', done: 3, total: 4, items: 2 }, { bizId: NA, type: 'IT_REQ', done: 0, total: 1, items: 1 },
+        { bizId: GA, type: 'BA_REQ', done: 1, total: 1, items: 1 }],
     })
     open()
     const it = await screen.findByRole('table', { name: 'IT 요건' })
-    expect(within(it).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '작성중', '검토중', '확정', '합계'])
+    expect(within(it).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['업무', '작성중', '검토중', '확정', '합계', '구현 진행'])
+    expect(within(it).getByRole('columnheader', { name: '구현 진행' }).getAttribute('title')).toContain('작성완료')
     const cells = (name: RegExp) => within(within(it).getByRole('row', { name })).getAllByRole('cell').map((c) => c.textContent)
-    expect(cells(/현황 가/)).toEqual(['2', '0', '5', '7'])
-    expect(cells(/^합계/)).toEqual(['2', '1', '5', '8'])
+    expect(cells(/현황 가/)).toEqual(['2', '0', '5', '7', '3/4'])
+    expect(cells(/업무 없음/)).toEqual(['0', '0', '0', '0', '–'])
+    expect(cells(/^합계/)).toEqual(['2', '1', '5', '8', '3/5'])
     expect(href('현황 가 IT 요건 확정 5')).toBe('/lists/IT_REQ?status=확정&biz=1')
     expect(href('합계 IT 요건 합계 8')).toBe('/lists/IT_REQ?biz=all')
   })

@@ -21,8 +21,10 @@ import req.meta.WorkflowStatus;
 import req.template.FieldDef;
 
 /**
- * P2 and P3 as data: which action moves which status, who may take it, what a round's answers come to, and where a
- * 현업 요구사항 settles. Pure: no Spring, no SQL. The same {@link #refusal} gates the button and the request.
+ * P2 and P3 as data: which action moves which status, who may take it, and what a round's answers come to. Pure: no
+ * Spring, no SQL. The same {@link #refusal} gates the button and the request. Beside it, as data too: where a parent's
+ * status follows its children ({@link Rollup#ROLLUPS}, a 현업 요구사항's 분석중 and 반영완료 among them) and what a
+ * 산출물's moves into and out of 작성완료 need ({@link Transitions#GATES}).
  */
 final class Flow {
 
@@ -183,17 +185,6 @@ final class Flow {
             case REQUEST_CONFIRM -> f.roundOpen() && f.label().equals(BaReqStatus.REQUESTED.label());
             default -> f.label().equals(RULES.get(a).to().label());
         };
-    }
-
-    /**
-     * P2's automatic pair, from 분석중 or 반영완료 only: 반영완료 when at least one live linked BA 요구사항 exists and every
-     * one is 확인완료, else 분석중. Empty when the item is in neither state or stays where it is.
-     */
-    static Optional<BizReqStatus> settle(BizReqStatus current, Collection<BaReqStatus> linkedLive) {
-        if (current != BizReqStatus.ANALYZING && current != BizReqStatus.REFLECTED) return Optional.empty();
-        boolean all = !linkedLive.isEmpty() && linkedLive.stream().allMatch(s -> s == BaReqStatus.CONFIRMED);
-        BizReqStatus to = all ? BizReqStatus.REFLECTED : BizReqStatus.ANALYZING;
-        return to == current ? Optional.empty() : Optional.of(to);
     }
 
     /**

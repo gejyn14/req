@@ -17,8 +17,8 @@ const codes = {
 }
 const ids: Record<keyof typeof codes, number> = {} as Record<keyof typeof codes, number>
 
-/** The 추적표's columns, left to right: 추진 과제, 현업 and BA 요구사항 (코드, 이름, 상태 each), the 산출물, 단위테스트. */
-const COLUMN = { goal: 0, biz: 1, bizName: 2, ba: 4, baName: 5, entity: 7, screen: 8, process: 9, program: 10, interface: 11, table: 12, test: 13 }
+/** The 추적표's columns, left to right: 추진 과제, 현업 and BA 요구사항 (코드, 이름, 상태 each), 구현 진행, the 산출물, 단위테스트. */
+const COLUMN = { goal: 0, biz: 1, bizName: 2, ba: 4, baName: 5, build: 7, entity: 8, screen: 9, process: 10, program: 11, interface: 12, table: 13, test: 14 }
 
 async function create(key: keyof typeof codes, type: string, name: string, biz: number): Promise<void> {
   const r = (await admin.post(`/api/projects/${projectId}/batch`, { creates: [{ type, values: { code: codes[key], name, biz } }] })) as {
@@ -77,6 +77,7 @@ test('a traced chain is one row with each item in its column, and a code opens i
   await expect(cell('biz')).toHaveText(new RegExp(codes.biz))
   await expect(cell('bizName')).toHaveText('추적 현업 요구사항')
   await expect(cell('ba')).toHaveText(new RegExp(codes.ba))
+  await expect(cell('build')).toHaveText('0/2') // its 화면 and 프로그램, neither 작성완료
   await expect(cell('screen')).toHaveText(new RegExp(codes.screen))
   await expect(cell('program')).toHaveText(new RegExp(codes.program))
   await expect(cell('test')).toHaveText(new RegExp(codes.test))

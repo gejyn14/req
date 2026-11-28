@@ -1,6 +1,6 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createRef, useEffect, useReducer, useRef, type RefObject } from 'react'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { ApiError } from '../api/http'
 import type { ItemDto } from '../api/types'
 import type { ListRights } from '../permissions'
@@ -132,6 +132,32 @@ describe('Grid', () => {
     expect(marked(1)).toEqual([])
     expect(marked(2)).toEqual(['fields.menu_path'])
     expect(grid.querySelector('[data-r="0"][data-col="fields.menu_path"]')?.classList.contains('ro')).toBe(true)
+  })
+
+  it('a 산출물\'s 상태 moved out of 작성완료 asks why first, and the status goes with the reason', async () => {
+    sizeGrids(1200, 400)
+    const scroll = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = () => {} // jsdom has none; the choice list scrolls its highlighted choice into view
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = scroll
+    })
+    const columns = COLUMNS.map((c) => (c.key === 'status' ? { ...c, choices: ['작성중', '검토중', '작성완료'], done: '작성완료' } : c))
+    const { store, sink, key, ref } = renderWith([gridItem(1, { status: '작성완료' }), gridItem(2, { status: '작성중' })], { columns })
+    act(() => ref.current!.goTo(1, 'status'))
+    fireEvent.input(sink, { target: { value: '검토' } })
+    key('Enter')
+    const dialog = await screen.findByRole('dialog', { name: '작성완료에서 검토중으로 바꾸기' })
+    expect(store.applied).toEqual([])
+    fireEvent.change(within(dialog).getByLabelText('사유'), { target: { value: '다시 봅니다' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '바꾸기' }))
+    await waitFor(() => expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'status', value: '검토중', local: '검토중', reason: '다시 봅니다' }] }]))
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    act(() => ref.current!.goTo(2, 'status'))
+    fireEvent.input(sink, { target: { value: '작성완' } })
+    key('Enter')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(store.applied[1]).toEqual({ edits: [{ itemId: 2, field: 'status', value: '작성완료', local: '작성완료' }] })
   })
 
   describe('what the user may do', () => {

@@ -222,21 +222,43 @@ class FlowTest {
         assertThat(Flow.holds(Action.SUBMIT, all(ItemType.BA_REQ, "제출", false))).isFalse();
     }
 
-    /** P2: 분석중 and 반영완료 follow the live linked BA 요구사항; no other state moves. */
+    /** P2 as the first roll-up, unchanged from Flow.settle: 분석중 and 반영완료 follow the live linked BA 요구사항; no other state moves. */
     @Test
     void settleTable() {
+        Rollup settle = Rollup.ROLLUPS.getFirst();
+        assertThat(settle.parent()).isEqualTo(ItemType.BIZ_REQ);
         List<BaReqStatus> none = List.of();
         List<BaReqStatus> confirmed = List.of(BaReqStatus.CONFIRMED, BaReqStatus.CONFIRMED);
         List<BaReqStatus> mixed = List.of(BaReqStatus.CONFIRMED, BaReqStatus.REQUESTED);
-        assertThat(Flow.settle(BizReqStatus.ANALYZING, confirmed)).contains(BizReqStatus.REFLECTED);
-        assertThat(Flow.settle(BizReqStatus.ANALYZING, mixed)).isEmpty();
-        assertThat(Flow.settle(BizReqStatus.ANALYZING, none)).isEmpty();
-        assertThat(Flow.settle(BizReqStatus.REFLECTED, confirmed)).isEmpty();
-        assertThat(Flow.settle(BizReqStatus.REFLECTED, mixed)).contains(BizReqStatus.ANALYZING);
-        assertThat(Flow.settle(BizReqStatus.REFLECTED, none)).as("its last BA 요구사항 deleted or unlinked").contains(BizReqStatus.ANALYZING);
+        assertThat(settle(settle, BizReqStatus.ANALYZING, confirmed)).contains(BizReqStatus.REFLECTED.label());
+        assertThat(settle(settle, BizReqStatus.ANALYZING, mixed)).isEmpty();
+        assertThat(settle(settle, BizReqStatus.ANALYZING, none)).isEmpty();
+        assertThat(settle(settle, BizReqStatus.REFLECTED, confirmed)).isEmpty();
+        assertThat(settle(settle, BizReqStatus.REFLECTED, mixed)).contains(BizReqStatus.ANALYZING.label());
+        assertThat(settle(settle, BizReqStatus.REFLECTED, none)).as("its last BA 요구사항 deleted or unlinked").contains(BizReqStatus.ANALYZING.label());
         for (BizReqStatus other : EnumSet.of(BizReqStatus.DRAFT, BizReqStatus.SUBMITTED, BizReqStatus.REJECTED)) {
-            for (List<BaReqStatus> bas : List.of(none, confirmed, mixed)) assertThat(Flow.settle(other, bas)).as("%s", other).isEmpty();
+            for (List<BaReqStatus> bas : List.of(none, confirmed, mixed)) assertThat(settle(settle, other, bas)).as("%s", other).isEmpty();
         }
+        assertThat(settle.why(List.of("확인완료"))).isEqualTo("BA 요구사항이 모두 확인완료입니다.");
+        assertThat(settle.why(List.of("확인완료", "작성중"))).isEqualTo("확인완료가 아닌 BA 요구사항이 있습니다.");
+    }
+
+    /** 추진 과제: 완료 once every 현업 요구사항 is 반영완료 or 반려, back to 진행중 when one reopens; without any it stays. */
+    @Test
+    void goalTable() {
+        Rollup goal = Rollup.ROLLUPS.get(1);
+        assertThat(goal.parent()).isEqualTo(ItemType.GOAL);
+        assertThat(goal.decide("진행중", List.of("반영완료", "반려"))).contains("완료");
+        assertThat(goal.decide("진행중", List.of("반영완료", "분석중"))).isEmpty();
+        assertThat(goal.decide("완료", List.of("반영완료", "분석중"))).as("one reopened").contains("진행중");
+        assertThat(goal.decide("완료", List.of())).as("no 현업 요구사항: as a person set it").isEmpty();
+        assertThat(goal.decide("진행중", List.of())).isEmpty();
+        assertThat(goal.decide("보류", List.of("반영완료"))).as("a status the project added").isEmpty();
+        assertThat(goal.why(List.of("반영완료", "반려"))).isEqualTo("현업 요구사항이 모두 반영완료 또는 반려입니다.");
+    }
+
+    private static Optional<String> settle(Rollup rule, BizReqStatus current, List<BaReqStatus> bas) {
+        return rule.decide(current.label(), bas.stream().map(BaReqStatus::label).toList());
     }
 
     /** P3 and O5: a 보완요청 ends the round; 확인 from every active recipient completes it; else it waits. */

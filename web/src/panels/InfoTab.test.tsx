@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ItemDto, SessionUser } from '../api/types'
 import type { ColumnDef } from '../grid/columns'
@@ -224,6 +224,41 @@ describe('InfoTab', () => {
         me={testUser(20, 'VIEWER')} onEdit={() => {}} />)
       expect(await screen.findByRole('textbox', { name: '요구사항 내용' })).toBeTruthy()
       expect(screen.queryByText('내용 없음')).toBeNull()
+    })
+  })
+
+  describe('a 산출물 leaving 작성완료 (req.flow.Transitions)', () => {
+    const DONE_COLS = COLS.map((c) => (c.key === 'status' ? { ...c, choices: ['작성중', '검토중', '작성완료'], done: '작성완료' } : c))
+    const SCREEN: ItemDto = gridItem(6, { type: 'SCREEN', bizId: 3, status: '작성완료', name: '전표 입력' })
+    const show = (item: ItemDto, edits: CellEdit[]) => render(<InfoTab item={item} columns={DONE_COLS} ctx={gridContext()} pending={new Map()}
+      rejected={new Map()} me={testUser(3, 'BA')} onEdit={(e) => edits.push(e)} />)
+
+    it('asks why first and sends the reason with the status; closed, it sends nothing', async () => {
+      const edits: CellEdit[] = []
+      show(SCREEN, edits)
+      fireEvent.change(screen.getByLabelText('상태'), { target: { value: '검토중' } })
+      let dialog = await screen.findByRole('dialog', { name: '작성완료에서 검토중으로 바꾸기' })
+      expect(dialog.textContent).toContain('사유가 이 항목의 댓글로 남습니다')
+      fireEvent.click(within(dialog).getByRole('button', { name: '취소' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(edits).toEqual([])
+
+      fireEvent.change(screen.getByLabelText('상태'), { target: { value: '작성중' } })
+      dialog = await screen.findByRole('dialog', { name: '작성완료에서 작성중으로 바꾸기' })
+      fireEvent.click(within(dialog).getByRole('button', { name: '바꾸기' }))
+      expect(await within(dialog).findByText('사유를 적어 주세요.')).toBeTruthy()
+      fireEvent.change(within(dialog).getByLabelText('사유'), { target: { value: ' 화면유형이 바뀝니다 ' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: '바꾸기' }))
+      await waitFor(() => expect(edits).toEqual([{ itemId: 6, field: 'status', value: '작성중', local: '작성중', reason: '화면유형이 바뀝니다' }]))
+    })
+
+    it('a move into 작성완료 or between other statuses asks nothing: the server checks the 필수 칸', () => {
+      const edits: CellEdit[] = []
+      show({ ...SCREEN, status: '검토중' }, edits)
+      fireEvent.change(screen.getByLabelText('상태'), { target: { value: '작성완료' } })
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(edits).toEqual([expect.objectContaining({ field: 'status', value: '작성완료' })])
+      expect(edits[0].reason).toBeUndefined()
     })
   })
 })

@@ -23,8 +23,8 @@ export interface GridStore {
   realIdOf(id: number): number | null
   serverValue(itemId: number, field: string): unknown
   onTempMapped(cb: (temp: number, real: number | null) => void): () => void
-  /** `rejectedCells`: how many of the op's cells the server refused; `codes`: why, one code per refused cell. */
-  onSettled(cb: (op: string, rejectedCells: number, codes: readonly string[]) => void): () => void
+  /** `rejectedCells`: how many of the op's cells the server refused; `codes` and `messages`: why, one per refused cell. */
+  onSettled(cb: (op: string, rejectedCells: number, codes: readonly string[], messages: readonly string[]) => void): () => void
   /** Link cells (F22), all in one request: the answer, or null when the request failed whole (the store said why). */
   applyLinkCells(cells: LinkCellEdit[]): Promise<LinkCellsAnswer | null>
   /** 되돌리기 of removed links: linked again by id, in one request. */
@@ -76,8 +76,18 @@ const NO_RIGHT_CELLS = (n: number) => `권한이 없는 ${count(n)}칸은 건너
 const NO_RIGHT_ROWS = (n: number) => `행을 추가할 권한이 없어 ${count(n)}행은 붙여 넣지 않았습니다.`
 const NO_RIGHT_ROW = '이 목록에 행을 추가할 권한이 없습니다.'
 const NO_RIGHT_DELETE = (n: number) => `삭제할 권한이 없는 ${count(n)}행은 건너뛰었습니다.`
-/** Server refusal codes a notice can name the reason of. */
-const REFUSED_WHY: Record<string, string> = { INVALID_CHOICE: '선택지에 없어 ' }
+/** Server refusal codes a notice can name the reason of, and what to do then. */
+const REFUSED_WHY: Record<string, string> = {
+  INVALID_CHOICE: '선택지에 없어 ',
+  BLANK_REQUIRED: '필수 칸이 비어 있어 ',
+  REASON_REQUIRED: '사유가 없어 ',
+}
+const REFUSED_NEXT: Record<string, string> = {
+  BLANK_REQUIRED: ' 빨간 칸에 마우스를 올리면 비어 있는 칸이 보입니다.',
+  REASON_REQUIRED: ' 상태 칸을 하나씩 바꾸면 사유를 묻습니다.',
+}
+/** Codes whose server message says what to do: one cell refused for them shows the message itself (req.flow.Transitions). */
+const SAYS_ITSELF = new Set(['BLANK_REQUIRED', 'REASON_REQUIRED'])
 
 /** Why nothing can be put in the column, for the columns whose reason a person would not guess. */
 export function whyReadOnly(col: ColumnDef): string | null {
@@ -109,10 +119,12 @@ function notEntered(total: number, left: number, why: string): string {
   return `${count(total)}칸 중 ${count(left)}칸은 넣지 않았습니다.${why ? ` ${why}` : ''}`
 }
 
-/** After the server's answer: of `sent` cells, `refused` were not stored, for `codes`. */
-function refusedText(sent: number, refused: number, codes: readonly string[]): string {
-  const why = codes.length > 0 && codes.length === refused && codes.every((c) => c === codes[0]) ? REFUSED_WHY[codes[0]] : undefined
-  return why !== undefined ? `${count(sent)}칸 중 ${count(refused)}칸은 ${why}넣지 않았습니다.`
+/** After the server's answer: of `sent` cells, `refused` were not stored, for `codes` (in words, `messages`). */
+function refusedText(sent: number, refused: number, codes: readonly string[], messages: readonly string[] = []): string {
+  const one = codes.length > 0 && codes.length === refused && codes.every((c) => c === codes[0]) ? codes[0] : undefined
+  if (one !== undefined && refused === 1 && SAYS_ITSELF.has(one) && messages[0]) return messages[0]
+  const why = one === undefined ? undefined : REFUSED_WHY[one]
+  return why !== undefined ? `${count(sent)}칸 중 ${count(refused)}칸은 ${why}넣지 않았습니다.${REFUSED_NEXT[one!] ?? ''}`
     : `${count(sent)}칸 중 ${count(refused)}칸은 넣지 않았습니다. 빨간 칸에 마우스를 올리면 까닭이 보입니다.`
 }
 
@@ -150,6 +162,8 @@ export class GridActions {
   private readonly replacing = new Map<string, { sent: number; skipped: number }>()
   /** The cells each paste and fill still waiting for its answer sent. */
   private readonly entering = new Map<string, number>()
+  /** The editor commits still waiting for their answer: a status cell refused for 작성완료 says why (SAYS_ITSELF). */
+  private readonly committed = new Set<string>()
   /** Names the undo groups of link cells, which no batch op names. */
   private linkOps = 0
 
@@ -160,13 +174,14 @@ export class GridActions {
     const { store } = this.d
     const offs = [
       store.onTempMapped((temp, real) => (real === null ? this.undoStack.drop(temp) : this.undoStack.remap(temp, real))),
-      store.onSettled((op, refused, codes) => {
+      store.onSettled((op, refused, codes, messages) => {
         this.undoStack.settle(op, (id, f) => store.serverValue(id, f))
         const sent = this.entering.get(op)
         if (sent !== undefined) {
           this.entering.delete(op)
-          if (refused > 0) this.d.notify(refusedText(sent, refused, codes))
+          if (refused > 0) this.d.notify(refusedText(sent, refused, codes, messages))
         }
+        if (this.committed.delete(op) && refused === 1 && SAYS_ITSELF.has(codes[0]) && messages[0]) this.d.notify(messages[0])
         const r = this.replacing.get(op)
         if (r === undefined) return
         this.replacing.delete(op)
@@ -281,7 +296,8 @@ export class GridActions {
   /** An editor commit; a value the user may not set (확정 by one who may not sign off) is left out with why. */
   commit(edits: CellEdit[]): void {
     const { edits: ok, skipped } = this.allowed(edits)
-    this.applyEdits(this.takeLinks(ok))
+    const op = this.applyEdits(this.takeLinks(ok))
+    if (op !== null) this.committed.add(op)
     if (skipped) this.d.notify(SIGN_OFF)
   }
 

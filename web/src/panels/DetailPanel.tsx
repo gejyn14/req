@@ -126,8 +126,10 @@ export function DetailPanel({
   if (aiMark && aiShown !== itemId) setAiShown(itemId)
   const current = tab && tabs.includes(tab) ? tab : tabs[0]
   const reqLinks = snap.links.filter((l) => l.type === 'REQ_ITEM' && l.to.id === itemId).length
-  // The REFINES links of the item decide who a 확인요청 asks, so 진행 loads again when they change.
-  const refines = snap.links.filter((l) => l.type === 'REFINES' && (l.from.id === itemId || l.to.id === itemId)).map((l) => l.id).sort().join(',')
+  // The REFINES links of the item decide who a 확인요청 asks, and its REQ_ITEM links what 구현 진행 counts, so 진행
+  // loads again when they change.
+  const refines = snap.links.filter((l) => (l.type === 'REFINES' && (l.from.id === itemId || l.to.id === itemId))
+    || (l.type === 'REQ_ITEM' && l.from.id === itemId)).map((l) => l.id).sort().join(',')
 
   const [pinned, togglePin] = useSeenAndPinned(itemId, mode === 'drawer')
 

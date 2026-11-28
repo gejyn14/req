@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AI_MARK } from '../analysis/api'
 import type { ItemDto, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
+import { LeaveDoneDialog, leavesDone } from '../flow/LeaveDoneDialog'
 import { cellText, rawValue, type CellContext } from '../grid/cells'
 import { isImeKey } from '../keymap'
 import { choicesFor, currentChoices, editorKind, initialText, toEdit } from '../grid/CellEditor'
@@ -28,10 +29,19 @@ export interface InfoTabProps {
   signOff?: string | null
 }
 
-/** 정보: every value column of the item as a form; each change is one edit through the list store. */
+/**
+ * 정보: every value column of the item as a form; each change is one edit through the list store. A 산출물's 상태 moved
+ * out of 작성완료 waits for its reason (LeaveDoneDialog), as in the grid.
+ */
 export function InfoTab({ item, columns, ctx, pending, rejected, me, onEdit, ai, signOff }: InfoTabProps) {
   const shown = columns.filter((c) => c.key !== ROW_NUM && c.kind !== 'link' && c.kind !== 'count')
   const closed = me !== null && closedBySignOff(me, item, signOff)
+  const [leaving, setLeaving] = useState<{ edit: CellEdit; done: string } | null>(null)
+  const edit = (e: CellEdit) => {
+    const done = columns.find((c) => c.key === e.field)?.done
+    if (done && leavesDone(done, item.status, e.value)) setLeaving({ edit: e, done })
+    else onEdit(e)
+  }
   return (
     <form className="infoform" aria-label="정보" onSubmit={(e) => e.preventDefault()}>
       {closed && <p className="meta wide" role="note">{SIGNED_OFF}</p>}
@@ -40,9 +50,15 @@ export function InfoTab({ item, columns, ctx, pending, rejected, me, onEdit, ai,
         return (
           <Field key={col.key} col={col} item={item} ctx={ctx} pending={pending.has(k)} error={rejected.get(k)?.message ?? null}
             editable={!col.readOnly && me !== null && canEditCell(me, item, col.key, signOff) && !(closed && col.key === 'status')}
-            onEdit={onEdit} ai={ai?.has(col.key) === true} />
+            onEdit={edit} ai={ai?.has(col.key) === true} />
         )
       })}
+      {leaving && (
+        <LeaveDoneDialog done={leaving.done} to={String(leaving.edit.value)} onClose={() => setLeaving(null)} onSubmit={(reason) => {
+          onEdit({ ...leaving.edit, reason })
+          return Promise.resolve(null)
+        }} />
+      )}
     </form>
   )
 }

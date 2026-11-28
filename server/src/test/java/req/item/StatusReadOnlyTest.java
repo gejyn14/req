@@ -135,11 +135,17 @@ class StatusReadOnlyTest extends IntegrationTest {
         Cause c = new Cause(admin.id(), req.change.Origin.USER, clock.instant());
         assertThatThrownBy(() -> items.applyFlow(c, p, List.of(new StatusWrite(ba, "확인요청", "X")), List.of()))
                 .isInstanceOf(IllegalStateException.class);
-        long goal = create(ItemType.GOAL, "목표");
+        long screen = create(ItemType.SCREEN, "화면");
+        long io = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.SCREEN_IO, screen, null, Map.of("name", "IO"))), List.of(),
+                List.of(), List.of(), List.of())).createdIds().getFirst();
         assertThatThrownBy(() -> new TransactionTemplate(txManager).executeWithoutResult(t ->
-                items.applyFlow(c, p, List.of(new StatusWrite(goal, "완료", "X")), List.of())))
-                .isInstanceOf(IllegalStateException.class);
+                items.applyFlow(c, p, List.of(new StatusWrite(io, "완료", "X")), List.of())))
+                .as("a child has no status").isInstanceOf(IllegalStateException.class);
         assertThat(status(ba)).isEqualTo("작성중");
+        long goal = create(ItemType.GOAL, "목표");
+        new TransactionTemplate(txManager).executeWithoutResult(t ->
+                items.applyFlow(c, p, List.of(new StatusWrite(goal, "완료", "AUTO:ROLLUP")), List.of()));
+        assertThat(status(goal)).as("a roll-up's parent (req.flow.Rollup)").isEqualTo("완료");
     }
 
     @Test

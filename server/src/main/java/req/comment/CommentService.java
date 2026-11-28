@@ -29,6 +29,7 @@ import req.common.ApiException;
 import req.item.ItemDto;
 import req.item.ItemService;
 import req.item.ItemsChangedEvent;
+import req.item.ReasonGiven;
 import req.meta.ItemType;
 import req.project.Permissions;
 import req.template.TemplateRepository;
@@ -278,6 +279,15 @@ public class CommentService {
     public Map<String, Integer> countsFor(long itemId) {
         repo.item(itemId).orElseThrow(CommentService::itemNotFound);
         return repo.countsFor(itemId);
+    }
+
+    /**
+     * A 산출물 left 작성완료 with a reason (req.flow.Transitions): the reason as the person's row comment, in the batch's
+     * transaction, so the two commit together. It tells whoever a new comment of the item tells.
+     */
+    @EventListener
+    public void onReason(ReasonGiven e) {
+        create(e.user(), e.itemId(), null, e.comment());
     }
 
     /** A restored item gets its counts back on every list showing it (the lists had dropped the row). */

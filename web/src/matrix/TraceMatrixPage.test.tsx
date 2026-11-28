@@ -179,6 +179,18 @@ describe('TraceMatrixPage', () => {
     expect(screen.getByLabelText('기준 시각').textContent).toBe(`${seoulText(matrix.at)} 기준`)
   })
 
+  it('shows each BA 요구사항\'s or IT 요건\'s 구현 진행 beside its status, a dash with no 산출물 linked', async () => {
+    matrix = view({ builds: { [String(b1.id)]: { done: 2, total: 3 } } })
+    open()
+    const table = await screen.findByRole('table', { name: '요구사항추적표' })
+    const head = within(table).getByRole('columnheader', { name: '구현 진행' })
+    expect(head.getAttribute('title')).toContain('작성완료')
+    const [first, second] = bodyRows(table)
+    const at = [...head.parentElement!.children].indexOf(head) + 1 // the second header row starts after 추진 과제
+    expect(first.children[at].textContent).toBe('2/3')
+    expect(second.children[at].textContent).toBe('')
+  })
+
   it('narrows rows and gaps by 업무 and keeps the filter in the URL', async () => {
     open()
     await screen.findByRole('table', { name: '요구사항추적표' })
@@ -251,7 +263,7 @@ describe('TraceMatrixPage', () => {
     const sizing = table.querySelector<HTMLElement>('thead tr[aria-hidden="true"]')!
     const cells = [...sizing.querySelectorAll('td')].map((td) => td.textContent)
     expect(cells[5]).toBe('아주 긴 BA 요구사항 이름')
-    expect(cells[8]).toContain('SCR-WITH-A-MUCH-LONGER-CODE')
+    expect(cells[9]).toContain('SCR-WITH-A-MUCH-LONGER-CODE')
   })
 
   it('엑셀 내보내기 posts exactly the rows and gap items the filters leave, in their order, with the filters', async () => {

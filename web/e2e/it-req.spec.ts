@@ -154,7 +154,8 @@ test('a BA writes an IT 요건 in its list, links it to two 프로그램, and fi
   // 6. the 현황 counts it by 업무 and status
   await page.goto(`/status?biz=${bizId}`)
   const status = page.getByRole('table', { name: 'IT 요건' })
-  await expect(status.getByRole('columnheader')).toHaveText(['업무', '작성중', '검토중', '확정', '합계'])
+  await expect(status.getByRole('columnheader')).toHaveText(['업무', '작성중', '검토중', '확정', '합계', '구현 진행'])
+  await expect(status.locator('tbody tr', { hasText: `IT 요건 ${t}` })).toContainText('0/2') // neither 프로그램 is 작성완료
   await expect(status.getByRole('link', { name: `IT 요건 ${t} IT 요건 작성중 2` })).toBeVisible()
   await shot(page, 'i1-status')
 })

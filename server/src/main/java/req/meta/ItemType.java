@@ -56,6 +56,15 @@ public enum ItemType {
         return this == IT_REQ ? ItReqStatus.CONFIRMED.label() : null;
     }
 
+    /**
+     * The status that says a 산출물 is written in full, 작성완료; null for the other kinds. The one place that names it: a
+     * move into it needs every 필수 칸, a move out of it a reason (req.flow.Transitions), and 구현 진행 counts the 산출물
+     * at it. A template keeps it among the type's statuses.
+     */
+    public String done() {
+        return kind == Kind.DELIVERABLE ? "작성완료" : null;
+    }
+
     /** The statuses are fixed by code, and no template edits them: a workflow's, or those a {@link #signOff()} names. */
     public boolean fixedStatuses() {
         return hasWorkflow() || signOff() != null;

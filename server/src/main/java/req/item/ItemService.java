@@ -44,7 +44,12 @@ import req.template.TemplateService;
  *
  * <p>The status of 현업 and BA 요구사항 is no person's cell (P1): after the same-value skip, a cell edit of it is refused
  * STATUS_READ_ONLY, and a create starts at 작성중 (a differing status value is refused the same way). Only
- * {@link #applyFlow}, which req.flow calls under its own locks, writes it.
+ * {@link #applyFlow}, which req.flow calls under its own locks, writes it (and the status of a roll-up's parent).
+ *
+ * <p>A 산출물's status cell moves as req.flow.Transitions says, checked here for every person's batch whichever way it
+ * came: into 작성완료 only with every 필수 칸 filled (BLANK_REQUIRED), out of it only with the edit's {@code reason}
+ * (REASON_REQUIRED), which becomes the person's row comment in the same transaction ({@link ReasonGiven}). A batch's
+ * status cells go after its other cells, so a row filled and moved in one batch is checked as filled.
  *
  * <p>Creates: a blank code gets the type's automatic code; a child takes its parent's 업무; otherwise a missing 업무
  * defaults to the creator's first assigned 업무 (GOAL may stay without one). Changing a parent's 업무 moves its children
@@ -206,8 +211,8 @@ public class ItemService {
     }
 
     /**
-     * The one writer of the status of 현업 and BA 요구사항 (P1), for req.flow alone: FlowCallersTest fails the build for any
-     * other caller. In the caller's transaction (IllegalStateException without one), which must hold the items' row locks
+     * The one writer of the status of 현업 and BA 요구사항 (P1), and of the roll-ups' parents (추진 과제), for req.flow alone:
+     * FlowCallersTest fails the build for any other caller. In the caller's transaction (IllegalStateException without one), which must hold the items' row locks
      * already, as the cause's actor and at its time: the status cells, their history with each write's cause, the EVENT
      * rows, the version, the read-back, the items broadcast after commit, and the Status changes queued with the cause's
      * origin. An unchanged status writes nothing.
