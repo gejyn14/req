@@ -58,7 +58,7 @@ public class ImportController {
         return imports.commit(u, id, r);
     }
 
-    /** The user's own upload back as a download: the rows a commit left out ({@code errorFile}). */
+    /** The rows a commit left out ({@code errorFile}), to their uploader only. */
     @GetMapping("/api/imports/{id}/file")
     ResponseEntity<Resource> file(UserPrincipal u, @PathVariable UUID id) {
         ImportSession.Stored s = imports.file(u, id);

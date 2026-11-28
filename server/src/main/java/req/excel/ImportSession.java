@@ -37,8 +37,8 @@ class ImportSession {
     private static final Logger log = LoggerFactory.getLogger(ImportSession.class);
     private static final String SUFFIX = ".xlsx";
 
-    /** One upload. {@code lastUsed} moves on every use. */
-    record Stored(UUID id, long ownerId, long projectId, String fileName, Path file, Instant lastUsed) {}
+    /** One upload. {@code lastUsed} moves on every use. {@code download}: a workbook req wrote (the rows a commit left out), only to download. */
+    record Stored(UUID id, long ownerId, long projectId, String fileName, Path file, Instant lastUsed, boolean download) {}
 
     private final Path dir;
     private final Clock clock;
@@ -56,6 +56,15 @@ class ImportSession {
 
     /** Copies the stream to a new upload's file (complete before the upload exists). */
     Stored put(UserPrincipal u, long projectId, String fileName, InputStream in) throws IOException {
+        return put(u, projectId, fileName, in, false);
+    }
+
+    /** A workbook req wrote for the user to download: never previewed or imported. */
+    Stored putDownload(UserPrincipal u, long projectId, String fileName, InputStream in) throws IOException {
+        return put(u, projectId, fileName, in, true);
+    }
+
+    private Stored put(UserPrincipal u, long projectId, String fileName, InputStream in, boolean download) throws IOException {
         Files.createDirectories(dir);
         UUID id = UUID.randomUUID();
         Path target = dir.resolve(id + SUFFIX);
@@ -66,21 +75,30 @@ class ImportSession {
         } finally {
             Files.deleteIfExists(temp);
         }
-        Stored s = new Stored(id, u.id(), projectId, fileName, target, clock.instant());
+        Stored s = new Stored(id, u.id(), projectId, fileName, target, clock.instant(), download);
         open.put(id, s);
         return s;
     }
 
-    /** The user's own live upload, now marked used; 404 for anything else. */
+    /** The user's own live upload, now marked used; 404 for anything else, a download among them. */
     Stored get(UserPrincipal u, UUID id) {
+        return use(u, id, false);
+    }
+
+    /** The user's own live download, now marked used; 404 for anything else. */
+    Stored download(UserPrincipal u, UUID id) {
+        return use(u, id, true);
+    }
+
+    private Stored use(UserPrincipal u, UUID id, boolean download) {
         Stored s = id == null ? null : open.get(id);
-        if (s == null || s.ownerId() != u.id()) throw gone();
+        if (s == null || s.ownerId() != u.id() || s.download() != download) throw gone();
         Instant now = clock.instant();
         if (expired(s, now)) {
             remove(id);
             throw gone();
         }
-        Stored used = new Stored(s.id(), s.ownerId(), s.projectId(), s.fileName(), s.file(), now);
+        Stored used = new Stored(s.id(), s.ownerId(), s.projectId(), s.fileName(), s.file(), now, s.download());
         open.replace(id, s, used);
         return used;
     }

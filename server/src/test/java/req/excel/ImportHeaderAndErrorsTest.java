@@ -99,6 +99,9 @@ class ImportHeaderAndErrorsTest extends ImportFixture {
 
         assertThat(user(Role.BA, "IHE").get("/api/imports/" + file + "/file").status()).isEqualTo(404);
         assertThat(ba.post("/api/imports/" + id + "/commit", body).status()).isEqualTo(404); // the upload itself is gone
+        assertThat(ba.post("/api/imports/" + file + "/preview", body).status()).as("the rows left out are a download, not an upload to import").isEqualTo(404);
+        assertThat(ba.post("/api/imports/" + file + "/commit", body).status()).isEqualTo(404);
+        assertThat(ba.get("/api/imports/" + file + "/file").status()).as("and still a download").isEqualTo(200);
     }
 
     private static List<String> texts(Row r) {

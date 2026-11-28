@@ -233,20 +233,20 @@ public class ImportService {
         });
     }
 
-    /** The rows left out as a workbook of their own, kept as the user's upload until it goes unused (오류 행만 엑셀로 받기). */
+    /** The rows left out as a workbook of their own, kept as the user's download until it goes unused (오류 행만 엑셀로 받기). */
     private UUID errorFile(UserPrincipal u, Stored s, ImportRequest r, SheetReader.Rows rows, List<ImportPreview.Row> errors) {
         var out = new java.io.ByteArrayOutputStream();
         try {
             ImportErrors.write(out, s.file(), r, rows, errors);
-            return sessions.put(u, s.projectId(), ImportErrors.fileName(s.fileName()), new java.io.ByteArrayInputStream(out.toByteArray())).id();
+            return sessions.putDownload(u, s.projectId(), ImportErrors.fileName(s.fileName()), new java.io.ByteArrayInputStream(out.toByteArray())).id();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
     }
 
-    /** The user's own upload as it was stored: the error rows' workbook a commit left. */
+    /** The user's own download: the error rows' workbook a commit left. */
     public Stored file(UserPrincipal u, UUID id) {
-        return sessions.get(u, id);
+        return sessions.download(u, id);
     }
 
     private static boolean nothingToWrite(Plan plan) {
