@@ -78,10 +78,11 @@ public record NotificationView(long id, NoteKind kind, ItemLabel item, String su
         };
     }
 
-    /** The item, or its one value the change named ("TBL-00139의 C0 길이"). */
+    /** The item, or its one value the change named ("TBL-00139의 C0 길이"), or its 연결 when a link came or went. */
     private static String changed(String code, Summary changes) {
         if (changes == null || changes.more() > 0 || changes.lines().size() != 1) return code;
         Summary.Line l = changes.lines().getFirst();
+        if (l.key().startsWith("link:")) return code + "의 연결";
         return l.to() == null && l.blocks() == null ? code : code + "의 " + l.what();
     }
 

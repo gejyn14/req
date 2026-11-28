@@ -21,6 +21,9 @@ class NotificationViewTest {
         assertThat(say(NoteKind.IMPACT, "TBL-00130", 37, Map.of(), null)).isEqualTo("TBL-00130이 바뀌었습니다. 내 항목 37개를 다시 보세요");
         Summary two = Summary.of(List.of(new Summary.Line("a", "이름", "가", "나", null), Summary.Line.of("b", "C3 삭제")));
         assertThat(say(NoteKind.IMPACT, "TBL-00139", 2, Map.of(), two)).isEqualTo("TBL-00139가 바뀌었습니다. 내 항목 2개를 다시 보세요");
+        // a link that came or went past 설계 확정: the item's 연결 changed, and the line below names which
+        Summary linked = Summary.of(new Summary.Line("link:REQ_ITEM:7:9", "관련 요구사항 추가", null, "REQ-B-0002", null));
+        assertThat(say(NoteKind.IMPACT, "TBL-00139", 1, Map.of(), linked)).isEqualTo("TBL-00139의 연결이 바뀌었습니다. 내 항목 1개를 다시 보세요");
     }
 
     @Test
