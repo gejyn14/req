@@ -32,8 +32,8 @@ describe('help sections', () => {
     const text = (id: string) => HELP.find((s) => s.id === id)!.items.map((i) => i.text).join(' ')
     for (const w of ['비교 기준', '지난주', '날짜', '증감', '기록 없음']) expect(text('status'), w).toContain(w)
     for (const w of ['담을 업무', '고른 업무만', '그 항목에 닿는 연결', '테두리만 있는 칩', '쓰는 것 변경', '업무로 거르기', '기준선 밖']) expect(text('baseline'), w).toContain(w)
-    for (const w of ['기준선을 고르면', '기준선 때 값']) expect(text('spec'), w).toContain(w)
-    expect(text('admin')).toContain('사용 현황의 지난 날은 그날 맡았던 업무로')
+    for (const w of ['기준선을 고르면', '기준선을 만들 때의 값']) expect(text('spec'), w).toContain(w)
+    expect(text('admin')).toContain('사용 현황에서 지난 날은 그날 맡았던 업무로')
     for (const w of ['값이 있는 항목 수를 먼저', '이름을 바꿔도 다음 복사에서']) expect(text('admin'), w).toContain(w)
   })
 
@@ -100,7 +100,7 @@ describe('help sections', () => {
     const cell = HELP.find((s) => s.id === 'list')!.items.find((i) => i.term === '연결 칸')!.text
     for (const w of ['쉼표나 줄바꿈', '지운 코드는 끊깁니다', '되돌리기', '바뀌지 않고', '칸을 고른 뒤 코드를 누르면']) expect(cell).toContain(w)
     const excel = HELP.find((s) => s.id === 'excel')!.items.map((i) => i.text).join(' ')
-    for (const w of ['연결 열', '빈 칸은 연결을 그대로', '연결 추가와 삭제']) expect(excel).toContain(w)
+    for (const w of ['연결 열', '빈 칸이면 연결을 그대로', '연결 추가와 삭제']) expect(excel).toContain(w)
   })
 
   it('상세 → 연결 says what 추천 lists and that one click links', () => {
