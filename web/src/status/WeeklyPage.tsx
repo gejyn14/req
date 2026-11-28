@@ -7,6 +7,7 @@ import { listLink } from '../grid/listLink'
 import { useHashTarget } from '../hashTarget'
 import { platform } from '../platform'
 import { seoulText } from '../time'
+import { PageTabs } from '../ui/PageTabs'
 import { ErrorNote, Loading } from '../ui/State'
 import { statusApi, type Change, type Kind, type Place, type Waiting, type WeeklyReport } from './api'
 import { BizPicker } from './BizPicker'
@@ -59,6 +60,7 @@ export function WeeklyPage() {
 
   return (
     <section className="page weeklypage" aria-label="주간 보고">
+      <PageTabs label="보고" pages={[{ to: '/status', label: '현황' }, { to: '/status/weekly', label: '주간 보고' }]} />
       <header className="listhead">
         <h2>주간 보고</h2>
         {report && (

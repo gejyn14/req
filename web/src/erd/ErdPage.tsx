@@ -17,6 +17,7 @@ import { namesCode } from '../search/code'
 import { diagramApi, ERD, type Cardinality, type Diagram, type ErdKind } from './api'
 import { DiagramStore, type DiagramSnapshot, type DiagramSocket } from './DiagramStore'
 import { ConfirmDialog } from '../ui/Dialog'
+import { PageTabs } from '../ui/PageTabs'
 import { ErrorNote, Loading } from '../ui/State'
 import { AddBoxDialog, ConnectDialog, NameDialog, PickItemsDialog, reason, RelationDialog, type Pair, type ProgramPick } from './dialogs'
 import { BOX_WIDTH, EntityBox, estimateHeight, RelationLine, relationName, type BoxData, type MapEnd, type RelData } from './parts'
@@ -513,6 +514,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
 
   return (
     <section className="page erdpage">
+      <PageTabs label="ERD" pages={[{ to: '/erd/logical', label: '논리 ERD' }, { to: '/erd/physical', label: '물리 ERD' }]} />
       <header className="listhead erdhead">
         <h2>{spec.title}</h2>
         <select className="sel sm" aria-label="보기" value={view} onChange={(e) => choose(e.target.value)}>

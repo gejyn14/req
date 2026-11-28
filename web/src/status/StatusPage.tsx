@@ -11,6 +11,7 @@ import { SETS_ASIDE } from '../matrix/gapList'
 import { loadMeta, type Meta } from '../meta'
 import { platform } from '../platform'
 import { seoulText } from '../time'
+import { PageTabs } from '../ui/PageTabs'
 import { ErrorNote, Loading } from '../ui/State'
 import { statusApi, type Numbers, type StatusView } from './api'
 import { BizPicker } from './BizPicker'
@@ -82,6 +83,7 @@ export function StatusPage() {
 
   return (
     <section className="page statuspage" aria-label="현황">
+      <PageTabs label="보고" pages={[{ to: '/status', label: '현황' }, { to: weeklyLink(null, filter.biz), label: '주간 보고' }]} />
       <header className="listhead">
         <h2>현황</h2>
         {view && <span className="meta" aria-label="기준 시각">{seoulText(view.at)} 기준</span>}
@@ -93,7 +95,6 @@ export function StatusPage() {
             기록 시작: {view.recordedSince ?? '아직 없음'}
           </span>
         )}
-        <Link className="btn sm" to={weeklyLink(null, filter.biz)}>주간 보고</Link>
         <button type="button" className="btn sm" disabled={!view || !project} title="표마다 시트 하나, 숫자만 담습니다."
           onClick={() => project && view && platform.download(statusApi.statusExportUrl(project.id, filter.biz, filter.system, filter.compare),
             `${fileSafe(project.name)}_현황_${seoulDay(view.at)}.xlsx`)}>

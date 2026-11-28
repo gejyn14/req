@@ -27,21 +27,39 @@ describe('SideNav', () => {
     expect(within(more).queryByRole('link', { name: '현업 요구사항' })).toBeNull()
   })
 
-  it('lists IT 요건 under 요구사항 after BA 요구사항 for a BA and a 개발자, and under 더 보기 for a 현업', async () => {
+  it('lists IT 요건 under 요구사항 after BA 요구사항 for a BA, and under 더 보기 for a 개발자 and a 현업', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
-    for (const role of ['BA', 'DEV'] as const) {
-      render(<MemoryRouter><SideNav role={role} /></MemoryRouter>)
-      const nav = screen.getByRole('navigation', { name: '목록' })
-      const link = await within(nav).findByRole('link', { name: 'IT 요건' })
-      expect(link.getAttribute('href')).toBe('/lists/IT_REQ')
-      const reqs = within(nav).getByRole('heading', { name: '요구사항' }).closest('section')!
-      expect(within(reqs).getAllByRole('link').map((l) => l.textContent).slice(0, 4)).toEqual(['추진 과제', '현업 요구사항', 'BA 요구사항', 'IT 요건'])
-      cleanup()
-    }
-    render(<MemoryRouter><SideNav role="BUSINESS" /></MemoryRouter>)
+    render(<MemoryRouter><SideNav role="BA" /></MemoryRouter>)
     const nav = screen.getByRole('navigation', { name: '목록' })
     const link = await within(nav).findByRole('link', { name: 'IT 요건' })
-    expect(link.closest('details')).not.toBeNull()
+    expect(link.getAttribute('href')).toBe('/lists/IT_REQ')
+    const reqs = within(nav).getByRole('heading', { name: '요구사항' }).closest('section')!
+    expect(within(reqs).getAllByRole('link').map((l) => l.textContent).slice(0, 4)).toEqual(['추진 과제', '현업 요구사항', 'BA 요구사항', 'IT 요건'])
+    for (const role of ['DEV', 'BUSINESS'] as const) {
+      cleanup()
+      render(<MemoryRouter><SideNav role={role} /></MemoryRouter>)
+      const folded = await within(screen.getByRole('navigation', { name: '목록' })).findByRole('link', { name: 'IT 요건' })
+      expect(folded.closest('details'), role).not.toBeNull()
+    }
+  })
+
+  it('gives a 개발자 내 할 일, BA 요구사항 and the 화면, 프로그램 and 테이블 they build, the rest under 더 보기', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
+    render(<MemoryRouter><SideNav role="DEV" /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: '목록' })
+    await within(nav).findByRole('link', { name: '테이블' })
+    const more = within(nav).getByText('더 보기').closest('details')!
+    expect(within(nav).getAllByRole('link').filter((l) => !more.contains(l)).map((l) => l.textContent))
+      .toEqual(['내 할 일', 'BA 요구사항', '화면', '프로그램', '테이블'])
+  })
+
+  it('leaves 하위 목록 out of the menu: they open inside their 상위 문서', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
+    render(<MemoryRouter><SideNav role="BA" /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: '목록' })
+    await within(nav).findByRole('link', { name: '화면' })
+    expect(within(nav).queryByRole('heading', { name: '하위 목록' })).toBeNull()
+    expect(within(nav).queryByRole('link', { name: '화면 IO 항목' })).toBeNull()
   })
 
   it('opens 더 보기 for a 현업 who is on one of its lists', async () => {
@@ -57,7 +75,7 @@ describe('SideNav', () => {
     const group = (await screen.findByRole('heading', { name: '산출물' })).closest('section')!
     await within(group).findByRole('link', { name: '프로세스명세서' })
     expect(within(group).getAllByRole('link').map((l) => l.textContent))
-      .toEqual(['엔터티', '화면', '프로세스명세서', '프로그램', '인터페이스', '테이블', '단위테스트 케이스', '논리 ERD', '물리 ERD'])
+      .toEqual(['엔터티', '화면', '프로세스명세서', '프로그램', '인터페이스', '테이블', '단위테스트 케이스', 'ERD'])
     expect(within(group).getByRole('link', { name: '프로세스명세서' }).getAttribute('href')).toBe('/lists/PROCESS')
   })
 
@@ -96,11 +114,12 @@ describe('SideNav', () => {
     localStorage.removeItem('req.sideFolded')
   })
 
-  it('opens 논리 ERD and 물리 ERD from 산출물', async () => {
+  it('opens ERD from 산출물, lit on both 논리 and 물리 ERD', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
-    render(<MemoryRouter><SideNav role="BA" /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/erd/physical']}><SideNav role="BA" /></MemoryRouter>)
     const group = (await screen.findByRole('heading', { name: '산출물' })).closest('section')!
-    expect((await within(group).findByRole('link', { name: '논리 ERD' })).getAttribute('href')).toBe('/erd/logical')
-    expect(within(group).getByRole('link', { name: '물리 ERD' }).getAttribute('href')).toBe('/erd/physical')
+    const erd = await within(group).findByRole('link', { name: 'ERD' })
+    expect(erd.getAttribute('href')).toBe('/erd/logical')
+    expect(erd.classList.contains('active')).toBe(true)
   })
 })

@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import {
-  Activity, AppWindow, ArrowLeftRight, Box, CalendarDays, ChartColumn, ClipboardList, Columns3, Database, Ellipsis, FileCode, Flag,
+  Activity, AppWindow, Box, ChartColumn, ClipboardList, Ellipsis, FileCode, Flag,
   FlaskConical, FolderCog, KeyRound, LayoutTemplate, ListTodo, LogOut, MessageCircle, MessageSquareText, Milestone, MonitorCog,
-  Network, PanelLeftClose, PanelLeftOpen, Plug, Table, Tag, TextCursorInput, Users, Waypoints, Workflow, type LucideIcon,
+  Network, PanelLeftClose, PanelLeftOpen, Plug, Table, Users, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
 import type { Capability, Role } from '../api/types'
@@ -36,14 +36,14 @@ export function AppShell() {
   )
 }
 
+/** 하위 목록 (속성, IO 항목, 컬럼) are not here: they open inside their 상위 문서. */
 const LIST_GROUPS: { title: string; kind: ItemKind }[] = [
   { title: '요구사항', kind: 'REQUIREMENT' },
   { title: '산출물', kind: 'DELIVERABLE' },
-  { title: '하위 목록', kind: 'CHILD' },
 ]
 
 /** The lists a role works in every day, under 내 할 일; the rest fold under 더 보기. A role not here sees them all. */
-const DAILY: Partial<Record<Role, string[]>> = { BUSINESS: ['BIZ_REQ', 'BA_REQ'] }
+const DAILY: Partial<Record<Role, string[]>> = { BUSINESS: ['BIZ_REQ', 'BA_REQ'], DEV: ['BA_REQ', 'SCREEN', 'PROGRAM', 'TABLE'] }
 
 /** The pages of 관리, each shown to whoever holds its power. */
 const ADMIN_PAGES: { to: string; label: string; needs: Capability; icon: LucideIcon }[] = [
@@ -57,15 +57,22 @@ const ADMIN_PAGES: { to: string; label: string; needs: Capability; icon: LucideI
 /** Each list's mark in the menu, which is all a folded menu shows. */
 const TYPE_ICONS: Record<string, LucideIcon> = {
   GOAL: Flag, BIZ_REQ: MessageSquareText, BA_REQ: ClipboardList, IT_REQ: MonitorCog,
-  ENTITY: Box, ENTITY_ATTR: Tag, SCREEN: AppWindow, SCREEN_IO: TextCursorInput, PROCESS: Workflow, PROGRAM: FileCode,
-  PROGRAM_IO: ArrowLeftRight, INTERFACE: Plug, TABLE: Table, TABLE_COLUMN: Columns3, UNIT_TEST: FlaskConical,
+  ENTITY: Box, SCREEN: AppWindow, PROCESS: Workflow, PROGRAM: FileCode, INTERFACE: Plug, TABLE: Table, UNIT_TEST: FlaskConical,
 }
 
 /** A menu entry: its mark, and its name, which a folded menu keeps for screen readers and shows on hover. */
-function Entry({ to, icon: Icon, end, children }: { to: string; icon: LucideIcon; end?: boolean; children: string }) {
+function Entry({ to, icon: Icon, end, under, children }: {
+  to: string
+  icon: LucideIcon
+  end?: boolean
+  /** Also lit on the pages under this path (ERD's 물리 beside 논리). */
+  under?: string
+  children: string
+}) {
+  const { pathname } = useLocation()
   return (
     <li>
-      <NavLink to={to} end={end} title={children}>
+      <NavLink to={to} end={end} title={children} className={({ isActive }) => (isActive || (under && pathname.startsWith(under)) ? 'active' : '')}>
         <Icon />
         <span className="navlabel">{children}</span>
       </NavLink>
@@ -149,8 +156,7 @@ function ListGroups({ meta, skip, admin }: { meta: Meta | null; skip: string[]; 
             {g.kind === 'REQUIREMENT' && <Entry to="/trace-matrix" icon={Waypoints}>요구사항추적표</Entry>}
             {g.kind === 'DELIVERABLE' && (
               <>
-                <Entry to="/erd/logical" icon={Network}>논리 ERD</Entry>
-                <Entry to="/erd/physical" icon={Database}>물리 ERD</Entry>
+                <Entry to="/erd/logical" under="/erd/" icon={Network}>ERD</Entry>
               </>
             )}
           </ul>
@@ -159,8 +165,7 @@ function ListGroups({ meta, skip, admin }: { meta: Meta | null; skip: string[]; 
       <section>
         <h3>보고</h3>
         <ul>
-          <Entry to="/status" end icon={ChartColumn}>현황</Entry>
-          <Entry to="/status/weekly" icon={CalendarDays}>주간 보고</Entry>
+          <Entry to="/status" icon={ChartColumn}>현황</Entry>
         </ul>
       </section>
       <section>
