@@ -23,6 +23,8 @@ const BaselinesPage = lazyChunk(() => import('./baseline/BaselinesPage').then((m
 const BaselineListPage = lazyChunk(() => import('./baseline/BaselineListPage').then((m) => ({ default: m.BaselineListPage })))
 const BaselineDocumentPage = lazyChunk(() => import('./baseline/BaselineDocumentPage').then((m) => ({ default: m.BaselineDocumentPage })))
 const SpecPage = lazyChunk(() => import('./spec/SpecPage').then((m) => ({ default: m.SpecPage })))
+// 문서로 보기 is opened to read a list through or print it.
+const DocumentPage = lazyChunk(() => import('./docview/DocumentPage').then((m) => ({ default: m.DocumentPage })))
 const HelpPage = lazyChunk(() => import('./help/HelpPage'))
 const StatusPage = lazyChunk(() => import('./status/StatusPage').then((m) => ({ default: m.StatusPage })))
 const WeeklyPage = lazyChunk(() => import('./status/WeeklyPage').then((m) => ({ default: m.WeeklyPage })))
@@ -42,6 +44,7 @@ export function App() {
           <Route index element={<HomePage />} />
           <Route path="/password" element={<PasswordPage />} />
           <Route path="/lists/:type" element={<ListPage />} />
+          <Route path="/lists/:type/document" element={<StaleChunkBoundary><Suspense fallback={null}><DocumentPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/write" element={<StaleChunkBoundary><Suspense fallback={null}><ComposePage /></Suspense></StaleChunkBoundary>} />
           <Route path="/write/:id" element={<StaleChunkBoundary><Suspense fallback={null}><ComposePage /></Suspense></StaleChunkBoundary>} />
           <Route path="/analysis" element={<StaleChunkBoundary><Suspense fallback={null}><AnalysisPage /></Suspense></StaleChunkBoundary>} />

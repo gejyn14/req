@@ -12,6 +12,8 @@ export function useDocumentTitle(title: string | null | undefined): void {
 const FIXED: [RegExp, string][] = [
   [/^\/$/, '내 할 일'],
   [/^\/write(\/|$)/, '요구사항 쓰기'],
+  // until the page names itself by its printed title
+  [/^\/lists\/[^/]+\/document$/, '문서로 보기'],
   [/^\/analysis$/, '현행 분석 가져오기'],
   [/^\/import$/, '엑셀 가져오기'],
   [/^\/trace-matrix$/, '요구사항추적표'],
