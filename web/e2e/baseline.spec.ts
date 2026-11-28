@@ -176,6 +176,8 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
 
     // 2. admin takes a 기준선 at 현행 확정.
     await m.goto('/baselines')
+    // the list first: when it comes back empty the page puts 현행 기준선 in the name, which would land in the middle of a fill
+    await expect(m.getByRole('table', { name: '기준선 목록' }).or(m.getByText('아직 기준선이 없습니다.'))).toBeVisible()
     const name = `문서 기준선 ${t}`
     await m.getByLabel('새 기준선 이름').fill(name)
     await m.getByRole('combobox', { name: '단계' }).selectOption({ label: '현행 확정' })

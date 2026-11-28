@@ -98,6 +98,8 @@ test('a PM lands on 현황, registers a team with two people, copies 업무 3\'s
 
   // 5. A 기준선, with no way to delete one.
   await page.getByRole('navigation', { name: '목록' }).getByRole('link', { name: '기준선', exact: true }).click()
+  // the list first: when it comes back empty the page puts 현행 기준선 in the name, which would land in the middle of a fill
+  await expect(page.getByRole('table', { name: '기준선 목록' }).or(page.getByText('아직 기준선이 없습니다.'))).toBeVisible()
   await page.getByLabel('새 기준선 이름').fill(BASELINE)
   await page.getByRole('button', { name: '기준선 만들기' }).click()
   const taken = page.getByRole('table', { name: '기준선 목록' }).getByRole('row', { name: new RegExp(BASELINE) })
