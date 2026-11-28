@@ -48,6 +48,12 @@ public class LinkController {
         return links.forItem(id);
     }
 
+    /** What the item's 산출물 use and it does not link yet, to link too (its 연결 tab). */
+    @GetMapping("/api/items/{id}/links/used")
+    List<LinkRepository.UsedBy> used(@PathVariable long id) {
+        return links.usedByTargets(id);
+    }
+
     @GetMapping("/api/items/{id}/links/mine")
     Map<String, List<Long>> mine(UserPrincipal u, @PathVariable long id) {
         return Map.of("ids", links.madeBy(u, id));

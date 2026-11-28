@@ -415,6 +415,30 @@ class LinkRepository {
                 .param(itemId).param(itemId).param(itemId).param(itemId).param(names).query(this::traceRow).list();
     }
 
+    /** One of {@link #usedByTargets}: what a 산출물 of the requirement uses, and that 산출물's code (the least, if several lead there). */
+    public record UsedBy(ItemRef item, String via) {}
+
+    /**
+     * What the requirement's 산출물 use, two steps of USES deep (a 화면's 프로그램 and what those use): live, and not its
+     * 산출물 already. A change to the requirement does not reach them (USES is followed upstream), so a BA links them too.
+     */
+    List<UsedBy> usedByTargets(long reqId, int limit) {
+        return jdbc.sql("""
+                with recursive reach(id, via, depth) as (
+                  select l.to_id, l.to_id, 0 from link l where l.link_type = 'REQ_ITEM' and l.from_id = ?
+                  union all
+                  select u.to_id, r.via, r.depth + 1 from reach r join link u on u.from_id = r.id and u.link_type = 'USES' where r.depth < 2
+                )
+                select %s, min(v.code) as via
+                from reach r join item o on o.id = r.id join item v on v.id = r.via
+                where r.depth > 0 and %s and %s
+                  and not exists (select 1 from link x where x.link_type = 'REQ_ITEM' and x.from_id = ? and x.to_id = o.id)
+                group by o.id
+                order by o.item_type, o.code
+                limit ?""".formatted(traceCols("o"), LIVE.formatted("o"), LIVE.formatted("v")))
+                .param(reqId).param(reqId).param(limit).query((rs, n) -> new UsedBy(ref(rs, "o_"), rs.getString("via"))).list();
+    }
+
     private static String traceCols(String a) {
         return a + ".id as o_id, " + a + ".item_type as o_type, " + a + ".code as o_code, " + a + ".name as o_name, " + a + ".origin as o_origin, "
                 + a + ".status as o_status, " + a + ".biz_id as o_biz";

@@ -1,10 +1,10 @@
-import { Check, FileArchive, FileDown, FileSearch, FileUp, Link2, ListX, MessageSquare, Plus, Rows3, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
+import { Check, FileArchive, FileDown, FileSearch, FileUp, Link as LinkIcon, Link2, ListX, MessageSquare, Plus, Rows3, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { analysisApi, deletableIds, DELETE, reviewableIds } from '../analysis/api'
 import { cursorBox, ProposalBar } from '../analysis/ProposalBar'
 import { api, ApiError } from '../api/http'
-import type { ItemLabel, ResolvedTemplate, SessionUser } from '../api/types'
+import type { ItemLabel, ItemRef, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { WriteButton } from '../compose/WriteButton'
@@ -23,6 +23,7 @@ import { rowNumWidth } from '../grid/layout'
 import { usePins } from '../grid/pins'
 import type { PresenceMark } from '../grid/PresenceLayer'
 import { bizPart, countLabel, rowsBesides } from '../grid/listCount'
+import { LinkDialog } from '../matrix/GapDialogs'
 import { useDocumentTitle } from '../ui/title'
 import { listBizId, ownView, scopedView, scopeKeys, shareLink } from '../grid/listLink'
 import { scopeConditions, ScopeButtons, useListScope, type ScopeNames } from '../grid/ListScope'
@@ -322,6 +323,28 @@ function TypeList({ type }: { type: string }) {
     )
   }
 
+  // 요구사항에 잇기: the selected 산출물 rows, linked to one BA 요구사항 or IT 요건 at once (the 추적표's 누락 action).
+  const [linking, setLinking] = useState<number[] | null>(null)
+  const linkSelected = () => {
+    const ids = grid.current?.selectedIds() ?? []
+    if (!ids.length) {
+      notify('요구사항에 이을 행을 고르세요. 행 번호를 끌면 여러 행을 고릅니다.')
+      return
+    }
+    setLinking(ids)
+  }
+  const linkTo = async (req: ItemRef, ids: number[]): Promise<string | null> => {
+    try {
+      const r = await api.post<{ linked: number }>(`/api/projects/${projectId}/gaps/link`, { reqId: req.id, itemIds: ids })
+      notify(r.linked > 0 ? `${r.linked.toLocaleString('ko-KR')}건을 ${req.code}에 연결했습니다.` : `고른 행은 이미 ${req.code}에 연결되어 있습니다.`)
+      setLinking(null)
+      grid.current?.focus()
+      return null
+    } catch (e) {
+      return e instanceof ApiError ? e.message : '연결하지 못했습니다. 잠시 뒤 다시 해 보세요.'
+    }
+  }
+
   // 휴지통: the type's deleted items instead of the grid.
   const [trash, setTrash] = useState(false)
 
@@ -427,6 +450,10 @@ function TypeList({ type }: { type: string }) {
           <button type="button" className="btn" title="고른 행 가운데 새 현행 분석에 없는 행을 휴지통으로 옮깁니다. 행 번호를 끌면 여러 행을 고릅니다."
             onClick={deleteSelected}><ListX />삭제 제안 받아들이기</button>
         )}
+        {snap.loaded && !trash && reviewer && typeMeta.kind !== 'REQUIREMENT' && (
+          <button type="button" className="btn" title="고른 행을 BA 요구사항이나 IT 요건 하나에 한 번에 연결합니다. 행 번호를 끌면 여러 행을 고릅니다."
+            onClick={linkSelected}><LinkIcon />요구사항에 잇기</button>
+        )}
         {snap.loaded && store && !trash && canAddRow && typeMeta.body === 'DOCUMENT' && <NewDocumentItem label={typeMeta.label} onCreate={createDocument} />}
         {snap.loaded && store && !trash && canAddRow && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}><Plus />행 추가</button>}
         {snap.loaded && !trash && typeMeta.code === 'BIZ_REQ' && <WriteButton />}
@@ -496,6 +523,9 @@ function TypeList({ type }: { type: string }) {
             notify(text)
             grid.current?.focus()
           }} />
+        )}
+        {linking && projectId !== undefined && (
+          <LinkDialog projectId={projectId} n={linking.length} onClose={() => setLinking(null)} onLink={(req) => linkTo(req, linking)} />
         )}
         {deleting && projectId !== undefined && (
           <ConfirmDialog title={`${deleting.items.toLocaleString('ko-KR')}건을 휴지통으로 옮길까요?`} submitLabel="휴지통으로"

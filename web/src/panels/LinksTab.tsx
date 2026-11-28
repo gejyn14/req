@@ -15,6 +15,7 @@ import { useSuggestions, WHY, type LinkSuggestion } from './linkSuggest'
 import { seenBefore } from './seen'
 import { quickFor } from './makeLinked'
 import { QuickMake } from './QuickMake'
+import { UsedTogether } from './UsedTogether'
 import { attrText, TraceTree } from './TraceTree'
 import { useTrace, type TrailStep } from './useTrace'
 
@@ -147,6 +148,9 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
       <OwnLinks mine={mine} editable={editable} removable={removable}
         onAttrs={(l, attrs) => void run(() => api.patch(`/api/links/${l.link.id}`, { attrs }))}
         onRemove={(l) => void run(() => api.del(`/api/links/${l.link.id}`))} />
+      {editable && (item.type === 'BA_REQ' || item.type === 'IT_REQ') && (
+        <UsedTogether itemId={item.id} projectId={projectId} meta={meta} again={mine.map((l) => l.link.id).join(',')} />
+      )}
       {quick && <div className="linkquick"><QuickMake projectId={projectId} item={item} quick={quick} onMade={onOpen} /></div>}
       {!editable ? null : options.length === 0 ? <p className="meta">이 항목에 걸 수 있는 연결이 없습니다.</p> : (
         <div className="linkadd">

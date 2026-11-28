@@ -196,6 +196,14 @@ public class LinkService {
     }
 
     /** Every link touching the item whose ends are both live. 404 when there is no such item. */
+    /** At most this many of {@link #usedByTargets}: the 연결 tab lists them all to pick from. */
+    static final int USED_SHOWN = 100;
+
+    /** What the requirement's 산출물 use and it does not link yet ({@link LinkRepository#usedByTargets}). */
+    public List<LinkRepository.UsedBy> usedByTargets(long reqId) {
+        return repo.usedByTargets(reqId, USED_SHOWN);
+    }
+
     public LinkSet forItem(long itemId) {
         if (repo.liveRef(itemId).isEmpty()) throw notFound();
         return repo.forItem(itemId);
