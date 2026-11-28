@@ -1,0 +1,598 @@
+//! req desktop: one window, a tab strip on top (a small page in the app) and one webview per tab that opens the
+//! server's pages. Every page and all business logic come from the server; the app only keeps tabs, the server
+//! address and downloads.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+#[cfg(all(debug_assertions, target_os = "macos"))]
+mod selftest;
+
+use std::{
+    collections::HashMap,
+    fs, io,
+    net::TcpStream,
+    path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard},
+    thread,
+    time::Duration,
+};
+
+use tauri::{
+    ipc::CapabilityBuilder,
+    webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder},
+    window::WindowBuilder,
+    AppHandle, LogicalPosition, LogicalSize, Manager, Rect, RunEvent, Url, WebviewUrl, Window, WindowEvent, Wry,
+};
+
+const WINDOW: &str = "main";
+const STRIP: &str = "strip";
+const SETUP: &str = "setup";
+const STRIP_HEIGHT: f64 = 40.0;
+/// The server address, one line: in the app config dir once chosen, else a company preset beside the executable.
+const SERVER_FILE: &str = "server.txt";
+const PRESET_FILE: &str = "req-server.txt";
+/// The open tabs for the next start: the active tab's index, then one `url<TAB>title` line per tab.
+const TABS_FILE: &str = "tabs.txt";
+const PAGE_JS: &str = include_str!("page.js");
+/// The server's sign-in page. A tab sent there (the session ended with the last run) keeps the page it was on.
+const SIGN_IN: &str = "/login";
+
+struct Tab {
+    id: u32,
+    title: String,
+    /// The last known address. A restored tab gets its webview only when first selected.
+    url: Url,
+}
+
+#[derive(Default)]
+struct Tabs {
+    server: Option<Url>,
+    list: Vec<Tab>,
+    active: Option<u32>,
+    next: u32,
+    setup: bool,
+    /// The last saved download, for 폴더 열기.
+    saved: Option<PathBuf>,
+    /// Where each download goes; macOS does not say at the end.
+    downloads: HashMap<String, PathBuf>,
+}
+
+fn tabs(app: &AppHandle) -> MutexGuard<'_, Tabs> {
+    app.state::<Mutex<Tabs>>().inner().lock().unwrap()
+}
+
+fn label(id: u32) -> String {
+    format!("tab-{id}")
+}
+
+fn main() {
+    let builder = tauri::Builder::default()
+        .manage(Mutex::new(Tabs::default()))
+        .invoke_handler(tauri::generate_handler![tab_key, strip, server_get, server_set])
+        .setup(|app| {
+            start(app.handle())?;
+            #[cfg(all(debug_assertions, target_os = "macos"))]
+            selftest::start(app.handle());
+            Ok(())
+        });
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(mac_menu).on_menu_event(|app, e| match e.id().as_ref() {
+        "server" => {
+            let app = app.clone();
+            thread::spawn(move || show_setup(&app));
+        }
+        "quit" => {
+            save_tabs(app);
+            app.exit(0);
+        }
+        _ => {}
+    });
+    builder.build(tauri::generate_context!()).expect("req").run(|app, event| {
+        if let RunEvent::ExitRequested { .. } = event {
+            save_tabs(app);
+        }
+    });
+}
+
+fn start(app: &AppHandle) -> tauri::Result<()> {
+    let win = WindowBuilder::new(app, WINDOW)
+        .title("req")
+        .inner_size(1440.0, 900.0)
+        .min_inner_size(720.0, 480.0)
+        .center()
+        // The pages are light; a dark system theme would otherwise give light title text on the strip's colour.
+        .theme(Some(tauri::Theme::Light))
+        // The strip's colour (ui/app.css --surface-2), under a macOS title bar that shows it.
+        .background_color(tauri::window::Color(238, 242, 246, 255));
+    // Tauri's default macOS style lets the content run under the title bar, and the webviews below are placed
+    // from the content's top: this keeps the strip below the title bar.
+    #[cfg(target_os = "macos")]
+    let win = win.title_bar_style(tauri::TitleBarStyle::Transparent);
+    let win = win.build()?;
+    let (_, size) = content_bounds(&win)?;
+    win.add_child(
+        page(STRIP, WebviewUrl::App("strip.html".into())),
+        LogicalPosition::new(0.0, 0.0),
+        LogicalSize::new(size.width, STRIP_HEIGHT),
+    )?;
+    let handle = app.clone();
+    win.on_window_event(move |e| match e {
+        WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => layout(&handle),
+        WindowEvent::CloseRequested { .. } => save_tabs(&handle),
+        _ => {}
+    });
+    let Some(server) = read_server(app) else { return show_setup(app) };
+    use_server(app, &server);
+    let (active, saved) = read_tabs(app, &server);
+    if saved.is_empty() {
+        return open_tab(app, server, None);
+    }
+    let ids: Vec<u32> = {
+        let mut t = tabs(app);
+        saved
+            .into_iter()
+            .map(|(url, title)| {
+                t.next += 1;
+                let id = t.next;
+                t.list.push(Tab { id, title, url });
+                id
+            })
+            .collect()
+    };
+    select(app, ids[active.min(ids.len() - 1)])
+}
+
+/// What every webview of the app shares. Drops go to the page (attachments, imports), not to the app.
+fn page(label: &str, url: WebviewUrl) -> WebviewBuilder<Wry> {
+    WebviewBuilder::new(label, url).initialization_script(PAGE_JS).disable_drag_drop_handler()
+}
+
+fn tab_view(app: &AppHandle, id: u32, url: Url) -> WebviewBuilder<Wry> {
+    let (nav, popup, titled, loaded, dl) = (app.clone(), app.clone(), app.clone(), app.clone(), app.clone());
+    page(&label(id), WebviewUrl::External(url))
+        .on_navigation(move |url| {
+            if on_server(&nav, url) || matches!(url.scheme(), "about" | "blob" | "data") {
+                return true;
+            }
+            open_outside(url);
+            false
+        })
+        .on_new_window(move |url, _| {
+            if on_server(&popup, &url) {
+                let app = popup.clone();
+                thread::spawn(move || open_tab(&app, url, Some(id)));
+            } else {
+                open_outside(&url);
+            }
+            NewWindowResponse::Deny
+        })
+        .on_document_title_changed(move |_, title| {
+            if let Some(t) = tabs(&titled).list.iter_mut().find(|t| t.id == id) {
+                t.title = title;
+            }
+            let app = titled.clone();
+            thread::spawn(move || {
+                render(&app);
+                save_tabs(&app);
+            });
+        })
+        .on_page_load(move |_, p| {
+            if p.event() == PageLoadEvent::Finished {
+                let app = loaded.clone();
+                thread::spawn(move || save_tabs(&app));
+            }
+        })
+        .on_download(move |_, event| download(&dl, event))
+}
+
+fn window(app: &AppHandle) -> tauri::Result<Window> {
+    app.get_window(WINDOW).ok_or(tauri::Error::WindowNotFound)
+}
+
+fn content_bounds(win: &Window) -> tauri::Result<(LogicalPosition<f64>, LogicalSize<f64>)> {
+    let size = win.inner_size()?.to_logical::<f64>(win.scale_factor()?);
+    Ok((LogicalPosition::new(0.0, STRIP_HEIGHT), LogicalSize::new(size.width, (size.height - STRIP_HEIGHT).max(0.0))))
+}
+
+fn layout(app: &AppHandle) {
+    let Ok(win) = window(app) else { return };
+    let Ok((pos, size)) = content_bounds(&win) else { return };
+    for v in win.webviews() {
+        let bounds = if v.label() == STRIP {
+            Rect {
+                position: LogicalPosition::new(0.0, 0.0).into(),
+                size: LogicalSize::new(size.width, STRIP_HEIGHT).into(),
+            }
+        } else {
+            Rect { position: pos.into(), size: size.into() }
+        };
+        let _ = v.set_bounds(bounds);
+    }
+}
+
+fn open_tab(app: &AppHandle, url: Url, after: Option<u32>) -> tauri::Result<()> {
+    let id = {
+        let mut t = tabs(app);
+        t.next += 1;
+        let id = t.next;
+        let at = after.and_then(|a| t.list.iter().position(|t| t.id == a)).map_or(t.list.len(), |i| i + 1);
+        t.list.insert(at, Tab { id, title: String::new(), url });
+        id
+    };
+    select(app, id)
+}
+
+fn new_tab(app: &AppHandle) -> tauri::Result<()> {
+    let home = tabs(app).server.clone();
+    home.map_or(Ok(()), |home| open_tab(app, home, None))
+}
+
+fn select(app: &AppHandle, id: u32) -> tauri::Result<()> {
+    let Some(url) = tabs(app).list.iter().find(|t| t.id == id).map(|t| t.url.clone()) else { return Ok(()) };
+    let win = window(app)?;
+    let label = label(id);
+    let view = match app.get_webview(&label) {
+        Some(v) => v,
+        None => {
+            let (pos, size) = content_bounds(&win)?;
+            win.add_child(tab_view(app, id, url), pos, size)?
+        }
+    };
+    view.show()?;
+    for v in win.webviews() {
+        if v.label() == SETUP {
+            v.close()?;
+        } else if v.label() != STRIP && v.label() != label {
+            v.hide()?;
+        }
+    }
+    view.set_focus()?;
+    {
+        let mut t = tabs(app);
+        t.active = Some(id);
+        t.setup = false;
+    }
+    render(app);
+    save_tabs(app);
+    Ok(())
+}
+
+fn close_tab(app: &AppHandle, id: u32) -> tauri::Result<()> {
+    let (was_active, neighbor, home) = {
+        let mut t = tabs(app);
+        let Some(i) = t.list.iter().position(|t| t.id == id) else { return Ok(()) };
+        t.list.remove(i);
+        let neighbor = t.list.get(i).or(t.list.last()).map(|t| t.id);
+        (t.active == Some(id), neighbor, t.server.clone())
+    };
+    if let Some(v) = app.get_webview(&label(id)) {
+        v.close()?;
+    }
+    match (neighbor, home) {
+        // Closing the last tab leaves a fresh home page, not an empty window.
+        (None, Some(home)) => open_tab(app, home, None),
+        (Some(next), _) if was_active => select(app, next),
+        _ => {
+            render(app);
+            save_tabs(app);
+            Ok(())
+        }
+    }
+}
+
+fn show_setup(app: &AppHandle) -> tauri::Result<()> {
+    tabs(app).setup = true;
+    let win = window(app)?;
+    let view = match app.get_webview(SETUP) {
+        Some(v) => v,
+        None => {
+            let (pos, size) = content_bounds(&win)?;
+            win.add_child(page(SETUP, WebviewUrl::App("setup.html".into())), pos, size)?
+        }
+    };
+    for v in win.webviews() {
+        if v.label().starts_with("tab-") {
+            v.hide()?;
+        }
+    }
+    view.show()?;
+    view.set_focus()?;
+    render(app);
+    Ok(())
+}
+
+/// Tells the strip what to draw, and the window title the active tab's.
+fn render(app: &AppHandle) {
+    let (state, title) = {
+        let t = tabs(app);
+        let list: Vec<String> = t
+            .list
+            .iter()
+            .map(|x| format!("{{\"id\":{},\"title\":{},\"path\":{}}}", x.id, js(&x.title), js(x.url.path())))
+            .collect();
+        let active = t.active.filter(|_| !t.setup);
+        let title = active.and_then(|a| t.list.iter().find(|x| x.id == a)).map(|x| x.title.clone()).unwrap_or_default();
+        let state = format!(
+            "{{\"tabs\":[{}],\"active\":{},\"server\":{}}}",
+            list.join(","),
+            active.map_or("null".into(), |a| a.to_string()),
+            t.server.is_some()
+        );
+        (state, title)
+    };
+    if let Some(strip) = app.get_webview(STRIP) {
+        let _ = strip.eval(format!("render({state})"));
+    }
+    if let Ok(win) = window(app) {
+        let _ = win.set_title(
+            if title.trim().is_empty() || title == "req" { "req".to_string() } else { format!("{title} - req") }
+                .as_str(),
+        );
+    }
+}
+
+fn notice(app: &AppHandle, text: &str, reveal: bool) {
+    if let Some(strip) = app.get_webview(STRIP) {
+        let _ = strip.eval(format!("notice({}, {reveal})", js(text)));
+    }
+}
+
+/// A JavaScript string literal.
+fn js(s: &str) -> String {
+    let mut out = String::from('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 || c == '\u{2028}' || c == '\u{2029}' => {
+                out.push_str(&format!("\\u{:04x}", c as u32))
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn on_server(app: &AppHandle, url: &Url) -> bool {
+    tabs(app).server.as_ref().is_some_and(|s| s.origin() == url.origin())
+}
+
+fn open_outside(url: &Url) {
+    if matches!(url.scheme(), "http" | "https" | "mailto") {
+        let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
+    }
+}
+
+fn download(app: &AppHandle, event: DownloadEvent) -> bool {
+    match event {
+        DownloadEvent::Requested { url, destination } => {
+            let Ok(dir) = app.path().download_dir() else { return false };
+            let name = destination.file_name().map(PathBuf::from).unwrap_or_else(|| "download".into());
+            *destination = unique(&dir, &name);
+            tabs(app).downloads.insert(url.to_string(), destination.clone());
+            true
+        }
+        DownloadEvent::Finished { url, path, success } => {
+            let planned = tabs(app).downloads.remove(url.as_str());
+            let path = path.or(planned);
+            let name =
+                path.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if success {
+                tabs(app).saved = path;
+                notice(app, &format!("내려받기 폴더에 저장했습니다: {name}"), true);
+            } else {
+                notice(app, &format!("내려받지 못했습니다: {name}"), false);
+            }
+            true
+        }
+        _ => true,
+    }
+}
+
+fn unique(dir: &Path, name: &Path) -> PathBuf {
+    let stem = name.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = name.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let mut path = dir.join(name);
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    path
+}
+
+#[tauri::command]
+async fn tab_key(app: AppHandle, key: String, n: Option<usize>) -> Result<(), String> {
+    let (ids, active) = {
+        let t = tabs(&app);
+        if t.setup {
+            return Ok(());
+        }
+        (t.list.iter().map(|t| t.id).collect::<Vec<_>>(), t.active)
+    };
+    let at = active.and_then(|a| ids.iter().position(|&id| id == a)).unwrap_or(0);
+    let len = ids.len().max(1);
+    let r = match key.as_str() {
+        "new" => new_tab(&app),
+        "close" => active.map_or(Ok(()), |a| close_tab(&app, a)),
+        "next" => ids.get((at + 1) % len).map_or(Ok(()), |&id| select(&app, id)),
+        "prev" => ids.get((at + len - 1) % len).map_or(Ok(()), |&id| select(&app, id)),
+        // Ctrl+9 is the last tab, as in a browser.
+        "nth" => match n {
+            Some(9) => ids.last(),
+            Some(n) => ids.get(n.wrapping_sub(1)),
+            None => None,
+        }
+        .map_or(Ok(()), |&id| select(&app, id)),
+        _ => Ok(()),
+    };
+    r.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn strip(app: AppHandle, action: String, id: Option<u32>) -> Result<(), String> {
+    let r = match (action.as_str(), id) {
+        ("select", Some(id)) => select(&app, id),
+        ("close", Some(id)) => close_tab(&app, id),
+        ("new", _) => new_tab(&app),
+        ("server", _) => show_setup(&app),
+        ("reveal", _) => {
+            if let Some(p) = tabs(&app).saved.clone() {
+                let _ = tauri_plugin_opener::reveal_item_in_dir(p);
+            }
+            Ok(())
+        }
+        _ => {
+            render(&app);
+            Ok(())
+        }
+    };
+    r.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn server_get(app: AppHandle) -> Option<String> {
+    tabs(&app).server.as_ref().map(|s| s.origin().ascii_serialization())
+}
+
+#[tauri::command]
+async fn server_set(app: AppHandle, url: String) -> Result<(), String> {
+    let server = parse_server(&url)
+        .ok_or("주소를 알아볼 수 없습니다. http:// 또는 https://로 시작하는 서버 주소를 넣으세요.")?;
+    let (current, active) = {
+        let t = tabs(&app);
+        (t.server.clone(), t.active)
+    };
+    let r = if current.as_ref() == Some(&server) {
+        match active {
+            Some(id) => select(&app, id),
+            None => open_tab(&app, server, None),
+        }
+    } else {
+        reachable(&server)?;
+        write_config(&app, SERVER_FILE, server.as_str()).map_err(|e| format!("주소를 저장하지 못했습니다: {e}"))?;
+        use_server(&app, &server);
+        let old: Vec<u32> = tabs(&app).list.drain(..).map(|t| t.id).collect();
+        for id in old {
+            if let Some(v) = app.get_webview(&label(id)) {
+                let _ = v.close();
+            }
+        }
+        open_tab(&app, server, None)
+    };
+    r.map_err(|e| e.to_string())
+}
+
+/// The server's pages may call tab_key and nothing else, and only from the server's own origin.
+fn use_server(app: &AppHandle, server: &Url) {
+    tabs(app).server = Some(server.clone());
+    let origin = server.origin().ascii_serialization();
+    let capability = CapabilityBuilder::new(format!("server {origin}"))
+        .remote(format!("{origin}/*"))
+        .local(false)
+        .webviews(["tab-*"])
+        .permission("allow-tab-key");
+    let _ = app.add_capability(capability);
+}
+
+/// The origin only (`http://host:port/`); without a scheme, http.
+fn parse_server(text: &str) -> Option<Url> {
+    let text = text.trim();
+    let url = Url::parse(&if text.contains("://") { text.to_string() } else { format!("http://{text}") }).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return None;
+    }
+    Url::parse(&url.origin().ascii_serialization()).ok()
+}
+
+fn reachable(server: &Url) -> Result<(), String> {
+    let fail = || format!("{}에 연결할 수 없습니다. 주소와 포트를 확인하세요.", server.origin().ascii_serialization());
+    let addrs = server.socket_addrs(|| None).map_err(|_| fail())?;
+    addrs.iter().any(|a| TcpStream::connect_timeout(a, Duration::from_secs(3)).is_ok()).then_some(()).ok_or_else(fail)
+}
+
+fn read_server(app: &AppHandle) -> Option<Url> {
+    let mut places = Vec::new();
+    if let Ok(dir) = app.path().app_config_dir() {
+        places.push(dir.join(SERVER_FILE));
+    }
+    if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
+        places.push(dir.join(PRESET_FILE));
+    }
+    if let Ok(dir) = app.path().resource_dir() {
+        places.push(dir.join(PRESET_FILE));
+    }
+    places.iter().find_map(|p| parse_server(&fs::read_to_string(p).ok()?))
+}
+
+fn write_config(app: &AppHandle, name: &str, text: &str) -> io::Result<()> {
+    let dir = app.path().app_config_dir().map_err(io::Error::other)?;
+    fs::create_dir_all(&dir)?;
+    fs::write(dir.join(name), text)
+}
+
+fn read_tabs(app: &AppHandle, server: &Url) -> (usize, Vec<(Url, String)>) {
+    let text =
+        app.path().app_config_dir().ok().and_then(|d| fs::read_to_string(d.join(TABS_FILE)).ok()).unwrap_or_default();
+    let mut lines = text.lines();
+    let active = lines.next().and_then(|l| l.trim().parse().ok()).unwrap_or(0);
+    let saved = lines
+        .filter_map(|line| {
+            let (url, title) = line.split_once('\t').unwrap_or((line, ""));
+            let url = Url::parse(url).ok()?;
+            (url.origin() == server.origin()).then(|| (url, title.to_string()))
+        })
+        .collect();
+    (active, saved)
+}
+
+fn save_tabs(app: &AppHandle) {
+    let (ids, server) = {
+        let t = tabs(app);
+        (t.list.iter().map(|t| t.id).collect::<Vec<_>>(), t.server.clone())
+    };
+    let Some(server) = server else { return };
+    // Read before taking the lock: url() waits on the main thread.
+    let live: Vec<(u32, Url)> = ids
+        .into_iter()
+        .filter_map(|id| Some((id, app.get_webview(&label(id))?.url().ok()?)))
+        .filter(|(_, url)| url.origin() == server.origin() && url.path() != SIGN_IN)
+        .collect();
+    let text = {
+        let mut t = tabs(app);
+        for (id, url) in live {
+            if let Some(tab) = t.list.iter_mut().find(|t| t.id == id) {
+                tab.url = url;
+            }
+        }
+        let at = t.list.iter().position(|x| Some(x.id) == t.active).unwrap_or(0);
+        let mut text = format!("{at}\n");
+        for x in &t.list {
+            text.push_str(&format!("{}\t{}\n", x.url, x.title.replace(['\t', '\r', '\n'], " ")));
+        }
+        text
+    };
+    let _ = write_config(app, TABS_FILE, &text);
+}
+
+#[cfg(target_os = "macos")]
+fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+    let server = MenuItemBuilder::with_id("server", "서버 주소 바꾸기…").build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "req 종료").accelerator("Cmd+Q").build(app)?;
+    let main = SubmenuBuilder::new(app, "req")
+        .about(None)
+        .separator()
+        .item(&server)
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .item(&quit)
+        .build()?;
+    // Without an Edit menu, ⌘C and ⌘V do nothing in a macOS webview.
+    let edit = SubmenuBuilder::new(app, "편집").undo().redo().separator().cut().copy().paste().select_all().build()?;
+    MenuBuilder::new(app).items(&[&main, &edit]).build()
+}

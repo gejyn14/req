@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>req 서버 주소</title>
+    <link rel="stylesheet" href="app.css" />
+    <script src="setup.js" defer></script>
+  </head>
+  <body class="setup">
+    <main>
+      <p class="logo">req</p>
+      <h1>서버 주소</h1>
+      <p>회사에서 안내받은 req 서버 주소를 넣으세요. 이 컴퓨터에 기억해 두고 다음부터 바로 엽니다.</p>
+      <form id="form">
+        <label for="url">서버 주소</label>
+        <input id="url" type="text" placeholder="https://서버이름:8080" autocomplete="off" spellcheck="false" required />
+        <p id="error" role="alert"></p>
+        <div class="buttons">
+          <button type="submit" id="save" class="primary">연결</button>
+          <button type="button" id="cancel" hidden>취소</button>
+        </div>
+      </form>
+      <p class="hint">나중에는 탭 줄 오른쪽 끝의 톱니바퀴에서 바꿀 수 있습니다. 주소를 바꾸면 열린 탭은 닫힙니다.</p>
+    </main>
+  </body>
+</html>
