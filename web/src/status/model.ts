@@ -1,3 +1,4 @@
+import type { Build } from '../api/types'
 import { listLink, type BizScope } from '../grid/listLink'
 import type { DocCount, Numbers, Place, StatusView, Then } from './api'
 
@@ -96,6 +97,19 @@ export function weeklyLink(monday: string | null, biz: number[]): string {
 }
 
 const inRow = (row: Row) => (b: number | null) => row === 'total' || b === row.id
+
+/** The row's 구현 진행 of the type, summed over its 업무 (StatusView.builds): done of total linked 산출물. */
+export function buildOf(view: StatusView, type: string, row: Row): Build {
+  const here = inRow(row)
+  let done = 0
+  let total = 0
+  for (const b of view.builds ?? []) {
+    if (b.type !== type || !here(b.bizId)) continue
+    done += b.done
+    total += b.total
+  }
+  return { done, total }
+}
 
 /** The row's counts of the type by status. */
 export function statusCounts(view: Numbers, type: string, row: Row): Map<string, number> {

@@ -1,5 +1,6 @@
 import { DELETE, deletedLinks, proposalText } from '../analysis/api'
 import type { FlowAction, HistoryEntry } from '../api/types'
+import { josa } from '../josa'
 
 const ACTIONS: Record<FlowAction, string> = {
   SUBMIT: '제출', WITHDRAW: '회수', START_ANALYSIS: '분석 시작', REJECT: '반려', RESUBMIT: '재제출',
@@ -12,7 +13,7 @@ const AUTO: Record<string, string> = {
   ALL_CONFIRMED: '모두 확인',
   CHANGES_REQUESTED: '보완요청 받음',
   CONTENT_CHANGED: '내용 변경',
-  ROLLUP: 'BA 요구사항 확인 상태',
+  ROLLUP: '연결된 요구사항 상태',
 }
 
 const REASONS: Record<string, string> = { REQUEST: '확인요청', CONTENT_CHANGED: '내용 변경' }
@@ -49,7 +50,8 @@ const obj = (v: unknown): Obj | null => (v !== null && typeof v === 'object' && 
 /**
  * An EVENT row (req.item.HistoryEvent) in words: a round opened (`round`), an answer given or answers cleared by a
  * content change (`answer`), 영향확인 cleared (`impact`, with the codes of the changes it was for), a 현행 분석's items
- * confirmed (`review`, with the run), a proposal dismissed (`proposal`, with its field and value). `names`: user id to
+ * confirmed (`review`, with the run), a proposal dismissed (`proposal`, with its field and value), a status a roll-up
+ * rule set (`rollup`: what held, and the status; req.flow.Rollup). `names`: user id to
  * name; an unknown one reads 사용자 <id>. Null for a row that is not an event.
  */
 export function eventNote(h: HistoryEntry, names: ReadonlyMap<number, string>): EventNote | null {
@@ -69,6 +71,10 @@ export function eventNote(h: HistoryEntry, names: ReadonlyMap<number, string>): 
   }
   if (h.field === 'impact' && was) {
     return { op: '영향확인', field: '영향', text: `확인: ${Array.isArray(was.sources) ? was.sources.join(', ') : ''}` }
+  }
+  if (h.field === 'rollup' && now) {
+    const to = String(now.to)
+    return { op: '자동 · 상태', field: '상태', text: `${String(now.why)} ${to}${josa(to, '으로/로')} 바꿨습니다.` }
   }
   if (h.field === 'review' && now) {
     return { op: '검토 완료', field: '현행 분석', text: String(now.run ?? '') }

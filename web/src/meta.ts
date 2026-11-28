@@ -14,6 +14,11 @@ export interface ItemTypeMeta {
   workflow: boolean
   /** The status only ADMIN or a BA of the item's 업무 moves it into or out of (IT 요건's 확정); null for none. */
   signOff?: string | null
+  /**
+   * A 산출물's 작성완료 (req.meta.ItemType#done); null for the other kinds. A move into it needs every 필수 칸, a move out of
+   * it a reason; 구현 진행 counts the 산출물 at it.
+   */
+  done?: string | null
   /** DOCUMENT: the co-edited document is what the item says, so it opens on 문서. */
   body: 'FIELDS' | 'DOCUMENT'
 }

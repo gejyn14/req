@@ -15,7 +15,7 @@ const meta: Meta = {
   itemTypes: [
     { code: 'GOAL', label: '추진 과제', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['진행중', '완료'], workflow: false, body: 'FIELDS' },
     { code: 'BA_REQ', label: 'BA 요구사항', autoPrefix: 'REQ-B-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'], workflow: true, body: 'FIELDS' },
-    { code: 'SCREEN', label: '화면', autoPrefix: 'TMP-SCR-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중', '검토중', '작성완료'], workflow: false, body: 'FIELDS' },
+    { code: 'SCREEN', label: '화면', autoPrefix: 'TMP-SCR-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중', '검토중', '작성완료'], workflow: false, body: 'FIELDS', done: '작성완료' },
     { code: 'SCREEN_IO', label: '화면 IO 항목', autoPrefix: 'SIO-', parent: 'SCREEN', kind: 'CHILD', defaultStatuses: [], workflow: false, body: 'FIELDS' },
     { code: 'ENTITY', label: '엔터티', autoPrefix: 'ENT-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'], workflow: false, body: 'FIELDS' },
   ],
@@ -118,7 +118,8 @@ describe('buildColumns', () => {
     const cols = buildColumns(meta, screenTemplate, 'SCREEN', null)
     const byKey = new Map(cols.map((c) => [c.key, c]))
     expect(byKey.get('fields.screen_type')).toMatchObject({ kind: 'field', fieldType: 'SELECT', required: true, readOnly: false, choices: ['조회', '등록'] })
-    expect(byKey.get('status')).toMatchObject({ kind: 'core', fieldType: 'SELECT', choices: ['작성중', '검토중', '작성완료'] })
+    expect(byKey.get('status')).toMatchObject({ kind: 'core', fieldType: 'SELECT', choices: ['작성중', '검토중', '작성완료'], done: '작성완료',
+      hint: '필수 칸을 모두 채워야 작성완료로 바꿉니다. 작성완료에서 바꿀 때는 사유를 적고, 사유는 댓글로 남습니다.' })
     expect(byKey.get('originLabel')).toMatchObject({ label: '구분', readOnly: true,
       hint: '현행, 변경, 신규입니다. 구분은 BA 요구사항과 이으면 변경이 됩니다. 신규는 엑셀 가져오기에서 정합니다.' })
     expect(byKey.get('link:REQ_ITEM:in')).toMatchObject({ readOnly: false,

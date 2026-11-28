@@ -7,6 +7,7 @@ import { docOf, textOf } from '../richtext/value'
 import type { Person as LinePerson } from './progress'
 import { ReasonSentence } from './ImpactReason'
 import { ASK_TITLE, ProgressLine } from './ProgressLine'
+import { BuildLine } from './BuildLine'
 import { Recipients, type Person } from './Recipients'
 import { SameKindAck } from '../inbox/SameKindAck'
 import { ErrorNote } from '../ui/State'
@@ -38,7 +39,7 @@ export interface FlowStripProps {
  * 진행, under the detail header. For a 현업 or BA 요구사항: its status, the actions the user may take now (one refused is
  * disabled with the reason as its title); for a 현업 요구사항 its 진행 줄 (where it is, who has it, a 반려's reason), for a
  * BA 요구사항 the latest confirmation round with each recipient's answer; 반려 and 보완요청 ask for a text first, which
- * becomes a comment on the row. For any item: its open 영향확인 flags, each the
+ * becomes a comment on the row. For a BA 요구사항 or IT 요건, its 구현 진행. For any item: its open 영향확인 flags, each the
  * change that raised it, and 확인 to clear them for a user who may.
  */
 export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStripProps) {
@@ -67,6 +68,7 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
       )}
       {workflow && view?.origins && view.origins.length > 0 && <Origins origins={view.origins} />}
       {workflow && view?.round && <RoundLine round={view.round} changed={view.round.open ? view.changed ?? [] : []} />}
+      {view?.build && <BuildLine build={view.build} />}
       {view && view.impact.reasons.length > 0 && (
         <ImpactLine itemId={item.id} impact={view.impact} busy={busy !== null} onAck={flow.acknowledge} onSame={flow.reload} />
       )}

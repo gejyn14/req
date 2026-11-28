@@ -74,11 +74,24 @@ export interface Sentences {
   biz: Record<string, Record<string, string>>
 }
 
+/**
+ * 구현 진행 summed over one 업무's BA 요구사항 or IT 요건 (req.flow.BuildReader.BuildCount): `done` of `total` linked 산출물
+ * are 작성완료; `items`: the requirements linked to any. Now only: no record keeps it.
+ */
+export interface BuildCount {
+  bizId: number | null
+  type: string
+  done: number
+  total: number
+  items: number
+}
+
 /** GET /api/projects/{p}/status (req.status.StatusView): the 현황 read at `at`, `trend` this week last. */
 export interface StatusView extends Numbers {
   at: string
   biz: Place[]
   reviews: ReviewCount[]
+  builds?: BuildCount[]
   /** Each 누락 점검 list's label, in the 추적표's tab order. */
   gapLabels: Record<string, string>
   /** What each 누락 점검 list counts, in words. */

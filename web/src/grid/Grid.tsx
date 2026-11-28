@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import type { ItemDto } from '../api/types'
 import { attachmentApi } from '../attachments/api'
+import { LeaveDoneDialog, leavesDone } from '../flow/LeaveDoneDialog'
 import { isImeKey, keymap, matches } from '../keymap'
 import type { ListRights } from '../permissions'
 import { platform } from '../platform'
@@ -174,6 +175,8 @@ export function Grid({
    * body makes again while it loads (a first, cold load) reads it too.
    */
   const [rich, setRichState] = useState<{ item: ItemDto; col: ColumnDef; typed?: () => string } | null>(null)
+  /** A 산출물's 상태 cell moved out of 작성완료: the edit waits for its reason (LeaveDoneDialog). */
+  const [leaving, setLeaving] = useState<{ edit: CellEdit; done: string } | null>(null)
   const richRef = useRef(rich)
   const setRich = useCallback((r: typeof rich) => {
     richRef.current = r
@@ -383,7 +386,14 @@ export function Grid({
       }
     }
     endEdit()
-    if (edit) actions.commit([edit])
+    if (edit && col?.done && leavesDone(col.done, item?.status, edit.value)) setLeaving({ edit, done: col.done })
+    else if (edit) actions.commit([edit])
+  }
+
+  /** The reason given: the status goes with it, and the server posts it as the row's comment. */
+  const leaveDone = (reason: string) => {
+    if (leaving) actions.commit([{ ...leaving.edit, reason }])
+    return Promise.resolve(null)
   }
 
   /** The dialog's body as one edit of the row it opened on, wherever that row is now; a deleted row's text is kept to copy. */
@@ -774,6 +784,12 @@ export function Grid({
     <div className="gridbox">
       {find.bar}
       {rich && <RichCellDialog col={rich.col} item={rich.item} typed={rich.typed} upload={richUpload(rich.item)} onSave={saveRich} onClose={closeRich} />}
+      {leaving && (
+        <LeaveDoneDialog done={leaving.done} to={String(leaving.edit.value)} onSubmit={leaveDone} onClose={() => {
+          setLeaving(null)
+          focusSink()
+        }} />
+      )}
       {lost && (
         <LostEdit text={lost.text} onClose={() => {
           lostEdit.close()

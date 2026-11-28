@@ -202,7 +202,7 @@ export class ListStore {
   /** The temp rows of outbox creates. */
   private foreignTemps = new Set<number>()
   private readonly tempListeners = new Set<(temp: number, real: number | null) => void>()
-  private readonly settleListeners = new Set<(op: string, rejectedCells: number, codes: readonly string[]) => void>()
+  private readonly settleListeners = new Set<(op: string, rejectedCells: number, codes: readonly string[], messages: readonly string[]) => void>()
   private readonly commentWatchers = new Set<(itemId: number) => void>()
   private readonly attachmentWatchers = new Set<(itemId: number) => void>()
   private readonly flowWatchers = new Set<(itemId: number) => void>()
@@ -436,9 +436,9 @@ export class ListStore {
 
   /**
    * Called once each of this store's batches is answered (ack or error), after its values are in, with how many of its
-   * cells the server refused (every edit of a batch refused as a whole) and the code of each.
+   * cells the server refused (every edit of a batch refused as a whole) and the code and message of each.
    */
-  onSettled(cb: (op: string, rejectedCells: number, codes: readonly string[]) => void): () => void {
+  onSettled(cb: (op: string, rejectedCells: number, codes: readonly string[], messages: readonly string[]) => void): () => void {
     this.settleListeners.add(cb)
     return () => void this.settleListeners.delete(cb)
   }
@@ -928,7 +928,7 @@ export class ListStore {
   private wire(pb: PendingBatch): Batch {
     const batch: Batch = {}
     if (pb.creates.length) batch.creates = pb.creates.map((c) => ({ ...c.wire, values: { ...c.wire.values } }))
-    if (pb.edits.length) batch.edits = pb.edits.map(({ itemId, field, value }) => ({ itemId, field, value }))
+    if (pb.edits.length) batch.edits = pb.edits.map(({ itemId, field, value, reason }) => (reason ? { itemId, field, value, reason } : { itemId, field, value }))
     if (pb.deletes.length) batch.deletes = [...pb.deletes]
     if (pb.restores.length) batch.restores = [...pb.restores]
     if (pb.moves.length) batch.moves = pb.moves.map((m) => ({ ...m }))
@@ -994,9 +994,9 @@ export class ListStore {
     })
   }
 
-  private settled(op: string, rejectedCells: number, codes: readonly string[] = []): void {
+  private settled(op: string, rejectedCells: number, codes: readonly string[] = [], messages: readonly string[] = []): void {
     this.snap = null // the callbacks read the answered state
-    this.settleListeners.forEach((cb) => cb(op, rejectedCells, codes))
+    this.settleListeners.forEach((cb) => cb(op, rejectedCells, codes, messages))
   }
 
   private forget(op: string): void {
@@ -1016,9 +1016,13 @@ export class ListStore {
     })
     const refusedRows = new Set<number>()
     const codes: string[] = []
+    const messages: string[] = []
     for (const r of m.rejected ?? []) {
       const id = r.itemId ?? (r.createIndex === null ? null : createdIds[r.createIndex] ?? null)
-      if (r.field) codes.push(r.code)
+      if (r.field) {
+        codes.push(r.code)
+        messages.push(r.message)
+      }
       if (id !== null && r.field) {
         this.markRejected(cellKey(id, r.field), r)
       } else {
@@ -1028,7 +1032,7 @@ export class ListStore {
     }
     for (const id of pb.deletes) if (!refusedRows.has(id)) this.removeItem(id) // normally the echo already did
     this.flush() // those that waited for these ids
-    this.settled(m.op, codes.length, codes)
+    this.settled(m.op, codes.length, codes, messages)
   }
 
   /**
@@ -1065,7 +1069,7 @@ export class ListStore {
     for (const e of pb.edits) if (e.itemId >= 0) this.markRejected(cellKey(e.itemId, e.field), m)
     this.setNotice(m)
     this.flush()
-    this.settled(pb.op, pb.edits.length, pb.edits.map(() => m.code))
+    this.settled(pb.op, pb.edits.length, pb.edits.map(() => m.code), pb.edits.map(() => m.message))
   }
 
   private mapTemp(temp: number, real: number): void {

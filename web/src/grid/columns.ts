@@ -1,4 +1,5 @@
 import type { FieldType, ResolvedTemplate } from '../api/types'
+import { josa } from '../josa'
 import type { ItemKind, Meta } from '../meta'
 
 /**
@@ -24,6 +25,8 @@ export interface ColumnDef {
   defaultHidden?: boolean
   /** What the column holds, as the header's and the 정보 label's tooltip. */
   hint?: string
+  /** A 산출물's 상태 column: its 작성완료, which a cell moves into only with every 필수 칸 and out of only with a reason. */
+  done?: string
 }
 
 export const ROW_NUM = 'rowNum'
@@ -81,6 +84,8 @@ export const ORIGIN_RULE = '구분은 BA 요구사항과 이으면 변경이 됩
 /** How a link cell works (F22): its header says it. */
 export const LINK_RULE = '코드를 쉼표나 줄바꿈으로 나눠 적습니다. 칸에서 지운 코드는 연결이 끊깁니다.'
 const ORIGIN_HINT = `현행, 변경, 신규입니다. ${ORIGIN_RULE}`
+/** A 산출물's 상태 header says what its 작성완료 asks (req.flow.Transitions). */
+export const doneHint = (done: string) => `필수 칸을 모두 채워야 ${done}${josa(done, '으로/로')} 바꿉니다. ${done}에서 바꿀 때는 사유를 적고, 사유는 댓글로 남습니다.`
 
 /**
  * The live 프로그램 list's columns with 쓰는 것 변경 right after 상태 (after 담당자 without one). It comes from a read of
@@ -123,7 +128,9 @@ export function buildColumns(
   if (kind !== 'REQUIREMENT') cols.push(core('originLabel', '구분', 64, { readOnly: true, hint: ORIGIN_HINT }))
   cols.push(core('owner', '담당자', 90, { fieldType: 'USER' }))
   if (template.statuses.length > 0) {
-    cols.push(core('status', '상태', 90, { fieldType: 'SELECT', choices: [...template.statuses], readOnly: t?.workflow === true }))
+    cols.push(core('status', '상태', 90, {
+      fieldType: 'SELECT', choices: [...template.statuses], readOnly: t?.workflow === true, ...(t?.done ? { done: t.done, hint: doneHint(t.done) } : {}),
+    }))
   }
 
   for (const f of template.fields) {

@@ -173,6 +173,8 @@ export interface FieldEdit {
   itemId: number
   field: string
   value: unknown
+  /** Why a 산출물 leaves 작성완료 (its status cell only): the server posts it as the person's row comment. */
+  reason?: string
 }
 
 export interface NewItem {
@@ -358,6 +360,14 @@ export interface FlowView {
   ask?: { recipients: { id: number; name: string }[] } | null
   /** From round 2 on, for the one asking and the ones asked: the parts changed since round 1, by label. */
   changed?: string[]
+  /** A BA 요구사항 or IT 요건: its 구현 진행; null for other types. */
+  build?: Build | null
+}
+
+/** 구현 진행 (req.flow.BuildReader): `done` of the `total` live 산출물 the requirement links to are 작성완료. */
+export interface Build {
+  done: number
+  total: number
 }
 
 export interface FlowOrigin {
@@ -466,6 +476,8 @@ export interface TraceMatrixView {
   gaps: GapList[]
   /** The items 요구사항 없는 신규 항목 or 산출물 없는 IT 요건 would list but for their 해당 없음, in their order. */
   notApplicable: NotApplicable[]
+  /** By a row's BA 요구사항 or IT 요건 id: its 구현 진행; one with no 산출물 linked is absent. */
+  builds?: Record<string, Build>
 }
 
 /**

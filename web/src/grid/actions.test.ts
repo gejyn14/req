@@ -400,6 +400,27 @@ describe('GridActions', () => {
       store.settle('op2', 0, [])
       expect(notices).toHaveLength(1)
     })
+
+    it('a paste the server refuses for 작성완료 says why and what to do next', () => {
+      const items = [gridItem(1), gridItem(2), gridItem(3)]
+      const { store, actions, notices } = setup(items, { sel: rows(0, 2, 6, 6) })
+      actions.paste('작성완료')
+      store.settle('op1', 2, ['BLANK_REQUIRED', 'BLANK_REQUIRED'], ['필수 칸이 비어 있습니다: 화면유형.', '필수 칸이 비어 있습니다: 화면 내용.'])
+      expect(notices).toEqual(['3칸 중 2칸은 필수 칸이 비어 있어 넣지 않았습니다. 빨간 칸에 마우스를 올리면 비어 있는 칸이 보입니다.'])
+      actions.paste('작성중')
+      store.settle('op2', 3, Array(3).fill('REASON_REQUIRED'))
+      expect(notices.at(-1)).toBe('3칸 중 3칸은 사유가 없어 넣지 않았습니다. 상태 칸을 하나씩 바꾸면 사유를 묻습니다.')
+    })
+
+    it('one status cell the server refuses for 작성완료 shows the server\'s words; other refused commits stay quiet', () => {
+      const { store, actions, notices } = setup([gridItem(1)], { sel: rows(0, 0, 6, 6) })
+      actions.commit([{ itemId: 1, field: 'status', value: '작성완료' }])
+      store.settle('op1', 1, ['BLANK_REQUIRED'], ['필수 칸이 비어 있습니다: 화면유형. 모두 채워야 작성완료로 바꿉니다.'])
+      expect(notices).toEqual(['필수 칸이 비어 있습니다: 화면유형. 모두 채워야 작성완료로 바꿉니다.'])
+      actions.commit([{ itemId: 1, field: 'name', value: '가' }])
+      store.settle('op2', 1, ['CONFLICT'], ['다른 사람이 먼저 고쳤습니다.'])
+      expect(notices).toHaveLength(1)
+    })
   })
 
   describe('link cells (F22)', () => {

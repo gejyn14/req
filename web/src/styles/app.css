@@ -800,6 +800,13 @@ main:focus {
   color: var(--muted);
   cursor: pointer;
 }
+/* 구현 진행: of a requirement's linked 산출물, those 작성완료. */
+.flowbuild {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
 /* 진행 줄: where a 현업 요구사항 is and who has it; a 반려 keeps its reason's lines, beside 재제출. */
 .flowprogress {
   white-space: pre-wrap;

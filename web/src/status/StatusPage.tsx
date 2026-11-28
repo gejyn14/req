@@ -5,6 +5,7 @@ import { api, ApiError } from '../api/http'
 import { baselineOption, baselinesPath, type BaselineView } from '../baseline/api'
 import { useBiz } from '../biz/BizContext'
 import { CopyLink } from '../CopyLink'
+import { BUILD_RULE, buildFigure } from '../flow/BuildLine'
 import { listLink } from '../grid/listLink'
 import { loadSystems, systemsShown, type SystemRef } from '../lookups'
 import { SETS_ASIDE } from '../matrix/gapList'
@@ -16,7 +17,7 @@ import { ErrorNote, Loading } from '../ui/State'
 import { statusApi, type Numbers, type StatusView } from './api'
 import { BizPicker } from './BizPicker'
 import {
-  compareText, confirmRate, delta, docCounts, docLink, docTypes, doneRate, fileSafe, gapCount, gapLink, gapTotal,
+  buildOf, compareText, confirmRate, delta, docCounts, docLink, docTypes, doneRate, fileSafe, gapCount, gapLink, gapTotal,
   gapTypes, notApplicableCount, notApplicableLink, number, percent, readStatusFilter,
   reviewCounts, reviewRate, reviewTypes, rowBiz, seoulDate, seoulDay, shortDay, statusColumns, statusCounts, statusLink, thenOf, WEEK_CHOICES,
   weeklyLink, writeStatusFilter, type Row, type StatusFilter,
@@ -129,9 +130,9 @@ export function StatusPage() {
           <ReqTable view={view} type="BIZ_REQ" label={typeLabel('BIZ_REQ')} statuses={statusColumns(view, 'BIZ_REQ', workflow('BIZ_REQ'))}
             filter={filter} />
           <ReqTable view={view} type="BA_REQ" label={typeLabel('BA_REQ')} statuses={statusColumns(view, 'BA_REQ', workflow('BA_REQ'))}
-            filter={filter} rate />
+            filter={filter} rate build />
           <ReqTable view={view} type="IT_REQ" label={typeLabel('IT_REQ')} statuses={statusColumns(view, 'IT_REQ', workflow('IT_REQ'))}
-            filter={filter} />
+            filter={filter} build />
           <p className="snote">{view.sentences.confirm} {COUNT_NOTE}</p>
           <h3>문서화</h3>
           <DocSection view={view} filter={filter} types={typeCodes} typeLabel={typeLabel} onPick={(doc) => set({ doc })} />
@@ -213,13 +214,15 @@ function Was({ old, now, then, rate }: {
   return <span className="sthen">{shown} · {delta(now, value, rate)}</span>
 }
 
-function ReqTable({ view, type, label, statuses, filter, rate }: {
+function ReqTable({ view, type, label, statuses, filter, rate, build }: {
   view: StatusView
   type: string
   label: string
   statuses: string[]
   filter: StatusFilter
   rate?: boolean
+  /** A 구현 진행 column (BA 요구사항, IT 요건): now only, so no 비교 기준 beside it. */
+  build?: boolean
 }) {
   const rows: Row[] = [...view.biz, 'total']
   const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0)
@@ -232,6 +235,7 @@ function ReqTable({ view, type, label, statuses, filter, rate }: {
           {statuses.map((s) => <th key={s} scope="col">{s}</th>)}
           <th scope="col">합계</th>
           {rate && <th scope="col">확인율</th>}
+          {build && <th scope="col" title={BUILD_RULE}>구현 진행</th>}
         </tr>
       </thead>
       <tbody>
@@ -259,6 +263,7 @@ function ReqTable({ view, type, label, statuses, filter, rate }: {
                   <Was old={old} now={confirmRate(counts)} then={(n) => confirmRate(statusCounts(n, type, row))} rate />
                 </td>
               )}
+              {build && <td aria-label={`${name} ${label} 구현 진행`}>{buildFigure(buildOf(view, type, row))}</td>}
             </tr>
           )
         })}

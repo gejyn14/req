@@ -97,6 +97,17 @@ describe('FlowStrip', () => {
     expect(screen.queryByRole('group', { name: '진행 줄' })).toBeNull()
   })
 
+  it('a BA 요구사항 or IT 요건 shows its 구현 진행; one with no 산출물 linked says so', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ ...requested, build: { done: 3, total: 5 } })
+    render(<FlowStrip item={item} workflow again="" />)
+    const line = await screen.findByRole('group', { name: '구현 진행' })
+    expect(line.textContent).toBe('구현 진행3/5연결된 산출물 5건 중 3건이 작성완료입니다.')
+    cleanup()
+    vi.spyOn(api, 'get').mockResolvedValue({ itemId: 2, status: '작성중', actions: [], round: null, impact: NO_FLAGS, build: { done: 0, total: 0 } })
+    render(<FlowStrip item={gridItem(2, { type: 'IT_REQ', status: '작성중' })} workflow={false} again="" />)
+    expect((await screen.findByRole('group', { name: '구현 진행' })).textContent).toBe('구현 진행연결된 산출물이 없습니다.')
+  })
+
   it('확인 asks once, saying it can be taken back; 닫기 sends nothing', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(requested)
     const post = vi.spyOn(api, 'post').mockResolvedValue(confirmed)
