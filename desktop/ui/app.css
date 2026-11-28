@@ -68,8 +68,10 @@ body.strip {
 .tab {
   display: flex;
   align-items: center;
-  /* Wide like Notion's: 280px each while they fit, then all shrink evenly to 120px before the strip scrolls. */
-  flex: 0 1 280px;
+  /* Wide like Notion's: 280px each while they fit, then all shrink evenly to 120px before the strip scrolls. A width,
+     not a flex-basis: WebKit sizes #tabs from its tabs' widths and ignores their basis, so tabs sat at 120px. */
+  width: 280px;
+  flex: 0 1 auto;
   min-width: 120px;
   height: 32px;
   margin-bottom: -1px;
