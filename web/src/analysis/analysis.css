@@ -25,10 +25,10 @@
 .aifield {
   flex: none;
   padding: 0 6px;
-  border-radius: 8px;
+  border-radius: var(--r-pill);
   background: var(--violet-weak);
   color: var(--violet);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 18px;
 }

@@ -97,7 +97,6 @@
   padding: 6px 10px;
   margin-bottom: 8px;
   border: 1px solid var(--line);
-  border-left: 3px solid var(--violet);
   border-radius: var(--r);
   background: var(--surface);
 }
@@ -202,7 +201,7 @@
   margin: 0;
   padding: 4px 10px 6px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r);
 }
 .baselines .bscope legend {
   padding: 0 4px;
@@ -232,9 +231,9 @@
   display: inline-block;
   padding: 0 5px;
   line-height: 18px;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   font-family: var(--font-code);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .gcell .chip.outside,
 .bblocks .chip.outside {
@@ -247,7 +246,7 @@
   border: 0;
   font: inherit;
   font-family: var(--font-code);
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 .gcell button.chip.outside:hover,

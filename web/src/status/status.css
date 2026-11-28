@@ -29,7 +29,7 @@
   margin-top: 6px;
 }
 .spick .spna {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 .spick b {
@@ -115,8 +115,8 @@
   margin-inline-start: 6px;
   padding: 0 5px;
   border: 1px solid var(--line-strong);
-  border-radius: 3px;
-  font-size: 11px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
   font-weight: 400;
   color: var(--muted);
 }
@@ -279,7 +279,7 @@
 }
 .stbl .sthen {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--muted);
   white-space: nowrap;

@@ -72,3 +72,18 @@ Gradle computes the build id (`-PbuildId=...`, otherwise `<version>-<epochMillis
 
 - 8080: dev server
 - 18080: E2E server (`E2E_PORT=<port> npx playwright test` runs the suite against its own server on another port)
+
+## Screen rules
+
+These keep the app looking like one tool, not a generated template. `web/src/styles/tokens.css` holds the values.
+
+- Corners: `--r-sm` for small marks and inputs, `--r` for boxes and controls, `--r-pill` for pills. Circles stay `50%`.
+- Text: 12px is the smallest size for Korean text, because Malgun Gothic below it is hard to read with ClearType.
+  The grid's row-number marks and the ERD canvas keep their measured sizes.
+- Elevation: boxes and panels get a border, and only floating layers (toasts, popups, pickers) get a shadow.
+- No coloured bar down one side of a box. Use a tint instead. A quote or a person's colour on their caret is fine.
+- One meaning per colour. Violet means a difference to review: a 현행 분석 or AI proposal, or a cell changed since a 기준선.
+- Every clickable control shows hover, pressed (`:active`), focus and disabled states.
+- No gradient text, glass effects, emoji or icons in tinted squares. Icons come from lucide-react.
+- Malgun Gothic and no web fonts. The app runs airgapped on the company's Windows PCs.
+- Copy: a control names what it does, and an error says what went wrong and what to do next.

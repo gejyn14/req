@@ -57,7 +57,7 @@
 .spectable td.changed,
 .specchanged {
   background: var(--warn-weak);
-  border-radius: 3px;
+  border-radius: var(--r-sm);
 }
 .specfields > div.changed.wide dd {
   padding: 2px 4px;
@@ -90,7 +90,7 @@
 .specfields dt .specask {
   margin-left: 6px;
   padding: 0 6px;
-  font-size: 11.5px;
+  font-size: 12px;
   opacity: 0;
 }
 .specfields > div:hover .specask,
@@ -192,8 +192,8 @@
 }
 .specflag,
 .specnote {
-  font-size: 11.5px;
-  border-radius: 4px;
+  font-size: 12px;
+  border-radius: var(--r-sm);
   padding: 0 6px;
   white-space: nowrap;
 }

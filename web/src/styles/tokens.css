@@ -17,17 +17,21 @@
   --warn-weak: #fbefd6;
   --bad: #b0352a;
   --bad-weak: #fbe4e1;
+  /* Violet means one thing: a difference to review (현행 분석·AI 제안, a cell changed since a 기준선). */
   --violet: #6b3fc4;
   --violet-weak: #eee7fb;
   --grey: #56606d;
   --grey-weak: #eceff3;
   --p1: #ad390a;
   --p1-weak: #fde7da;
-  --p2: #7c3aed;
-  --p2-weak: #efe6fe;
   /* A required cell still empty (문서화 미완료). */
   --req-missing: #fdf1d8;
+  /* Three corners: small marks and inputs, boxes and controls, pills. */
+  --r-sm: 4px;
   --r: 6px;
+  --r-pill: 999px;
+  /* The text a document comment was made on. */
+  --comment-mark: var(--comment-mark);
 
   --font-ui: 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
   --font-code: Consolas, 'D2Coding', ui-monospace, monospace;

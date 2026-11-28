@@ -134,7 +134,7 @@
   padding: 0 8px;
   color: var(--muted);
   border: 1px solid var(--line-strong);
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   background: #fff;
 }
 .dw-field.dw-input {

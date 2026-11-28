@@ -1,3 +1,4 @@
+import { X } from 'lucide-react'
 import { Link } from 'react-router'
 import type { Role } from '../api/types'
 import { keyLabel, keymap } from '../keymap'
@@ -68,7 +69,7 @@ export function GuideCard({ role, onClose }: { role: Role; onClose: () => void }
         <h3>{guide.title}</h3>
         <div className="grow" />
         <Link className="btn ghost sm" to="/help">도움말 보기</Link>
-        <button type="button" className="btn ghost sm" aria-label="안내 닫기" title="닫기" onClick={close}>✕</button>
+        <button type="button" className="btn ghost sm" aria-label="안내 닫기" title="닫기" onClick={close}><X size={14} aria-hidden /></button>
       </header>
       <ol>{guide.steps.map((s, n) => <li key={n}>{typeof s === 'string' ? s : s()}</li>)}</ol>
     </aside>

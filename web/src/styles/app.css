@@ -90,7 +90,7 @@ a {
   margin-top: 14px;
 }
 .side h3 {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted);
   margin: 0 0 4px;
@@ -253,7 +253,7 @@ main {
   background: var(--fg);
   color: var(--bg);
   padding: 1px 8px;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   text-decoration: none;
 }
 .proj {
@@ -272,10 +272,10 @@ main {
   font-weight: 600;
 }
 .rolechip {
-  font-size: 11.5px;
+  font-size: 12px;
   background: var(--accent-weak);
   color: var(--accent);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   padding: 1px 6px;
 }
 main > .page,
@@ -306,6 +306,12 @@ svg.lucide {
 }
 .btn:hover {
   border-color: var(--accent);
+}
+.btn:active:not(:disabled) {
+  background: var(--surface-2);
+}
+.btn.primary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 82%, black);
 }
 .btn:disabled {
   opacity: 0.5;
@@ -578,8 +584,8 @@ main:focus {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  color: #fff;
-  font-size: 11.5px;
+  color: var(--on-accent);
+  font-size: 12px;
   font-weight: 600;
   border: 2px solid var(--surface);
 }
@@ -722,10 +728,10 @@ main:focus {
   list-style: none;
 }
 .tstatus {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
   background: var(--grey-weak);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   padding: 0 6px;
 }
 /* 진행: a requirement's status, its actions and its latest confirmation round, under the detail header. */
@@ -752,7 +758,7 @@ main:focus {
 }
 .floworigins details {
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   padding: 4px 8px;
 }
 .floworigins summary {
@@ -766,7 +772,8 @@ main:focus {
   flex-basis: 100%;
   margin: 0;
   padding: 2px 8px;
-  border-left: 3px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: var(--accent-weak);
   white-space: pre-wrap;
 }
 .recipients {
@@ -775,7 +782,7 @@ main:focus {
   gap: 6px;
   margin: 0 0 8px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   padding: 6px 8px;
 }
 .recipfound {
@@ -799,7 +806,7 @@ main:focus {
   overflow-wrap: anywhere;
 }
 .flowprogress.rejected {
-  border-left: 3px solid var(--warn);
+  border-radius: var(--r-sm);
   padding: 2px 8px;
   background: var(--warn-weak);
 }
@@ -818,7 +825,7 @@ main:focus {
 }
 .recip {
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   padding: 0 6px;
 }
 .recip b {
@@ -896,10 +903,10 @@ main:focus {
 }
 .canchor {
   align-self: flex-start;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--p1);
   background: var(--p1-weak);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   padding: 0 6px;
 }
 .commentstab {
@@ -963,7 +970,7 @@ main:focus {
 .cquote {
   margin: 0;
   padding: 1px 8px;
-  border-left: 3px solid #e2b04a;
+  border-left: 3px solid var(--comment-mark);
   color: var(--muted);
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -982,7 +989,7 @@ main:focus {
 .mention {
   color: var(--accent);
   background: var(--accent-weak);
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   padding: 0 3px;
   font-weight: 600;
 }
@@ -991,7 +998,7 @@ main:focus {
   display: inline;
   color: var(--accent);
   background: var(--accent-weak);
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   padding: 0 4px;
   text-decoration: none;
   white-space: normal;
@@ -1075,9 +1082,9 @@ a.mchip[href]:hover {
 }
 
 .pill {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 17px;
-  border-radius: 9px;
+  border-radius: var(--r-pill);
   padding: 0 7px;
   white-space: nowrap;
 }
@@ -1171,7 +1178,7 @@ a.mchip[href]:hover {
   height: 54px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   background: var(--surface-2);
   overflow: hidden;
   cursor: zoom-in;
@@ -1190,7 +1197,7 @@ a.mchip[href]:hover {
   align-items: center;
   justify-content: center;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   background: var(--grey-weak);
   color: var(--grey);
   font-size: 12px;
@@ -1466,7 +1473,7 @@ a.mchip[href]:hover {
   color: var(--accent);
   cursor: pointer;
   padding: 1px 3px;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
 }
 .crumb:hover {
   background: var(--accent-weak);
@@ -1514,7 +1521,7 @@ a.mchip[href]:hover {
 }
 .tglabel {
   display: inline-block;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted);
   margin: 4px 0 2px;
@@ -1529,16 +1536,16 @@ a.mchip[href]:hover {
   align-items: center;
   gap: 2px 6px;
   padding: 2px 4px;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
 }
 .trow:hover {
   background: var(--surface-2);
 }
 .tvia {
-  font-size: 11.5px;
-  color: var(--violet);
-  background: var(--violet-weak);
-  border-radius: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--grey-weak);
+  border-radius: var(--r-sm);
   padding: 0 5px;
   white-space: nowrap;
 }
@@ -1566,7 +1573,7 @@ a.mchip[href]:hover {
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
   text-decoration: underline;
   cursor: pointer;
@@ -1829,7 +1836,7 @@ a.mchip[href]:hover {
 .searchlist li.shead {
   display: block;
   cursor: default;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted);
   background: var(--surface-2);
@@ -1986,7 +1993,7 @@ a.mchip[href]:hover {
   color: var(--muted);
   font-size: 12px;
   padding: 0 2px;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
 }
 .mentry .mtrace:hover {
   background: var(--accent-weak);
@@ -2101,7 +2108,7 @@ dialog.dlg.full img {
   margin: 0;
 }
 .dtabs .tna {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 .tbl.gaps .gbox {
@@ -2204,7 +2211,7 @@ dialog.dlg.full img {
   inline-size: 40px;
   block-size: 6px;
   margin-inline-start: 8px;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   background: var(--grey-weak);
   vertical-align: middle;
   overflow: hidden;
@@ -2221,7 +2228,7 @@ dialog.dlg.full img {
   display: flex;
   inline-size: min(420px, 100%);
   block-size: 8px;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   overflow: hidden;
   background: var(--grey-weak);
 }
@@ -2244,7 +2251,7 @@ dialog.dlg.full img {
 .bellcount {
   min-width: 18px;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: var(--r-pill);
   background: var(--bad);
   color: var(--on-accent);
   font-size: 11px;
@@ -2507,7 +2514,7 @@ dialog.dlg.full img {
   font: inherit;
   font-size: 12px;
   padding: 3px 9px;
-  border-radius: 12px;
+  border-radius: var(--r-pill);
   cursor: pointer;
   white-space: nowrap;
 }
