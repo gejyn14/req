@@ -599,6 +599,10 @@ main > .meta {
   padding: 0 8px;
   border-bottom: 1px solid var(--line);
 }
+.dtabs .tabset {
+  display: flex;
+  gap: 2px;
+}
 .dtabs [role='tab'] {
   border: 0;
   border-bottom: 2px solid transparent;
@@ -2164,20 +2168,19 @@ dialog.dlg.full img {
   line-height: 17px;
   text-align: center;
 }
-.inboxpanel {
-  position: absolute;
-  z-index: 30;
-  right: 0;
-  top: 100%;
-  margin-top: 4px;
-  width: min(440px, 92vw);
-  max-height: 72vh;
-  display: flex;
-  flex-direction: column;
+/* The one menu and popover (ui/Popup.tsx): fixed under its anchor, placed by script (no anchor positioning in Edge 120). */
+.popup {
+  position: fixed;
+  z-index: 50;
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: var(--r);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 6px 20px rgb(22 32 43 / 0.16);
+}
+.inboxpanel {
+  max-height: 72vh;
+  display: flex;
+  flex-direction: column;
 }
 .inboxhead {
   display: flex;

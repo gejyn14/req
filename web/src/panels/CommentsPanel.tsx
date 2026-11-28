@@ -9,6 +9,7 @@ import type { ColumnDef } from '../grid/columns'
 import { keymap, matches } from '../keymap'
 import { seoulText } from '../time'
 import { useNames } from '../useLookups'
+import { tab, Tablist } from '../ui/Tablist'
 
 const FILTERS: { value: PanelFilter; label: string }[] = [
   { value: 'open', label: '열림' }, { value: 'resolved', label: '해결됨' }, { value: 'mentioned', label: '나를 부른 댓글' },
@@ -75,15 +76,15 @@ export function CommentsPanel({ projectId, type, columns, items, watch, onPick, 
         <h3 className="dtitle">댓글</h3>
         <button type="button" className="btn sm" onClick={onClose}>닫기</button>
       </header>
-      <div className="dtabs" role="tablist" aria-label="댓글 보기">
+      <Tablist label="댓글 보기">
         {FILTERS.map((f) => (
-          <button key={f.value} type="button" role="tab" aria-selected={f.value === filter} className={f.value === filter ? 'on' : undefined}
+          <button key={f.value} type="button" {...tab(f.value === filter)} className={f.value === filter ? 'on' : undefined}
             onClick={() => {
               setThreads(null)
               setFilter(f.value)
             }}>{f.label}</button>
         ))}
-      </div>
+      </Tablist>
       <div className="dbody">
         {error && <p className="error" role="alert">{error}</p>}
         {!shown ? <p className="meta">불러오는 중…</p> : shown.length === 0 ? <p className="meta">댓글이 없습니다.</p> : (

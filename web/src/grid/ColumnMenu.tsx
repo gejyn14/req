@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { keymap, matches } from '../keymap'
+import { Popup } from '../ui/Popup'
 import type { ItemDto } from '../api/types'
 import type { CellContext } from './cells'
 import type { ColumnDef } from './columns'
@@ -47,24 +48,10 @@ function opLabel(col: ColumnDef, op: FilterOp): string {
 
 const MENU_WIDTH = 240
 
-/**
- * A column's menu under its header: sort, filter, group, freeze, hide (and show hidden columns again), 열 추가. Arrow
- * keys move between items; Escape or a click elsewhere closes it.
- */
+/** A column's menu under its header: sort, filter, group, freeze, hide (and show hidden columns again), 열 추가. */
 export function ColumnMenu(p: ColumnMenuProps) {
   const ref = useRef<HTMLDivElement>(null)
   const [panel, setPanel] = useState<'menu' | 'filter'>('menu')
-  const [pos, setPos] = useState({ left: p.anchor.left, top: p.anchor.bottom + 2 })
-
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const h = el.offsetHeight
-    const left = Math.max(4, Math.min(p.anchor.left, window.innerWidth - MENU_WIDTH - 8))
-    const below = p.anchor.bottom + 2
-    const top = below + h > window.innerHeight - 4 ? Math.max(4, p.anchor.top - h - 2) : below
-    setPos({ left, top })
-  }, [p.anchor, panel])
 
   useEffect(() => {
     const el = ref.current
@@ -72,35 +59,9 @@ export function ColumnMenu(p: ColumnMenuProps) {
     first?.focus()
   }, [panel])
 
-  const close = useRef(p.onClose)
-  close.current = p.onClose
-  useEffect(() => {
-    const down = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) close.current()
-    }
-    document.addEventListener('mousedown', down, true)
-    return () => document.removeEventListener('mousedown', down, true)
-  }, [])
-
   const apply = (next: ViewState) => {
     p.onView(next)
     p.onClose()
-  }
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      e.stopPropagation()
-      if (panel === 'filter') setPanel('menu')
-      else p.onClose()
-      return
-    }
-    if (panel !== 'menu' || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
-    e.preventDefault()
-    const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])]
-    const i = items.indexOf(document.activeElement as HTMLElement)
-    const n = items.length
-    items[(i + (e.key === 'ArrowDown' ? 1 : n - 1) + n) % n]?.focus()
   }
 
   const { col, view } = p
@@ -120,41 +81,47 @@ export function ColumnMenu(p: ColumnMenuProps) {
     )
   }
 
-  return createPortal(
-    <div ref={ref} className="colmenu" role={panel === 'menu' ? 'menu' : 'dialog'} aria-label={`${col.label} 열`}
-      style={{ left: pos.left, top: pos.top, width: MENU_WIDTH }} onKeyDown={onKeyDown}>
-      {panel === 'menu' ? (
-        <>
-          {item('오름차순 정렬', () => apply(sortBy(view, col.key, 'asc')), { checked: sortedBy?.dir === 'asc' })}
-          {item('내림차순 정렬', () => apply(sortBy(view, col.key, 'desc')), { checked: sortedBy?.dir === 'desc' })}
-          {item('정렬 해제', () => apply(clearSort(view, col.key)), { disabled: !sortedBy })}
-          <div className="msep" role="separator" />
-          {item(filter ? '필터 바꾸기…' : '필터…', () => setPanel('filter'), { checked: !!filter })}
-          {filter && item('필터 해제', () => apply(setFilter(view, col.key, null)))}
-          {view.groupBy === col.key
-            ? item('그룹 해제', () => apply(setGroup(view, null)), { checked: true })
-            : item('이 열로 그룹', () => apply(setGroup(view, col.key)))}
-          <div className="msep" role="separator" />
-          {frozenHere
-            ? item('고정 해제', () => apply(freezeThrough(view, 0)))
-            : item('여기까지 고정', () => apply(freezeThrough(view, p.shownIndex + 1)))}
-          {item('숨기기', () => apply(setHidden(view, p.base, col.key, true)))}
-          {hidden.length > 0 && (
-            <>
-              <div className="mgroup">숨긴 열</div>
-              {hidden.map((h) => item(`${h.label} 표시`, () => apply(setHidden(view, p.base, h.key, false)), { key: h.key }))}
-            </>
-          )}
-          {(p.addColumn || p.onEditColumn) && <div className="msep" role="separator" />}
-          {p.addColumn && item('열 추가…', p.onAddColumn, { disabled: p.addColumn.allowed ? false : p.addColumn.reason })}
-          {p.onEditColumn && item('열 편집…', p.onEditColumn)}
-        </>
-      ) : (
-        <FilterPanel col={col} filter={filter ?? null} items={p.items} cells={p.cells}
-          onApply={(f) => apply(setFilter(view, col.key, f))} onBack={() => setPanel('menu')} />
-      )}
-    </div>,
-    document.body,
+  return (
+    <Popup label={`${col.label} 열`} role={panel === 'menu' ? 'menu' : 'dialog'} anchor={p.anchor} width={MENU_WIDTH} className="colmenu"
+      onClose={() => p.onClose()}>
+      <div ref={ref} className="colmenubody" onKeyDown={(e) => {
+        if (panel !== 'filter' || !matches(e.nativeEvent, keymap.dialogClose)) return
+        e.preventDefault()
+        e.stopPropagation()
+        setPanel('menu')
+      }}>
+        {panel === 'menu' ? (
+          <>
+            {item('오름차순 정렬', () => apply(sortBy(view, col.key, 'asc')), { checked: sortedBy?.dir === 'asc' })}
+            {item('내림차순 정렬', () => apply(sortBy(view, col.key, 'desc')), { checked: sortedBy?.dir === 'desc' })}
+            {item('정렬 해제', () => apply(clearSort(view, col.key)), { disabled: !sortedBy })}
+            <div className="msep" role="separator" />
+            {item(filter ? '필터 바꾸기…' : '필터…', () => setPanel('filter'), { checked: !!filter })}
+            {filter && item('필터 해제', () => apply(setFilter(view, col.key, null)))}
+            {view.groupBy === col.key
+              ? item('그룹 해제', () => apply(setGroup(view, null)), { checked: true })
+              : item('이 열로 그룹', () => apply(setGroup(view, col.key)))}
+            <div className="msep" role="separator" />
+            {frozenHere
+              ? item('고정 해제', () => apply(freezeThrough(view, 0)))
+              : item('여기까지 고정', () => apply(freezeThrough(view, p.shownIndex + 1)))}
+            {item('숨기기', () => apply(setHidden(view, p.base, col.key, true)))}
+            {hidden.length > 0 && (
+              <>
+                <div className="mgroup">숨긴 열</div>
+                {hidden.map((h) => item(`${h.label} 표시`, () => apply(setHidden(view, p.base, h.key, false)), { key: h.key }))}
+              </>
+            )}
+            {(p.addColumn || p.onEditColumn) && <div className="msep" role="separator" />}
+            {p.addColumn && item('열 추가…', p.onAddColumn, { disabled: p.addColumn.allowed ? false : p.addColumn.reason })}
+            {p.onEditColumn && item('열 편집…', p.onEditColumn)}
+          </>
+        ) : (
+          <FilterPanel col={col} filter={filter ?? null} items={p.items} cells={p.cells}
+            onApply={(f) => apply(setFilter(view, col.key, f))} onBack={() => setPanel('menu')} />
+        )}
+      </div>
+    </Popup>
   )
 }
 

@@ -12,6 +12,7 @@ import { canEdit } from '../permissions'
 import { useNames } from '../useLookups'
 import { drawnAt } from './rangeMarks'
 import { samePlace, whereOf, type Where } from './ranges'
+import { tab, Tablist } from '../ui/Tablist'
 
 /** The panel's filters. */
 export type NoteFilter = 'open' | 'resolved' | 'mine'
@@ -239,12 +240,12 @@ export function DocComments({
         <h4>문서 댓글</h4>
         <button type="button" className="btn ghost sm" onClick={onClose}>닫기</button>
       </div>
-      <div className="dtabs" role="tablist" aria-label="문서 댓글 보기">
+      <Tablist label="문서 댓글 보기">
         {FILTERS.map((f) => (
-          <button key={f.value} type="button" role="tab" aria-selected={f.value === filter} className={f.value === filter ? 'on' : undefined}
+          <button key={f.value} type="button" {...tab(f.value === filter)} className={f.value === filter ? 'on' : undefined}
             onClick={() => onFilter(f.value)}>{f.label}</button>
         ))}
-      </div>
+      </Tablist>
       {draft && (
         <section className="cnew" aria-label="새 문서 댓글">
           <p className="cquote">{draft.anchor.quote}</p>

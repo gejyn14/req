@@ -28,4 +28,8 @@ describe('one way each', () => {
   it('builds every dialog and every question before an action on the one dialog', () => {
     expect(own(['dialog', 'confirm'])).toEqual([])
   })
+
+  it('builds every menu and popover on the one popup, and every tab set on the one tablist', () => {
+    expect(own(['menu', 'popover', 'tabs'])).toEqual([])
+  })
 })

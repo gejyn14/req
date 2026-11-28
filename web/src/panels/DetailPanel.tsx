@@ -30,6 +30,7 @@ import { LinksTab } from './LinksTab'
 import { rememberSeen } from './seen'
 import { OriginPill } from './TraceTree'
 import { usePanelCells } from './usePanelCells'
+import { tab as asTab, Tablist } from '../ui/Tablist'
 
 export type DetailTab = 'info' | 'document' | 'drawing' | 'children' | 'links' | 'comments' | 'attachments' | 'history' | 'baseline'
 
@@ -249,16 +250,16 @@ export function DetailPanel({
       {item && (aiMark || aiShown === item.id) && (
         <AnalysisStrip key={item.id} projectId={projectId} itemId={item.id} mark={aiMark ?? NO_MARK} again={item} columns={columns} onMark={onAiMark} />
       )}
-      <div className="dtabs" role="tablist" aria-label="상세 탭">
+      <Tablist label="상세 탭">
         {tabs.map((t) => (
-          <button key={t} type="button" role="tab" id={`dtab-${t}`} aria-selected={t === current} aria-controls="dtab-panel"
+          <button key={t} type="button" {...asTab(t === current)} id={`dtab-${t}`} aria-controls="dtab-panel"
             className={t === current ? 'on' : undefined} onClick={() => onTab(t)}>
             {TAB_LABELS[t]}{t === 'comments' && openComments > 0 && <span className="tcount"> {openComments}</span>}
             {t === 'document' && openOnText > 0 && <span className="tcount"> {openOnText}</span>}
             {t === 'attachments' && files > 0 && <span className="tcount"> {files}</span>}
           </button>
         ))}
-      </div>
+      </Tablist>
       <div className="dbody" role="tabpanel" id="dtab-panel" aria-labelledby={`dtab-${current}`}>
         {body()}
       </div>

@@ -4,7 +4,9 @@ import { api, ApiError } from '../api/http'
 import type { InboxPage, ItemLabel, NotificationView, Todo } from '../api/types'
 import { noteLink } from '../notify/osNotify'
 import { seoulText } from '../time'
+import { Popup } from '../ui/Popup'
 import { RecheckGroups } from './RecheckGroups'
+import { tab, Tablist } from '../ui/Tablist'
 
 export type InboxView = 'notes' | 'confirm' | 'recheck'
 
@@ -14,9 +16,11 @@ const failed = (e: unknown, what: string) => (e instanceof ApiError ? e.message 
  * The bell's panel: 알림 (newest first, 50 a page), 확인 대기 and 영향확인 대기 (computed by the server as things are
  * now), opened on `initial`. Opening a notification marks it read; `onRead` asks for the unread count again.
  */
-export function InboxPanel({ projectId, initial = 'notes', onClose, onRead }: {
+export function InboxPanel({ projectId, initial = 'notes', button, onClose, onRead }: {
   projectId: number
   initial?: InboxView
+  /** The bell: the panel opens under it, and Esc gives it the focus back. */
+  button: HTMLElement
   onClose: () => void
   onRead: () => void
 }) {
@@ -86,16 +90,16 @@ export function InboxPanel({ projectId, initial = 'notes', onClose, onRead }: {
   ]
 
   return (
-    <div className="inboxpanel" role="dialog" aria-label="알림">
+    <Popup label="알림" role="dialog" anchor={button} align="end" width={440} trigger={button} className="inboxpanel" onClose={onClose}>
       <div className="inboxhead">
-        <div role="tablist" className="inboxtabs">
+        <Tablist label="알림 보기" className="inboxtabs">
           {tabs.map((t) => (
-            <button key={t.view} type="button" role="tab" aria-selected={view === t.view} onClick={() => setView(t.view)}>
+            <button key={t.view} type="button" {...tab(view === t.view)} onClick={() => setView(t.view)}>
               {t.label}
               {t.count !== undefined && <> <span className="tabcount">{t.count}</span></>}
             </button>
           ))}
-        </div>
+        </Tablist>
         {view === 'notes' && (
           <button type="button" className="btn ghost sm" onClick={readAll}>모두 읽음</button>
         )}
@@ -146,6 +150,6 @@ export function InboxPanel({ projectId, initial = 'notes', onClose, onRead }: {
           </>
         ))}
       </div>
-    </div>
+    </Popup>
   )
 }

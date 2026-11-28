@@ -4,6 +4,7 @@ import { api, ApiError } from '../api/http'
 import type { SessionUser, TraceMatrixView } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
+import { tab as asTab, Tablist } from '../ui/Tablist'
 import { HelpMark } from '../help/HelpLink'
 import { loadSystems, systemsShown, type SystemRef } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
@@ -189,31 +190,30 @@ export function TraceMatrixPage() {
       {error && <p className="error" role="alert">{error}</p>}
       {!view || !rows || !gaps ? (!error && <p className="meta">요구사항추적표를 만드는 중…</p>) : (
         <>
-          <div className="dtabs" role="tablist" aria-label="요구사항추적표 보기">
-            <button type="button" role="tab" aria-selected={tab === 'matrix'} className={tab === 'matrix' ? 'on' : undefined}
+          <Tablist label="요구사항추적표 보기" after={<HelpMark at="matrix-gaps" what="누락 점검" />}>
+            <button type="button" {...asTab(tab === 'matrix')} className={tab === 'matrix' ? 'on' : undefined}
               onClick={() => setParam('tab', 'matrix')}>
               요구사항추적표 <span className="tcount" aria-label="행 수">{number(rows.length)}</span>
             </button>
-            <button type="button" role="tab" aria-selected={tab === 'gaps'} className={tab === 'gaps' ? 'on' : undefined}
+            <button type="button" {...asTab(tab === 'gaps')} className={tab === 'gaps' ? 'on' : undefined}
               onClick={() => setParam('tab', 'gaps')}>
               누락 점검
             </button>
-            <HelpMark at="matrix-gaps" what="누락 점검" />
-          </div>
+          </Tablist>
           {tab === 'matrix' ? (
             <MatrixTable key={`${view.at}|${bizId}|${systemId}|${origin}`} view={view} rows={rows} onDrawn={firstRows}
               keptKey={`${projectId}|matrix|${bizId ?? ''}|${systemId ?? ''}|${origin ?? ''}`} />
           ) : (
             <div className="gappanel">
-              <div className="dtabs" role="tablist" aria-label="누락 종류">
+              <Tablist label="누락 종류">
                 {gaps.map((g) => (
-                  <button key={g.gap} type="button" role="tab" aria-selected={g === gap} className={g === gap ? 'on' : undefined}
+                  <button key={g.gap} type="button" {...asTab(g === gap)} className={g === gap ? 'on' : undefined}
                     onClick={() => setParam('gap', g.gap)}>
                     {g.label} <span className="tcount">{number(g.ids.length)}</span>
                     {SETS_ASIDE.has(g.gap) && asideOf(g.gap).length > 0 && <span className="tna"> 해당 없음 {number(asideOf(g.gap).length)}</span>}
                   </button>
                 ))}
-              </div>
+              </Tablist>
               {asides && gap && (
                 <div className="segmented gapview" role="group" aria-label="누락과 해당 없음">
                   <button type="button" className="btn sm" aria-pressed={!na} onClick={() => setParam('na', '')}>

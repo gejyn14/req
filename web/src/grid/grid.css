@@ -476,20 +476,16 @@
   color: var(--muted);
 }
 
-/* The column menu (a portal on the page, under the header cell). */
+/* The column menu: a Popup (ui/Popup.tsx) under the header cell. */
 .colmenu {
-  position: fixed;
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
   padding: 4px;
   max-height: min(520px, calc(100vh - 8px));
   overflow: auto;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r);
-  box-shadow: 0 6px 20px rgb(22 32 43 / 0.16);
   font-size: 13px;
+}
+.colmenubody {
+  display: flex;
+  flex-direction: column;
 }
 .mitem {
   display: flex;

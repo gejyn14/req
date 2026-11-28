@@ -32,7 +32,14 @@ export function RichCellDialog({ col, item, typed, upload, onSave, onClose }: Ri
   const [note, setNote] = useState<string | null>(null)
   // The page behind is inert once the dialog opens, so keys typed before the body's editor has loaded land here.
   const catcher = useRef<HTMLTextAreaElement>(null)
-  const read = typed && (() => typed() + (catcher.current?.value ?? ''))
+  const caught = useRef('')
+  const [catching, setCatching] = useState(!!typed)
+  // Read by the editor once it has the focus: then the catcher has done its work and goes.
+  const read = typed && (() => {
+    if (catcher.current) caught.current = catcher.current.value
+    setCatching(false)
+    return typed() + caught.current
+  })
   const save = (doc: RichNode | null = written.current) => {
     if (uploading > 0) {
       setNote('그림을 올리는 중입니다. 다 올라간 뒤에 저장하세요.')
@@ -44,7 +51,9 @@ export function RichCellDialog({ col, item, typed, upload, onSave, onClose }: Ri
   return (
     <Dialog title={col.label} size="wide" className="rtdialog" focusSelf={!read} onClose={onClose}>
       <p className="meta">{item.code}{item.name ? ` · ${item.name}` : ''}</p>
-      {read && <textarea ref={catcher} className="rtcatch" aria-label={`${col.label} 여는 중`} tabIndex={-1} data-autofocus />}
+      {catching && (
+        <textarea ref={catcher} className="rtcatch" aria-label={`${col.label} 여는 중`} tabIndex={-1} data-autofocus />
+      )}
       <RichBody doc={initial} text={textOf(rawValue(col, item))} label={col.label} editable autoFocus typed={read} upload={upload}
         onChange={(d) => {
           written.current = d

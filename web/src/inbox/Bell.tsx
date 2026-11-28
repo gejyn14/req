@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAddressParams } from '../address'
 import { useSync } from '../sync/SyncContext'
 import { InboxPanel, type InboxView } from './InboxPanel'
@@ -18,8 +18,7 @@ export function BellView({ projectId, socket }: { projectId: number | undefined;
   const [unread, refresh] = useUnread(projectId, socket)
   const [open, setOpen] = useState(false)
   const [initial, setInitial] = useState<InboxView>('notes')
-  const box = useRef<HTMLDivElement>(null)
-  const button = useRef<HTMLButtonElement>(null)
+  const [button, setButton] = useState<HTMLButtonElement | null>(null)
 
   const [params, write] = useAddressParams()
   const asked = params.get('inbox') as InboxView | null
@@ -33,27 +32,9 @@ export function BellView({ projectId, socket }: { projectId: number | undefined;
     }, { replace: true })
   }, [asked, write])
 
-  useEffect(() => {
-    if (!open) return
-    const outside = (e: MouseEvent) => {
-      if (box.current && !box.current.contains(e.target as Node)) setOpen(false)
-    }
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setOpen(false)
-      button.current?.focus()
-    }
-    document.addEventListener('mousedown', outside)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('mousedown', outside)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [open])
-
   return (
-    <div className="bell" ref={box}>
-      <button ref={button} type="button" className="btn ghost sm bellbtn" aria-label={unread > 0 ? `알림 ${unread}건 읽지 않음` : '알림'}
+    <div className="bell">
+      <button ref={setButton} type="button" className="btn ghost sm bellbtn" aria-label={unread > 0 ? `알림 ${unread}건 읽지 않음` : '알림'}
         aria-expanded={open} aria-haspopup="dialog" onClick={() => {
           setInitial('notes')
           setOpen((o) => !o)
@@ -63,7 +44,9 @@ export function BellView({ projectId, socket }: { projectId: number | undefined;
         </svg>
         {unread > 0 && <span className="bellcount">{unread > 99 ? '99+' : unread}</span>}
       </button>
-      {open && projectId !== undefined && <InboxPanel key={initial} projectId={projectId} initial={initial} onClose={() => setOpen(false)} onRead={refresh} />}
+      {open && projectId !== undefined && button && (
+        <InboxPanel key={initial} projectId={projectId} initial={initial} button={button} onClose={() => setOpen(false)} onRead={refresh} />
+      )}
     </div>
   )
 }
