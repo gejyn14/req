@@ -37,7 +37,8 @@ import req.meta.ItemType;
 import req.project.Permissions;
 
 /**
- * Files on items and on comments, of any type, up to {@code req.attachments.max-size} each.
+ * Files on items and on comments, of any type, up to {@code req.attachments.max-size} each; and pictures of a project
+ * itself ({@link #addToProject}).
  *
  * <p>Rules: every signed-in role reads and opens them. An item takes files from those who may change what it says
  * ({@link ItemService#canRewrite}: the batch's own check, so BUSINESS on its own BIZ_REQ, and no BA on a BIZ_REQ another
@@ -131,6 +132,27 @@ public class AttachmentService {
         }
     }
 
+    /**
+     * A picture of the project itself, on no item or comment (the print template's logo): the caller holds the right to
+     * the project's settings. 400 NOT_A_PICTURE for any other file, 413 FILE_TOO_LARGE. No history: no item has it.
+     */
+    public AttachmentView addToProject(UserPrincipal u, long projectId, MultipartFile f) {
+        String name = cleanName(f.getOriginalFilename());
+        if (!ContentTypes.of(name).startsWith("image/")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_A_PICTURE", "그림 파일(PNG, JPG, GIF, WEBP, BMP)만 올릴 수 있습니다.");
+        }
+        Received r = receive(f);
+        try {
+            return tx.execute(status -> {
+                AttachmentView v = insert(r, projectId, null, null, name, u);
+                keep(r);
+                return v;
+            });
+        } finally {
+            blobs.discard(r);
+        }
+    }
+
     /** Soft: the file stays and can be restored. A second remove changes nothing. */
     public AttachmentView remove(UserPrincipal u, long id) {
         return setRemoved(u, id, true);
@@ -144,6 +166,9 @@ public class AttachmentService {
     private AttachmentView setRemoved(UserPrincipal u, long id, boolean removed) {
         return tx.execute(status -> {
             AttachmentRow first = repo.find(id).orElseThrow(AttachmentService::notFound);
+            if (first.itemId() == null && first.commentId() == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "PROJECT_FILE", "프로젝트 관리의 인쇄 양식에서 로고를 바꾸거나 지웁니다.");
+            }
             if (first.itemId() != null) {
                 long itemId = first.itemId();
                 repo.lockItem(itemId);
