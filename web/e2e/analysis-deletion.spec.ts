@@ -111,7 +111,7 @@ test('from the list a BA leaves one and moves two to 휴지통 at once, told how
   await (await cell(page, code(2), '화면명')).click()
   await (await cell(page, code(3), '화면명')).click({ modifiers: ['Shift'] })
   await page.getByRole('button', { name: '삭제 제안 받아들이기' }).click()
-  const dialog = page.getByRole('dialog', { name: '2건을 휴지통으로 옮길까요?' })
+  const dialog = page.getByRole('alertdialog', { name: '2건을 휴지통으로 옮길까요?' })
   await expect(dialog).toContainText('걸린 연결 1건도 함께 보이지 않게 됩니다.')
   await shot(page, 'r2-list-deletion-confirm')
   await dialog.getByRole('button', { name: '휴지통으로' }).click()
