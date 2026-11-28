@@ -145,7 +145,8 @@ test('the first keys typed on a 요구 내용 cell are its text', async ({ brows
   // typed before the body's editor has loaded: on a cold page the editor is made twice, and the second one is shown
   await b.keyboard.type('월말')
   const dialog = b.getByRole('dialog', { name: '요구 내용' })
-  await expect(dialog.getByRole('textbox', { name: /요구 내용/ })).toHaveText('월말')
+  // the keys land in the editor; the box that held them while it loaded ("요구 내용 여는 중") is gone or empty
+  await expect(dialog.getByRole('textbox', { name: '요구 내용', exact: true })).toHaveText('월말')
   await shot(b, 'after-f03-rich-cell-typed')
   await b.context().close()
 })
