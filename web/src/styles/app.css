@@ -90,12 +90,12 @@ html[data-shell='desktop'] .top .sidetoggle {
   background: transparent;
 }
 .sideresize:hover::after,
-.sideresize:focus-visible::after,
 .sideresize.dragging::after {
   background: var(--line-strong);
 }
-.sideresize:focus-visible {
-  outline: none;
+/* The keyboard sees the app's focus ring around the handle, and the line in the accent, as on the drawer's edge. */
+.sideresize:focus-visible::after {
+  background: var(--accent);
 }
 /* Tucked away (Notion's 사이드바 접기): out of the page, and over it while the pointer is on the left edge, the top
    bar's button or the menu itself. */
@@ -907,7 +907,8 @@ main:focus {
 /* 댓글: the list's panel beside the grid, threads in the drawer's tab, the composer with its @-picker. */
 .cpanel {
   flex: none;
-  width: min(340px, 30%);
+  /* A quarter on a smaller window, so beside the 240px menu and the drawer the grid still keeps its first columns. */
+  width: min(340px, 25%);
   display: flex;
   flex-direction: column;
   min-height: 0;

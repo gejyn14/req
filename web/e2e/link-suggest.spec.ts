@@ -60,5 +60,5 @@ test('연결 추가 suggests the 화면 named like the BA 요구사항, one clic
   const row = matrix.locator('tbody tr:not(.spacer)').filter({ hasText: ba.code })
   await expect(row).toHaveCount(1)
   // The 추적표's 화면 column (trace-matrix.spec.ts COLUMN.screen).
-  await expect(row.locator('td').nth(8)).toHaveText(new RegExp(screen.code))
+  await expect(row.locator('td').nth(9)).toHaveText(new RegExp(screen.code))
 })

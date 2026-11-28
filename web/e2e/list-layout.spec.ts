@@ -108,11 +108,12 @@ for (const width of [1280, 1440]) {
       await expect(edge).toHaveAttribute('aria-valuenow', String(opened))
       await expect(edge).toHaveAttribute('aria-valuemin', '420')
 
-      await page.keyboard.press('ArrowLeft')
-      await expect.poll(() => widthOf(drawer)).toBeCloseTo(opened + 16, 0)
-      await expect(edge).toHaveAttribute('aria-valuenow', String(opened + 16))
+      // Narrower first: at 1280 px beside the 240px menu the drawer opens near its widest.
       await page.keyboard.press('Shift+ArrowRight')
+      await expect.poll(() => widthOf(drawer)).toBeCloseTo(opened - 64, 0)
+      await page.keyboard.press('ArrowLeft')
       await expect.poll(() => widthOf(drawer)).toBeCloseTo(opened - 48, 0)
+      await expect(edge).toHaveAttribute('aria-valuenow', String(opened - 48))
       for (let i = 0; i < 12; i++) await page.keyboard.press('Shift+ArrowLeft')
       const most = Number(await edge.getAttribute('aria-valuemax'))
       await expect.poll(() => widthOf(drawer)).toBeCloseTo(most, 0)
