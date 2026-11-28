@@ -371,6 +371,27 @@ class FlowReactorTest extends IntegrationTest {
         assertThat(status(h1)).isEqualTo("반영완료");
     }
 
+    /** A waiting recipient made 조회 mid-round is out of the round as a deactivated one is, and the 현업 요구사항 settles. */
+    @Test
+    void aRecipientMade조회MidRoundNoLongerHoldsTheRoundUp() {
+        long h1 = create(biz1, ItemType.BIZ_REQ, "하나"), h2 = create(biz2, ItemType.BIZ_REQ, "둘");
+        act(biz1, h1, Action.SUBMIT);
+        long req = create(ba, ItemType.BA_REQ, "BA 요구사항");
+        refines(h1, req);
+        refines(h2, req);
+        act(ba, req, Action.REQUEST_CONFIRM);
+        act(biz1, req, Action.CONFIRM);
+        drain();
+
+        assertThat(admin().patch("/api/admin/users/" + biz2.id(), Map.of("role", "VIEWER")).status()).isEqualTo(200);
+        drain();
+        assertThat(status(req)).isEqualTo("확인완료");
+        assertThat(statusCauses(req)).endsWith("확인완료 AUTO:ALL_CONFIRMED");
+        assertThat(status(h1)).isEqualTo("반영완료");
+        FlowView.RecipientView left = workflow.view(ba, req).round().recipients().stream().filter(r -> r.user().id() == biz2.id()).findFirst().orElseThrow();
+        assertThat(left.left()).as("the round says why they are out").isEqualTo("조회 역할");
+    }
+
     /** At-least-once: the same rows handled twice reach the state once would. */
     @Test
     void aPassRunTwiceLeavesTheSameState() {

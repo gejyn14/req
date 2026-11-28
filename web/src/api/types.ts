@@ -439,8 +439,10 @@ export interface FlowRecipient {
   answer: 'CONFIRMED' | 'REVISION' | null
   answerLabel: string
   answeredAt: string | null
-  /** false once the user was deactivated: the round no longer waits for them. */
+  /** false once the user was deactivated. */
   active: boolean
+  /** Why the round no longer waits for them ("비활성", or "조회 역할" once made 조회); null while it does. */
+  left: string | null
 }
 
 /** What a batch did (req.item.BatchResult). */

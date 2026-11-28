@@ -19,7 +19,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.Role;
-import req.auth.UserDeactivated;
+import req.auth.UserLeftRounds;
 import req.auth.UserPrincipal;
 import req.change.Cause;
 import req.change.Change;
@@ -143,9 +143,9 @@ public class WorkflowService {
         return view(u, itemId);
     }
 
-    /** O5: the rounds that waited for a deactivated user may be complete now; FlowReactor decides. */
+    /** O5: the rounds that waited for a user who answers no more (deactivated, or made 조회) may be complete now; FlowReactor decides. */
     @EventListener
-    public void onDeactivated(UserDeactivated e) {
+    public void onLeft(UserLeftRounds e) {
         try {
             tx.executeWithoutResult(s -> {
                 Map<Long, List<Change>> byProject = new LinkedHashMap<>();
@@ -156,7 +156,7 @@ public class WorkflowService {
                 byProject.forEach((p, list) -> changes.append(p, cause, list));
             });
         } catch (RuntimeException ex) {
-            log.error("Could not queue the rounds that waited for deactivated user {}", e.userId(), ex);
+            log.error("Could not queue the rounds that waited for user {}, who answers no more", e.userId(), ex);
         }
     }
 
@@ -214,9 +214,9 @@ public class WorkflowService {
         if (it.type() == ItemType.BA_REQ) publishAfterCommit(events, new FlowChangedEvent(it.projectId(), it.type(), it.parentId(), it.id()));
     }
 
-    /** The answers of the round's active recipients (O5: a deactivated one no longer counts). */
+    /** The answers of the round's recipients who still answer (O5: a deactivated one, or one made 조회, no longer counts). */
     private List<Answer> activeAnswers(long roundId) {
-        return repo.recipientsOf(roundId).stream().filter(RecipientRow::active).map(r -> Answer.of(r.answer())).toList();
+        return repo.recipientsOf(roundId).stream().filter(RecipientRow::answers).map(r -> Answer.of(r.answer())).toList();
     }
 
     /** Through {@link ItemService#applyFlow}, the one writer of these statuses; a refusal there is a bug, not a user error. */
@@ -274,7 +274,8 @@ public class WorkflowService {
             List<FlowView.RecipientView> rs = recipients.stream()
                     .map(x -> {
                         Answer a = Answer.of(x.answer());
-                        return new FlowView.RecipientView(new FlowView.UserRef(x.userId(), x.name()), x.answer(), a.label, x.answeredAt(), x.active());
+                        return new FlowView.RecipientView(new FlowView.UserRef(x.userId(), x.name()), x.answer(), a.label, x.answeredAt(), x.active(),
+                                x.left());
                     })
                     .toList();
             String outcome = r.outcome() == null ? null : Outcome.valueOf(r.outcome()).label;

@@ -146,8 +146,8 @@ function RoundLine({ round, changed }: { round: FlowRound; changed: string[] }) 
       {changed.length > 0 && <span className="meta" aria-label="1차 뒤로 바뀐 칸">1차 뒤로 바뀐 칸: {changed.join(', ')}</span>}
       <ul className="flowrecips">
         {round.recipients.map((r) => (
-          <li key={r.user.id} className={`recip ${r.answer === null ? 'waiting' : r.answer.toLowerCase()}${r.active ? '' : ' gone'}`}>
-            {r.user.name} <b>{r.answerLabel}</b>{!r.active && ' (비활성)'}
+          <li key={r.user.id} className={`recip ${r.answer === null ? 'waiting' : r.answer.toLowerCase()}${r.left ? ' gone' : ''}`}>
+            {r.user.name} <b>{r.answerLabel}</b>{r.left && ` (${r.left})`}
           </li>
         ))}
       </ul>

@@ -114,7 +114,7 @@ public class UserService {
         if (!name.equals(u.displayName())) detail.put("displayName", name);
         if (!dept.equals(u.department())) detail.put("department", dept);
         audit.record(actor.id(), actor.login(), "USER_UPDATE", detail, ip);
-        if (u.active() && !active) events.publishEvent(new UserDeactivated(actor.id(), id));
+        if (u.active() && u.role().writes() && !(active && role.writes())) events.publishEvent(new UserLeftRounds(actor.id(), id));
         return view(find(id));
     }
 

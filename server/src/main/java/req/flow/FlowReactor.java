@@ -45,7 +45,7 @@ import req.meta.WorkflowStatus;
  * <ul>
  *   <li>BA content changed while 확인완료: a new round with the recipients recomputed, or 작성중 without any (P3).
  *   <li>BA content changed while 확인요청: the open round's answers go back to waiting (P3a).
- *   <li>A waiting recipient deactivated: the round completes when every active recipient confirmed (O5).
+ *   <li>A waiting recipient deactivated or made 조회: the round completes when every recipient who still answers confirmed (O5).
  *   <li>A REFINES link added to a 현업 요구사항 at 제출: 분석중 (P2).
  *   <li>A 현업 요구사항 at 분석중 or 반영완료 whose BA 요구사항 changed: {@link Flow#settle} (P2).
  * </ul>
@@ -162,7 +162,7 @@ class FlowReactor implements LaneHandler {
             if (ba == null || baTo.containsKey(id) || WorkflowStatus.of(ItemType.BA_REQ, ba.label()) != BaReqStatus.REQUESTED) continue;
             Optional<RoundRow> round = repo.latestRound(id).filter(RoundRow::open);
             if (round.isEmpty()) continue;
-            List<Answer> active = repo.recipientsOf(round.get().id()).stream().filter(RecipientRow::active).map(r -> Answer.of(r.answer())).toList();
+            List<Answer> active = repo.recipientsOf(round.get().id()).stream().filter(RecipientRow::answers).map(r -> Answer.of(r.answer())).toList();
             if (Flow.outcome(active).orElse(null) != Outcome.CONFIRMED) continue;
             repo.close(round.get().id(), Outcome.CONFIRMED, now);
             plan(plans, ba, named.get(id)).writes.add(new StatusWrite(id, BaReqStatus.CONFIRMED.label(), Auto.ALL_CONFIRMED.cause()));

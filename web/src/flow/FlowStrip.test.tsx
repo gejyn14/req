@@ -23,9 +23,9 @@ const requested: FlowView = {
     id: 4, seq: 2, requestedBy: { id: 3, name: '박BA' }, requestedAt: '2026-11-25T00:00:00Z', reason: 'CONTENT_CHANGED', reasonLabel: '내용 변경', open: true,
     outcomeLabel: null,
     recipients: [
-      { user: { id: 7, name: '김현업' }, answer: 'CONFIRMED', answerLabel: '확인', answeredAt: '2026-11-25T00:01:00Z', active: true },
-      { user: { id: 8, name: '이현업' }, answer: null, answerLabel: '대기', answeredAt: null, active: true },
-      { user: { id: 9, name: '최현업' }, answer: null, answerLabel: '대기', answeredAt: null, active: false },
+      { user: { id: 7, name: '김현업' }, answer: 'CONFIRMED', answerLabel: '확인', answeredAt: '2026-11-25T00:01:00Z', active: true, left: null },
+      { user: { id: 8, name: '이현업' }, answer: null, answerLabel: '대기', answeredAt: null, active: true, left: '조회 역할' },
+      { user: { id: 9, name: '최현업' }, answer: null, answerLabel: '대기', answeredAt: null, active: false, left: '비활성' },
     ],
   },
   impact: NO_FLAGS,
@@ -55,7 +55,7 @@ describe('FlowStrip', () => {
     expect(within(strip).getByLabelText('상태').textContent).toBe('확인요청')
     const round = within(strip).getByLabelText('확인 회차')
     expect(round.textContent).toContain('2차 확인요청입니다. 박BA님이 내용을 바꿔 다시 묻습니다. 답을 기다립니다.')
-    expect(within(round).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['김현업 확인', '이현업 대기', '최현업 대기 (비활성)'])
+    expect(within(round).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['김현업 확인', '이현업 대기 (조회 역할)', '최현업 대기 (비활성)'])
     expect(api.get).toHaveBeenCalledWith('/api/items/1/flow')
   })
 

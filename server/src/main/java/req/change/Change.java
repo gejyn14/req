@@ -106,7 +106,7 @@ public sealed interface Change {
         }
     }
 
-    /** O5: a recipient the round still waits for was deactivated, so the round may be complete without them. */
+    /** O5: a recipient the round still waits for was deactivated or made 조회, so the round may be complete without them. */
     record RecipientLeft(long itemId, long userId) implements Change {}
 
     /** The item's owner became {@code ownerId}, set by someone else (a create with an owner counts). */

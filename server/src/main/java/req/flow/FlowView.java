@@ -32,8 +32,11 @@ public record FlowView(long itemId, String status, List<ActionView> actions, Rou
     public record RoundView(long id, int seq, UserRef requestedBy, Instant requestedAt, String reason, String reasonLabel, boolean open,
             String outcomeLabel, List<RecipientView> recipients, String note) {}
 
-    /** {@code answer}: null while waiting, CONFIRMED or REVISION. {@code active}: false once the user was deactivated (O5). */
-    public record RecipientView(UserRef user, String answer, String answerLabel, Instant answeredAt, boolean active) {}
+    /**
+     * {@code answer}: null while waiting, CONFIRMED or REVISION. {@code active}: false once the user was deactivated (O5).
+     * {@code left}: why they no longer count ("비활성", or their role that only reads, as "조회 역할"); null while they do.
+     */
+    public record RecipientView(UserRef user, String answer, String answerLabel, Instant answeredAt, boolean active, String left) {}
 
     public record UserRef(long id, String name) {}
 }

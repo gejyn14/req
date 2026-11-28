@@ -40,7 +40,17 @@ class FlowRepository {
     }
 
     /** {@code answer} null while waiting. */
-    record RecipientRow(long userId, String name, boolean active, String answer, Instant answeredAt) {}
+    record RecipientRow(long userId, String name, boolean active, Role role, String answer, Instant answeredAt) {
+
+        /** Still counts in the round: active, in a role that writes (O5). */
+        boolean answers() {
+            return active && role.writes();
+        }
+
+        String left() {
+            return !active ? "비활성" : role.writes() ? null : role.label() + " 역할";
+        }
+    }
 
     /** A round a user still has to answer. */
     record Waiting(long projectId, long itemId, long roundId) {}
@@ -140,12 +150,12 @@ class FlowRepository {
     /** The round's recipients by name, then id. */
     List<RecipientRow> recipientsOf(long roundId) {
         return jdbc.sql("""
-                select c.user_id, u.display_name, u.active, c.answer, c.answered_at from confirm_recipient c
+                select c.user_id, u.display_name, u.active, u.role, c.answer, c.answered_at from confirm_recipient c
                   join app_user u on u.id = c.user_id
                 where c.round_id = ? order by u.display_name, c.user_id""")
                 .param(roundId)
                 .query((rs, n) -> new RecipientRow(rs.getLong("user_id"), rs.getString("display_name"), rs.getBoolean("active"),
-                        rs.getString("answer"), instant(rs, "answered_at")))
+                        Role.valueOf(rs.getString("role")), rs.getString("answer"), instant(rs, "answered_at")))
                 .list();
     }
 
