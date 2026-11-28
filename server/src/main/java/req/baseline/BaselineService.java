@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -121,6 +122,14 @@ public class BaselineService {
         log.info("baseline {} of project {}: items {} ms ({} rows), links {} ms ({} rows), documents {} ms ({}), labels {} ms", id, projectId,
                 ms(t0, t1), items, ms(t1, t2), links, ms(t2, t3), documents, ms(t3, System.nanoTime()));
         return repo.find(projectId, id).orElseThrow();
+    }
+
+    /**
+     * Those of the items whose design is confirmed: a 기준선 of 설계 확정, or of a 단계 after it, keeps them. A link changed on
+     * one is a change of the confirmed design (req.link.LinkService). On the caller's transaction.
+     */
+    public Set<Long> designConfirmed(long projectId, Collection<Long> itemIds) {
+        return new HashSet<>(repo.keptSince(projectId, BaselineChanges.BUILT_AGAINST, itemIds));
     }
 
     // ---- 단계

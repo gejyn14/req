@@ -100,6 +100,24 @@ class LinkRepository {
                 .list();
     }
 
+    /** An item as a link's change names it: a child row with its parent, the item a change of the row is a change of. */
+    record Placed(long id, ItemType type, Long parentId, String code) {
+        long root() {
+            return parentId == null ? id : parentId;
+        }
+    }
+
+    /** The items by id, those that exist. */
+    Map<Long, Placed> placed(Collection<Long> ids) {
+        Map<Long, Placed> out = new HashMap<>();
+        if (ids.isEmpty()) return out;
+        jdbc.sql("select id, item_type, parent_id, code from item where id = any(?)").param(longs(ids))
+                .query(rs -> {
+                    out.put(rs.getLong(1), new Placed(rs.getLong(1), ItemType.valueOf(rs.getString(2)), rs.getObject(3, Long.class), rs.getString(4)));
+                });
+        return out;
+    }
+
     long countIncoming(LinkType type, long toId) {
         return jdbc.sql("select count(*) from link where link_type = ? and to_id = ?").param(type.name()).param(toId).query(Long.class).single();
     }

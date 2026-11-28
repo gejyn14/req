@@ -304,6 +304,23 @@ class BaselineRepository {
                 + "order by b.created_at desc, b.id desc limit 1").param(projectId).param(stage).query(Long.class).optional();
     }
 
+    /**
+     * Those of the items a 기준선 of the project keeps whose 단계 is {@code stage} or one after it in the project's list: the
+     * items whose design was confirmed then. None when the list has no 단계 of that name.
+     */
+    List<Long> keptSince(long projectId, String stage, Collection<Long> itemIds) {
+        if (itemIds.isEmpty()) return List.of();
+        return jdbc.sql("""
+                select x.id from unnest(?::bigint[]) x(id)
+                where exists (
+                  select 1 from baseline b
+                    join baseline_stage s on s.id = b.stage_id
+                    join baseline_stage d on d.project_id = b.project_id and d.name = ?
+                    join baseline_item k on k.baseline_id = b.id and k.item_id = x.id
+                  where b.project_id = ? and s.position >= d.position)""")
+                .param(itemIds.toArray(Long[]::new)).param(stage).param(projectId).query(Long.class).list();
+    }
+
     /** For each live 프로그램 of the project, how many of {@code used} it is linked to by USES, either way; one using none is left out. */
     Map<Long, Integer> programsUsing(long projectId, Collection<Long> used) {
         Map<Long, Integer> out = new HashMap<>();

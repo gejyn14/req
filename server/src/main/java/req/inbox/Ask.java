@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.Map;
 import req.change.Change;
 import req.change.Summary;
-import req.meta.LinkType;
 
 /**
  * What one change asks the bell to tell, before its audience is resolved to users: the routing table of P5, P5b and P3a,
@@ -69,20 +68,14 @@ record Ask(NoteKind kind, long itemId, Audience to, Map<String, Object> detail, 
     /**
      * A link added, removed or changed is a change of the end that depends on it, the end an 영향확인 would travel to along
      * it (LinkType.Impact), or of that end's parent, for whoever a change of that item tells: "사용 추가: TBL-00140",
-     * "C0 관련 요구사항 삭제: …". Only the links that tell come here (req.change.Lanes); none raises 영향확인. None when
-     * an end is gone.
+     * "C0 관련 요구사항 삭제: …". Only the links that tell come here (req.change.Lanes), and none raises 영향확인: one on an
+     * item past 설계 확정 comes as that item's Content instead (req.link.LinkService). None when an end is gone.
      */
     static List<Ask> linked(Change.Linked x, Map<Long, Recipients.End> ends) {
-        boolean down = x.type().impact() == LinkType.Impact.DOWNSTREAM;
-        Recipients.End mine = ends.get(down ? x.toId() : x.fromId());
-        Recipients.End other = ends.get(down ? x.fromId() : x.toId());
+        Recipients.End mine = ends.get(x.dependent());
+        Recipients.End other = ends.get(x.other());
         if (mine == null || other == null) return List.of();
-        String did = switch (x.kind()) {
-            case ADDED -> " 추가";
-            case REMOVED -> " 삭제";
-            case ATTRS -> " 바뀜";
-        };
-        String what = mine.rootCode() + " " + (mine.parentId() == null ? "" : mine.code() + " ") + (down ? x.type().reverseLabel() : x.type().forwardLabel()) + did;
+        String what = mine.rootCode() + " " + (mine.parentId() == null ? "" : mine.code() + " ") + x.what();
         Summary said = Summary.of(new Summary.Line("link:" + x.type() + ":" + mine.id() + ":" + other.id(), what, null, other.code(), null));
         Map<String, Object> detail = mine.parentId() == null ? Map.of() : Map.of("childId", mine.id());
         return List.of(new Ask(NoteKind.LINKED, mine.root(), new Audience.Linked(mine.root()), detail, said));

@@ -2,7 +2,9 @@ package req.change;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import req.meta.ItemType;
 import req.meta.LinkType;
 
@@ -65,7 +67,43 @@ public sealed interface Change {
 
     record Restored(long itemId, ItemType type) implements Change {}
 
-    record Linked(LinkType type, long fromId, long toId, LinkKind kind) implements Change {}
+    record Linked(LinkType type, long fromId, long toId, LinkKind kind) implements Change {
+
+        /**
+         * Links whose change is a change of the item that depends on them, told to whoever a change of that item tells and
+         * raising no 영향확인 (D1 ruling): a requirement now reflected in a 테이블, a 프로그램 now using another 테이블. Links
+         * between requirements are the flow's (REFINES, GOAL_REQ), a TESTS link's dependent end is a 단위테스트 nothing
+         * depends on, and 논리 엔터티 ↔ 물리 테이블 (MAPS) and ERD relations are kept in history only.
+         */
+        private static final Set<LinkType> TELLING = EnumSet.of(LinkType.REQ_ITEM, LinkType.USES, LinkType.DESCRIBES);
+
+        public boolean tells() {
+            return TELLING.contains(type);
+        }
+
+        /** The end that depends on the link, the one an 영향확인 travels to along it (LinkType.Impact): its change is that end's. */
+        public long dependent() {
+            return down() ? toId : fromId;
+        }
+
+        public long other() {
+            return down() ? fromId : toId;
+        }
+
+        /** What happened, as the dependent end reads it: "사용 추가", "관련 요구사항 삭제", "사용 바뀜". */
+        public String what() {
+            String label = down() ? type.reverseLabel() : type.forwardLabel();
+            return label + switch (kind) {
+                case ADDED -> " 추가";
+                case REMOVED -> " 삭제";
+                case ATTRS -> " 바뀜";
+            };
+        }
+
+        private boolean down() {
+            return type.impact() == LinkType.Impact.DOWNSTREAM;
+        }
+    }
 
     /**
      * {@code mentioned}: the users the comment mentions; for an EDIT only those the edit added. {@code document}: the

@@ -21,10 +21,12 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 import req.auth.Role;
 import req.auth.UserPrincipal;
+import req.baseline.BaselineService;
 import req.change.Cause;
 import req.change.Origin;
 import req.change.Change;
 import req.change.ChangeLog;
+import req.change.Summary;
 import req.common.ApiException;
 import req.common.Josa;
 import req.item.ItemLabel;
@@ -38,7 +40,8 @@ import req.project.Permissions;
  * Typed links between items. Every change runs in one transaction that first locks both endpoint items ({@code select ...
  * for update}, ascending id), so two writers of the same item serialize and the cardinality check cannot be raced. A
  * change writes one history row on each endpoint (field {@code link.<TYPE>}) under one batch id, queues a
- * {@link Change.Linked} in the same transaction, and publishes a {@link LinksChangedEvent} after commit. Link changes do
+ * {@link Change.Linked} in the same transaction (or its end's change, past 설계 확정: {@link #log}), and publishes a
+ * {@link LinksChangedEvent} after commit. Link changes do
  * not bump the endpoints' item version: they change no item field.
  */
 @Service
@@ -54,15 +57,17 @@ public class LinkService {
     private final Permissions permissions;
     private final ApplicationEventPublisher events;
     private final ChangeLog changes;
+    private final BaselineService baselines;
     private final Clock clock;
     private final TransactionTemplate tx;
 
-    public LinkService(LinkRepository repo, Permissions permissions, ApplicationEventPublisher events, ChangeLog changes, Clock clock,
-            PlatformTransactionManager txManager) {
+    public LinkService(LinkRepository repo, Permissions permissions, ApplicationEventPublisher events, ChangeLog changes, BaselineService baselines,
+            Clock clock, PlatformTransactionManager txManager) {
         this.repo = repo;
         this.permissions = permissions;
         this.events = events;
         this.changes = changes;
+        this.baselines = baselines;
         this.clock = clock;
         this.tx = new TransactionTemplate(txManager);
     }
@@ -93,7 +98,7 @@ public class LinkService {
             Instant now = clock.instant();
             long id = repo.insert(from.projectId(), type, fromId, toId, clean, u.id(), now).orElseThrow(LinkService::duplicate);
             repo.insertHistory(UUID.randomUUID(), u.id(), now, type, from, to, true);
-            changes.append(from.projectId(), Cause.user(u, now), List.of(new Change.Linked(type, fromId, toId, Change.LinkKind.ADDED)));
+            log(from.projectId(), Cause.user(u, now), List.of(new Change.Linked(type, fromId, toId, Change.LinkKind.ADDED)));
             LinkView view = repo.view(id).orElseThrow();
             publishAfterCommit(changed(from.projectId(), List.of(view), List.of()));
             return view;
@@ -143,8 +148,7 @@ public class LinkService {
             List<Endpoint> linked = tos.stream().filter(t -> linkOf.containsKey(t.id())).toList();
             repo.insertTargetsHistory(UUID.randomUUID(), u.id(), now, type, from, linked);
             long t3 = System.nanoTime();
-            changes.append(from.projectId(), Cause.user(u, now),
-                    linked.stream().map(t -> new Change.Linked(type, fromId, t.id(), Change.LinkKind.ADDED)).toList());
+            log(from.projectId(), Cause.user(u, now), linked.stream().map(t -> new Change.Linked(type, fromId, t.id(), Change.LinkKind.ADDED)).toList());
             long t4 = System.nanoTime();
             publishAfterCommit(changed(from.projectId(), repo.views(linkOf.values()), List.of()));
             long t5 = System.nanoTime();
@@ -166,8 +170,7 @@ public class LinkService {
             repo.delete(linkId);
             Instant now = clock.instant();
             repo.insertHistory(UUID.randomUUID(), u.id(), now, first.type(), from, to, false);
-            changes.append(first.projectId(), Cause.user(u, now),
-                    List.of(new Change.Linked(first.type(), first.fromId(), first.toId(), Change.LinkKind.REMOVED)));
+            log(first.projectId(), Cause.user(u, now), List.of(new Change.Linked(first.type(), first.fromId(), first.toId(), Change.LinkKind.REMOVED)));
             publishAfterCommit(changed(first.projectId(), List.of(), List.of(view)));
         });
     }
@@ -185,8 +188,7 @@ public class LinkService {
             repo.setAttrs(linkId, newAttrs);
             Instant now = clock.instant();
             repo.insertAttrsHistory(UUID.randomUUID(), u.id(), now, first.type(), from, to, oldAttrs, newAttrs);
-            changes.append(first.projectId(), Cause.user(u, now),
-                    List.of(new Change.Linked(first.type(), first.fromId(), first.toId(), Change.LinkKind.ATTRS)));
+            log(first.projectId(), Cause.user(u, now), List.of(new Change.Linked(first.type(), first.fromId(), first.toId(), Change.LinkKind.ATTRS)));
             LinkView view = repo.view(linkId).orElseThrow();
             publishAfterCommit(changed(first.projectId(), List.of(view), List.of()));
             return view;
@@ -273,10 +275,46 @@ public class LinkService {
         }
         if (logged.isEmpty()) return new Written(List.of(), List.of(), List.of());
         repo.insertHistoryRows(UUID.randomUUID(), u.id(), now, items, fields, olds, news, cause);
-        changes.append(projectId, new Cause(u.id(), origin, now), logged);
+        log(projectId, new Cause(u.id(), origin, now), logged);
         LinksChangedEvent e = changed(projectId, added, removed);
         publishAfterCommit(e);
         return new Written(added, removed, e.ends());
+    }
+
+    /**
+     * Queues what the links did. A person's link change on an item whose design is confirmed (a 기준선 of 설계 확정 or a
+     * later 단계 keeps the item it lands on, or that item's parent) is a change of that item, told and raising 영향확인 as an
+     * edit of it does, saying the link and its other end (the user's ruling of 2026-11-28). Any other stays a link
+     * change: a 연결 note to the 담당 and no 영향확인 (D1), as an import's always does.
+     */
+    private void log(long projectId, Cause cause, List<Change.Linked> links) {
+        changes.append(projectId, cause, cause.origin() == Origin.IMPORT ? links : told(projectId, links));
+    }
+
+    private List<Change> told(long projectId, List<Change.Linked> links) {
+        Set<Long> ends = new TreeSet<>();
+        for (Change.Linked l : links) {
+            if (!l.tells()) continue;
+            ends.add(l.dependent());
+            ends.add(l.other());
+        }
+        Map<Long, LinkRepository.Placed> placed = repo.placed(ends);
+        Set<Long> roots = new TreeSet<>();
+        for (Change.Linked l : links) if (l.tells() && placed.containsKey(l.dependent())) roots.add(placed.get(l.dependent()).root());
+        Set<Long> designed = roots.isEmpty() ? Set.of() : baselines.designConfirmed(projectId, roots);
+        List<Change> out = new ArrayList<>(links.size());
+        for (Change.Linked l : links) {
+            LinkRepository.Placed mine = l.tells() ? placed.get(l.dependent()) : null;
+            LinkRepository.Placed other = placed.get(l.other());
+            if (mine == null || other == null || !designed.contains(mine.root())) {
+                out.add(l);
+                continue;
+            }
+            String what = (mine.parentId() == null ? "" : mine.code() + " ") + l.what();
+            String key = mine.id() + ":link:" + l.type() + ":" + other.id() + ":" + l.kind();
+            out.add(new Change.Content(mine.id(), mine.type(), mine.parentId(), Summary.of(new Summary.Line(key, what, null, other.code(), null))));
+        }
+        return out;
     }
 
     private void history(Write w, boolean added, List<Long> items, List<String> fields, List<String> olds, List<String> news) {
