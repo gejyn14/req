@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
@@ -73,6 +73,27 @@ describe('SideNav', () => {
     render(<MemoryRouter><SideNav role="VIEWER" capabilities={[]} /></MemoryRouter>)
     await screen.findByRole('link', { name: '화면' })
     expect(screen.queryByRole('heading', { name: '관리' })).toBeNull()
+  })
+
+  it('folds to its marks and back, every list still named, and stays folded on the next visit', async () => {
+    localStorage.removeItem('req.sideFolded')
+    vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
+    render(<MemoryRouter><SideNav role="BA" /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: '목록' })
+    await within(nav).findByRole('link', { name: 'BA 요구사항' })
+    expect(nav.classList.contains('folded')).toBe(false)
+    fireEvent.click(within(nav).getByRole('button', { name: '메뉴 접기' }))
+    expect(nav.classList.contains('folded')).toBe(true)
+    const link = within(nav).getByRole('link', { name: '화면' })
+    expect(link.getAttribute('title')).toBe('화면')
+    expect(link.querySelector('svg')).not.toBeNull()
+    cleanup()
+    render(<MemoryRouter><SideNav role="BA" /></MemoryRouter>)
+    const again = screen.getByRole('navigation', { name: '목록' })
+    expect(again.classList.contains('folded')).toBe(true)
+    fireEvent.click(within(again).getByRole('button', { name: '메뉴 펼치기' }))
+    expect(again.classList.contains('folded')).toBe(false)
+    localStorage.removeItem('req.sideFolded')
   })
 
   it('opens 논리 ERD and 물리 ERD from 산출물', async () => {

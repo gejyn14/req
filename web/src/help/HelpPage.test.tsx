@@ -104,7 +104,7 @@ describe('HelpLink', () => {
     mount('/lists/SCREEN')
     const link = screen.getByRole('link', { name: '도움말' })
     expect(link.getAttribute('href')).toBe('/help#list')
-    expect(link.textContent).toBe('?')
+    expect(link.querySelector('svg')).not.toBeNull()
     cleanup()
     mount('/items/7/spec')
     expect(screen.getByRole('link', { name: '도움말' }).getAttribute('href')).toBe('/help#spec')

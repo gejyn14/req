@@ -1,3 +1,4 @@
+import { MessageSquarePlus } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router'
 import { api, ApiError } from '../api/http'
@@ -12,7 +13,7 @@ export function FeedbackButton({ projectId }: { projectId?: number }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button className="btn ghost sm" type="button" onClick={() => setOpen(true)}>의견 보내기</button>
+      <button className="btn ghost sm" type="button" onClick={() => setOpen(true)}><MessageSquarePlus />의견 보내기</button>
       {open && <FeedbackDialog projectId={projectId} onClosed={() => setOpen(false)} />}
     </>
   )

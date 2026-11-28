@@ -1,3 +1,4 @@
+import { UserRound } from 'lucide-react'
 import { useCallback, useMemo } from 'react'
 import { useAddressParams } from '../address'
 import { scopeOf, withScope, type ListScope } from './listLink'
@@ -65,7 +66,7 @@ export function ScopeButtons({ scope, onScope, names }: {
         <Chip label={`상위 항목 ${names?.parent?.(scope.parent) ?? scope.parent}`} why="문서의 IO 항목 표에서 넘어온 조건입니다." onClear={() => onScope({ parent: null })} />
       )}
       <button type="button" className="btn scopebtn" aria-pressed={scope.mine} title="내가 담당자이거나 만든 행만"
-        onClick={() => onScope({ mine: !scope.mine })}>내 것만</button>
+        onClick={() => onScope({ mine: !scope.mine })}><UserRound />내 것만</button>
     </>
   )
 }

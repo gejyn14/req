@@ -1,4 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import {
+  Activity, AppWindow, ArrowLeftRight, Box, CalendarDays, ChartColumn, ClipboardList, Columns3, Database, Ellipsis, FileCode, Flag,
+  FlaskConical, FolderCog, KeyRound, LayoutTemplate, ListTodo, LogOut, MessageCircle, MessageSquareText, Milestone, MonitorCog,
+  Network, PanelLeftClose, PanelLeftOpen, Plug, Table, Tag, TextCursorInput, Users, Waypoints, Workflow, type LucideIcon,
+} from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
 import type { Capability, Role } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
@@ -41,13 +46,54 @@ const LIST_GROUPS: { title: string; kind: ItemKind }[] = [
 const DAILY: Partial<Record<Role, string[]>> = { BUSINESS: ['BIZ_REQ', 'BA_REQ'] }
 
 /** The pages of 관리, each shown to whoever holds its power. */
-const ADMIN_PAGES: { to: string; label: string; needs: Capability }[] = [
-  { to: '/admin/project', label: '프로젝트 관리', needs: 'REGISTER_TEAM' },
-  { to: '/admin/templates', label: '템플릿 관리', needs: 'REGISTER_TEAM' },
-  { to: '/admin/users', label: '사용자 관리', needs: 'REGISTER_TEAM' },
-  { to: '/admin/usage', label: '사용 현황', needs: 'USAGE' },
-  { to: '/admin/feedback', label: '의견', needs: 'FEEDBACK' },
+const ADMIN_PAGES: { to: string; label: string; needs: Capability; icon: LucideIcon }[] = [
+  { to: '/admin/project', label: '프로젝트 관리', needs: 'REGISTER_TEAM', icon: FolderCog },
+  { to: '/admin/templates', label: '템플릿 관리', needs: 'REGISTER_TEAM', icon: LayoutTemplate },
+  { to: '/admin/users', label: '사용자 관리', needs: 'REGISTER_TEAM', icon: Users },
+  { to: '/admin/usage', label: '사용 현황', needs: 'USAGE', icon: Activity },
+  { to: '/admin/feedback', label: '의견', needs: 'FEEDBACK', icon: MessageCircle },
 ]
+
+/** Each list's mark in the menu, which is all a folded menu shows. */
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  GOAL: Flag, BIZ_REQ: MessageSquareText, BA_REQ: ClipboardList, IT_REQ: MonitorCog,
+  ENTITY: Box, ENTITY_ATTR: Tag, SCREEN: AppWindow, SCREEN_IO: TextCursorInput, PROCESS: Workflow, PROGRAM: FileCode,
+  PROGRAM_IO: ArrowLeftRight, INTERFACE: Plug, TABLE: Table, TABLE_COLUMN: Columns3, UNIT_TEST: FlaskConical,
+}
+
+/** A menu entry: its mark, and its name, which a folded menu keeps for screen readers and shows on hover. */
+function Entry({ to, icon: Icon, end, children }: { to: string; icon: LucideIcon; end?: boolean; children: string }) {
+  return (
+    <li>
+      <NavLink to={to} end={end} title={children}>
+        <Icon />
+        <span className="navlabel">{children}</span>
+      </NavLink>
+    </li>
+  )
+}
+
+const FOLDED_KEY = 'req.sideFolded'
+
+/** Whether the left menu is folded to its marks, kept per browser. */
+function useFolded(): [boolean, () => void] {
+  const [folded, setFolded] = useState(() => {
+    try {
+      return localStorage.getItem(FOLDED_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const toggle = () => setFolded((f) => {
+    try {
+      localStorage.setItem(FOLDED_KEY, f ? '0' : '1')
+    } catch {
+      // A browser that keeps nothing still folds for this visit.
+    }
+    return !f
+  })
+  return [folded, toggle]
+}
 
 /** The lists by group, labelled from /api/meta, then the 관리 pages the user may open; a 현업's few lists first and the rest folded. */
 export function SideNav({ role, capabilities = [] }: { role: Role; capabilities?: Capability[] }) {
@@ -58,23 +104,34 @@ export function SideNav({ role, capabilities = [] }: { role: Role; capabilities?
   }, [])
   const daily = DAILY[role]
   const admin = ADMIN_PAGES.filter((a) => capabilities.includes(a.needs))
+  const [folded, toggle] = useFolded()
   const lists = <ListGroups meta={meta} skip={daily ?? []} admin={admin} />
-  if (!daily) return <nav className="side" aria-label="목록">{lists}</nav>
-  const inFolded = /^\/(lists|trace-matrix|erd|status|baselines|admin)\b/.test(pathname) && !daily.some((c) => pathname === `/lists/${c}`)
+  const inFolded = daily !== undefined && /^\/(lists|trace-matrix|erd|status|baselines|admin)\b/.test(pathname) && !daily.some((c) => pathname === `/lists/${c}`)
+  let body: ReactNode = lists
+  if (daily) {
+    body = (
+      <>
+        <section>
+          <ul>
+            <Entry to="/" end icon={ListTodo}>내 할 일</Entry>
+            {daily.map((code) => (
+              <Entry key={code} to={`/lists/${code}`} icon={TYPE_ICONS[code] ?? ClipboardList}>{meta?.itemTypes.find((t) => t.code === code)?.label ?? ''}</Entry>
+            ))}
+          </ul>
+        </section>
+        <details className="sidemore" open={inFolded}>
+          <summary title="더 보기"><Ellipsis /><span className="navlabel">더 보기</span></summary>
+          {lists}
+        </details>
+      </>
+    )
+  }
+  const Toggle = folded ? PanelLeftOpen : PanelLeftClose
   return (
-    <nav className="side" aria-label="목록">
-      <section>
-        <ul>
-          <li><NavLink to="/" end>내 할 일</NavLink></li>
-          {daily.map((code) => (
-            <li key={code}><NavLink to={`/lists/${code}`}>{meta?.itemTypes.find((t) => t.code === code)?.label ?? ''}</NavLink></li>
-          ))}
-        </ul>
-      </section>
-      <details className="sidemore" open={inFolded}>
-        <summary>더 보기</summary>
-        {lists}
-      </details>
+    <nav className={folded ? 'side folded' : 'side'} aria-label="목록">
+      <button type="button" className="sidetoggle" aria-label={folded ? '메뉴 펼치기' : '메뉴 접기'} title={folded ? '메뉴 펼치기' : '메뉴 접기'}
+        onClick={toggle}><Toggle /></button>
+      {body}
     </nav>
   )
 }
@@ -87,13 +144,13 @@ function ListGroups({ meta, skip, admin }: { meta: Meta | null; skip: string[]; 
           <h3>{g.title}</h3>
           <ul>
             {meta?.itemTypes.filter((t) => t.kind === g.kind && !skip.includes(t.code)).map((t) => (
-              <li key={t.code}><NavLink to={`/lists/${t.code}`}>{t.label}</NavLink></li>
+              <Entry key={t.code} to={`/lists/${t.code}`} icon={TYPE_ICONS[t.code] ?? ClipboardList}>{t.label}</Entry>
             ))}
-            {g.kind === 'REQUIREMENT' && <li><NavLink to="/trace-matrix">요구사항추적표</NavLink></li>}
+            {g.kind === 'REQUIREMENT' && <Entry to="/trace-matrix" icon={Waypoints}>요구사항추적표</Entry>}
             {g.kind === 'DELIVERABLE' && (
               <>
-                <li><NavLink to="/erd/logical">논리 ERD</NavLink></li>
-                <li><NavLink to="/erd/physical">물리 ERD</NavLink></li>
+                <Entry to="/erd/logical" icon={Network}>논리 ERD</Entry>
+                <Entry to="/erd/physical" icon={Database}>물리 ERD</Entry>
               </>
             )}
           </ul>
@@ -102,21 +159,21 @@ function ListGroups({ meta, skip, admin }: { meta: Meta | null; skip: string[]; 
       <section>
         <h3>보고</h3>
         <ul>
-          <li><NavLink to="/status" end>현황</NavLink></li>
-          <li><NavLink to="/status/weekly">주간 보고</NavLink></li>
+          <Entry to="/status" end icon={ChartColumn}>현황</Entry>
+          <Entry to="/status/weekly" icon={CalendarDays}>주간 보고</Entry>
         </ul>
       </section>
       <section>
         <h3>합의</h3>
         <ul>
-          <li><NavLink to="/baselines">기준선</NavLink></li>
+          <Entry to="/baselines" icon={Milestone}>기준선</Entry>
         </ul>
       </section>
       {admin.length > 0 && (
         <section>
           <h3>관리</h3>
           <ul>
-            {admin.map((a) => <li key={a.to}><NavLink to={a.to}>{a.label}</NavLink></li>)}
+            {admin.map((a) => <Entry key={a.to} to={a.to} icon={a.icon}>{a.label}</Entry>)}
           </ul>
         </section>
       )}
@@ -154,8 +211,8 @@ function Shell() {
           <Bell projectId={project?.id} />
           <HelpLink />
           <FeedbackButton projectId={project?.id} />
-          <Link className="btn ghost sm" to="/password">비밀번호 변경</Link>
-          <button className="btn sm" type="button" onClick={() => void logout()}>로그아웃</button>
+          <Link className="btn ghost sm" to="/password"><KeyRound />비밀번호 변경</Link>
+          <button className="btn sm" type="button" onClick={() => void logout()}><LogOut />로그아웃</button>
         </div>
       </header>
       <div className="appbody">
