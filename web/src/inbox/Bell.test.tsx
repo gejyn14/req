@@ -136,11 +136,11 @@ describe('Bell', () => {
   })
 
   it('an ASSIGNED note that counts several items opens 내 담당 항목 on the home; one that counts one opens its item', async () => {
-    const many = note(6, { kind: 'ASSIGNED', opens: 'my-items', count: 300, summary: '김민준님이 담당자로 지정한 항목 300개' })
+    const many = note(6, { kind: 'ASSIGNED', opens: 'my-items', count: 300, summary: '김민준님이 나를 항목 300개의 담당자로 정했습니다' })
     const one = note(7, { kind: 'ASSIGNED', opens: 'item', summary: '김민준님이 나를 SCR-7의 담당자로 정했습니다' })
     const { post } = mount({ [FIRST]: { items: [many, one], next: null, unread: 2 } })
     const panel = await openPanel()
-    fireEvent.click(await within(panel).findByText('김민준님이 담당자로 지정한 항목 300개'))
+    fireEvent.click(await within(panel).findByText('김민준님이 나를 항목 300개의 담당자로 정했습니다'))
     await vi.waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/#my-items'))
     expect(post).toHaveBeenCalledWith('/api/notifications/6/read')
 

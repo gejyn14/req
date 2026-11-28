@@ -68,7 +68,8 @@ test('a BA changes a 컬럼\'s 길이 and links a requirement to the 테이블; 
   await bell.click()
   const panel = d.getByRole('dialog', { name: '알림' })
   // the 영향확인 note says what the 컬럼 change did; the 프로그램's own note, from beforeAll's link, says what the link did
-  await expect(panel.getByRole('listitem').filter({ hasText: '영향확인' }).filter({ hasText: said }).first()).toBeVisible()
+  await expect(panel.getByRole('listitem').filter({ hasText: `${tableCode}의 C0 길이가 바뀌었습니다. 내 항목 1개를 다시 보세요` })
+    .filter({ hasText: said }).first()).toBeVisible()
   await expect(panel.getByRole('listitem').filter({ hasText: `${programCode} 사용 추가: ${tableCode}` })).toHaveCount(1)
   // 내 할 일 below the bell read again when the bell's count changed, with no reload of the page (D1)
   await expect(d.getByRole('group', { name: `${tableCode} 변경` }).locator('.rchanges')).toHaveText(said, { timeout: 1500 })
