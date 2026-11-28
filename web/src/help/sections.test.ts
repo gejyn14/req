@@ -13,7 +13,7 @@ describe('help sections', () => {
 
   it('say what the screen is for, then the things people do there: 2 to 4, or the parts of 목록 and 상세', () => {
     const terms = (id: string) => HELP.find((s) => s.id === id)!.items.map((i) => i.term)
-    expect(terms('list')).toEqual(['편집', '붙여넣기', '연결 칸', '구분', '채우기', '찾기·바꾸기', '열', '저장된 보기', '내 것만', '링크 복사', '휴지통',
+    expect(terms('list')).toEqual(['편집', '붙여넣기', '연결 칸', '구분', '채우기', '찾기·바꾸기', '열', '저장된 보기', '내 것만', '링크 복사', '문서로 보기', '휴지통',
       '프로세스명세서', 'IT 요건'])
     expect(terms('detail')).toEqual(['너비', '정보', '문서', '진행', '연결', '언급', '서식', '댓글', '첨부', '이력', '기준선 비교'])
     for (const s of HELP) {
@@ -35,6 +35,16 @@ describe('help sections', () => {
     for (const w of ['기준선을 고르면', '기준선을 만들 때의 값']) expect(text('spec'), w).toContain(w)
     expect(text('admin')).toContain('사용 현황에서 지난 날은 그날 맡았던 업무로')
     for (const w of ['값이 있는 항목 수를 먼저', '이름을 바꿔도 다음 복사에서']) expect(text('admin'), w).toContain(w)
+  })
+
+  it('목록 → 문서로 보기 says it follows the view, pages, reads a 기준선 and prints with the 인쇄 양식; 기준선 says the mark', () => {
+    const doc = HELP.find((s) => s.id === 'list')!.items.find((i) => i.term === '문서로 보기')!.text
+    for (const w of ['지금 보기의 행', '필터, 정렬, 업무', '목차', '100건씩', '전체 몇 건 중 몇 번째', '기준선을 고르면', '표지와 머리말, 꼬리말', '인쇄 양식']) {
+      expect(doc, w).toContain(w)
+    }
+    const baseline = HELP.find((s) => s.id === 'baseline')!.items.map((i) => i.text).join(' ')
+    for (const w of ['문서로 보기에서 기준선을 고르면', '기준선 이름 기준']) expect(baseline, w).toContain(w)
+    expect(HELP.find((s) => s.id === 'admin')!.items.map((i) => i.text).join(' ')).toContain('인쇄 양식')
   })
 
   it('every [shortcut] in a text names a keymap entry', () => {

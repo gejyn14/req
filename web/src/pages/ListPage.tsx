@@ -1,4 +1,4 @@
-import { Check, FileArchive, FileDown, FileSearch, FileUp, Link as LinkIcon, Link2, ListX, MessageSquare, Plus, Rows3, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
+import { Check, FileArchive, FileDown, FileSearch, FileText, FileUp, Link as LinkIcon, Link2, ListX, MessageSquare, Plus, Rows3, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { analysisApi, deletableIds, DELETE, reviewableIds } from '../analysis/api'
@@ -12,6 +12,7 @@ import { AddColumnDialog } from '../grid/AddColumnDialog'
 import { CompareBar, CompareToggle, useCompared, useListCompare } from '../baseline/ListCompare'
 import { useUsedChanges } from '../baseline/usedChanges'
 import { CopyLink } from '../CopyLink'
+import { documentPath } from '../docview/api'
 import { ConfirmDialog } from '../ui/Dialog'
 import { makeCellContext, refIds, withAnalysis, withAttachments, withChanges, withComments, withImpact, withNeed, withUsedChanges } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
@@ -488,6 +489,10 @@ function TypeList({ type }: { type: string }) {
                 projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items,
                 postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExportingDocs,
               })}><FileArchive /></button>
+          )}
+          {snap.loaded && !trash && (
+            <Link className="btn icon" to={documentPath(typeMeta.code, here.search)} aria-label="문서로 보기"
+              title="문서로 보기. 지금 보기의 행을 한 건씩 문서로 읽고 표지를 붙여 인쇄합니다."><FileText /></Link>
           )}
           {!trash && canImport(user, typeMeta) && (
             <Link className="btn icon" to={`/import?type=${encodeURIComponent(typeMeta.code)}`} aria-label="엑셀 가져오기"

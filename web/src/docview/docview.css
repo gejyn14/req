@@ -1,0 +1,426 @@
+/* 문서로 보기: a list as a document. On screen a column of cards; printed, a cover then pages with a header and footer. */
+.docview {
+  --docbar-h: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 1000px;
+  padding-bottom: 32px;
+}
+.docbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: var(--docbar-h);
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.docpager {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* A 기준선's document says so above everything, in the accent (a 기준선 is no difference to review). */
+.docasof {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--accent);
+  background: var(--accent-weak);
+  border-radius: var(--r);
+}
+.docmark {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.doccover {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.doclogo {
+  max-height: 48px;
+  max-width: 240px;
+  object-fit: contain;
+  align-self: flex-start;
+}
+.doccompany {
+  margin: 0;
+  color: var(--muted);
+}
+.doctitle {
+  margin: 0;
+  font-size: 20px;
+}
+.doccover .docmark {
+  margin: 0;
+}
+.docfacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px 18px;
+  margin: 6px 0 0;
+}
+.docfacts dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.docfacts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.docfacts > .wide {
+  grid-column: 1 / -1;
+}
+
+/* The frame's head and foot are for paper: on screen it is a plain column. */
+.docframe,
+.docframe > tbody,
+.docframe > tbody > tr,
+.docframe > tbody > tr > td {
+  display: block;
+}
+.docframe > thead,
+.docframe > tfoot {
+  display: none;
+}
+.docframe > tbody > tr > td {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0;
+}
+.docempty {
+  margin: 0;
+}
+
+.doctoc {
+  padding: 12px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.doctoc h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.doctoc ol {
+  margin: 0;
+  padding-left: 3.2em;
+  columns: 2 320px;
+  column-gap: 28px;
+  font-size: 13px;
+}
+.doctoc li {
+  break-inside: avoid;
+}
+.doctoc a {
+  color: var(--fg);
+  text-decoration: none;
+}
+.doctoc a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.doctoc .tcode {
+  margin-right: 4px;
+}
+
+/* Sections far below are laid out when scrolled near: a page holds up to 200 of them. */
+.docsec {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 20px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  scroll-margin-top: calc(var(--docbar-h) + 8px);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+.docsec h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 15px;
+}
+.docsec h3 .tcode {
+  font-size: 14px;
+  color: var(--fg);
+}
+.docnum {
+  color: var(--muted);
+  font-weight: 400;
+}
+.docopen {
+  margin-left: auto;
+}
+.docbody {
+  font-size: 14px;
+}
+.docnone {
+  color: var(--muted);
+}
+.doclong {
+  white-space: pre-wrap;
+}
+.docfields {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+.docfields th,
+.docfields td {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.docfields th {
+  width: 16%;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+.doclinks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+.doclinks > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.doclinks dt {
+  flex: none;
+  min-width: 7em;
+  font-size: 12px;
+  color: var(--muted);
+}
+.doclinks dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+}
+.docchip {
+  font-family: var(--font-code);
+  font-size: 12.5px;
+  line-height: 20px;
+  padding: 0 6px;
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  text-decoration: none;
+}
+a.docchip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+a.docchip:active {
+  background: var(--accent-weak);
+}
+/* A 기준선 holds the other end only by its code, and it is gone now. */
+.docchip.gone {
+  color: var(--muted);
+  background: transparent;
+}
+
+/* Page numbers where the browser draws page margin boxes; the cover has none. */
+@page docview {
+  size: A4;
+  margin: 14mm 14mm 16mm;
+  @bottom-right {
+    content: counter(page) ' / ' counter(pages);
+    font-size: 9pt;
+    color: #555;
+  }
+}
+@page docview:first {
+  @bottom-right {
+    content: none;
+  }
+}
+
+@media print {
+  html:has(.docview),
+  html:has(.docview) :is(body, #root, .app, .appbody, main) {
+    display: block;
+    height: auto;
+    overflow: visible;
+    margin: 0;
+    padding: 0;
+    background: #fff;
+  }
+  html:has(.docview) :is(.top, .side, .reloadbar, .toasts, .skip),
+  .docbar,
+  .docasof,
+  .docopen {
+    display: none !important;
+  }
+  .docview {
+    page: docview;
+    display: block;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    color: #000;
+  }
+  .docview a {
+    color: inherit;
+    text-decoration: none;
+  }
+  /* The cover is a page of its own, without the header and footer. */
+  .doccover {
+    break-after: page;
+    min-height: 250mm;
+    justify-content: center;
+    align-items: center;
+    gap: 10mm;
+    text-align: center;
+    border: 0;
+    padding: 0;
+  }
+  .doclogo {
+    align-self: center;
+    max-height: 24mm;
+    max-width: 80mm;
+  }
+  .doctitle {
+    font-size: 24pt;
+  }
+  .doccompany {
+    font-size: 14pt;
+    color: #000;
+  }
+  .docfacts {
+    grid-template-columns: max-content;
+    justify-content: center;
+    gap: 2mm;
+    font-size: 11pt;
+  }
+  .docfacts > div {
+    display: flex;
+    gap: 6mm;
+  }
+  .docfacts dt {
+    min-width: 18mm;
+    font-size: 11pt;
+    text-align: right;
+  }
+  .docfacts dd {
+    text-align: left;
+  }
+  /* A table's head and foot repeat on every page it spans: the header and footer. */
+  .docframe {
+    display: table;
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .docframe > thead {
+    display: table-header-group;
+  }
+  .docframe > tfoot {
+    display: table-footer-group;
+  }
+  .docframe > tbody {
+    display: table-row-group;
+  }
+  .docframe tr {
+    display: table-row;
+  }
+  .docframe td {
+    display: table-cell;
+    padding: 0;
+  }
+  .docframe > tbody > tr > td {
+    display: table-cell;
+  }
+  .dochead,
+  .docfoot {
+    display: flex;
+    align-items: center;
+    gap: 3mm;
+    font-size: 9pt;
+    color: #333;
+  }
+  .dochead {
+    padding-bottom: 2mm;
+    margin-bottom: 4mm;
+    border-bottom: 0.5pt solid #999;
+  }
+  .dochead img {
+    max-height: 6mm;
+    max-width: 30mm;
+    object-fit: contain;
+  }
+  .dochead .docmark {
+    margin-left: auto;
+    color: #000;
+  }
+  .docfoot {
+    padding-top: 2mm;
+    margin-top: 4mm;
+    border-top: 0.5pt solid #999;
+  }
+  .doctoc {
+    break-after: page;
+    border: 0;
+    padding: 0;
+  }
+  .doctoc ol {
+    columns: auto;
+    font-size: 10pt;
+  }
+  .docsec {
+    content-visibility: visible;
+    border: 0;
+    border-top: 0.5pt solid #999;
+    border-radius: 0;
+    padding: 4mm 0 0;
+    margin-top: 4mm;
+  }
+  .docsec h3 {
+    break-after: avoid;
+    font-size: 12pt;
+  }
+  .docfields tr,
+  .doclinks > div {
+    break-inside: avoid;
+  }
+  .docfields :is(th, td) {
+    font-size: 9pt;
+    padding: 1mm 2mm;
+    border-color: #999;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+  .docfields th {
+    background: #f0f0f0;
+    color: #000;
+  }
+  .docchip {
+    font-size: 9pt;
+    background: none;
+    border-color: #999;
+  }
+}

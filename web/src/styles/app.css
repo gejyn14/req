@@ -2773,3 +2773,28 @@ dialog.dlg.full img {
   gap: 6px 16px;
   margin: 6px 0 14px;
 }
+/* 인쇄 양식 (프로젝트 관리): its four lines and the logo, two to a row where there is room. */
+.printform {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px 18px;
+  margin: 8px 0 6px;
+}
+.printform .field > .meta {
+  font-weight: 400;
+}
+.printlogo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.printlogo img {
+  max-height: 40px;
+  max-width: 160px;
+  object-fit: contain;
+  padding: 2px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}

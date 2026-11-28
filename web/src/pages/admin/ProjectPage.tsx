@@ -7,6 +7,7 @@ import { useBiz, type BizItem } from '../../biz/BizContext'
 import { can, canManageAccount } from '../../permissions'
 import { ErrorNote, Loading } from '../../ui/State'
 import { HiddenLists } from './HiddenLists'
+import { PrintTemplateForm } from './PrintTemplateForm'
 import { matchesUser } from './userSearch'
 
 interface SystemItem {
@@ -173,6 +174,8 @@ export function ProjectPage() {
       </table>
 
       {settings && <HiddenLists />}
+
+      {settings && <PrintTemplateForm projectId={project.id} projectName={project.name} />}
 
       <h3>사용자별 업무</h3>
       <div className="tablebar">
