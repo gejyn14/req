@@ -28,6 +28,11 @@ const WINDOW: &str = "main";
 const STRIP: &str = "strip";
 const SETUP: &str = "setup";
 const STRIP_HEIGHT: f64 = 40.0;
+/// Where the macOS window buttons sit in the strip: their left edge, and a top inset that centres them on the tabs.
+#[cfg(target_os = "macos")]
+const TRAFFIC_X: f64 = 16.0;
+#[cfg(target_os = "macos")]
+const TRAFFIC_Y: f64 = 22.0;
 /// The server address, one line: in the app config dir once chosen, else a company preset beside the executable.
 const SERVER_FILE: &str = "server.txt";
 const PRESET_FILE: &str = "req-server.txt";
@@ -98,7 +103,21 @@ fn main() {
 }
 
 fn start(app: &AppHandle) -> tauri::Result<()> {
-    let win = WindowBuilder::new(app, WINDOW).title("req");
+    // On macOS the strip is the title bar, as in Notion: the window buttons sit in it, and the title is hidden.
+    #[cfg(target_os = "macos")]
+    let win = WindowBuilder::from_config(
+        app,
+        &tauri::utils::config::WindowConfig {
+            label: WINDOW.into(),
+            title_bar_style: tauri::TitleBarStyle::Overlay,
+            hidden_title: true,
+            traffic_light_position: Some(tauri::utils::config::LogicalPosition { x: TRAFFIC_X, y: TRAFFIC_Y }),
+            ..Default::default()
+        },
+    )?;
+    #[cfg(not(target_os = "macos"))]
+    let win = WindowBuilder::new(app, WINDOW);
+    let win = win.title("req");
     let win = match window_place(app) {
         Some((at, size, max)) => win.inner_size(size.width, size.height).position(at.x, at.y).maximized(max),
         None => win.inner_size(1440.0, 900.0).center(),
@@ -107,12 +126,8 @@ fn start(app: &AppHandle) -> tauri::Result<()> {
         .min_inner_size(720.0, 480.0)
         // The pages are light; a dark system theme would otherwise give light title text on the strip's colour.
         .theme(Some(tauri::Theme::Light))
-        // The strip's colour (ui/app.css --surface-2), under a macOS title bar that shows it.
+        // The strip's colour (ui/app.css --surface-2), shown before the strip has drawn.
         .background_color(tauri::window::Color(238, 242, 246, 255));
-    // Tauri's default macOS style lets the content run under the title bar, and the webviews below are placed
-    // from the content's top: this keeps the strip below the title bar.
-    #[cfg(target_os = "macos")]
-    let win = win.title_bar_style(tauri::TitleBarStyle::Transparent);
     let win = win.build()?;
     let (_, size) = content_bounds(&win)?;
     win.add_child(
@@ -444,6 +459,10 @@ async fn strip(app: AppHandle, action: String, id: Option<u32>) -> Result<(), St
         ("select", Some(id)) => select(&app, id),
         ("close", Some(id)) => close_tab(&app, id),
         ("new", _) => new_tab(&app),
+        // The menu, back and forward buttons beside the window buttons act on the tab in view.
+        ("side", _) => on_active(&app, "window.dispatchEvent(new Event('req:toggle-side'))"),
+        ("back", _) => on_active(&app, "history.back()"),
+        ("forward", _) => on_active(&app, "history.forward()"),
         ("server", _) => show_setup(&app),
         ("reveal", _) => {
             if let Some(p) = tabs(&app).saved.clone() {
@@ -457,6 +476,14 @@ async fn strip(app: AppHandle, action: String, id: Option<u32>) -> Result<(), St
         }
     };
     r.map_err(|e| e.to_string())
+}
+
+fn on_active(app: &AppHandle, js: &str) -> tauri::Result<()> {
+    let active = tabs(app).active;
+    match active.and_then(|id| app.get_webview(&label(id))) {
+        Some(view) => view.eval(js),
+        None => Ok(()),
+    }
 }
 
 #[tauri::command]

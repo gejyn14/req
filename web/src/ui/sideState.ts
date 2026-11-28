@@ -74,6 +74,9 @@ export function setSideWidth(width: number) {
   set({ ...side, width: w })
 }
 
+// The desktop app's strip has the menu button beside the window buttons (desktop/src-tauri/src/main.rs "side").
+window.addEventListener('req:toggle-side', () => toggleSide())
+
 /** Reads the stored place again, for a test that changed localStorage. */
 export function reloadSide() {
   set(load())

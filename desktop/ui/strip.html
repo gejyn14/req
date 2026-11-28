@@ -6,8 +6,19 @@
     <link rel="stylesheet" href="app.css" />
     <script src="strip.js" defer></script>
   </head>
-  <body class="strip">
-    <div id="tabs" role="tablist" aria-label="열린 탭"></div>
+  <body class="strip" data-tauri-drag-region>
+    <div id="lead" data-tauri-drag-region>
+      <button type="button" id="side" class="icon" title="메뉴 접기·펼치기" aria-label="메뉴 접기·펼치기">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M6.5 3v10" /></svg>
+      </button>
+      <button type="button" id="back" class="icon" title="뒤로" aria-label="뒤로">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg>
+      </button>
+      <button type="button" id="forward" class="icon" title="앞으로" aria-label="앞으로">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
+      </button>
+    </div>
+    <div id="tabs" role="tablist" aria-label="열린 탭" data-tauri-drag-region></div>
     <button type="button" id="new" class="icon" title="새 탭 (Ctrl+T)" aria-label="새 탭">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
     </button>

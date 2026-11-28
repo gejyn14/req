@@ -66,6 +66,10 @@ a {
 .sidetoggle:active {
   background: var(--line);
 }
+/* In the desktop app the strip holds this button, beside the window buttons (desktop/src-tauri/src/page.js). */
+html[data-shell='desktop'] .top .sidetoggle {
+  display: none;
+}
 .sideresize {
   position: absolute;
   top: 0;

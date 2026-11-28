@@ -4,6 +4,13 @@
   if (window.top !== window) return
   var mac = /Mac/.test(navigator.platform)
 
+  // The strip has the menu button beside the window buttons, as in Notion; the page then hides its own.
+  function markShell() {
+    document.documentElement.setAttribute('data-shell', 'desktop')
+  }
+  if (document.documentElement) markShell()
+  else document.addEventListener('DOMContentLoaded', markShell)
+
   function tabKey(key, n) {
     var tauri = window.__TAURI_INTERNALS__
     if (tauri) tauri.invoke('tab_key', { key: key, n: n }).catch(function () {})

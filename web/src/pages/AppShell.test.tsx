@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
@@ -125,7 +125,8 @@ describe('SideNav', () => {
     const again = screen.getByRole('navigation', { name: '목록' })
     expect(again.classList.contains('folded')).toBe(true)
     expect(screen.queryByRole('separator', { name: '메뉴 너비' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: '메뉴 펼치기' }))
+    // the desktop app's strip sends the same toggle
+    act(() => void window.dispatchEvent(new Event('req:toggle-side')))
     expect(again.classList.contains('folded')).toBe(false)
     localStorage.removeItem('req.sideFolded')
   })

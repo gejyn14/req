@@ -31,7 +31,7 @@ window.render = (state) => {
       return tab
     }),
   )
-  document.getElementById('new').disabled = !state.server
+  for (const id of ['new', 'side', 'back', 'forward']) document.getElementById(id).disabled = !state.server
   box.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 
@@ -45,6 +45,11 @@ window.notice = (text, reveal) => {
   noticeTimer = setTimeout(() => (el.hidden = true), 10000)
 }
 
+// On macOS the window buttons sit at the strip's left end (main.rs TRAFFIC_X).
+if (/Mac/.test(navigator.platform)) document.body.classList.add('mac')
+document.getElementById('side').onclick = () => call('side')
+document.getElementById('back').onclick = () => call('back')
+document.getElementById('forward').onclick = () => call('forward')
 document.getElementById('new').onclick = () => call('new')
 document.getElementById('server').onclick = () => call('server')
 document.getElementById('reveal').onclick = () => call('reveal')

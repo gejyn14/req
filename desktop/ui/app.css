@@ -56,6 +56,17 @@ body.strip {
   cursor: default;
 }
 
+/* The window buttons' room (main.rs TRAFFIC_X), then the menu, back and forward buttons, as in Notion. */
+body.strip.mac {
+  padding-left: 84px;
+}
+#lead {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  margin-right: 8px;
+}
 #tabs {
   display: flex;
   align-items: flex-end;

@@ -1,9 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "strip",
-  "description": "The tab strip. The server's pages get only allow-tab-key, added at run time for the server's origin.",
+  "description": "The tab strip, which is also the title bar: dragging its empty part moves the window. The server's pages get only allow-tab-key, added at run time for the server's origin.",
   "local": true,
   "webviews": ["strip"],
-  "permissions": ["allow-tab-key", "allow-strip"],
+  "permissions": [
+    "allow-tab-key",
+    "allow-strip",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ],
   "platforms": ["macOS", "windows"]
 }
