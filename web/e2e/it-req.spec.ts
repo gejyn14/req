@@ -1,9 +1,14 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { apiAs, loginAs, type ApiClient } from './support'
+
+/** The codes a link cell lets a person read: its chips, and those "외 N건" names on hover. */
+const codesIn = (cell: Locator) => cell.evaluate((el) => [...el.querySelectorAll('.chip')]
+  .flatMap((c) => (c.classList.contains('chipmore') ? (c.getAttribute('title') ?? '').split(', ') : [c.textContent ?? '']))
+  .sort())
 
 /**
  * I1: IT 요건, a list of their own, in a 업무 of its own. A BA writes one in the grid (분류 성능, a 비기능 requirement),
- * links it to two 프로그램 by typing their codes into 반영 항목, and finds it in the 추적표 and in a 프로그램's 개발 명세;
+ * links it to two 프로그램 by typing their codes into 산출물, and finds it in the 추적표 and in a 프로그램's 개발 명세;
  * a 개발자 of the 업무 moves its status but cannot set 확정. With SHOTS_DIR set, the screens are kept there at 1440 px.
  */
 test.describe.configure({ mode: 'serial' })
@@ -96,13 +101,14 @@ test('a BA writes an IT 요건 in its list, links it to two 프로그램, and fi
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await itReqs())[0].fields.category).toBe('성능')
 
-  // 2. 반영 항목: the two 프로그램 by code, in one cell
+  // 2. 산출물: the two 프로그램 by code, in one cell
   await grid.evaluate((el) => { el.scrollLeft = el.scrollWidth })
   await expect(page.getByRole('columnheader', { name: '산출물', exact: true })).toBeVisible()
   await cell(at, 'link:REQ_ITEM:out').click()
   await page.keyboard.type(`${pgm(0)}, ${pgm(1)}`)
   await page.keyboard.press('Enter')
-  await expect(cell(at, 'link:REQ_ITEM:out')).toContainText(pgm(1))
+  // both read in the cell: the codes that fit as chips, the rest named on "외 N건"'s hover
+  await expect.poll(() => codesIn(cell(at, 'link:REQ_ITEM:out'))).toEqual([pgm(0), pgm(1)].sort())
   await ba1.post('/api/links', { type: 'GOAL_IT', fromId: goalId, toId: it.id, attrs: {} })
   await grid.evaluate((el) => { el.scrollLeft = 0 })
   await shot(page, 'i1-it-list')
