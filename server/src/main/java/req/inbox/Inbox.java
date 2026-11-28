@@ -200,6 +200,17 @@ public class Inbox {
         if (!users.isEmpty()) publishAfterCommit(Map.of(projectId, users), false);
     }
 
+    /**
+     * In the caller's transaction: the unread reminders whose wait is over are read, so the bell never asks for what was
+     * answered or confirmed meanwhile (a round ended by a cancel, an item deleted).
+     */
+    void settleReminders() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("settleReminders needs the caller's transaction");
+        Map<Long, Set<Long>> touched = new HashMap<>();
+        for (InboxRepository.Touched t : repo.readSettledReminders(clock.instant())) touched.computeIfAbsent(t.projectId(), k -> new TreeSet<>()).add(t.userId());
+        publishAfterCommit(touched, false);
+    }
+
     /** Read notifications older than {@link #KEEP_READ}; the count deleted. */
     @Scheduled(cron = "0 40 3 * * *", zone = "Asia/Seoul")
     public int purge() {

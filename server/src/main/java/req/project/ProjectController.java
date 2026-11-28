@@ -63,6 +63,16 @@ public class ProjectController {
         return service.hideTypes(p, body.types() == null ? List.of() : body.types());
     }
 
+    public record RemindDays(Integer days) {}
+
+    /** 다시 알림's days, as now kept; 0 is off. */
+    @PutMapping("/api/admin/projects/{p}/remind-days")
+    Map<String, Object> remindDays(UserPrincipal me, @PathVariable long p, @RequestBody RemindDays body) {
+        me.require(Capability.PROJECT_SETTINGS);
+        if (body.days() == null) throw new req.common.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "일수를 입력하세요.");
+        return Map.of("days", service.setRemindDays(p, body.days()));
+    }
+
     @PostMapping("/api/admin/projects")
     Map<String, Object> createProject(UserPrincipal me, @RequestBody CreateProject body) {
         me.require(Capability.PROJECT_SETTINGS);

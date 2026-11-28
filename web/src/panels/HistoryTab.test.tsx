@@ -40,6 +40,19 @@ describe('HistoryTab', () => {
     expect(within(rows[0]).getByRole('button', { name: '되돌리기' })).toBeTruthy()
   })
 
+  it('a link note reads as 메모 after the other end\'s code, and a CRUD change still reads as its letters', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue([
+      entry(1, { field: 'link.REQ_ITEM', oldValue: { id: 5, code: 'SCR-5', attrs: {} }, newValue: { id: 5, code: 'SCR-5', attrs: { note: '조회 조건을 바꾼다' } } }),
+      entry(2, { field: 'link.USES', oldValue: { id: 6, code: 'TBL-6', attrs: { crud: 'R' } }, newValue: { id: 6, code: 'TBL-6', attrs: { crud: 'RU' } } }),
+    ])
+    render(<HistoryTab item={gridItem(1)} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={ADMIN} />)
+    const table = await screen.findByRole('table', { name: '변경 이력' })
+    const text = (r: HTMLElement) => within(r).getAllByRole('cell').slice(4, 6).map((c) => c.textContent)
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(text(rows[1])).toEqual(['SCR-5', 'SCR-5 (메모: 조회 조건을 바꾼다)'])
+    expect(text(rows[0])).toEqual(['TBL-6 (R)', 'TBL-6 (RU)'])
+  })
+
   it('a body change reads as text, from an old plain value and from a field no longer shown', async () => {
     const body = (text: string) => ({ doc: { type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text }] }] }, text })
     vi.spyOn(api, 'get').mockResolvedValue([

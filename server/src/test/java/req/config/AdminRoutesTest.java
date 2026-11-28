@@ -62,6 +62,7 @@ class AdminRoutesTest extends IntegrationTest {
                         Map.of("titleFormat", " "), false),
                 new Probe("POST", "/api/admin/projects/{p}/print-template/logo", "/api/admin/projects/" + p + "/print-template/logo",
                         "not a picture", false),
+                new Probe("PUT", "/api/admin/projects/{p}/remind-days", "/api/admin/projects/" + p + "/remind-days", Map.of("days", 999), false),
                 new Probe("GET", "/api/admin/projects/{p}/user-biz", "/api/admin/projects/" + p + "/user-biz", null, true),
                 new Probe("GET", "/api/admin/projects/{p}/usage", "/api/admin/projects/" + p + "/usage", null, true),
                 new Probe("GET", "/api/admin/feedback", "/api/admin/feedback", null, false),

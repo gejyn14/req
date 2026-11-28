@@ -24,6 +24,8 @@ export interface ColumnDef {
   defaultHidden?: boolean
   /** What the column holds, as the header's and the 정보 label's tooltip. */
   hint?: string
+  /** 칸 설명 (the template field's help): behind a ? in the header, a caption under the input. */
+  help?: string
 }
 
 export const ROW_NUM = 'rowNum'
@@ -138,6 +140,7 @@ export function buildColumns(
       width: FIELD_WIDTH[f.type] ?? 140,
       choices: choicesOf(f.options),
       bizId: f.bizId,
+      ...(f.help ? { help: f.help } : {}),
     })
   }
 

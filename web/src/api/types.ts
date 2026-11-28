@@ -156,6 +156,8 @@ export interface FieldDef {
   options: Record<string, unknown>
   required: boolean
   bizId: number | null
+  /** 칸 설명: the caption under the field's input; null or absent: none. */
+  help?: string | null
 }
 
 /** GET /api/projects/{p}/templates/{type}?biz= (req.template.ResolvedTemplate). */
@@ -513,7 +515,7 @@ export interface GapList {
 
 /** What a notification is about, in the order one outranks the next for a (user, item) (req.inbox.NoteKind). */
 export type NoteKind = 'MENTION' | 'REPLY' | 'COMMENT' | 'CONFIRM_REQUEST' | 'CONFIRM_RESULT' | 'TEXT_MENTION' | 'ASSIGNED' | 'IMPACT' | 'STATUS'
-  | 'CHANGE' | 'LINKED'
+  | 'CHANGE' | 'LINKED' | 'CONFIRM_REMINDER' | 'IMPACT_REMINDER'
 
 /**
  * One notification of the bell (req.inbox.NotificationView). `opens`: the item, its 댓글 or 문서 tab, the bell's 영향확인 대기

@@ -101,9 +101,9 @@ public class TemplateCopies {
             List<FieldDef> added = new ArrayList<>();
             for (FieldDef f : c.add()) {
                 n += TemplateService.STEP;
-                String key = repo.insertNewField(t.id(), to, f.label(), f.type(), f.options(), f.required(), TemplateService.sortKey(n));
+                String key = repo.insertNewField(t.id(), to, f.label(), f.type(), f.options(), f.required(), TemplateService.sortKey(n), f.help());
                 repo.setCopiedFrom(t.id(), key, origins.get(f.key()));
-                added.add(new FieldDef(key, f.label(), f.type(), f.options(), f.required(), to));
+                added.add(new FieldDef(key, f.label(), f.type(), f.options(), f.required(), to, f.help()));
             }
             templates.changed(projectId, type, t);
             applied.add(new TypeChange(type, c.hide(), c.show(), added, List.of()));

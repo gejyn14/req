@@ -3,6 +3,7 @@ package req.inbox;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -238,6 +239,75 @@ class InboxRepository {
                 from unnest(?::bigint[], ?::int[]) c(item_id, open)
                 where n.user_id = ? and n.project_id = ? and n.kind = 'IMPACT' and n.read_at is null and n.item_id = c.item_id""")
                 .param(utc(at)).param(sources).param(counts).param(userId).param(projectId).update();
+    }
+
+    // ---- Reminders
+
+    /** A reminder due: the user, the item, the days it has waited and who asked (the note's actor). */
+    record Due(long userId, long projectId, long itemId, long actorId, int days) {}
+
+    private static final String LAST_REMINDER = """
+            and not exists (select 1 from notification n where n.user_id = %s and n.kind = ? and n.item_id = %s
+              and (n.updated_at at time zone 'Asia/Seoul')::date > ?::date - p.remind_days)""";
+
+    /**
+     * The open rounds' recipients who have not answered for the project's days or more and were not reminded in the last
+     * that many days (read or not), counted in Seoul days from the day the round was asked. Not the asker, not a
+     * deactivated user, not a deleted item, nothing where the project sets 0.
+     */
+    List<Due> dueConfirms(LocalDate today) {
+        return jdbc.sql("""
+                select cr.user_id, r.project_id, r.item_id, r.requested_by, (?::date - (r.requested_at at time zone 'Asia/Seoul')::date) as days
+                from confirm_recipient cr join confirm_round r on r.id = cr.round_id
+                  join project p on p.id = r.project_id join item i on i.id = r.item_id and i.deleted_at is null
+                  join app_user u on u.id = cr.user_id and u.active
+                where cr.answer is null and r.outcome is null and p.remind_days > 0 and cr.user_id <> r.requested_by
+                  and ?::date - (r.requested_at at time zone 'Asia/Seoul')::date >= p.remind_days
+                """ + LAST_REMINDER.formatted("cr.user_id", "r.item_id") + " order by cr.user_id, r.item_id")
+                .param(today.toString()).param(today.toString()).param(NoteKind.CONFIRM_REMINDER.name()).param(today.toString())
+                .query((rs, n) -> new Due(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getInt(5))).list();
+    }
+
+    /**
+     * The live items with an open 영향확인 flag, by their 담당, from the oldest flag: the same rules as {@link #dueConfirms};
+     * the note's actor is who made that oldest change, and a flag the 담당 raised themselves is not counted.
+     */
+    List<Due> dueImpacts(LocalDate today) {
+        return jdbc.sql("""
+                select i.owner_id, f.project_id, f.item_id, (array_agg(f.actor_id order by f.at, f.source_id))[1] as actor,
+                  (?::date - (min(f.at) at time zone 'Asia/Seoul')::date) as days
+                from impact_flag f join item i on i.id = f.item_id and i.deleted_at is null and i.owner_id is not null
+                  join project p on p.id = f.project_id join app_user u on u.id = i.owner_id and u.active
+                where p.remind_days > 0 and f.actor_id <> i.owner_id
+                """ + LAST_REMINDER.formatted("i.owner_id", "f.item_id") + """
+
+                group by i.owner_id, f.project_id, f.item_id, p.remind_days
+                having ?::date - (min(f.at) at time zone 'Asia/Seoul')::date >= p.remind_days
+                order by i.owner_id, f.item_id""")
+                .param(today.toString()).param(NoteKind.IMPACT_REMINDER.name()).param(today.toString()).param(today.toString())
+                .query((rs, n) -> new Due(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getInt(5))).list();
+    }
+
+    /** Takes the job's lock for this transaction; false when another app node holds it. */
+    boolean tryRemindersLock() {
+        return Boolean.TRUE.equals(jdbc.sql("select pg_try_advisory_xact_lock(hashtext('req.inbox.Reminders'))").query(Boolean.class).single());
+    }
+
+    /**
+     * Reads the unread reminders whose wait is over: a 확인요청 the user answered or whose round ended or whose item is gone, an
+     * 영향확인 no flag of which is left. The users and projects they were in.
+     */
+    List<Touched> readSettledReminders(Instant at) {
+        return jdbc.sql("""
+                update notification n set read_at = ?::timestamptz
+                where n.read_at is null and (
+                  (n.kind = 'CONFIRM_REMINDER' and not exists (select 1 from confirm_recipient cr join confirm_round r on r.id = cr.round_id
+                     join item i on i.id = r.item_id and i.deleted_at is null
+                     where cr.user_id = n.user_id and r.item_id = n.item_id and r.outcome is null and cr.answer is null))
+                  or (n.kind = 'IMPACT_REMINDER' and not exists (select 1 from impact_flag f join item i on i.id = f.item_id and i.deleted_at is null
+                     where f.item_id = n.item_id and i.owner_id = n.user_id)))
+                returning n.user_id, n.project_id""")
+                .param(utc(at).toString()).query((rs, n) -> new Touched(rs.getLong(1), rs.getLong(2))).list();
     }
 
     int purge(Instant readBefore) {

@@ -21,6 +21,7 @@ import req.impact.ImpactRepository.Owned;
 import req.impact.ImpactRepository.OwnerSource;
 import req.impact.ImpactRepository.Target;
 import req.inbox.Inbox;
+import req.inbox.NoteKind;
 import req.item.HistoryEvent;
 import req.item.ItemService;
 import req.meta.ItemType;
@@ -90,7 +91,10 @@ public class ImpactService {
             repo.dropUnkept(sources.stream().map(Cleared::sourceId).toList());
             List<String> codes = sources.stream().map(Cleared::code).toList();
             items.recordEvents(u.id(), clock.instant(), List.of(new HistoryEvent(itemId, HistoryEvent.Kind.IMPACT, Map.of("sources", codes), null, null)));
-            if (t.ownerId() != null) recount(t.ownerId(), t.projectId(), sources.stream().map(Cleared::sourceId).toList());
+            if (t.ownerId() != null) {
+                recount(t.ownerId(), t.projectId(), sources.stream().map(Cleared::sourceId).toList());
+                inbox.done(t.projectId(), NoteKind.IMPACT_REMINDER, Map.of(t.ownerId(), java.util.Set.of(itemId)));
+            }
             ItemCount none = new ItemCount(itemId, t.type(), t.parentId(), 0);
             ImpactReactor.publishAfterCommit(events, new ImpactChangedEvent(t.projectId(), List.of(none)));
         });
@@ -122,7 +126,12 @@ public class ImpactService {
         repo.dropUnkept(List.of(sourceId));
         Map<String, Object> what = Map.of("sources", List.of(repo.code(sourceId)));
         items.recordEvents(u.id(), clock.instant(), cleared.stream().map(id -> new HistoryEvent(id, HistoryEvent.Kind.IMPACT, what, null, null)).toList());
-        ImpactReactor.publishAfterCommit(events, new ImpactChangedEvent(projectId, repo.counts(cleared)));
+        List<ImpactChangedEvent.ItemCount> left = repo.counts(cleared);
+        // the 담당's reminder of an item with no flag left has nothing to wait on
+        java.util.Set<Long> unflagged = new java.util.TreeSet<>();
+        for (ImpactChangedEvent.ItemCount c : left) if (c.count() == 0) unflagged.add(c.itemId());
+        if (!unflagged.isEmpty()) inbox.done(projectId, NoteKind.IMPACT_REMINDER, Map.of(u.id(), unflagged));
+        ImpactReactor.publishAfterCommit(events, new ImpactChangedEvent(projectId, left));
         return cleared.size();
     }
 

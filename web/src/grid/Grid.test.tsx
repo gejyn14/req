@@ -311,6 +311,19 @@ describe('Grid', () => {
     ])
   })
 
+  it('a column with a 칸 설명 has a small ? in its header, whose accessible description is the text', () => {
+    sizeGrids(900, 400)
+    const cols: ColumnDef[] = [...COLUMNS, { key: 'fields.menu', label: '메뉴 경로', kind: 'field', fieldType: 'TEXT', readOnly: false, required: false, width: 100,
+      help: '메뉴를 > 로 이어 씁니다.' }]
+    const { grid } = renderWith([gridItem(1, { name: 'a' })], { columns: cols })
+    const head = grid.querySelector('[role=columnheader][data-col="fields.menu"]') as HTMLElement
+    const mark = within(head).getByRole('button', { name: '메뉴 경로 설명' })
+    expect(mark.textContent).toBe('?')
+    expect(mark.getAttribute('title')).toBe('메뉴를 > 로 이어 씁니다.')
+    expect(document.getElementById(mark.getAttribute('aria-describedby')!)?.textContent).toBe('메뉴를 > 로 이어 씁니다.')
+    expect(within(grid.querySelector('[role=columnheader][data-col=name]') as HTMLElement).queryByRole('button', { name: /설명$/ })).toBeNull()
+  })
+
   it('scrolled right, the header draws only labelled column headers: nothing stands in for the columns not drawn', () => {
     sizeGrids(600, 400)
     const wide: ColumnDef[] = [...COLUMNS, ...Array.from({ length: 30 }, (_, i): ColumnDef =>

@@ -153,7 +153,7 @@ public class TemplateService {
                 int n = 0;
                 for (FieldDef d : DefaultTemplates.fields(type)) {
                     n += STEP;
-                    repo.insertField(id, null, d.key(), d.label(), d.type(), d.options(), d.required(), sortKey(n));
+                    repo.insertField(id, null, d.key(), d.label(), d.type(), d.options(), d.required(), sortKey(n), d.help());
                 }
             });
         }
@@ -170,7 +170,7 @@ public class TemplateService {
             if (src.isEmpty()) continue;
             repo.insertTemplate(toProject, type, type.fixedStatuses() ? type.defaultStatuses() : src.get().statuses(), src.get().document()).ifPresent(id -> {
                 for (FieldRow f : repo.liveFields(src.get().id())) {
-                    if (f.bizId() == null) repo.insertField(id, null, f.key(), f.label(), f.type(), f.options(), f.required(), f.sortKey());
+                    if (f.bizId() == null) repo.insertField(id, null, f.key(), f.label(), f.type(), f.options(), f.required(), f.sortKey(), f.help());
                 }
             });
         }
@@ -182,36 +182,56 @@ public class TemplateService {
     @Transactional
     public FieldDef addField(UserPrincipal u, long projectId, ItemType type, String label, FieldType ft, Map<String, Object> options,
             boolean required, Long bizId) {
+        return addField(u, projectId, type, label, ft, options, required, bizId, null);
+    }
+
+    @Transactional
+    public FieldDef addBizField(UserPrincipal u, long projectId, ItemType type, long bizId, String label, FieldType ft,
+            Map<String, Object> options, boolean required) {
+        return addBizField(u, projectId, type, bizId, label, ft, options, required, null);
+    }
+
+    /** Keeps the field's 칸 설명. */
+    @Transactional
+    public FieldDef updateField(UserPrincipal u, long projectId, ItemType type, String key, String label, Map<String, Object> options,
+            boolean required) {
+        return updateField(u, projectId, type, key, label, options, required, null);
+    }
+
+    @Transactional
+    public FieldDef addField(UserPrincipal u, long projectId, ItemType type, String label, FieldType ft, Map<String, Object> options,
+            boolean required, Long bizId, String help) {
         requireScope(u, bizId);
-        return insertField(projectId, type, label, ft, options, required, bizId);
+        return insertField(projectId, type, label, ft, options, required, bizId, help);
     }
 
     /** 열 추가 from the grid: a field of one 업무, by ADMIN or a BA of that 업무. Otherwise {@link #addField}. */
     @Transactional
     public FieldDef addBizField(UserPrincipal u, long projectId, ItemType type, long bizId, String label, FieldType ft,
-            Map<String, Object> options, boolean required) {
+            Map<String, Object> options, boolean required, String help) {
         permissions.requireBizManager(u, bizId);
-        return insertField(projectId, type, label, ft, options, required, bizId);
+        return insertField(projectId, type, label, ft, options, required, bizId, help);
     }
 
     private FieldDef insertField(long projectId, ItemType type, String label, FieldType ft, Map<String, Object> options,
-            boolean required, Long bizId) {
+            boolean required, Long bizId, String helpText) {
         String l = requireLabel(label);
+        String help = cleanHelp(helpText);
         if (ft == null) throw invalid("칸 유형을 고르세요.");
         Map<String, Object> opts = normalizeOptions(ft, options);
         if (bizId != null && !repo.bizInProject(projectId, bizId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_BIZ", "알 수 없는 업무입니다.");
         }
         TemplateRow t = require(projectId, type, true);
-        String key = repo.insertNewField(t.id(), bizId, l, ft, opts, required, sortKey(repo.maxSortNumber(t.id()) + STEP));
+        String key = repo.insertNewField(t.id(), bizId, l, ft, opts, required, sortKey(repo.maxSortNumber(t.id()) + STEP), help);
         changed(projectId, type, t);
-        return new FieldDef(key, l, ft, opts, required, bizId);
+        return new FieldDef(key, l, ft, opts, required, bizId, help);
     }
 
     @Transactional
     public FieldDef updateField(UserPrincipal u, long projectId, ItemType type, String key, String label, Map<String, Object> options,
-            boolean required) {
-        return changeField(projectId, type, key, f -> requireScope(u, f.bizId()), label, options, required);
+            boolean required, String help) {
+        return changeField(projectId, type, key, f -> requireScope(u, f.bizId()), label, options, required, help);
     }
 
     /**
@@ -220,23 +240,24 @@ public class TemplateService {
      */
     @Transactional
     public FieldDef updateBizField(UserPrincipal u, long projectId, ItemType type, Long bizId, String key, String label,
-            Map<String, Object> options, Boolean required) {
+            Map<String, Object> options, Boolean required, String help) {
         requireBizRole(u);
-        return changeField(projectId, type, key, f -> requireBizField(u, f, bizId), label, options, required);
+        return changeField(projectId, type, key, f -> requireBizField(u, f, bizId), label, options, required, help);
     }
 
-    /** {@code required} null keeps the current flag. */
+    /** {@code required} null keeps the current flag; {@code help} null keeps the current 칸 설명, blank clears it. */
     private FieldDef changeField(long projectId, ItemType type, String key, Consumer<FieldRow> guard, String label,
-            Map<String, Object> options, Boolean requiredOrNull) {
+            Map<String, Object> options, Boolean requiredOrNull, String helpOrNull) {
         TemplateRow t = require(projectId, type, true);
         FieldRow f = field(t, key);
         guard.accept(f);
         String l = requireLabel(label);
         boolean required = requiredOrNull == null ? f.required() : requiredOrNull;
         Map<String, Object> opts = options == null ? f.options() : normalizeOptions(f.type(), options);
-        repo.updateField(f.id(), l, opts, required);
+        String help = helpOrNull == null ? f.help() : cleanHelp(helpOrNull);
+        repo.updateField(f.id(), l, opts, required, help);
         changed(projectId, type, t);
-        return new FieldDef(key, l, f.type(), opts, required, f.bizId());
+        return new FieldDef(key, l, f.type(), opts, required, f.bizId(), help);
     }
 
     /**
@@ -255,7 +276,7 @@ public class TemplateService {
         Map<String, Object> opts = normalizeOptions(ft, options == null ? f.options() : options);
         repo.setFieldType(f.id(), ft, opts);
         changed(projectId, type, t);
-        return new FieldDef(key, f.label(), ft, opts, f.required(), f.bizId());
+        return new FieldDef(key, f.label(), ft, opts, f.required(), f.bizId(), f.help());
     }
 
     /** A soft delete: stored item values stay in their JSON. */
@@ -368,6 +389,17 @@ public class TemplateService {
 
     static String sortKey(int n) {
         return "%08d".formatted(n);
+    }
+
+    /** The longest 칸 설명: one caption under an input, plain text. */
+    static final int MAX_HELP = 200;
+
+    /** The 칸 설명 as kept: trimmed, null when blank; 400 over {@value #MAX_HELP} characters. */
+    private static String cleanHelp(String help) {
+        if (help == null || help.isBlank()) return null;
+        String h = help.strip();
+        if (h.length() > MAX_HELP) throw invalid("칸 설명은 " + MAX_HELP + "자까지 쓸 수 있습니다.");
+        return h;
     }
 
     private static String requireLabel(String label) {

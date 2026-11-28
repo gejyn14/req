@@ -47,6 +47,16 @@ describe('help sections', () => {
     expect(HELP.find((s) => s.id === 'admin')!.items.map((i) => i.text).join(' ')).toContain('인쇄 양식')
   })
 
+  it('연결 메모, 칸 설명 and 다시 알림 are explained where one meets them', () => {
+    const text = (id: string) => HELP.find((s) => s.id === id)!.items.map((i) => i.text).join(' ')
+    for (const w of ['연결 메모', '500자']) expect(text('detail'), w).toContain(w)
+    expect(text('spec')).toContain('연결 메모')
+    for (const w of ['작은 글씨']) expect(text('write'), w).toContain(w)
+    expect(text('list')).toContain('열 이름 옆의 ?')
+    for (const w of ['확인요청 3일째', '대신하고']) expect(text('inbox'), w).toContain(w)
+    for (const w of ['칸 설명은 칸마다 200자', '다시 알림에서는 며칠']) expect(text('admin'), w).toContain(w)
+  })
+
   it('every [shortcut] in a text names a keymap entry', () => {
     const named = HELP.flatMap((s) => [s.about, ...s.items.map((i) => i.text)]).flatMap((t) => [...t.matchAll(/\[(\w+)\]/g)].map((m) => m[1]))
     expect(named.length).toBeGreaterThan(0)

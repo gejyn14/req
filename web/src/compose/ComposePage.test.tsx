@@ -27,8 +27,8 @@ const BIZ: SessionUser = { id: 7, login: 'biz1', displayName: '최현업', role:
 const TEMPLATE: ResolvedTemplate = {
   type: 'BIZ_REQ', version: 1, statuses: ['작성중', '제출', '분석중', '반영완료', '반려'],
   fields: [
-    { key: 'content', label: '요구 내용', type: 'RICH_TEXT', options: {}, required: true, bizId: null },
-    { key: 'requester_dept', label: '요청 부서', type: 'TEXT', options: {}, required: false, bizId: null },
+    { key: 'content', label: '요구 내용', type: 'RICH_TEXT', options: {}, required: true, bizId: null, help: '바라는 것을 누가 읽어도 알게 쓰세요.' },
+    { key: 'requester_dept', label: '요청 부서', type: 'TEXT', options: {}, required: false, bizId: null, help: '팀 이름까지 쓰세요.' },
     { key: 'desired_date', label: '희망 일자', type: 'DATE', options: {}, required: false, bizId: null },
   ],
 }
@@ -125,6 +125,18 @@ describe('ComposePage', () => {
     const marked = () => [...document.querySelectorAll('.ilabel')].filter((l) => l.querySelector('.req')).map((l) => l.firstChild?.textContent)
     await waitFor(() => expect(marked()).toEqual(['업무', '요구 내용']))
     expect(field('희망 일자').type).toBe('date')
+  })
+
+  it('a field\'s 칸 설명 shows under its input, and the input is described by it; a field with none shows no caption', async () => {
+    mockApi()
+    mount()
+    await ready()
+    const dept = await screen.findByText('팀 이름까지 쓰세요.')
+    expect(dept.className).toBe('fhelp')
+    expect(field('요청 부서').getAttribute('aria-describedby')).toBe(dept.id)
+    expect(screen.getByText('바라는 것을 누가 읽어도 알게 쓰세요.').className).toBe('fhelp')
+    expect(field('희망 일자').getAttribute('aria-describedby')).toBeNull()
+    expect(document.querySelectorAll('.fhelp')).toHaveLength(2)
   })
 
   it('what is written saves itself once typing stops: it creates the requirement, moves to /write/:id, then sends only what changed', async () => {

@@ -37,6 +37,18 @@ function renderTree(over: Partial<TraceTreeProps> = {}) {
   return props
 }
 
+describe('TraceTree 연결 메모', () => {
+  afterEach(cleanup)
+
+  it('shows the note of a link beside its label, and keeps it out of the label itself', () => {
+    const trace: Trace = { ...TRACE, upstream: [node(R1, 'REQ_ITEM', [], { attrs: { note: '조회 조건을 바꾼다' } })], downstream: [] }
+    renderTree({ trace })
+    const r1 = screen.getByRole('button', { name: 'R1 요구 하나' }).closest('.trow') as HTMLElement
+    expect(r1.querySelector('.tvia')?.textContent).toBe('관련 요구사항')
+    expect(r1.querySelector('.linknote')?.textContent).toBe('조회 조건을 바꾼다')
+  })
+})
+
 describe('TraceTree 목록으로 보기', () => {
   afterEach(() => {
     cleanup()

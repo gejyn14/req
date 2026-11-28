@@ -17,6 +17,7 @@ interface FieldDef {
   options: { choices?: string[]; refType?: string }
   required: boolean
   bizId: number | null
+  help?: string | null
 }
 
 interface Template {
@@ -31,7 +32,10 @@ interface Overrides {
   hidden: string[]
 }
 
-const EMPTY_NEW = { label: '', type: 'TEXT', required: false, choices: '', refType: '' }
+const EMPTY_NEW = { label: '', type: 'TEXT', required: false, choices: '', refType: '', help: '' }
+
+/** The longest 칸 설명 (req.template.TemplateService). */
+const HELP_MAX = 200
 
 /**
  * The fields, statuses and per-업무 overrides of each item type's template: the 업무 parts (and a copy from another 업무) by
@@ -101,15 +105,15 @@ export function TemplatesPage() {
   const add = (e: FormEvent, f: typeof EMPTY_NEW, forBiz: number | null, reset: () => void) => {
     e.preventDefault()
     void guard(async () => {
-      await api.post(`${base}/fields`, { label: f.label, type: f.type, required: f.required, options: options(f), bizId: forBiz })
+      await api.post(`${base}/fields`, { label: f.label, type: f.type, required: f.required, options: options(f), bizId: forBiz, help: f.help })
       reset()
     })
   }
 
-  const patch = (f: FieldDef, change: Partial<Pick<FieldDef, 'label' | 'required' | 'options'>>) =>
+  const patch = (f: FieldDef, change: Partial<Pick<FieldDef, 'label' | 'required' | 'options' | 'help'>>) =>
     guard(async () => {
       await api.patch(`${base}/fields/${f.key}`, {
-        label: change.label ?? f.label, required: change.required ?? f.required, options: change.options ?? f.options,
+        label: change.label ?? f.label, required: change.required ?? f.required, options: change.options ?? f.options, help: change.help ?? f.help ?? '',
       })
     })
 
@@ -164,6 +168,9 @@ export function TemplatesPage() {
       <label className="field"><span>필수</span>
         <input type="checkbox" aria-label={`${label} 필수`} checked={f.required} onChange={(e) => set({ ...f, required: e.target.checked })} />
       </label>
+      <label className="field"><span>칸 설명 (입력칸 아래에 보입니다)</span>
+        <input className="inp" aria-label={`${label} 설명`} maxLength={HELP_MAX} value={f.help} onChange={(e) => set({ ...f, help: e.target.value })} />
+      </label>
       <button className="btn primary" type="submit" disabled={!f.label.trim()}>칸 추가</button>
     </form>
   )
@@ -183,10 +190,10 @@ export function TemplatesPage() {
       <h3>칸 (프로젝트 공통)</h3>
       {settings ? (<>
         <table className="tbl" aria-label="칸">
-          <thead><tr><th>순서</th><th>이름</th><th>유형</th><th>필수</th><th>선택지</th><th><span className="sr">삭제</span></th></tr></thead>
+          <thead><tr><th>순서</th><th>이름</th><th>유형</th><th>필수</th><th>선택지</th><th>칸 설명</th><th><span className="sr">삭제</span></th></tr></thead>
           <tbody>
             {fields.map((f, i) => (
-              <tr key={`${f.key}:${f.label}:${(f.options.choices ?? []).join('|')}`}>
+              <tr key={`${f.key}:${f.label}:${(f.options.choices ?? []).join('|')}:${f.help ?? ''}`}>
                 <td>
                   <button className="btn sm" type="button" aria-label={`${f.label} 위로`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
                   <button className="btn sm" type="button" aria-label={`${f.label} 아래로`} disabled={i === fields.length - 1} onClick={() => move(i, 1)}>↓</button>
@@ -210,6 +217,10 @@ export function TemplatesPage() {
                   )}
                   {f.options.refType && <span className="meta">{meta.itemTypes.find((t) => t.code === f.options.refType)?.label}</span>}
                 </td>
+                <td>
+                  <input className="inp" aria-label={`${f.label} 설명`} maxLength={HELP_MAX} defaultValue={f.help ?? ''}
+                    onBlur={(e) => { if (e.target.value.trim() !== (f.help ?? '')) void patch(f, { help: e.target.value.trim() }) }} />
+                </td>
                 <td><button className="btn sm" type="button" aria-label={`${f.label} 삭제`} onClick={() => remove(f)}>삭제</button></td>
               </tr>
             ))}
@@ -219,7 +230,7 @@ export function TemplatesPage() {
       </>) : (<>
         <p className="meta">공통 칸과 상태는 모든 업무에 보입니다. 관리자가 정합니다. 업무마다 다른 것은 아래 업무별 설정에서 바꿉니다.</p>
         <table className="tbl" aria-label="공통 칸">
-          <thead><tr><th>이름</th><th>유형</th><th>필수</th><th>선택지</th></tr></thead>
+          <thead><tr><th>이름</th><th>유형</th><th>필수</th><th>선택지</th><th>칸 설명</th></tr></thead>
           <tbody>
             {fields.map((f) => (
               <tr key={f.key}>
@@ -230,6 +241,7 @@ export function TemplatesPage() {
                   {f.options.choices?.join(', ')}
                   {f.options.refType && meta.itemTypes.find((t) => t.code === f.options.refType)?.label}
                 </td>
+                <td className="meta">{f.help}</td>
               </tr>
             ))}
           </tbody>
@@ -269,6 +281,8 @@ export function TemplatesPage() {
             {over.added.map((f) => (
               <li key={f.key}>
                 {f.label} <span className="meta">({FIELD_TYPE_LABELS[f.type] ?? f.type}{f.required ? ', 필수' : ''})</span>{' '}
+                <input className="inp" key={`${f.key}:${f.help ?? ''}`} aria-label={`${f.label} 설명`} placeholder="칸 설명" maxLength={HELP_MAX}
+                  defaultValue={f.help ?? ''} onBlur={(e) => { if (e.target.value.trim() !== (f.help ?? '')) void patch(f, { help: e.target.value.trim() }) }} />{' '}
                 <button className="btn sm" type="button" aria-label={`${f.label} 삭제`} onClick={() => remove(f)}>삭제</button>
               </li>
             ))}

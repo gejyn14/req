@@ -1440,6 +1440,26 @@ a.mchip[href]:hover {
   align-items: center;
   gap: 4px;
 }
+.fhelp {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.notein {
+  min-width: 220px;
+  flex: 1 1 220px;
+}
+.linknote {
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--surface-2);
+  border-left: 3px solid var(--violet);
+  padding: 0 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .suggest h4 {
   margin: 10px 0 2px;
   font-size: 12.5px;

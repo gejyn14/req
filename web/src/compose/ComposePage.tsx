@@ -14,7 +14,7 @@ import { seoulText } from '../time'
 import { ErrorNote, Loading } from '../ui/State'
 import type { SimilarItem } from './api'
 import {
-  canResume, canWrite, changed, draftOf, DRAFT_STATUS, emptyDraft, PARTS, partAt, required, shows, similarQuery, TYPE,
+  canResume, canWrite, changed, draftOf, DRAFT_STATUS, emptyDraft, helpOf, PARTS, partAt, required, shows, similarQuery, TYPE,
   type Draft, type DraftKey,
 } from './draft'
 import { ComposeFiles, type ComposeFilesHandle } from './ComposeFiles'
@@ -83,6 +83,11 @@ export function ComposePage() {
         navigate('/write')
       }} />
   )
+}
+
+/** 칸 설명: what to write in the field above, under its input. */
+function Caption({ id, text }: { id: string; text: string }) {
+  return text ? <span className="fhelp" id={id}>{text}</span> : null
 }
 
 function Composer({ openedId, entry, onCreated, onNew }: {
@@ -275,6 +280,7 @@ function Composer({ openedId, entry, onCreated, onNew }: {
     const p = PARTS.find((x) => x.key === key)!
     return lacking.includes(p.address) && p.wire(draft) === null
   }
+  const caption = (key: DraftKey) => helpOf(key, template)
   const mark = (key: DraftKey) => required(key, template) && <span className="req" aria-hidden="true"> *</span>
   const bizChoices = bizList.filter((b) => b.id === draft.bizId || canCreate(user, TYPE, b.id))
   const status = refused !== null && draft === refused ? '저장하지 못했습니다'
@@ -316,22 +322,27 @@ function Composer({ openedId, entry, onCreated, onNew }: {
                 </select>
               </label>
               {shows('dept', template) && (
-                <label className={flagged('dept') ? 'wfield rejected' : 'wfield'}>
-                  <span className="ilabel">요청 부서{mark('dept')}</span>
-                  <input className="inp" value={draft.dept} onChange={(e) => update({ dept: e.target.value })} aria-invalid={flagged('dept') || undefined} />
-                </label>
+                <div className={flagged('dept') ? 'wfield rejected' : 'wfield'}>
+                  <label className="ilabel" htmlFor="w-dept">요청 부서{mark('dept')}</label>
+                  <input id="w-dept" className="inp" value={draft.dept} onChange={(e) => update({ dept: e.target.value })} aria-invalid={flagged('dept') || undefined}
+                    aria-describedby={caption('dept') ? 'whelp-dept' : undefined} />
+                  <Caption id="whelp-dept" text={caption('dept')} />
+                </div>
               )}
               {shows('date', template) && (
-                <label className={flagged('date') ? 'wfield rejected' : 'wfield'}>
-                  <span className="ilabel">희망 일자{mark('date')}</span>
-                  <input className="inp" type="date" value={draft.date} onChange={(e) => update({ date: e.target.value })} aria-invalid={flagged('date') || undefined} />
-                </label>
+                <div className={flagged('date') ? 'wfield rejected' : 'wfield'}>
+                  <label className="ilabel" htmlFor="w-date">희망 일자{mark('date')}</label>
+                  <input id="w-date" className="inp" type="date" value={draft.date} onChange={(e) => update({ date: e.target.value })} aria-invalid={flagged('date') || undefined}
+                    aria-describedby={caption('date') ? 'whelp-date' : undefined} />
+                  <Caption id="whelp-date" text={caption('date')} />
+                </div>
               )}
             </div>
             <div className={flagged('body') ? 'wfield wbody rejected' : 'wfield wbody'}>
               <span className="ilabel">요구 내용{mark('body')}</span>
               <RichBody doc={draft.body} text={query.text} label="요구 내용" editable placeholder={BODY_PLACEHOLDER} upload={upload} onChange={(doc) => update({ body: doc })}
                 onUploading={setUploading} onError={(t) => setErrors([t])} onFiles={(f) => filesRef.current?.add(f)} />
+              <Caption id="whelp-body" text={caption('body')} />
             </div>
             <ComposeFiles ref={filesRef} projectId={projectId} itemId={itemId} me={user.id} ensure={() => saved('파일을')} onBusy={setFilesUp} />
             {errors.length > 0 && <ErrorNote>{errors.join(' ')}</ErrorNote>}

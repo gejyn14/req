@@ -77,6 +77,14 @@ describe('buildColumns', () => {
     expect(links.every((c) => !c.readOnly)).toBe(true) // a link cell takes codes (F22)
   })
 
+  it('a field\'s 칸 설명 goes to its column, and a field without one leaves the column without', () => {
+    const template: ResolvedTemplate = { ...screenTemplate, fields: [field('screen_type', '화면유형', { help: '조회 또는 등록' }), field('content', '화면 내용')] }
+    const cols = buildColumns(meta, template, 'SCREEN', null)
+    expect(cols.find((c) => c.key === 'fields.screen_type')?.help).toBe('조회 또는 등록')
+    expect(cols.find((c) => c.key === 'fields.content')).not.toHaveProperty('help')
+    expect(cols.find((c) => c.key === 'name')).not.toHaveProperty('help')
+  })
+
   it('puts the columns in the documented order', () => {
     expect(keys(buildColumns(meta, screenTemplate, 'SCREEN', null))).toEqual([
       'rowNum', 'code', 'name', 'biz', 'system', 'originLabel', 'owner', 'status',
