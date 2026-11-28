@@ -137,7 +137,7 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
       {home === null ? <Loading /> : (
         <div className="hsections">
           {shown.map((s) => (
-            <Section key={s.key} s={s} role={home.role} typeLabel={typeLabel} onOpen={(i, tab) => navigate(`/items/${i.id}${tab ? `?tab=${tab}` : ''}`)}
+            <Section key={s.key} s={s} projectId={projectId} role={home.role} typeLabel={typeLabel} onOpen={(i, tab) => navigate(`/items/${i.id}${tab ? `?tab=${tab}` : ''}`)}
               onAck={ack} onSame={load} />
           ))}
           {empty.length > 0 && (
@@ -151,8 +151,9 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
   )
 }
 
-function Section({ s, role, typeLabel, onOpen, onAck, onSame }: {
+function Section({ s, projectId, role, typeLabel, onOpen, onAck, onSame }: {
   s: HomeSection
+  projectId: number | undefined
   role: Role
   typeLabel: (type: string) => string
   onOpen: (item: ItemLabel, tab?: 'history') => void
@@ -161,11 +162,30 @@ function Section({ s, role, typeLabel, onOpen, onAck, onSame }: {
 }) {
   const spec = role === 'DEV' && s.key === 'MY_ITEMS' ? { ...SECTIONS.MY_ITEMS, open: specLink } : SECTIONS[s.key]
   const [all, setAll] = useState(false)
+  // 내 요구사항 진행 past the home's first page: the next pages, as 더 보기 reads them
+  const [more, setMore] = useState<HomeRow[]>([])
+  const [loading, setLoading] = useState(false)
+  useEffect(() => setMore([]), [s])
+  const rows = more.length ? [...s.rows, ...more] : s.rows
   const list = useRef<HTMLUListElement>(null)
-  // 모두 보기 goes away when pressed: the focus moves on to the first row it showed.
+  const focusAt = useRef<number | null>(null)
+  // 모두 보기 and 더 보기 go away when pressed: the focus moves on to the first row they showed.
   useEffect(() => {
     if (all) list.current?.querySelectorAll<HTMLAnchorElement>('a.hrow')[FIRST]?.focus()
   }, [all])
+  useEffect(() => {
+    if (focusAt.current === null) return
+    list.current?.querySelectorAll<HTMLAnchorElement>('a.hrow')[focusAt.current]?.focus()
+    focusAt.current = null
+  }, [more])
+  const readMore = () => {
+    if (projectId === undefined) return
+    setLoading(true)
+    homeApi.myRequirements(projectId, rows.length).then((r) => {
+      focusAt.current = rows.length
+      setMore((m) => [...m, ...r.rows])
+    }).finally(() => setLoading(false))
+  }
   if (s.key === 'FEEDBACK') {
     return (
       <section id={sectionAnchor(s.key)} className="hsec hline" aria-label={spec.title}>
@@ -198,13 +218,16 @@ function Section({ s, role, typeLabel, onOpen, onAck, onSame }: {
         </ul>
       )}
       {s.recheck.length > 0 && <RecheckGroups groups={s.recheck} onOpen={onOpen} onAck={onAck} onSame={onSame} />}
-      {s.rows.length > 0 && (
+      {rows.length > 0 && (
         <ul className="hrows" ref={list}>
-          {(all || !spec.progress ? s.rows : s.rows.slice(0, FIRST)).map((r) => <RowLine key={`${r.mark ?? ''}${r.item.id}`} r={r} spec={spec} />)}
+          {(all || !spec.progress ? rows : rows.slice(0, FIRST)).map((r) => <RowLine key={`${r.mark ?? ''}${r.item.id}`} r={r} spec={spec} />)}
         </ul>
       )}
-      {spec.progress && !all && s.rows.length > FIRST && (
-        <button type="button" className="btn ghost sm" onClick={() => setAll(true)}>모두 보기 ({s.rows.length})</button>
+      {spec.progress && !all && rows.length > FIRST && (
+        <button type="button" className="btn ghost sm" onClick={() => setAll(true)}>모두 보기 ({s.count})</button>
+      )}
+      {spec.progress && all && rows.length < s.count && (
+        <button type="button" className="btn ghost sm" disabled={loading} onClick={readMore}>{Math.min(PAGE, s.count - rows.length)}건 더 보기</button>
       )}
     </section>
   )
@@ -212,6 +235,8 @@ function Section({ s, role, typeLabel, onOpen, onAck, onSame }: {
 
 /** The rows a section with 진행 줄s shows before 모두 보기. */
 const FIRST = 10
+/** 내 요구사항 진행 rows one read brings (req.home.HomeService.PAGE). */
+const PAGE = 500
 
 function RowLine({ r, spec }: { r: HomeRow; spec: SectionSpec }) {
   const by = r.by && (spec.by ? `${r.by.name} ${spec.by}` : r.by.name)

@@ -150,6 +150,24 @@ describe('HomeView', () => {
     expect(within(recent[0]).getByText('고정')).toBeTruthy()
   })
 
+  it('past 500 요구사항 모두 보기 shows the 500 the home sent, then the next page of them on 더 보기', async () => {
+    const mineRow = (id: number) => row(label(id, 'BIZ_REQ', `REQ-H-${id}`, `요구 ${id}`), {
+      status: '작성중', at: AT,
+      progress: { itemId: id, status: '작성중', submittedAt: null, statusAt: null, analyst: null, ba: [], rejection: null, changedAt: AT },
+    })
+    const rows = Array.from({ length: 500 }, (_, i) => mineRow(1000 + i))
+    const page = vi.spyOn(homeApi, 'myRequirements').mockResolvedValue({ rows: [mineRow(1500), mineRow(1501), mineRow(1502)] })
+    mount({ ...BUSINESS, sections: [section('MY_REQS', { count: 503, groups: [{ type: 'BIZ_REQ', status: '작성중', count: 503 }], rows })] })
+    const mine = await screen.findByRole('region', { name: '내 요구사항 진행' })
+    fireEvent.click(within(mine).getByRole('button', { name: '모두 보기 (503)' }))
+    const shown = () => within(mine).getAllByRole('listitem').filter((li) => li.querySelector('.hrow'))
+    expect(shown()).toHaveLength(500)
+    fireEvent.click(within(mine).getByRole('button', { name: '3건 더 보기' }))
+    await vi.waitFor(() => expect(shown()).toHaveLength(503))
+    expect(page).toHaveBeenCalledWith(P, 500)
+    expect(within(mine).queryByRole('button', { name: /더 보기/ })).toBeNull()
+  })
+
   it('a 현업\'s 내 요구사항 진행 tells each 요구사항\'s 진행 줄, the first ten and then 모두 보기; its BA opens the item on 댓글, @-named', async () => {
     const analysing = (id: number): HomeRow => row(label(id, 'BIZ_REQ', `REQ-H-${id}`, `요구 ${id}`), {
       status: '분석중', at: AT, progress: {

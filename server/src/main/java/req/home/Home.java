@@ -44,7 +44,7 @@ public record Home(Role role, boolean guide, List<Section> sections) {
 
     /**
      * One section. {@code rows}: its first items ({@link HomeService#ROWS}, or pins and then as many recent ones for
-     * RECENT, or all of them for MY_REQS); {@code groups}: its counts by type and status; {@code recheck}: 영향확인 대기 by source, as the bell shows it.
+     * RECENT, or the first {@link HomeService#PAGE} for MY_REQS, whose rest GET /home/my-reqs sends); {@code groups}: its counts by type and status; {@code recheck}: 영향확인 대기 by source, as the bell shows it.
      * A section fills the parts it has.
      */
     public record Section(Key key, int count, List<Row> rows, List<Group> groups, List<Todo.Recheck> recheck) {}

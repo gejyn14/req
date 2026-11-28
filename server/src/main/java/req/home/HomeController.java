@@ -1,11 +1,14 @@
 package req.home;
 
+import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import req.auth.UserPrincipal;
@@ -40,6 +43,12 @@ public class HomeController {
     @GetMapping("/api/projects/{p}/home")
     Home home(UserPrincipal u, @PathVariable long p) {
         return home.home(u, p);
+    }
+
+    /** The next MY_REQS rows past the home's first page. */
+    @GetMapping("/api/projects/{p}/home/my-reqs")
+    Map<String, List<Home.Row>> myRequirements(UserPrincipal u, @PathVariable long p, @RequestParam(defaultValue = "0") int offset) {
+        return Map.of("rows", home.myRequirements(u, p, offset));
     }
 
     @GetMapping("/api/projects/{p}/marks")

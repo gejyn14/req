@@ -127,6 +127,16 @@ class HomeTimingTest extends IntegrationTest {
      */
     @Test
     void theHomeOfTheBusinessUserWithTheMostRequirementsReadsInUnder300ms() {
+        businessHome(BUSINESS_REQS);
+    }
+
+    /** A 현업 who wrote all 1,000 of the seed's 현업 요구사항: the home sends 500 with their 진행, the next page the rest. */
+    @Test
+    void past500요구사항TheHomeAndEachNextPageReadInUnder300ms() {
+        businessHome(1_000);
+    }
+
+    private void businessHome(int reqCount) {
         UserPrincipal admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
         long p = projects.createProject("HB" + UUID.randomUUID().toString().substring(0, 6), "현업 홈 시간", null);
         ProjectSeed seed = new ProjectSeed(jdbc, jsonMapper, projects, templates, admin, p);
@@ -145,7 +155,7 @@ class HomeTimingTest extends IntegrationTest {
                 createUser(bas.getLast(), Role.BA);
                 analysts.add(jdbc.sql("select id from app_user where login = ?").param(bas.getLast()).query(Long.class).single());
             }
-            List<Long> reqs = seed.ids(ItemType.BIZ_REQ).subList(0, BUSINESS_REQS);
+            List<Long> reqs = seed.ids(ItemType.BIZ_REQ).subList(0, reqCount);
             List<Long> baReqs = seed.ids(ItemType.BA_REQ);
             written(p, biz, analysts, reqs, baReqs);
             for (String t : List.of("item", "item_history", "link", "comment_thread", "comment")) jdbc.sql("vacuum (analyze) " + t).update();
@@ -156,7 +166,7 @@ class HomeTimingTest extends IntegrationTest {
             for (int i = 0; i < 3; i++) first = s.get("/api/projects/" + p + "/home").json();
             Map<String, Integer> counts = new LinkedHashMap<>();
             first.path("sections").forEach(x -> counts.put(x.path("key").asString(), x.path("count").asInt()));
-            assertThat(counts).containsEntry("MY_REQS", BUSINESS_REQS);
+            assertThat(counts).containsEntry("MY_REQS", reqCount);
 
             long[] ms = new long[RUNS];
             int bytes = 0;
@@ -169,18 +179,36 @@ class HomeTimingTest extends IntegrationTest {
             }
             Arrays.sort(ms);
             long p95 = ms[(int) Math.ceil(RUNS * 0.95) - 1];
-            out.add("HOME_TIMING 현업 GET /home p50=%d ms p95=%d ms max=%d ms bytes=%d (gzip %d) sections=%s".formatted(ms[RUNS / 2], p95,
+            out.add("HOME_TIMING 현업(%d) GET /home p50=%d ms p95=%d ms max=%d ms bytes=%d (gzip %d) sections=%s".formatted(reqCount, ms[RUNS / 2], p95,
                     ms[RUNS - 1], bytes, gzipped(s.get("/api/projects/" + p + "/home").body()), counts));
+            long pageP95 = 0;
+            if (reqCount > HomeService.PAGE) {
+                long[] page = new long[RUNS];
+                int pageBytes = 0;
+                for (int i = 0; i < RUNS; i++) {
+                    long start = System.nanoTime();
+                    TestResponse r = s.get("/api/projects/" + p + "/home/my-reqs?offset=" + HomeService.PAGE);
+                    page[i] = (System.nanoTime() - start) / 1_000_000;
+                    assertThat(r.status()).isEqualTo(200);
+                    assertThat(r.json().path("rows").size()).isEqualTo(Math.min(HomeService.PAGE, reqCount - HomeService.PAGE));
+                    pageBytes = r.body().length;
+                }
+                Arrays.sort(page);
+                pageP95 = page[(int) Math.ceil(RUNS * 0.95) - 1];
+                out.add("HOME_TIMING 현업(%d) GET /home/my-reqs?offset=%d p50=%d ms p95=%d ms max=%d ms bytes=%d".formatted(reqCount, HomeService.PAGE,
+                        page[RUNS / 2], pageP95, page[RUNS - 1], pageBytes));
+            }
             long user = biz;
             Map<String, Supplier<Object>> reads = new LinkedHashMap<>();
             reads.put("my 요구사항 (MY_REQS rows)", () -> repo.mine(user, p));
-            reads.put("their 진행 (ProgressReader, 300)", () -> progress.of(reqs));
+            reads.put("their 진행 (ProgressReader, " + reqCount + ")", () -> progress.of(reqs));
             reads.put("one 진행 (the detail's GET /flow)", () -> progress.of(List.of(reqs.get(51))));
             reads.put("by status (MY_REQS groups)", () -> repo.myRequirements(user, p));
             reads.put("rejected (반려)", () -> repo.rejected(user, p, HomeService.ROWS));
             reads.put("to answer (답할 댓글)", () -> repo.toAnswer(user, p, HomeService.ROWS));
             reads.forEach((name, read) -> out.add("HOME_TIMING   %-32s p50=%.1f ms".formatted(name, median(read))));
-            assertThat(p95).as("ms for GET /home of a 현업 with 300 요구사항").isLessThan(300);
+            assertThat(p95).as("ms for GET /home of a 현업 with %d 요구사항", reqCount).isLessThan(300);
+            assertThat(pageP95).as("ms for each next page of them").isLessThan(300);
         } finally {
             out.forEach(System.out::println);
             jdbc.sql("delete from comment where project_id = ?").param(p).update();

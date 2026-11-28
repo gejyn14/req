@@ -68,6 +68,8 @@ export interface Marks {
 export const homeApi = {
   home: (projectId: number) => api.get<Home>(`/api/projects/${projectId}/home`),
   marks: (projectId: number) => api.get<Marks>(`/api/projects/${projectId}/marks`),
+  /** 내 요구사항 진행 past the home's first 500: the next ones from `offset`. */
+  myRequirements: (projectId: number, offset: number) => api.get<{ rows: HomeRow[] }>(`/api/projects/${projectId}/home/my-reqs?offset=${offset}`),
   /** The item's detail was opened directly, or stayed open a while: first under 최근 본 항목. */
   seen: (itemId: number) => api.post<{ pinned: boolean }>(`/api/items/${itemId}/seen`),
   pinned: (itemId: number) => api.get<{ pinned: boolean }>(`/api/items/${itemId}/pin`),

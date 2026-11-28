@@ -27,6 +27,8 @@ public class HomeService {
 
     /** Rows a section shows; its count says how many there are. */
     static final int ROWS = 10;
+    /** MY_REQS rows one read sends: the home the first, {@link #myRequirements} each next. */
+    static final int PAGE = 500;
 
     private final HomeRepository repo;
     private final ProgressReader progress;
@@ -61,7 +63,7 @@ public class HomeService {
             }
             case TO_ANSWER -> rows(k, repo.toAnswer(u.id(), p, ROWS));
             case REJECTED -> rows(k, repo.rejected(u.id(), p, ROWS));
-            case MY_REQS -> groups(k, repo.myRequirements(u.id(), p), progressRows(u.id(), p));
+            case MY_REQS -> groups(k, repo.myRequirements(u.id(), p), page(progressRows(u.id(), p), 0));
             case TO_ANALYZE -> rows(k, repo.submitted(u.role() == Role.ADMIN && u.bizIds().isEmpty() ? null : u.bizIds(), p, ROWS));
             case REVISION -> rows(k, repo.revisions(u.id(), p, ROWS));
             case MY_REQUESTS -> rows(k, repo.openRequests(u.id(), p, ROWS));
@@ -83,6 +85,16 @@ public class HomeService {
             }
             case REQ_TOTALS -> groups(k, repo.requirementTotals(p), List.of());
         };
+    }
+
+    /** MY_REQS rows from {@code offset} on, {@value #PAGE} at most, in the order the home sends them. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<Row> myRequirements(UserPrincipal u, long projectId, int offset) {
+        return page(progressRows(u.id(), projectId), offset);
+    }
+
+    private static List<Row> page(List<Row> rows, int offset) {
+        return rows.subList(Math.min(Math.max(offset, 0), rows.size()), Math.min(Math.max(offset, 0) + PAGE, rows.size()));
     }
 
     /** Every live 현업 요구사항 of the user with its 진행, the newest change of it or of its BA 요구사항 first. */

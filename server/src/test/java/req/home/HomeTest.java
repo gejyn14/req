@@ -312,6 +312,29 @@ class HomeTest extends IntegrationTest {
         assertThat(rowItems(section(home(biz), "MY_REQS"))).as("its BA 요구사항 changed last").containsExactly(older, newer);
     }
 
+    @Test
+    void past500요구사항TheHomeSendsTheFirst500_andTheRestComeAPageAtATime() {
+        List<NewItem> many = new ArrayList<>();
+        for (int i = 0; i < 1_001; i++) many.add(new NewItem(ItemType.BIZ_REQ, null, null, Map.of("name", "많은 요구사항 " + i, "biz", "HA", "fields.content", "요구 내용")));
+        BatchResult r = items.apply(biz, p, new Batch(many, List.of(), List.of(), List.of(), List.of()));
+        assertThat(r.rejected()).isEmpty();
+
+        JsonNode mine = section(home(biz), "MY_REQS");
+        assertThat(mine.path("count").asInt()).isEqualTo(1_001);
+        List<Long> first = rowItems(mine);
+        assertThat(first).hasSize(500);
+        JsonNode second = session(biz).get("/api/projects/" + p + "/home/my-reqs?offset=500").json();
+        JsonNode third = session(biz).get("/api/projects/" + p + "/home/my-reqs?offset=1000").json();
+        assertThat(rowItems(second)).hasSize(500);
+        assertThat(rowItems(third)).hasSize(1);
+        assertThat(second.path("rows").get(0).path("progress").path("status").asString()).as("each row with its 진행").isEqualTo("작성중");
+        Set<Long> all = new java.util.HashSet<>(first);
+        all.addAll(rowItems(second));
+        all.addAll(rowItems(third));
+        assertThat(all).as("every one once").hasSize(1_001).containsExactlyInAnyOrderElementsOf(r.createdIds());
+        assertThat(rowItems(session(biz2).get("/api/projects/" + p + "/home/my-reqs?offset=0").json())).as("only one's own").isEmpty();
+    }
+
     // ---- BA and ADMIN
 
     @Test
