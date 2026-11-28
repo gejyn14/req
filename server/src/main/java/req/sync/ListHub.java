@@ -244,8 +244,11 @@ public class ListHub {
     public void onFlow(FlowChangedEvent e) {
         try {
             List<ListKey> keys = itemLists(e.projectId(), e.type(), e.parentId());
-            if (keys.stream().allMatch(k -> subscriberCount(k) == 0)) return;
-            publish(keys, messages.flow(e.projectId(), e.type(), e.itemId()));
+            if (keys.stream().anyMatch(k -> subscriberCount(k) > 0)) publish(keys, messages.flow(e.projectId(), e.type(), e.itemId()));
+            if (e.origins().isEmpty()) return;
+            List<ListKey> origins = itemLists(e.projectId(), ItemType.BIZ_REQ, null);
+            if (origins.stream().allMatch(k -> subscriberCount(k) == 0)) return;
+            for (long origin : e.origins()) publish(origins, messages.flow(e.projectId(), ItemType.BIZ_REQ, origin));
         } catch (RuntimeException ex) {
             log.error("Could not broadcast the flow of item {} in project {}", e.itemId(), e.projectId(), ex);
         }

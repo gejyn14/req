@@ -194,8 +194,13 @@ class FlowReactor implements LaneHandler {
             WorkflowService.write(items, cause, k.projectId(), plan.writes, plan.history);
             if (!plan.queued.isEmpty()) changes.append(k.projectId(), cause, plan.queued);
         });
-        for (FlowItem ba : roundsChanged) {
-            WorkflowService.publishAfterCommit(events, new FlowChangedEvent(ba.projectId(), ba.type(), ba.parentId(), ba.id()));
+        // A BA 요구사항 whose round or status moved: its drawers, and those of the 현업 요구사항 whose 진행 줄 counts it.
+        Map<Long, FlowItem> told = new LinkedHashMap<>();
+        for (FlowItem ba : roundsChanged) told.put(ba.id(), ba);
+        for (long id : baTo.keySet()) told.putIfAbsent(id, live(locked.get(id), ItemType.BA_REQ));
+        for (FlowItem ba : told.values()) {
+            if (ba == null) continue;
+            WorkflowService.publishAfterCommit(events, new FlowChangedEvent(ba.projectId(), ba.type(), ba.parentId(), ba.id(), repo.liveRefined(ba.id())));
         }
     }
 

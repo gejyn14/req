@@ -211,7 +211,9 @@ public class WorkflowService {
         List<StatusWrite> writes = to == null ? List.of() : List.of(new StatusWrite(it.id(), to, why));
         write(items, cause, it.projectId(), writes, history);
         if (!queued.isEmpty()) changes.append(it.projectId(), cause, queued);
-        if (it.type() == ItemType.BA_REQ) publishAfterCommit(events, new FlowChangedEvent(it.projectId(), it.type(), it.parentId(), it.id()));
+        if (it.type() == ItemType.BA_REQ) {
+            publishAfterCommit(events, new FlowChangedEvent(it.projectId(), it.type(), it.parentId(), it.id(), repo.liveRefined(it.id())));
+        }
     }
 
     /** The answers of the round's recipients who still answer (O5: a deactivated one, or one made 조회, no longer counts). */

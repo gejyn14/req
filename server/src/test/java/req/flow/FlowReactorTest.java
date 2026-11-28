@@ -34,6 +34,9 @@ import req.meta.ItemType;
 import req.meta.LinkType;
 import req.project.ProjectService;
 import req.support.IntegrationTest;
+import req.support.TestSession;
+import req.support.TestWs;
+import tools.jackson.databind.JsonNode;
 
 /** The automatic transitions (P2, P3, P3a, O5), drained the way the FLOW lane runs them. */
 class FlowReactorTest extends IntegrationTest {
@@ -390,6 +393,35 @@ class FlowReactorTest extends IntegrationTest {
         assertThat(status(h1)).isEqualTo("반영완료");
         FlowView.RecipientView left = workflow.view(ba, req).round().recipients().stream().filter(r -> r.user().id() == biz2.id()).findFirst().orElseThrow();
         assertThat(left.left()).as("the round says why they are out").isEqualTo("조회 역할");
+    }
+
+    /** The 현업 요구사항's 진행 줄 counts its BA 요구사항: a drawer showing it hears when one of them moves. */
+    @Test
+    void aBa요구사항ThatMovesTellsTheDrawersOfThe현업요구사항ItRefines() {
+        long h1 = create(biz1, ItemType.BIZ_REQ, "하나");
+        act(biz1, h1, Action.SUBMIT);
+        long req = create(ba, ItemType.BA_REQ, "BA 요구사항");
+        refines(h1, req);
+        drain();
+        TestSession s = anon();
+        assertThat(s.post("/api/auth/login", Map.of("login", biz1.login(), "password", PW)).status()).isEqualTo(200);
+        try (TestWs ws = s.ws()) {
+            ws.send(Map.of("t", "hello", "build", "dev"));
+            ws.poll("hello", Duration.ofSeconds(10));
+            var sub = new java.util.LinkedHashMap<String, Object>();
+            sub.put("t", "sub");
+            sub.put("project", p);
+            sub.put("type", "BIZ_REQ");
+            sub.put("parent", null);
+            ws.send(sub);
+            ws.send(Map.of("t", "ping"));
+            ws.poll("pong", Duration.ofSeconds(10));
+
+            act(ba, req, Action.REQUEST_CONFIRM);
+            JsonNode m = ws.poll("flow", Duration.ofSeconds(10));
+            assertThat(m.path("type").asString()).isEqualTo("BIZ_REQ");
+            assertThat(m.path("item").asLong()).isEqualTo(h1);
+        }
     }
 
     /** At-least-once: the same rows handled twice reach the state once would. */
