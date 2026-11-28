@@ -63,6 +63,17 @@ export interface Then {
   missing: string | null
 }
 
+/** req.status.StatusView.Sentences: `required` by type; `biz` by type, then by 업무 id, for the 업무 whose rule differs. */
+export interface Sentences {
+  confirm: string
+  done: string
+  origin: string
+  notApplicable: string
+  review: string
+  required: Record<string, string>
+  biz: Record<string, Record<string, string>>
+}
+
 /** GET /api/projects/{p}/status (req.status.StatusView): the 현황 read at `at`, `trend` this week last. */
 export interface StatusView extends Numbers {
   at: string
@@ -73,6 +84,8 @@ export interface StatusView extends Numbers {
   /** What each 누락 점검 list counts, in words. */
   gapRules: Record<string, string>
   rules: RequiredRule[]
+  /** How the numbers are counted, in the server's words (req.status.StatusRules); the page has no copy of its own. */
+  sentences: Sentences
   trend: { monday: string; created: number; submitted: number; confirmed: number }[]
   /** The day the nightly record of these numbers began; null before its first night. */
   recordedSince: string | null

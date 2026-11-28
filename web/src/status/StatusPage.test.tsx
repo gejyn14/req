@@ -52,6 +52,15 @@ const VIEW: StatusView = {
     { type: 'SCREEN', fields: ['화면유형', '화면 내용'], document: false, biz: [{ bizId: NA, hidden: ['화면 내용'], added: [] }] },
     { type: 'PROGRAM', fields: [], document: false, biz: [] },
   ],
+  sentences: {
+    confirm: '확인율 = 확인완료 ÷ (확인요청 + 확인완료 + 보완요청). 작성중은 빼고 셉니다.',
+    done: '완료율 = (전체 − 미완료) ÷ 전체.',
+    origin: '구분: 신규는 새로 만드는 것, 변경은 BA 요구사항이나 IT 요건과 이어진 현행 항목, 현행은 이어지지 않은 현행 항목입니다.',
+    notApplicable: '해당 없음: 사유와 함께 정해 누락에서 뺀 항목입니다. 요구사항이 필요 없는 신규 항목과 산출물이 필요 없는 IT 요건입니다. 합계에 넣지 않고 따로 셉니다.',
+    review: '검토율 = 검토 완료 ÷ 현행 분석이 쓴 항목. 하위 항목(화면 IO 등)은 빼고 셉니다.',
+    required: { SCREEN: '필수 칸(화면유형, 화면 내용) 중 하나라도 빈 항목이 미완료입니다.', PROGRAM: '필수 칸이 없어 모두 완료로 셉니다.' },
+    biz: { SCREEN: { [NA]: '현황 나에서는 화면 내용 칸을 쓰지 않아 세지 않습니다.' } },
+  },
   recordedSince: '2026-11-20',
   then: null,
   trend: [

@@ -156,9 +156,12 @@ public class StatusService {
             then.numbers().statuses().forEach(s -> counted.add(s.bizId()));
             then.numbers().documents().forEach(d -> counted.add(d.bizId()));
         }
-        return new StatusView(at, places(projectId, scope, counted), n.statuses(), n.gaps(), n.notApplicable(), n.documents(), n.reviews(),
-                GAP_LABELS, GAP_RULES,
-                templates.requiredRules(projectId), joined(trend), repo.recordedSince(projectId).orElse(null), then);
+        List<Place> places = places(projectId, scope, counted);
+        Map<Long, String> names = new HashMap<>();
+        for (Place b : places) if (b.id() != null) names.put(b.id(), b.name());
+        List<TemplateService.RequiredRule> rules = templates.requiredRules(projectId);
+        return new StatusView(at, places, n.statuses(), n.gaps(), n.notApplicable(), n.documents(), n.reviews(), GAP_LABELS, GAP_RULES,
+                rules, StatusRules.sentences(rules, names), joined(trend), repo.recordedSince(projectId).orElse(null), then);
     }
 
     /**

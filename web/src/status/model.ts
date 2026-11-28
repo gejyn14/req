@@ -1,5 +1,5 @@
 import { listLink, type BizScope } from '../grid/listLink'
-import type { DocCount, Numbers, Place, RequiredRule, StatusView, Then } from './api'
+import type { DocCount, Numbers, Place, StatusView, Then } from './api'
 
 /**
  * What the 현황 and the 주간 보고 read from the address: `?biz=3&biz=5&system=2&weeks=8&doc=SCREEN&missing=UNTESTED&compare=week`,
@@ -111,7 +111,7 @@ export function statusColumns(view: StatusView, type: string, workflow: string[]
   return [...workflow, ...[...extra].sort()]
 }
 
-/** 확인율 of BA 요구사항, as {@link CONFIRM_RULE} says; null when none has left 작성중. */
+/** 확인율 of BA 요구사항, as the server's sentence says (StatusView.sentences.confirm); null when none has left 작성중. */
 export function confirmRate(byStatus: Map<string, number>): number | null {
   const done = byStatus.get('확인완료') ?? 0
   const past = (byStatus.get('확인요청') ?? 0) + done + (byStatus.get('보완요청') ?? 0)
@@ -189,7 +189,6 @@ export function reviewTypes(view: StatusView, order: string[]): string[] {
   return order.filter((t) => has.has(t))
 }
 
-export const REVIEW_RULE = '검토율 = 검토 완료 ÷ 현행 분석이 쓴 항목. 하위 항목(화면 IO 등)은 빼고 셉니다.'
 
 /** 완료율: the share of the items with every required field filled; null with none. */
 export function doneRate(c: DocCount): number | null {
@@ -252,28 +251,6 @@ export function compareText(then: Then): string {
 export function seoulDate(days = 0, now = Date.now()): string {
   return new Date(now + 9 * 3600_000 + days * 86400_000).toISOString().slice(0, 10)
 }
-
-/** The rule of 문서화 미완료 for one type, as a sentence. */
-export function requiredText(rule: RequiredRule | undefined): string {
-  const fields = rule?.fields ?? []
-  if (rule?.document && fields.length) return `필수 칸(${fields.join(', ')}) 중 하나가 비었거나 문서가 빈 항목이 미완료입니다.`
-  if (rule?.document) return '문서가 빈 항목이 미완료입니다.'
-  if (fields.length) return `필수 칸(${fields.join(', ')}) 중 하나라도 빈 항목이 미완료입니다.`
-  return '필수 칸이 없어 모두 완료로 셉니다.'
-}
-
-/** What one 업무's template does to the rule: the required fields it does not use, and those it adds; '' for none. */
-export function bizRuleText(name: string, b: RequiredRule['biz'][number]): string {
-  const parts: string[] = []
-  if (b.hidden.length) parts.push(`${b.hidden.join(', ')} 칸을 쓰지 않아 세지 않습니다`)
-  if (b.added.length) parts.push(`${b.added.join(', ')} 칸도 채워야 합니다`)
-  return parts.length ? `${name}에서는 ${parts.join('. ')}.` : ''
-}
-
-export const CONFIRM_RULE = '확인율 = 확인완료 ÷ (확인요청 + 확인완료 + 보완요청). 작성중은 빼고 셉니다.'
-export const DONE_RULE = '완료율 = (전체 − 미완료) ÷ 전체.'
-export const ORIGIN_RULE = '구분: 신규는 새로 만드는 것, 변경은 BA 요구사항이나 IT 요건과 이어진 현행 항목, 현행은 이어지지 않은 현행 항목입니다.'
-export const NOT_APPLICABLE_RULE = '해당 없음: 사유와 함께 정해 누락에서 뺀 항목입니다. 요구사항이 필요 없는 신규 항목과 산출물이 필요 없는 IT 요건입니다. 합계에 넣지 않고 따로 셉니다.'
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`)
 const iso = (d: Date) => d.toISOString().slice(0, 10)

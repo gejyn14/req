@@ -15,8 +15,8 @@ import { ErrorNote, Loading } from '../ui/State'
 import { statusApi, type Numbers, type StatusView } from './api'
 import { BizPicker } from './BizPicker'
 import {
-  bizRuleText, compareText, CONFIRM_RULE, confirmRate, delta, docCounts, docLink, docTypes, DONE_RULE, doneRate, fileSafe, gapCount, gapLink, gapTotal,
-  gapTypes, NOT_APPLICABLE_RULE, notApplicableCount, notApplicableLink, number, ORIGIN_RULE, percent, readStatusFilter, requiredText, REVIEW_RULE,
+  compareText, confirmRate, delta, docCounts, docLink, docTypes, doneRate, fileSafe, gapCount, gapLink, gapTotal,
+  gapTypes, notApplicableCount, notApplicableLink, number, percent, readStatusFilter,
   reviewCounts, reviewRate, reviewTypes, rowBiz, seoulDate, seoulDay, shortDay, statusColumns, statusCounts, statusLink, thenOf, WEEK_CHOICES,
   weeklyLink, writeStatusFilter, type Row, type StatusFilter,
 } from './model'
@@ -131,7 +131,7 @@ export function StatusPage() {
             filter={filter} rate />
           <ReqTable view={view} type="IT_REQ" label={typeLabel('IT_REQ')} statuses={statusColumns(view, 'IT_REQ', workflow('IT_REQ'))}
             filter={filter} />
-          <p className="snote">{CONFIRM_RULE} {COUNT_NOTE}</p>
+          <p className="snote">{view.sentences.confirm} {COUNT_NOTE}</p>
           <h3>문서화</h3>
           <DocSection view={view} filter={filter} types={typeCodes} typeLabel={typeLabel} onPick={(doc) => set({ doc })} />
           {reviewTypes(view, typeCodes).length > 0 && (
@@ -299,13 +299,10 @@ function DocSection({ view, filter, types, typeLabel, onPick }: {
   if (!offered.length) return <p className="meta">산출물이 아직 없습니다.</p>
   const type = filter.doc && offered.includes(filter.doc) ? filter.doc : offered[0]
   const label = typeLabel(type)
-  const rule = view.rules.find((r) => r.type === type)
-  const differs = new Map((rule?.biz ?? []).map((b) => [b.bizId, b]))
+  const said = view.sentences
+  const differs = said.biz[type] ?? {}
   const rows: Row[] = [...view.biz, 'total']
-  const marked = view.biz.flatMap((b) => {
-    const d = b.id === null ? undefined : differs.get(b.id)
-    return d ? [bizRuleText(b.name, d)] : []
-  })
+  const marked = view.biz.flatMap((b) => (b.id !== null && differs[b.id] ? [differs[b.id]] : []))
   return (
     <>
       <Picker label="문서화 산출물 종류" chosen={type} onPick={onPick}
@@ -325,14 +322,14 @@ function DocSection({ view, filter, types, typeLabel, onPick }: {
           {rows.map((row) => {
             const c = docCounts(view, type, row)
             const name = rowName(row)
-            const own = row !== 'total' && row.id !== null ? differs.get(row.id) : undefined
+            const own = row !== 'total' && row.id !== null ? differs[row.id] : undefined
             const old = thenOf(view, row)
             const was = (n: Numbers) => docCounts(n, type, row)
             return (
               <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
                 <th scope="row">
                   {name}
-                  {own && <span className="stag" title={bizRuleText(name, own)}>필수 칸 다름</span>}
+                  {own && <span className="stag" title={own}>필수 칸 다름</span>}
                 </th>
                 <td aria-label={`${name} ${label} 전체`}>
                   <Count n={c.items} to={docLink(type, row, filter)} label={`${name} ${label} 전체 ${c.items}`} />
@@ -358,9 +355,9 @@ function DocSection({ view, filter, types, typeLabel, onPick }: {
         </tbody>
       </table>
       <div className="snote">
-        <p>{DONE_RULE} {requiredText(rule)} {COUNT_NOTE}</p>
+        <p>{said.done} {said.required[type]} {COUNT_NOTE}</p>
         {marked.map((m) => <p key={m}>필수 칸 다름: {m}</p>)}
-        <p>{ORIGIN_RULE}</p>
+        <p>{said.origin}</p>
       </div>
     </>
   )
@@ -408,7 +405,7 @@ function ReviewSection({ view, types, typeLabel }: { view: StatusView; types: st
           })}
         </tbody>
       </table>
-      <p className="snote">{REVIEW_RULE}</p>
+      <p className="snote">{view.sentences.review}</p>
     </>
   )
 }
@@ -480,7 +477,7 @@ function GapSection({ view, filter, types, typeLabel, onPick }: {
       )}
       <p className="snote">
         {view.gapRules[gap]} {COUNT_NOTE}
-        {setAside && ` ${NOT_APPLICABLE_RULE} 해당 없음 수를 누르면 요구사항추적표에서 사유를 봅니다.`}
+        {setAside && ` ${view.sentences.notApplicable} 해당 없음 수를 누르면 요구사항추적표에서 사유를 봅니다.`}
       </p>
     </>
   )

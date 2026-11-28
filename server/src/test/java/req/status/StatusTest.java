@@ -289,6 +289,21 @@ class StatusTest extends IntegrationTest {
         assertThat(rule(rules, "PROGRAM").path("biz")).isEmpty();
     }
 
+    @Test
+    void thePagePrintsTheServersSentences_theRulesInWordsOnce() {
+        templates.setHidden(admin, p, ItemType.SCREEN, sb, Set.of("content"));
+        JsonNode said = get(admin, "/api/projects/" + p + "/status").path("sentences");
+        assertThat(said.path("confirm").asString()).isEqualTo(StatusRules.CONFIRM);
+        assertThat(said.path("done").asString()).isEqualTo(StatusRules.DONE);
+        assertThat(said.path("origin").asString()).isEqualTo(StatusRules.ORIGIN);
+        assertThat(said.path("notApplicable").asString()).isEqualTo(StatusRules.NOT_APPLICABLE);
+        assertThat(said.path("review").asString()).startsWith("검토율 = ");
+        assertThat(said.path("required").path("SCREEN").asString()).isEqualTo("필수 칸(화면유형, 화면 내용) 중 하나라도 빈 항목이 미완료입니다.");
+        assertThat(said.path("required").path("TABLE").asString()).isEqualTo("필수 칸이 없어 모두 완료로 셉니다.");
+        assertThat(said.path("biz").path("SCREEN").path(String.valueOf(sb)).asString()).isEqualTo("현황 나에서는 화면 내용 칸을 쓰지 않아 세지 않습니다.");
+        assertThat(said.path("biz").has("PROGRAM")).isFalse();
+    }
+
     private static JsonNode rule(JsonNode rules, String type) {
         for (JsonNode r : rules) if (r.path("type").asString().equals(type)) return r;
         throw new AssertionError("no rule for " + type + " in " + rules);

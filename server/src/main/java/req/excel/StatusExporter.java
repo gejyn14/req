@@ -5,7 +5,6 @@ import java.io.OutputStream;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -36,8 +35,6 @@ import req.status.StatusView;
 import req.status.StatusView.DocCount;
 import req.status.StatusView.Place;
 import req.status.StatusView.Then;
-import req.template.TemplateService.BizFields;
-import req.template.TemplateService.RequiredRule;
 
 /**
  * The 현황 as one xlsx, one sheet per table: 현업 요구사항, BA 요구사항, 문서화, 누락 점검 and 주별 추이. Every count is a number
@@ -306,7 +303,7 @@ public class StatusExporter {
         if (rate) cols.add("확인율");
         List<String> notes = new ArrayList<>();
         notes.add("상태마다 지금 그 상태인 " + type.label() + " 수입니다.");
-        if (rate) notes.add(StatusRules.CONFIRM);
+        if (rate) notes.add(v.sentences().confirm());
         return table(v, now, type.label(), List.of(new Group(null, cols)), (row, n) -> {
             Predicate<Long> here = in(row);
             List<Object> values = new ArrayList<>();
@@ -367,18 +364,13 @@ public class StatusExporter {
             return out;
         };
         List<String> notes = new ArrayList<>();
-        notes.add(StatusRules.DONE);
-        Map<Long, String> names = new HashMap<>();
-        for (Place b : v.biz()) names.put(b.id(), b.name());
+        StatusView.Sentences said = v.sentences();
+        notes.add(said.done());
         for (ItemType t : types) {
-            RequiredRule rule = v.rules().stream().filter(r -> r.type() == t).findFirst().orElse(null);
-            notes.add(t.label() + ": " + StatusRules.required(rule));
-            if (rule == null) continue;
-            for (BizFields b : rule.biz()) {
-                if (names.containsKey(b.bizId())) notes.add(t.label() + " 필수 칸 다름. " + StatusRules.biz(names.get(b.bizId()), b));
-            }
+            notes.add(t.label() + ": " + said.required().getOrDefault(t, StatusRules.required(null)));
+            for (String b : said.biz().getOrDefault(t, Map.of()).values()) notes.add(t.label() + " 필수 칸 다름. " + b);
         }
-        notes.add(StatusRules.ORIGIN);
+        notes.add(said.origin());
         return table(v, now, "문서화", groups, values, notes);
     }
 
@@ -418,7 +410,7 @@ public class StatusExporter {
         };
         List<String> notes = new ArrayList<>();
         for (Gap g : v.gapLabels().keySet()) notes.add(v.gapLabels().get(g) + ": " + v.gapRules().get(g));
-        notes.add(StatusRules.NOT_APPLICABLE);
+        notes.add(v.sentences().notApplicable());
         notes.add("요구사항추적표의 누락 점검도 위와 같은 기준으로 셉니다.");
         return table(v, now, "누락 점검", groups, values, notes);
     }

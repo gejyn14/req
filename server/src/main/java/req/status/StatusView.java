@@ -15,13 +15,20 @@ import req.template.TemplateService.RequiredRule;
  * 누락 점검 lists them, with {@code gapLabels} in its tab order and {@code gapRules} saying what each counts.
  * {@code notApplicable}: by gap and 업무, the items 요구사항 없는 신규 항목 or 산출물 없는 IT 요건 leaves out for their
  * 해당 없음, as the 추적표 lists them. {@code documents}: the live 산출물 and their children by 업무 and type, with how many are 문서화 미완료 and
- * their 구분. {@code rules}: what 문서화 미완료 counts, per type. {@code trend}: the last weeks, this one last.
+ * their 구분. {@code rules}: what 문서화 미완료 counts, per type, and {@code sentences} the same in words. {@code trend}: the last weeks, this one last.
  * {@code recordedSince}: the day the nightly record of these numbers began ({@link StatusRecorder}), null before its
  * first night. {@code then}: the numbers of the point asked to set beside these ({@link ComparePoint}), null when none was.
  */
 public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses, List<GapCount> gaps, List<NotApplicableCount> notApplicable,
-        List<DocCount> documents, List<ReviewCount> reviews, Map<Gap, String> gapLabels, Map<Gap, String> gapRules, List<RequiredRule> rules, List<Week> trend,
-        LocalDate recordedSince, Then then) {
+        List<DocCount> documents, List<ReviewCount> reviews, Map<Gap, String> gapLabels, Map<Gap, String> gapRules, List<RequiredRule> rules,
+        Sentences sentences, List<Week> trend, LocalDate recordedSince, Then then) {
+
+    /**
+     * How the numbers are counted ({@link StatusRules}): 확인율, 완료율, 구분, 해당 없음 and 검토율; {@code required}: what
+     * 문서화 미완료 counts, per type; {@code biz}: per type, what the template of each shown 업무 whose rule differs does to it.
+     */
+    public record Sentences(String confirm, String done, String origin, String notApplicable, String review, Map<ItemType, String> required,
+            Map<ItemType, Map<Long, String>> biz) {}
 
     /**
      * The 현황 as a record kept it, to set beside now. {@code label}: the point as the page names it (지난주, the day, the
