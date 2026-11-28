@@ -150,7 +150,8 @@ test('a draft goes on from 내 할 일 with 작성 계속, and the composer keep
   await expect(main.getByLabel(/^요구사항 이름/)).toHaveValue(name)
   await expect(main.getByRole('textbox', { name: '요구 내용' })).toHaveText('처음 쓴 내용')
   await main.getByLabel(/^요구사항 이름/).fill(`${name} 고침`)
-  await main.getByRole('button', { name: '저장', exact: true }).click()
+  await expect(main.getByRole('button', { name: '저장', exact: true })).toHaveCount(0)
+  // no 저장 to press: it saves itself a moment after typing stops
   await expect(main.locator('.wactions').getByRole('status')).toHaveText(/^저장됨/)
   expect(((await biz1.get(`/api/items/${id}`)) as { name: string }).name).toBe(`${name} 고침`)
 

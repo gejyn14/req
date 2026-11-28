@@ -127,19 +127,19 @@ describe('ComposePage', () => {
     expect(field('희망 일자').type).toBe('date')
   })
 
-  it('저장 creates the requirement through the batch path, moves to /write/:id, and a later 저장 sends only what changed', async () => {
+  it('what is written saves itself once typing stops: it creates the requirement, moves to /write/:id, then sends only what changed', async () => {
     const post = mockApi()
     mount()
     await ready()
-    expect(screen.getByRole('button', { name: '저장' })).toHaveProperty('disabled', true)
+    expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
     fireEvent.change(field('요구사항 이름'), { target: { value: '증거금 한도 초과 알림' } })
     fireEvent.change(field('업무'), { target: { value: '3' } })
     fireEvent.change(field('요청 부서'), { target: { value: '증거금운영팀' } })
     write('한도를 넘으면 담당자에게 알려 주세요.')
-    expect(screen.getByRole('status').textContent).toBe('저장하지 않은 내용이 있습니다')
+    expect(screen.getByRole('status').textContent).toBe('저장 중…')
+    expect(batches(post)).toEqual([])
 
-    fireEvent.click(screen.getByRole('button', { name: '저장' }))
-    await waitFor(() => expect(at()).toBe('/write/12'))
+    await waitFor(() => expect(at()).toBe('/write/12'), { timeout: 3000 })
     expect(batches(post)).toEqual([{
       creates: [{
         type: 'BIZ_REQ',
@@ -153,8 +153,7 @@ describe('ComposePage', () => {
     expect(screen.getByRole('status').textContent).toMatch(/^저장됨/)
 
     fireEvent.change(field('요구사항 이름'), { target: { value: '증거금 한도 초과 시 알림' } })
-    fireEvent.click(screen.getByRole('button', { name: '저장' }))
-    await waitFor(() => expect(batches(post)).toHaveLength(2))
+    await waitFor(() => expect(batches(post)).toHaveLength(2), { timeout: 3000 })
     expect(batches(post)[1]).toEqual({ edits: [{ itemId: 12, field: 'name', value: '증거금 한도 초과 시 알림' }] })
     expect(at()).toBe('/write/12')
   })
@@ -308,7 +307,7 @@ describe('ComposePage', () => {
     expect(field('요청 부서').value).toBe('운영팀')
     expect(body().textContent).toContain('알려 주세요')
     expect(screen.getByText('REQ-H-12')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '저장' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('status').textContent).toBe('저장됨')
     await waitFor(() => expect(similarCalls.length).toBeGreaterThan(0))
     expect(new URL(similarCalls[0], 'http://x').searchParams.get('exclude')).toBe('12')
 

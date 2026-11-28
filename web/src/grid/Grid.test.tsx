@@ -627,31 +627,34 @@ describe('Grid', () => {
       const box = await within(dialog).findByRole('textbox', { name: '요구 내용' })
       await vi.waitFor(() => expect(box.textContent).toBe('월말'))
       expect(sink.className).not.toContain('on')
-      fireEvent.click(within(dialog).getByRole('button', { name: '저장' }))
+      fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }))
       expect(store.applied[0].edits![0].value).toEqual({ doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '월말' }] }] },
         text: '월말' })
       expect(sink.value).toBe('')
     })
 
-    it('what is typed on a written body goes at its end; 취소 drops it with the rest', async () => {
+    it('what is typed on a written body goes at its end, and Esc keeps it: closing saves, there is no 취소', async () => {
       const { store, sink, key } = renderWith([gridItem(1, { fields: { content: body } })], { columns: [...COLUMNS, RICH] })
       toBody(key)
       fireEvent.input(sink, { target: { value: 'x' } })
       const dialog = await screen.findByRole('dialog', { name: '요구 내용' })
       await within(dialog).findByRole('heading', { level: 2, name: '증거금 한도x' })
-      fireEvent.click(within(dialog).getByRole('button', { name: '취소' }))
+      expect(within(dialog).queryByRole('button', { name: '취소' })).toBeNull()
+      fireEvent.keyDown(within(dialog).getByRole('textbox', { name: '요구 내용' }), { key: 'Escape' })
       expect(screen.queryByRole('dialog')).toBeNull()
-      expect(store.applied).toEqual([])
+      expect(store.applied).toHaveLength(1)
+      expect(store.applied[0].edits![0].value).toEqual({ doc: { type: 'doc', content: [{ ...heading, content: [{ type: 'text', text: '증거금 한도x' }] }] },
+        text: '증거금 한도x' })
       expect(sink.value).toBe('')
     })
 
-    it('저장 sends what was written as {doc, text}; unchanged, it sends nothing', async () => {
+    it('닫기 sends what was written as {doc, text}; unchanged, it sends nothing', async () => {
       const { store, key } = renderWith([gridItem(1, { fields: { content: body } })], { columns: [...COLUMNS, RICH] })
       toBody(key)
       key('F2')
       const dialog = await screen.findByRole('dialog', { name: '요구 내용' })
       await within(dialog).findByRole('heading', { name: '증거금 한도' })
-      fireEvent.click(within(dialog).getByRole('button', { name: '저장' }))
+      fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }))
       expect(store.applied).toEqual([])
 
       key('F2')
@@ -664,7 +667,7 @@ describe('Grid', () => {
       act(() => {
         box.dispatchEvent(paste)
       })
-      fireEvent.click(within(again).getByRole('button', { name: '저장' }))
+      fireEvent.click(within(again).getByRole('button', { name: '닫기' }))
       expect(screen.queryByRole('dialog')).toBeNull()
       expect(store.applied).toHaveLength(1)
       const [edit] = store.applied[0].edits!

@@ -32,6 +32,8 @@ export const LEFT_NOTE = '작성중으로 저장했습니다. 내 할 일의 작
  * and a new /write is still a new one.
  */
 const LEFT_KEY = 'req.write.left'
+/** How long after the last keystroke what is written saves itself (as Notion does): there is no 저장 to press. */
+export const AUTOSAVE_MS = 800
 function rememberLeft(entry: string, id: number) {
   try {
     sessionStorage.setItem(LEFT_KEY, JSON.stringify({ entry, id }))
@@ -104,7 +106,10 @@ function Composer({ openedId, entry, onCreated, onNew }: {
   const [code, setCode] = useState<string | null>(null)
   const [template, setTemplate] = useState<ResolvedTemplate | null>(null)
   const [meta, setMeta] = useState<Meta | null>(null)
-  const [busy, setBusy] = useState<'save' | 'submit' | null>(null)
+  const [busy, setBusy] = useState<'submit' | null>(null)
+  const [autosaving, setAutosaving] = useState(false)
+  // The draft a save was refused for: not tried again until something else is written.
+  const [refused, setRefused] = useState<Draft | null>(null)
   const [savedAt, setSavedAt] = useState<string | null>(null)
   const [errors, setErrors] = useState<string[]>([])
   const [lacking, setLacking] = useState<string[]>([])
@@ -222,11 +227,20 @@ function Composer({ openedId, entry, onCreated, onNew }: {
     }
   }
 
-  const onSave = async () => {
-    setBusy('save')
-    await save()
-    setBusy(null)
-  }
+  // Saves itself a moment after typing stops. 제출 saves too, after this one (DraftSaver keeps them in order).
+  useEffect(() => {
+    if (!dirty || busy !== null || uploading > 0 || draft === refused) return
+    const t = window.setTimeout(() => {
+      setAutosaving(true)
+      const at = draftRef.current
+      void save().then((ok) => {
+        if (!mounted.current) return
+        setAutosaving(false)
+        setRefused(ok ? null : at)
+      })
+    }, AUTOSAVE_MS)
+    return () => window.clearTimeout(t)
+  }, [draft, dirty, busy, uploading, refused])
 
   // The server decides what 제출 needs (req.flow.Flow.blanks); its refusal names the empty parts, marked here until filled.
   const onSubmit = async () => {
@@ -263,7 +277,8 @@ function Composer({ openedId, entry, onCreated, onNew }: {
   }
   const mark = (key: DraftKey) => required(key, template) && <span className="req" aria-hidden="true"> *</span>
   const bizChoices = bizList.filter((b) => b.id === draft.bizId || canCreate(user, TYPE, b.id))
-  const status = busy === 'save' ? '저장 중…' : dirty ? '저장하지 않은 내용이 있습니다' : savedAt ? `저장됨 · ${seoulText(savedAt).slice(11)}` : created ? '저장됨' : ''
+  const status = refused !== null && draft === refused ? '저장하지 못했습니다'
+    : autosaving || dirty ? '저장 중…' : savedAt ? `저장됨 · ${seoulText(savedAt).slice(11)}` : created ? '저장됨' : ''
 
   return (
     <div className="page writer">
@@ -322,7 +337,6 @@ function Composer({ openedId, entry, onCreated, onNew }: {
             {errors.length > 0 && <ErrorNote>{errors.join(' ')}</ErrorNote>}
             <div className="wactions">
               <span className="meta grow" role="status">{status}</span>
-              <button type="button" className="btn" disabled={!dirty || busy !== null} onClick={() => void onSave()}>저장</button>
               <button type="button" className="btn primary" disabled={busy !== null || uploading > 0 || filesUp > 0} onClick={() => void onSubmit()}>
                 {busy === 'submit' ? '제출 중…' : '제출'}
               </button>
