@@ -21,3 +21,11 @@ describe('the inventory of dialogs, menus and the rest', () => {
     expect(st.some((s) => s.kind === 'error')).toBe(true)
   })
 })
+
+describe('one way each', () => {
+  const own = (kinds: string[]) => rows.filter((r) => kinds.includes(r.kind) && !r.base.startsWith('ui:')).map((r) => `${r.file}:${r.line} ${r.owner} ${r.base}`)
+
+  it('builds every dialog and every question before an action on the one dialog', () => {
+    expect(own(['dialog', 'confirm'])).toEqual([])
+  })
+})

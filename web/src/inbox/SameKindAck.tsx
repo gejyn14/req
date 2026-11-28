@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api/http'
 import type { SameKind } from '../api/types'
-import { TextDialog } from '../flow/TextDialog'
+import { ConfirmDialog } from '../ui/Dialog'
 
 /** What 모두 확인 would clear, asked when the dialog opens (req.impact.ImpactService.SameRows). */
 interface SameRows {
@@ -57,7 +57,7 @@ function SameKindDialog({ itemId, kind, same, onConfirm, onClose }: {
   }, [itemId, kind])
   const shown = rows ?? same
   return (
-    <TextDialog title="같은 내용 모두 확인" submitLabel="모두 확인" onSubmit={onConfirm} onClose={onClose}
+    <ConfirmDialog title="같은 내용 모두 확인" submitLabel="모두 확인" danger={false} onConfirm={onConfirm} onClose={onClose}
       note={`이 변경과 같은 내용의 변경 ${shown.rows}건을 모두 확인합니다. 내 항목 ${shown.items}개의 영향확인이 사라집니다.`}>
       {rows && rows.codes.length > 0 && (
         <ul className="samecodes" aria-label="영향확인이 사라질 내 항목">
@@ -65,6 +65,6 @@ function SameKindDialog({ itemId, kind, same, onConfirm, onClose }: {
           {rows.items > rows.codes.length && <li className="meta">외 {rows.items - rows.codes.length}개</li>}
         </ul>
       )}
-    </TextDialog>
+    </ConfirmDialog>
   )
 }

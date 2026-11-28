@@ -13,5 +13,5 @@ export default defineConfig({
       '/ws': { target: 'http://localhost:8080', ws: true },
     },
   },
-  test: { environment: 'jsdom', exclude: [...configDefaults.exclude, 'e2e/**'] },
+  test: { environment: 'jsdom', setupFiles: ['./src/testSetup.ts'], exclude: [...configDefaults.exclude, 'e2e/**'] },
 })

@@ -4,6 +4,8 @@ import { attachmentApi } from '../attachments/api'
 import { CommentFiles } from '../attachments/FileList'
 import { CopyLink } from '../CopyLink'
 import { seoulText } from '../time'
+import { ConfirmDialog } from '../ui/Dialog'
+import { ErrorNote } from '../ui/State'
 import { commentApi } from './api'
 import { Composer } from './Composer'
 import { MentionText } from './MentionText'
@@ -98,17 +100,16 @@ function CommentRow({ comment: c, own, users, itemId, onChanged }: {
   comment: CommentView; own: boolean; users: ReadonlyMap<number, string>; itemId: number; onChanged: () => void
 }) {
   const [editing, setEditing] = useState(false)
-  const [confirming, setConfirming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const remove = async () => {
-    setError(null)
     try {
       await commentApi.remove(c.id)
-      onChanged()
     } catch (e) {
-      setError(errorText(e))
+      return errorText(e)
     }
-    setConfirming(false)
+    onChanged()
+    return null
   }
   return (
     <li className="ccomment" data-comment={c.id}>
@@ -116,18 +117,10 @@ function CommentRow({ comment: c, own, users, itemId, onChanged }: {
         <span className="who">{users.get(c.authorId) ?? `#${c.authorId}`}</span>
         <span className="meta">{seoulText(c.createdAt)}{c.editedAt && !c.deleted ? ' · 수정됨' : ''}</span>
         {own && !c.deleted && !editing && (
-          confirming ? (
-            <span className="cconfirm">
-              <span className="meta">삭제할까요?</span>
-              <button type="button" className="btn ghost sm" onClick={() => void remove()}>삭제</button>
-              <button type="button" className="btn ghost sm" onClick={() => setConfirming(false)}>취소</button>
-            </span>
-          ) : (
-            <span className="cactions">
-              <button type="button" className="btn ghost sm" onClick={() => setEditing(true)}>수정</button>
-              <button type="button" className="btn ghost sm" onClick={() => setConfirming(true)}>삭제</button>
-            </span>
-          )
+          <span className="cactions">
+            <button type="button" className="btn ghost sm" onClick={() => setEditing(true)}>수정</button>
+            <button type="button" className="btn ghost sm" onClick={() => setDeleting(true)}>삭제</button>
+          </span>
         )}
       </div>
       {c.deleted || c.body === null ? (
@@ -147,7 +140,8 @@ function CommentRow({ comment: c, own, users, itemId, onChanged }: {
           attachmentApi.remove(a.id).then(onChanged, (e: unknown) => setError(errorText(e)))
         } : undefined} />
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {deleting && <ConfirmDialog title="댓글을 삭제할까요?" note="댓글 자리에 삭제된 댓글이라고 남습니다." submitLabel="삭제" onConfirm={remove} onClose={() => setDeleting(false)} />}
     </li>
   )
 }

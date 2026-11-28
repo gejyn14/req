@@ -1,6 +1,5 @@
 import type { Editor } from '@tiptap/react'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import * as Y from 'yjs'
 import { analysisApi, type NamedVersion } from '../analysis/api'
 import { api, ApiError } from '../api/http'
@@ -18,6 +17,7 @@ import { IoViewContext, type IoViewRenderer } from '../richtext/ioView'
 import type { MarkdownOut } from '../richtext/markdown'
 import type { RichNode } from '../richtext/value'
 import { useSync } from '../sync/SyncContext'
+import { Dialog, useCloseDialog } from '../ui/Dialog'
 import { seoulText } from '../time'
 import { DocComments, inFilter, SelectionButton, selectedRange, useRangeThreads, type NoteFilter } from './DocComments'
 import { exportDocument, fileSafe, importedDoc, putImported, readImport, useMarkdownOut, type Imported } from './docMarkdown'
@@ -390,29 +390,24 @@ function Live({ session, item, me, notice, editor, out, notes }: { session: Sess
 
 /** Where imported content goes when the document already has some: after it, or in its place. */
 function ImportChoice({ onChoose, onClose }: { onChoose: (how: 'append' | 'replace') => void; onClose: () => void }) {
-  const titleId = useId()
-  const first = useRef<HTMLButtonElement>(null)
-  useEffect(() => first.current?.focus(), [])
-  return createPortal(
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog card" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault()
-          onClose()
-        }
-      }}>
-        <h3 id={titleId}>가져오기</h3>
-        <p>문서에 이미 내용이 있습니다. 가져온 내용을 어디에 넣을까요?</p>
-        <p className="meta">바꾸기를 해도 지금 내용은 {keyLabel(String(keymap.undo))}로 다시 살릴 수 있습니다.</p>
-        <div className="mactions">
-          <div className="grow" />
-          <button type="button" className="btn" onClick={onClose}>취소</button>
-          <button type="button" className="btn" onClick={() => onChoose('replace')}>바꾸기</button>
-          <button ref={first} type="button" className="btn primary" onClick={() => onChoose('append')}>끝에 붙이기</button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <Dialog title="가져오기" onClose={onClose}>
+      <p>문서에 이미 내용이 있습니다. 가져온 내용을 어디에 넣을까요?</p>
+      <p className="meta">바꾸기를 해도 지금 내용은 {keyLabel(String(keymap.undo))}로 다시 살릴 수 있습니다.</p>
+      <ImportChoiceButtons onChoose={onChoose} />
+    </Dialog>
+  )
+}
+
+function ImportChoiceButtons({ onChoose }: { onChoose: (how: 'append' | 'replace') => void }) {
+  const close = useCloseDialog()
+  return (
+    <div className="mactions">
+      <div className="grow" />
+      <button type="button" className="btn" onClick={close}>취소</button>
+      <button type="button" className="btn" onClick={() => onChoose('replace')}>바꾸기</button>
+      <button type="button" className="btn primary" data-autofocus onClick={() => onChoose('append')}>끝에 붙이기</button>
+    </div>
   )
 }
 

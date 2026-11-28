@@ -5,6 +5,7 @@ import { useAuth } from '../../auth/AuthContext'
 import { useBiz } from '../../biz/BizContext'
 import { loadMeta, type Meta } from '../../meta'
 import { can } from '../../permissions'
+import { ConfirmDialog } from '../../ui/Dialog'
 import { CopyFromBiz } from './TemplateCopy'
 import { FIELD_TYPE_LABELS, moveItem, parseChoices } from './templateEdit'
 
@@ -47,6 +48,7 @@ export function TemplatesPage() {
   const [form, setForm] = useState(EMPTY_NEW)
   const [bizForm, setBizForm] = useState(EMPTY_NEW)
   const [error, setError] = useState('')
+  const [deleting, setDeleting] = useState<FieldDef | null>(null)
 
   useEffect(() => {
     loadMeta().then((m) => {
@@ -110,9 +112,15 @@ export function TemplatesPage() {
       })
     })
 
-  const remove = (f: FieldDef) => {
-    if (!window.confirm(`'${f.label}' 칸을 삭제할까요? 이미 적힌 값은 지우지 않고 남겨 둡니다.`)) return
-    void guard(async () => { await api.del(`${base}/fields/${f.key}`) })
+  const remove = (f: FieldDef) => setDeleting(f)
+  const removeNow = async (f: FieldDef) => {
+    try {
+      await api.del(`${base}/fields/${f.key}`)
+      await load()
+      return null
+    } catch (e) {
+      return e instanceof ApiError ? e.message : '칸을 삭제하지 못했습니다. 잠시 뒤 다시 해 보세요.'
+    }
   }
 
   const move = (i: number, delta: -1 | 1) => {
@@ -285,6 +293,10 @@ export function TemplatesPage() {
           </label>
           <button className="btn primary" type="button" onClick={() => void saveStatuses()}>상태 저장</button>
         </div>
+      )}
+      {deleting && (
+        <ConfirmDialog title={`'${deleting.label}' 칸을 삭제할까요?`} note="이미 적힌 값은 지우지 않고 남겨 둡니다." submitLabel="삭제"
+          onConfirm={() => removeNow(deleting)} onClose={() => setDeleting(null)} />
       )}
     </section>
   )

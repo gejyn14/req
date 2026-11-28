@@ -106,7 +106,7 @@ describe('UsersPage', () => {
     show(<UsersPage />)
     const role = (await screen.findByRole('combobox', { name: 'park 역할' })) as HTMLSelectElement
     fireEvent.change(role, { target: { value: 'DEV' } })
-    const ask = screen.getByRole('dialog', { name: 'park의 역할을 바꿀까요?' })
+    const ask = screen.getByRole('alertdialog', { name: 'park의 역할을 바꿀까요?' })
     expect(ask.textContent).toContain('BA에서 개발자로 바꿉니다.')
     expect(patch).not.toHaveBeenCalled()
     fireEvent.click(within(ask).getByRole('button', { name: '취소' }))
@@ -114,7 +114,7 @@ describe('UsersPage', () => {
     expect(patch).not.toHaveBeenCalled()
 
     fireEvent.change(role, { target: { value: 'DEV' } })
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '바꾸기' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '바꾸기' }))
     await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/admin/users/2', { role: 'DEV' }))
   })
 })

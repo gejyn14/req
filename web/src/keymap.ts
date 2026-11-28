@@ -7,7 +7,7 @@ export type KeyAction =
   | 'insertRow' | 'deleteRow' | 'toFirstRow' | 'toLastRow' | 'toFirstCell' | 'toLastCell'
   | 'search' | 'searchTrace' | 'comment' | 'commentSubmit' | 'commentCancel' | 'editCell' | 'clearCells'
   | 'find' | 'replace' | 'findNext' | 'findPrevious' | 'columnMenu'
-  | 'closePanel' | 'closeViewer' | 'drawerStep' | 'drawerStepLarge' | 'drawerReset'
+  | 'dialogSubmit' | 'dialogClose' | 'closePanel' | 'closeViewer' | 'drawerStep' | 'drawerStepLarge' | 'drawerReset'
   | 'nudge' | 'nudgeFine' | 'fitView' | 'removeBoxes' | 'openLine' | 'removeLine'
   | 'bringForward' | 'sendBackward' | 'bringToFront' | 'sendToBack'
   | 'alignLeft' | 'alignRight' | 'alignTop' | 'alignBottom'
@@ -51,6 +51,10 @@ export const keymap: Record<KeyAction, string | string[]> = {
   findPrevious: 'Shift+Enter',
   /** The active column's menu (sort, filter, group, hide, freeze, 열 추가). */
   columnMenu: 'Alt+ArrowDown',
+  /** In a dialog: does what its main button does, from any field (Enter alone does it from a one-line field). */
+  dialogSubmit: 'Mod+Enter',
+  /** Closes a dialog or a menu and puts the focus back where it was. */
+  dialogClose: 'Escape',
   /** Closes the detail drawer, from anywhere inside it but its nested grid. */
   closePanel: 'Escape',
   /** Closes an attachment image shown full size (before the drawer's Esc). */

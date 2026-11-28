@@ -1,15 +1,13 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { ItemRef } from '../api/types'
 import { ItemPicker } from '../search/ItemPicker'
+import { FormDialog } from '../ui/Dialog'
 import { MAX_REASON } from './gapList'
 
 /** Resolves to null when done, else why not. */
 type Run = () => Promise<string | null>
 
-/**
- * A native modal for one bulk action: the browser keeps focus inside, closes it on Esc and returns focus to the button.
- * `ready` false: the submit says `notReady` instead of running.
- */
+/** One bulk action: `ready` false, the submit says `notReady` instead of running. */
 function ActionDialog({ title, note, submitLabel, ready, notReady, run, onClose, children }: {
   title: string
   note: string
@@ -20,42 +18,11 @@ function ActionDialog({ title, note, submitLabel, ready, notReady, run, onClose,
   onClose: () => void
   children?: ReactNode
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  // React's autoFocus runs before the dialog opens, when nothing inside it can take focus yet.
-  useEffect(() => {
-    ref.current?.showModal()
-    ref.current?.querySelector<HTMLElement>('input, button[type="submit"]')?.focus()
-  }, [])
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!ready) {
-      setError(notReady)
-      return
-    }
-    setBusy(true)
-    setError(null)
-    const why = await run()
-    setBusy(false)
-    if (why === null) ref.current?.close()
-    else setError(why)
-  }
   return (
-    <dialog ref={ref} className="gapdialog" aria-labelledby={titleId} onClose={onClose}>
-      <form onSubmit={(e) => void submit(e)} onInput={() => setError(null)}>
-        <h1 id={titleId}>{title}</h1>
-        <p className="meta">{note}</p>
-        {children}
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="mactions">
-          <div className="grow" />
-          <button type="button" className="btn" onClick={() => ref.current?.close()}>취소</button>
-          <button type="submit" className="btn primary" disabled={busy}>{busy ? '처리하는 중…' : submitLabel}</button>
-        </div>
-      </form>
-    </dialog>
+    <FormDialog title={title} note={note} submitLabel={submitLabel} busyLabel="처리하는 중…" onClose={onClose}
+      onSubmit={() => (ready ? run() : Promise.resolve(notReady))}>
+      {children}
+    </FormDialog>
   )
 }
 

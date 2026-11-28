@@ -477,7 +477,7 @@ describe('TraceMatrixPage', () => {
 
       const dialog = screen.getByRole('dialog', { name: '요구사항에 연결' })
       fireEvent.click(within(dialog).getByRole('button', { name: '6건 연결' }))
-      expect(within(dialog).getByRole('alert').textContent).toBe('연결할 요구사항을 고르세요.')
+      expect((await within(dialog).findByRole('alert')).textContent).toBe('연결할 요구사항을 고르세요.')
       fireEvent.change(within(dialog).getByRole('combobox', { name: '요구사항' }), { target: { value: 'REQ-B' } })
       fireEvent.click(await within(dialog).findByRole('option', { name: /REQ-B-2/ }))
       expect(dialog.textContent).toContain('REQ-B-2 이름')
@@ -510,7 +510,7 @@ describe('TraceMatrixPage', () => {
       const reason = within(dialog).getByRole('textbox', { name: '사유' }) as HTMLInputElement
       expect(reason.maxLength).toBe(200)
       fireEvent.click(within(dialog).getByRole('button', { name: '2건 해당 없음' }))
-      expect(within(dialog).getByRole('alert').textContent).toBe('사유를 적어 주세요.')
+      expect((await within(dialog).findByRole('alert')).textContent).toBe('사유를 적어 주세요.')
       expect(post).not.toHaveBeenCalled()
 
       fireEvent.change(reason, { target: { value: '  공통 팝업 화면  ' } })

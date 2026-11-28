@@ -464,7 +464,7 @@ describe('ErdPage', () => {
     const region = await canvas()
     fireEvent.click(await within(region).findByLabelText('고객 1:N 주문 (주문한다)'))
     fireEvent.keyDown(region, { key: 'Delete' })
-    const dialog = await screen.findByRole('dialog', { name: /관계를 삭제할까요/ })
+    const dialog = await screen.findByRole('alertdialog', { name: /관계를 삭제할까요/ })
     fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }))
     await waitFor(() => expect(del).toHaveBeenCalledWith('/api/links/900'))
     act(() => socket.emit({ t: 'links', added: [], removed: [900], ends: [] }))
@@ -484,6 +484,7 @@ describe('ErdPage', () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(line.querySelector('.erd-rel.sel')).toBeNull()
     expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
   it('says 불러오는 중 from the first moment until the first boxes are drawn, not an empty canvas', async () => {

@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { keymap, matches } from '../keymap'
+import { useState } from 'react'
 import { platform } from '../platform'
 import { seoulText } from '../time'
+import { Dialog, useCloseDialog } from '../ui/Dialog'
 import { fileSize, fileUrl } from './api'
 import { isImage, openFile } from './files'
 import type { AttachmentView } from './types'
@@ -70,26 +69,23 @@ export function CommentFiles({ files, onRemove }: { files: AttachmentView[]; onR
   )
 }
 
-/** A picture full size over the page; keymap.closeViewer or 닫기 closes it, 다운로드 saves it. */
+/** A picture full size over the page; keymap.closeViewer, 닫기 or a click beside it closes it, 내려받기 saves it. */
 export function ImageView({ a, onClose }: { a: AttachmentView; onClose: () => void }) {
-  const close = useRef<HTMLButtonElement>(null)
-  useEffect(() => close.current?.focus(), [])
-  return createPortal(
-    <div className="imgview" role="dialog" aria-modal="true" aria-label={a.fileName} onClick={onClose}
-      onKeyDown={(e) => {
-        if (!matches(e.nativeEvent, keymap.closeViewer)) return
-        e.preventDefault() // before the drawer's own Esc
-        e.stopPropagation()
-        onClose()
-      }}>
-      <div className="imgbar" onClick={(e) => e.stopPropagation()}>
-        <span className="imgname">{a.fileName}</span>
-        <button type="button" className="btn sm" onClick={() => platform.download(fileUrl(a.id), a.fileName)}>내려받기</button>
-        <button ref={close} type="button" className="btn sm" onClick={onClose}>닫기</button>
-      </div>
-      <img src={fileUrl(a.id)} alt={a.fileName} onClick={(e) => e.stopPropagation()} />
-    </div>,
-    document.body,
+  return (
+    <Dialog title={a.fileName} size="full" lightDismiss onClose={onClose}>
+      <ImageBar a={a} />
+      <img src={fileUrl(a.id)} alt={a.fileName} />
+    </Dialog>
+  )
+}
+
+function ImageBar({ a }: { a: AttachmentView }) {
+  const close = useCloseDialog()
+  return (
+    <div className="imgbar">
+      <button type="button" className="btn sm" onClick={() => platform.download(fileUrl(a.id), a.fileName)}>내려받기</button>
+      <button type="button" className="btn sm" data-autofocus onClick={close}>닫기</button>
+    </div>
   )
 }
 

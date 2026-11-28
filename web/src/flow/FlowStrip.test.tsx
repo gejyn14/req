@@ -207,7 +207,7 @@ describe('FlowStrip', () => {
     fireEvent.click(await screen.findByRole('button', { name: '보완요청' }))
     const dialog = screen.getByRole('dialog', { name: '보완요청' })
     fireEvent.click(within(dialog).getByRole('button', { name: '보완요청' }))
-    expect(within(dialog).getByRole('alert').textContent).toContain('보완할 내용')
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('보완할 내용')
     expect(post).not.toHaveBeenCalled()
 
     fireEvent.change(within(dialog).getByLabelText('보완할 내용'), { target: { value: '  금액 단위를 적어 주세요 ' } })
@@ -275,7 +275,7 @@ describe('FlowStrip', () => {
       const box = await screen.findByRole('group', { name: '영향확인 필요' })
       expect(within(box).getAllByRole('button', { name: /같은 내용 모두 확인/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['TBL-0012 같은 내용 모두 확인'])
       fireEvent.click(within(box).getByRole('button', { name: 'TBL-0012 같은 내용 모두 확인' }))
-      const dialog = screen.getByRole('dialog', { name: '같은 내용 모두 확인' })
+      const dialog = screen.getByRole('alertdialog', { name: '같은 내용 모두 확인' })
       expect(dialog.textContent).toContain('같은 내용의 변경 2건을 모두 확인합니다. 내 항목 12개의 영향확인이 사라집니다.')
       const named = await within(dialog).findByRole('list', { name: '영향확인이 사라질 내 항목' })
       expect(within(named).getAllByRole('listitem').map((li) => li.textContent)).toEqual([...codes, '외 2개'])

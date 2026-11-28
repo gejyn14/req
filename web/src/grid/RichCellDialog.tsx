@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import { keyLabel } from '../keymap'
-import { createPortal } from 'react-dom'
 import type { ItemDto } from '../api/types'
+import { Dialog } from '../ui/Dialog'
+import { ErrorNote } from '../ui/State'
 import { RichBody } from '../richtext/RichBody'
 import { docOf, sameDoc, textOf, type RichNode } from '../richtext/value'
 import { rawValue } from './cells'
@@ -29,6 +30,9 @@ export function RichCellDialog({ col, item, typed, upload, onSave, onClose }: Ri
   const written = useRef(initial)
   const [uploading, setUploading] = useState(0)
   const [note, setNote] = useState<string | null>(null)
+  // The page behind is inert once the dialog opens, so keys typed before the body's editor has loaded land here.
+  const catcher = useRef<HTMLTextAreaElement>(null)
+  const read = typed && (() => typed() + (catcher.current?.value ?? ''))
   const save = (doc: RichNode | null = written.current) => {
     if (uploading > 0) {
       setNote('그림을 올리는 중입니다. 다 올라간 뒤에 저장하세요.')
@@ -37,31 +41,22 @@ export function RichCellDialog({ col, item, typed, upload, onSave, onClose }: Ri
     if (doc === null || sameDoc(doc, initial)) onClose()
     else onSave(doc)
   }
-  return createPortal(
-    <div className="backdrop">
-      <div className="dialog card rtdialog" role="dialog" aria-modal="true" aria-labelledby="rtcell-title"
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
-            e.preventDefault()
-            onClose()
-          }
-        }}>
-        <h3 id="rtcell-title">{col.label}</h3>
-        <p className="meta">{item.code}{item.name ? ` · ${item.name}` : ''}</p>
-        <RichBody doc={initial} text={textOf(rawValue(col, item))} label={col.label} editable autoFocus typed={typed} upload={upload}
-          onChange={(d) => {
-            written.current = d
-          }}
-          onSubmit={save} onUploading={setUploading} onError={setNote} />
-        {note && <p className="error" role="alert">{note}</p>}
-        <div className="mactions">
-          <span className="meta">{keyLabel('Mod+Enter')} 저장 · Esc 취소</span>
-          <div className="grow" />
-          <button type="button" className="btn" onClick={onClose}>취소</button>
-          <button type="button" className="btn primary" disabled={uploading > 0} onClick={() => save()}>저장</button>
-        </div>
+  return (
+    <Dialog title={col.label} size="wide" className="rtdialog" focusSelf={!read} onClose={onClose}>
+      <p className="meta">{item.code}{item.name ? ` · ${item.name}` : ''}</p>
+      {read && <textarea ref={catcher} className="rtcatch" aria-label={`${col.label} 여는 중`} tabIndex={-1} data-autofocus />}
+      <RichBody doc={initial} text={textOf(rawValue(col, item))} label={col.label} editable autoFocus typed={read} upload={upload}
+        onChange={(d) => {
+          written.current = d
+        }}
+        onSubmit={save} onUploading={setUploading} onError={setNote} />
+      {note && <ErrorNote>{note}</ErrorNote>}
+      <div className="mactions">
+        <span className="meta">{keyLabel('Mod+Enter')} 저장 · Esc 취소</span>
+        <div className="grow" />
+        <button type="button" className="btn" onClick={onClose}>취소</button>
+        <button type="button" className="btn primary" disabled={uploading > 0} onClick={() => save()}>저장</button>
       </div>
-    </div>,
-    document.body,
+    </Dialog>
   )
 }

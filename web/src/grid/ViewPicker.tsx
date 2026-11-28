@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/http'
+import { ConfirmDialog } from '../ui/Dialog'
 import type { SessionUser } from '../api/types'
 import type { BizItem } from '../biz/BizContext'
 import { DEFAULT_VIEW, normalizeView, type ViewState } from './viewModel'
@@ -40,7 +41,7 @@ const failed = (e: unknown) => (e instanceof ApiError ? e.message : '보기를 �
 export function ViewPicker({ projectId, type, user, biz, bizList, viewId, view, onPick, notify }: ViewPickerProps) {
   const [views, setViews] = useState<SavedView[] | null>(null)
   const [naming, setNaming] = useState<{ name: string; shared: boolean } | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -57,7 +58,6 @@ export function ViewPicker({ projectId, type, user, biz, bizList, viewId, view, 
   useEffect(() => {
     if (views && viewId !== null && !selected) onPick(null, view)
   }, [views, viewId, selected])
-  useEffect(() => setConfirmDelete(false), [viewId])
 
   const changed = !same(view, selected ? normalizeView(selected.config) : DEFAULT_VIEW)
   const canShare = biz !== null && (user.role === 'ADMIN' || (user.role === 'BA' && user.bizIds.includes(biz.id)))
@@ -97,18 +97,17 @@ export function ViewPicker({ projectId, type, user, biz, bizList, viewId, view, 
     })
   }
 
-  const remove = () => {
-    if (!selected) return
-    if (!confirmDelete) {
-      setConfirmDelete(true)
-      return
-    }
-    void run(async () => {
+  const remove = async () => {
+    if (!selected) return null
+    try {
       await api.del(`/api/views/${selected.id}`)
-      setViews((list) => list?.filter((x) => x.id !== selected.id) ?? [])
-      onPick(null, view)
-      notify(`'${selected.name}' 보기를 삭제했습니다.`)
-    })
+    } catch (e) {
+      return failed(e)
+    }
+    setViews((list) => list?.filter((x) => x.id !== selected.id) ?? [])
+    onPick(null, view)
+    notify(`'${selected.name}' 보기를 삭제했습니다.`)
+    return null
   }
 
   return (
@@ -146,10 +145,11 @@ export function ViewPicker({ projectId, type, user, biz, bizList, viewId, view, 
         <button type="button" className="btn sm" onClick={() => setNaming({ name: '', shared: false })}>새 보기</button>
       )}
       {selected?.editable && (
-        <button type="button" className={confirmDelete ? 'btn sm danger' : 'btn ghost sm'} disabled={busy} onClick={remove}
-          onBlur={() => setConfirmDelete(false)}>
-          {confirmDelete ? '삭제 확인' : '삭제'}
-        </button>
+        <button type="button" className="btn ghost sm" disabled={busy} onClick={() => setDeleting(true)}>삭제</button>
+      )}
+      {deleting && selected && (
+        <ConfirmDialog title={`'${selected.name}' 보기를 삭제할까요?`} note={selected.bizId !== null ? '이 업무의 모든 사람에게서 사라집니다.' : '나에게서만 사라집니다. 목록의 항목은 그대로 있습니다.'}
+          submitLabel="삭제" onConfirm={remove} onClose={() => setDeleting(false)} />
       )}
     </div>
   )

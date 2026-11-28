@@ -1,64 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useMemo, useState } from 'react'
 import { ApiError } from '../api/http'
 import type { ItemDto } from '../api/types'
+import { FormDialog, type Action } from '../ui/Dialog'
+import { ErrorNote, Loading } from '../ui/State'
 import { CARDINALITIES, type Cardinality } from './api'
 
-/** What a dialog's submit does: resolves to null when done (the dialog then closes), else why not. */
-type Submit = () => Promise<string | null>
-
 export const reason = (e: unknown, fallback: string) => (e instanceof ApiError || e instanceof Error) && e.message ? e.message : fallback
-
-function Dialog({ title, submitLabel, danger, onSubmit, other, onClose, children }: {
-  title: string
-  submitLabel: string
-  danger?: boolean
-  onSubmit: Submit
-  /** A second way out, on the left: a delete beside a save. */
-  other?: { label: string; run: Submit }
-  onClose: () => void
-  children: ReactNode
-}) {
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const titleId = useId()
-  const run = async (act: Submit) => {
-    setBusy(true)
-    setError(null)
-    const why = await act()
-    if (why === null) {
-      onClose()
-      return
-    }
-    setError(why)
-    setBusy(false)
-  }
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    void run(onSubmit)
-  }
-  return createPortal(
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="dialog card erd-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={(e) => void submit(e)}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape') return
-          e.preventDefault()
-          onClose()
-        }}>
-        <h3 id={titleId}>{title}</h3>
-        {children}
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="mactions">
-          {other && <button type="button" className="btn ghost danger" disabled={busy} onClick={() => void run(other.run)}>{other.label}</button>}
-          <div className="grow" />
-          <button type="button" className="btn" onClick={onClose}>취소</button>
-          <button type="submit" className={`btn ${danger ? 'danger' : 'primary'}`} disabled={busy}>{submitLabel}</button>
-        </div>
-      </form>
-    </div>,
-    document.body,
-  )
-}
 
 export interface Pair {
   from: { id: number; name: string }
@@ -76,12 +23,12 @@ export function ConnectDialog({ pair, onMake, onClose }: {
   const [label, setLabel] = useState('')
   const [a, b] = swap ? [pair.to, pair.from] : [pair.from, pair.to]
   return (
-    <Dialog title="관계 맺기" submitLabel="만들기" onClose={onClose} onSubmit={() => onMake(a.id, b.id, card, label.trim())}>
+    <FormDialog title="관계 맺기" submitLabel="만들기" onClose={onClose} onSubmit={() => onMake(a.id, b.id, card, label.trim())}>
       <p className="erd-pair"><b>{a.name}</b> → <b>{b.name}</b>
         <button type="button" className="btn sm ghost" onClick={() => setSwap((s) => !s)}>방향 바꾸기</button>
       </p>
       <RelationFields a={a.name} b={b.name} card={card} onCard={setCard} label={label} onLabel={setLabel} />
-    </Dialog>
+    </FormDialog>
   )
 }
 
@@ -91,16 +38,16 @@ export function RelationDialog({ pair, cardinality, label: initial, onSave, onDe
   cardinality: string
   label: string
   onSave: (cardinality: Cardinality, label: string) => Promise<string | null>
-  onDelete: Submit
+  onDelete: Action
   onClose: () => void
 }) {
   const [card, setCard] = useState<Cardinality>(CARDINALITIES.find((c) => c === cardinality) ?? '1:N')
   const [label, setLabel] = useState(initial)
   return (
-    <Dialog title="관계 고치기" submitLabel="저장" onClose={onClose} onSubmit={() => onSave(card, label.trim())} other={{ label: '관계 삭제', run: onDelete }}>
+    <FormDialog title="관계 고치기" submitLabel="저장" onClose={onClose} onSubmit={() => onSave(card, label.trim())} other={{ label: '관계 삭제', run: onDelete }}>
       <p className="erd-pair"><b>{pair.from.name}</b> → <b>{pair.to.name}</b></p>
       <RelationFields a={pair.from.name} b={pair.to.name} card={card} onCard={setCard} label={label} onLabel={setLabel} />
-    </Dialog>
+    </FormDialog>
   )
 }
 
@@ -144,25 +91,23 @@ export function AddBoxDialog({ physical, noun, onAdd, onClose }: {
 }) {
   const [name, setName] = useState('')
   const [code, setCode] = useState('')
-  const first = useRef<HTMLInputElement>(null)
-  useEffect(() => first.current?.focus(), [])
   const submit = async () => {
     if (physical ? code.trim() === '' : name.trim() === '') return `${physical ? '테이블명' : `${noun}명`}을 적어 주세요.`
     return onAdd(name.trim() || code.trim(), code.trim())
   }
   return (
-    <Dialog title={`${noun} 추가`} submitLabel="추가" onClose={onClose} onSubmit={submit}>
+    <FormDialog title={`${noun} 추가`} submitLabel="추가" onClose={onClose} onSubmit={submit}>
       <p className="meta">{noun} 목록에 행이 하나 생기고 여기에 놓입니다.</p>
       {physical && (
         <label className="field"><span>테이블명</span>
-          <input ref={first} className="inp" aria-label="테이블명" maxLength={100} value={code} placeholder="TB_ORDER" onChange={(e) => setCode(e.target.value)} />
+          <input className="inp" aria-label="테이블명" maxLength={100} value={code} placeholder="TB_ORDER" onChange={(e) => setCode(e.target.value)} />
         </label>
       )}
       <label className="field"><span>{physical ? '논리명' : `${noun}명`}</span>
-        <input ref={physical ? undefined : first} className="inp" aria-label={physical ? '논리명' : `${noun}명`} maxLength={200} value={name}
+        <input className="inp" aria-label={physical ? '논리명' : `${noun}명`} maxLength={200} value={name}
           onChange={(e) => setName(e.target.value)} />
       </label>
-    </Dialog>
+    </FormDialog>
   )
 }
 
@@ -176,26 +121,12 @@ export function NameDialog({ title, initial, submitLabel, onSave, onClose }: {
 }) {
   const [name, setName] = useState(initial)
   return (
-    <Dialog title={title} submitLabel={submitLabel} onClose={onClose}
+    <FormDialog title={title} submitLabel={submitLabel} onClose={onClose}
       onSubmit={() => (name.trim() === '' ? Promise.resolve('이름을 적어 주세요.') : onSave(name.trim()))}>
       <label className="field"><span>다이어그램 이름</span>
-        <input className="inp" aria-label="다이어그램 이름" autoFocus maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="inp" aria-label="다이어그램 이름" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
-    </Dialog>
-  )
-}
-
-export function ConfirmDialog({ title, note, submitLabel, onConfirm, onClose }: {
-  title: string
-  note: string
-  submitLabel: string
-  onConfirm: Submit
-  onClose: () => void
-}) {
-  return (
-    <Dialog title={title} submitLabel={submitLabel} danger onClose={onClose} onSubmit={onConfirm}>
-      <p className="meta">{note}</p>
-    </Dialog>
+    </FormDialog>
   )
 }
 
@@ -256,7 +187,7 @@ export function PickItemsDialog({ noun, load, onPick, program, onClose }: {
     return next
   })
   return (
-    <Dialog title="항목 넣기" submitLabel="넣기" onClose={onClose}
+    <FormDialog title="항목 넣기" submitLabel="넣기" onClose={onClose}
       onSubmit={() => (chosen.size === 0 ? Promise.resolve(`넣을 ${noun}을 고르세요.`) : onPick((items ?? []).filter((i) => chosen.has(i.id))))}>
       {program && (
         <div className="erd-pickprog">
@@ -271,9 +202,9 @@ export function PickItemsDialog({ noun, load, onPick, program, onClose }: {
         </div>
       )}
       {program && <p className="meta" role="status">{said}</p>}
-      <input className="inp" aria-label="찾기" placeholder="코드나 이름" autoFocus value={q} onChange={(e) => setQ(e.target.value)} />
-      {failed && <p className="error">{failed}</p>}
-      {!items && !failed && <p className="meta">불러오는 중…</p>}
+      <input className="inp" aria-label="찾기" placeholder="코드나 이름" data-autofocus value={q} onChange={(e) => setQ(e.target.value)} />
+      {failed && <ErrorNote>{failed}</ErrorNote>}
+      {!items && !failed && <Loading />}
       {items && items.length === 0 && <p className="meta">더 넣을 {noun}이 없습니다.</p>}
       <ul className="erd-pick">
         {shown.map((i) => (
@@ -282,6 +213,6 @@ export function PickItemsDialog({ noun, load, onPick, program, onClose }: {
           </li>
         ))}
       </ul>
-    </Dialog>
+    </FormDialog>
   )
 }

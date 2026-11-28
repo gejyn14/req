@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
 import { useAuth } from '../auth/AuthContext'
@@ -7,6 +6,7 @@ import { useBiz } from '../biz/BizContext'
 import { loadMeta, type Meta } from '../meta'
 import { can } from '../permissions'
 import { seoulText } from '../time'
+import { ConfirmDialog } from '../ui/Dialog'
 import { baselineBiz, baselinesPath, baselineStagesPath, FIRST_BASELINE_NAME, type BaselineStage, type BaselineView } from './api'
 import './baseline.css'
 
@@ -180,7 +180,7 @@ export function BaselinesPage() {
       {keepsStages && stages && projectId !== undefined && (
         <Stages projectId={projectId} stages={stages} onChange={() => Promise.all([loadStages(projectId), load(projectId)]).then(() => {})} />
       )}
-      {deleting && <ConfirmDelete baseline={deleting} onConfirm={() => remove(deleting)} onClose={() => setDeleting(null)} />}
+      {deleting && <DeleteBaseline baseline={deleting} onConfirm={() => remove(deleting)} onClose={() => setDeleting(null)} />}
     </section>
   )
 }
@@ -241,46 +241,14 @@ function StageRow({ stage, onRename, onDelete }: { stage: BaselineStage; onRenam
 }
 
 /** Deleting a baseline drops its copy for good: the dialog names it, and Esc or 취소 leaves it. */
-function ConfirmDelete({ baseline, onConfirm, onClose }: {
+function DeleteBaseline({ baseline, onConfirm, onClose }: {
   baseline: BaselineView
   /** Resolves to null when deleted, else why not. */
   onConfirm: () => Promise<string | null>
   onClose: () => void
 }) {
-  const titleId = useId()
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const confirm = async () => {
-    setBusy(true)
-    const why = await onConfirm()
-    if (why === null) {
-      onClose()
-      return
-    }
-    setError(why)
-    setBusy(false)
-  }
-  return createPortal(
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog card" role="alertdialog" aria-modal="true" aria-labelledby={titleId}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape') return
-          e.preventDefault()
-          onClose()
-        }}>
-        <h3 id={titleId}>기준선 &lsquo;{baseline.name}&rsquo;을(를) 삭제할까요?</h3>
-        <p className="meta">
-          {baseline.itemCount.toLocaleString('ko-KR')}개 항목, {baseline.linkCount.toLocaleString('ko-KR')}개 연결과
-          {' '}{baseline.documentCount.toLocaleString('ko-KR')}개 문서의 사본이 지워지며 되돌릴 수 없습니다. 현재 항목은 바뀌지 않습니다.
-        </p>
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="mactions">
-          <div className="grow" />
-          <button type="button" className="btn" autoFocus onClick={onClose}>취소</button>
-          <button type="button" className="btn danger" disabled={busy} onClick={() => void confirm()}>삭제</button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <ConfirmDialog title={<>기준선 &lsquo;{baseline.name}&rsquo;을(를) 삭제할까요?</>} submitLabel="삭제" onConfirm={onConfirm} onClose={onClose}
+      note={`${baseline.itemCount.toLocaleString('ko-KR')}개 항목, ${baseline.linkCount.toLocaleString('ko-KR')}개 연결과 ${baseline.documentCount.toLocaleString('ko-KR')}개 문서의 사본이 지워지며 되돌릴 수 없습니다. 현재 항목은 바뀌지 않습니다.`} />
   )
 }

@@ -865,8 +865,7 @@ main > .meta {
   font-weight: 600;
   font-size: 13px;
 }
-.cactions,
-.cconfirm {
+.cactions {
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -1153,35 +1152,12 @@ a.mchip[href]:hover {
   width: 56px;
   height: 42px;
 }
-.imgview {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 16px;
-  background: rgba(10, 16, 24, 0.82);
-}
-.imgview img {
-  max-width: 100%;
-  max-height: calc(100% - 48px);
-  object-fit: contain;
-  background: var(--surface);
-}
 .imgbar {
   display: flex;
   align-items: center;
   gap: 8px;
   max-width: 100%;
   color: #fff;
-}
-.imgbar .imgname {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* 정보 */
@@ -1930,45 +1906,94 @@ a.mchip[href]:hover {
   text-decoration: none;
 }
 
-/* 의견 보내기: a native modal. Only an open one gets a display, or the closed one would show inline. */
-dialog.feedbackdialog {
-  inline-size: min(520px, calc(100% - 32px));
+
+/*
+ * The one dialog (ui/Dialog.tsx): a native modal. Only an open one gets a display, or the closed one would show inline.
+ * Without the overscroll rules, scrolling over the backdrop scrolls the page behind it.
+ */
+dialog.dlg {
+  inline-size: min(460px, calc(100% - 32px));
+  max-block-size: calc(100% - 32px);
   border: 1px solid var(--line);
   border-radius: var(--r);
   background: var(--surface);
   color: var(--fg);
   padding: 20px 24px;
 }
-dialog.feedbackdialog[open],
-dialog.feedbackdialog form {
+dialog.dlg[open],
+dialog.dlg .dlgbody {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
-dialog.feedbackdialog:modal {
+dialog.dlg.wide {
+  inline-size: min(860px, calc(100% - 32px));
+}
+dialog.dlg:modal {
   overscroll-behavior: contain;
 }
-/* Without these, scrolling over the backdrop scrolls the page behind it. */
-dialog.feedbackdialog::backdrop {
+dialog.dlg::backdrop {
   background: rgb(22 32 43 / 0.28);
   overflow: hidden;
   overscroll-behavior: contain;
 }
-dialog.feedbackdialog h1 {
+dialog.dlg .dlgtitle {
   margin: 0;
   font-size: 16px;
 }
-dialog.feedbackdialog p {
+dialog.dlg p {
   margin: 0;
 }
-dialog.feedbackdialog textarea {
+dialog.dlg textarea {
   inline-size: 100%;
   resize: vertical;
 }
-dialog.feedbackdialog .count {
+dialog.dlg .count {
   margin-top: -6px;
   text-align: right;
   font-size: 12px;
+}
+/* In the flow, not floating: a modal dialog clips what overflows it. */
+dialog.dlg .gchoices {
+  position: static;
+  max-height: 240px;
+  margin-top: 4px;
+  min-width: 0;
+}
+dialog.dlg .gchoices .empty {
+  color: var(--muted);
+  cursor: default;
+}
+/* Holds keys typed while a rich text cell's editor loads; the editor reads them once it has the focus. */
+dialog.dlg .rtcatch {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+/* A picture full size: the name and the buttons above it, on a dark backdrop. */
+dialog.dlg.full {
+  inline-size: auto;
+  max-inline-size: calc(100% - 32px);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: #fff;
+  align-items: center;
+}
+dialog.dlg.full::backdrop {
+  background: rgba(10, 16, 24, 0.82);
+}
+dialog.dlg.full .dlgtitle {
+  font-size: 14px;
+  font-weight: normal;
+}
+dialog.dlg.full img {
+  max-inline-size: 100%;
+  max-block-size: calc(100vh - 120px);
+  object-fit: contain;
+  background: var(--surface);
 }
 
 /* 누락 점검: the rows chosen, and the actions on them. */
@@ -2010,49 +2035,7 @@ dialog.feedbackdialog .count {
   margin-left: 6px;
   color: var(--muted);
 }
-dialog.gapdialog {
-  inline-size: min(520px, calc(100% - 32px));
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--surface);
-  color: var(--fg);
-  padding: 20px 24px;
-}
-dialog.gapdialog form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-dialog.gapdialog:modal {
-  overscroll-behavior: contain;
-}
-dialog.gapdialog::backdrop {
-  background: rgb(22 32 43 / 0.28);
-  overflow: hidden;
-  overscroll-behavior: contain;
-}
-dialog.gapdialog h1 {
-  margin: 0;
-  font-size: 16px;
-}
-dialog.gapdialog p {
-  margin: 0;
-}
-dialog.gapdialog .picker {
-  flex: none;
-}
-/* In the flow, not floating: a modal dialog clips what overflows it. */
-dialog.gapdialog .gchoices {
-  position: static;
-  max-height: 240px;
-  margin-top: 4px;
-  min-width: 0;
-}
-dialog.gapdialog .gchoices .empty {
-  color: var(--muted);
-  cursor: default;
-}
-dialog.gapdialog .gapchosen {
+.gapchosen {
   display: flex;
   align-items: center;
   gap: 6px;

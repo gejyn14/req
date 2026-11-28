@@ -212,7 +212,7 @@ test('ba1 makes the 관계 N:M on the diagram and ba2 sees the crow\'s foot chan
 
   await p1.getByRole('button', { name: name('N:M') }).click()
   await p1.keyboard.press('Delete')
-  await p1.getByRole('dialog', { name: /관계를 삭제할까요/ }).getByRole('button', { name: '삭제' }).click()
+  await p1.getByRole('alertdialog', { name: /관계를 삭제할까요/ }).getByRole('button', { name: '삭제' }).click()
   await expect(p2.getByRole('button', { name: name('N:M') })).toHaveCount(0)
   await expect(boxOf(p2, names.order)).toBeVisible()
   await p2.context().close()

@@ -161,9 +161,6 @@
   stroke-linejoin: round;
 }
 
-.erd-dialog {
-  width: min(440px, calc(100vw - 32px));
-}
 .erd-pair {
   display: flex;
   align-items: center;

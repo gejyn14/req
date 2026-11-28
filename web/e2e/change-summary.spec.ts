@@ -141,7 +141,7 @@ test('같은 내용 모두 확인 clears dev1\'s 영향확인 of one change at o
   await d.goto('/')
   const recheck = d.getByRole('region', { name: '영향확인 대기' })
   await recheck.getByRole('group', { name: `${codes[0]} 변경` }).getByRole('button', { name: `${codes[0]} 같은 내용 모두 확인` }).click()
-  const dialog = d.getByRole('dialog', { name: '같은 내용 모두 확인' })
+  const dialog = d.getByRole('alertdialog', { name: '같은 내용 모두 확인' })
   await expect(dialog).toContainText('같은 내용의 변경 2건을 모두 확인합니다. 내 항목 2개의 영향확인이 사라집니다.')
   await expect(dialog.getByRole('list', { name: '영향확인이 사라질 내 항목' }).getByRole('listitem')).toHaveText([`PS1${t}`, `PS2${t}`])
   await d.screenshot({ path: shot('l1-same-content-1440.png') })

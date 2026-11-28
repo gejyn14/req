@@ -638,7 +638,7 @@ describe('Grid', () => {
       toBody(key)
       fireEvent.input(sink, { target: { value: 'x' } })
       const dialog = await screen.findByRole('dialog', { name: '요구 내용' })
-      await vi.waitFor(() => expect(within(dialog).getByRole('heading', { level: 2 }).textContent).toBe('증거금 한도x'))
+      await within(dialog).findByRole('heading', { level: 2, name: '증거금 한도x' })
       fireEvent.click(within(dialog).getByRole('button', { name: '취소' }))
       expect(screen.queryByRole('dialog')).toBeNull()
       expect(store.applied).toEqual([])

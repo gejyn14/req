@@ -27,7 +27,7 @@ export interface Surface {
 const web = join(import.meta.dirname, '..')
 /** The shared components every screen uses: their own markup is the one way, not a copy. */
 export const SHARED_DIR = 'src/ui/'
-const SHARED: Record<string, Kind> = { Dialog: 'dialog', FormDialog: 'dialog', ConfirmDialog: 'confirm', Menu: 'menu', Popover: 'popover' }
+const SHARED: Record<string, Kind> = { Dialog: 'dialog', FormDialog: 'dialog', ConfirmDialog: 'confirm', Popup: 'popover', Tablist: 'tabs' }
 
 function walk(dir: string): string[] {
   const out: string[] = []
@@ -108,24 +108,25 @@ export function surfaces(): Surface[] {
       if (ts.isCallExpression(node) && node.expression.getText(sf) === 'window.confirm') add(node, 'confirm', 'window.confirm')
       if (ts.isCallExpression(node) && node.expression.getText(sf) === 'useState' && ts.isVariableDeclaration(node.parent)
         && ts.isArrayBindingPattern(node.parent.name) && /^\[confirm/i.test(node.parent.name.getText(sf))) add(node, 'confirm', 'two-step button')
-      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && !inShared) {
         const tag = node.tagName.getText(sf)
         const role = attr(node, 'role') ?? ''
         const cls = attr(node, 'className') ?? ''
         const tokens = cls.replace(/[`'"{}$]/g, ' ').split(/\s+/)
-        if (SHARED[tag] && fromShared.has(tag)) add(node, SHARED[tag], `ui:${tag}`)
+        if (SHARED[tag] && fromShared.has(tag)) add(node, tag === 'Popup' && /menu/.test(role) ? 'menu' : SHARED[tag], `ui:${tag}`)
         else if (/^Confirm/.test(tag)) add(node, 'confirm', `own ${tag}`)
         else if (tag === 'dialog') add(node, 'dialog', has(text, /showModal\(\)/) ? '<dialog>.showModal' : '<dialog>.show')
         else if (/alertdialog|['"]dialog['"]|^dialog$/.test(role) && !/menu/.test(role)) {
-          add(node, 'dialog', has(cls, /\b(dialog|imgview)\b/) || attr(node, 'aria-modal') ? 'div + backdrop' : 'div popup')
+          if (has(cls, /\b(dialog|imgview)\b/) || attr(node, 'aria-modal')) add(node, 'dialog', 'div + backdrop')
+          else add(node, 'popover', 'div role=dialog')
         } else if (/\bmenu\b(?!item)/.test(role)) add(node, 'menu', 'div role=menu')
         else if (role === 'listbox') add(node, 'listbox', 'ul role=listbox')
         else if (role === 'tablist') add(node, 'tabs', 'div role=tablist')
         else if (tokens.includes('toasts')) add(node, 'toast', 'NotifyProvider')
         else if ((tokens.includes('drawer') || tokens.includes('detail')) && /^(aside|section|Root)$/.test(tag)) add(node, 'drawer', tag)
-        else if (tag === 'form' && !inShared) add(node, 'form', '<form>')
+        else if (tag === 'form') add(node, 'form', '<form>')
         const pop = attr(node, 'popover')
-        if (pop !== null && !inShared) add(node, 'popover', `popover=${pop || 'auto'}`)
+        if (pop !== null) add(node, 'popover', `popover=${pop || 'auto'}`)
       }
       ts.forEachChild(node, visit)
     }

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router'
 import { api, ApiError } from '../api/http'
 import { buildId } from '../buildId'
+import { Dialog, useCloseDialog } from '../ui/Dialog'
+import { ErrorNote } from '../ui/State'
 
 const MAX = 4000
 
@@ -18,22 +20,20 @@ export function FeedbackButton({ projectId }: { projectId?: number }) {
 
 type Phase = 'edit' | 'sending' | 'sent'
 
-/** A native modal: the browser keeps focus inside, closes it on Esc and returns focus to the button. */
 function FeedbackDialog({ projectId, onClosed }: { projectId?: number; onClosed: () => void }) {
+  return (
+    <Dialog title="의견 보내기" onClose={onClosed}>
+      <FeedbackForm projectId={projectId} />
+    </Dialog>
+  )
+}
+
+function FeedbackForm({ projectId }: { projectId?: number }) {
   const location = useLocation()
-  const ref = useRef<HTMLDialogElement>(null)
-  const box = useRef<HTMLTextAreaElement>(null)
+  const close = useCloseDialog()
   const [text, setText] = useState('')
   const [phase, setPhase] = useState<Phase>('edit')
   const [error, setError] = useState<string | null>(null)
-
-  // React's autoFocus runs before the dialog opens, when nothing inside it can take focus yet.
-  useEffect(() => {
-    ref.current?.showModal()
-    box.current?.focus()
-  }, [])
-
-  const close = () => ref.current?.close()
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -52,31 +52,35 @@ function FeedbackDialog({ projectId, onClosed }: { projectId?: number; onClosed:
     }
   }
 
+  if (phase === 'sent') {
+    return (
+      <>
+        <p className="notice" role="status">의견을 보냈습니다. 고맙습니다. 관리자가 확인합니다.</p>
+        <div className="mactions">
+          <div className="grow" />
+          <SentClose onClick={close} />
+        </div>
+      </>
+    )
+  }
   return (
-    <dialog ref={ref} className="feedbackdialog" aria-labelledby="feedback-title" onClose={onClosed}>
-      <h1 id="feedback-title">의견 보내기</h1>
-      {phase === 'sent' ? (
-        <>
-          <p className="notice" role="status">의견을 보냈습니다. 고맙습니다. 관리자가 확인합니다.</p>
-          <div className="mactions">
-            <div className="grow" />
-            <button type="button" className="btn primary" autoFocus onClick={close}>닫기</button>
-          </div>
-        </>
-      ) : (
-        <form onSubmit={(e) => void submit(e)}>
-          <p className="meta">불편한 점이나 바라는 점을 적어 주세요. 지금 보고 있는 화면의 주소가 함께 전달됩니다.</p>
-          <textarea ref={box} className="inp" aria-label="의견" rows={7} maxLength={MAX} value={text}
-            onChange={(e) => setText(e.target.value)} />
-          <p className="meta count">{text.length.toLocaleString()} / {MAX.toLocaleString()}</p>
-          {error && <p className="error" role="alert">{error}</p>}
-          <div className="mactions">
-            <div className="grow" />
-            <button type="button" className="btn" onClick={close}>취소</button>
-            <button type="submit" className="btn primary" disabled={phase === 'sending'}>보내기</button>
-          </div>
-        </form>
-      )}
-    </dialog>
+    <form className="dlgbody" onSubmit={(e) => void submit(e)}>
+      <p className="meta">불편한 점이나 바라는 점을 적어 주세요. 지금 보고 있는 화면의 주소가 함께 전달됩니다.</p>
+      <textarea className="inp" aria-label="의견" rows={7} maxLength={MAX} value={text} onChange={(e) => setText(e.target.value)} />
+      <p className="meta count">{text.length.toLocaleString()} / {MAX.toLocaleString()}</p>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <div className="mactions">
+        <div className="grow" />
+        <button type="button" className="btn" onClick={close}>취소</button>
+        <button type="submit" className="btn primary" disabled={phase === 'sending'}>보내기</button>
+      </div>
+    </form>
   )
+}
+
+/** The form's textarea had the focus and is gone: the focus moves to 닫기, in the dialog. */
+function SentClose({ onClick }: { onClick: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null)
+  useEffect(() => ref.current?.focus(), [])
+  return <button ref={ref} type="button" className="btn primary" onClick={onClick}>닫기</button>
 }

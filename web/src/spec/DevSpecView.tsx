@@ -1,5 +1,4 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router'
 import { erdLink } from '../erd/erdLink'
 import type { DevSpec, ImpactReason, ItemDto, ItemLabel, ShownChange, SpecItem, SpecSection, SpecVia } from '../api/types'
@@ -21,6 +20,7 @@ import { DrawingViewContext } from '../richtext/drawingView'
 import { IoViewContext } from '../richtext/ioView'
 import { docOf, type RichNode } from '../richtext/value'
 import { seoulText } from '../time'
+import { Dialog } from '../ui/Dialog'
 import './spec.css'
 
 /** Names for the ids in the items' cells: 업무, people, 현행 시스템, and the items ITEM_REF values and children point to. */
@@ -283,25 +283,20 @@ function Ask({ target, open }: { target: AskTarget; open: number }) {
 
 /** The question as a new comment thread: the item's owner and creator hear of it, as of any new thread. */
 function AskDialog({ target, onClose, onAsked }: { target: AskTarget; onClose: () => void; onAsked: () => void }) {
-  const titleId = useId()
   const me = useSignedIn()
   const heardByMeOnly = me !== null && (target.ownerId === me.id || target.createdBy === me.id)
-  return createPortal(
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog card" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <h3 id={titleId}>{askName(target)}</h3>
-        <p className="meta">
-          이 {target.field ? '칸' : '항목'}의 댓글로 남습니다. 항목을 만든 사람과 담당자에게 알림이 갑니다.{heardByMeOnly && ' BA에게 물으려면 @로 부르세요.'}
-        </p>
-        <Composer label="질문" submitLabel="질문 남기기" placeholder="무엇이 궁금한지 적습니다" autoFocus itemId={target.itemId}
-          onCancel={onClose}
-          onSubmit={async (body) => {
-            await commentApi.create(target.itemId, target.field, body)
-          }}
-          onSaved={onAsked} />
-      </div>
-    </div>,
-    document.body,
+  return (
+    <Dialog title={askName(target)} onClose={onClose}>
+      <p className="meta">
+        이 {target.field ? '칸' : '항목'}의 댓글로 남습니다. 항목을 만든 사람과 담당자에게 알림이 갑니다.{heardByMeOnly && ' BA에게 물으려면 @로 부르세요.'}
+      </p>
+      <Composer label="질문" submitLabel="질문 남기기" placeholder="무엇이 궁금한지 적습니다" autoFocus itemId={target.itemId}
+        onCancel={onClose}
+        onSubmit={async (body) => {
+          await commentApi.create(target.itemId, target.field, body)
+        }}
+        onSaved={onAsked} />
+    </Dialog>
   )
 }
 

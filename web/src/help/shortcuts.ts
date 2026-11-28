@@ -28,6 +28,8 @@ export const SHORTCUTS: Record<KeyAction, { where: string; what: string }> = {
   findNext: { where: '찾기', what: '다음 찾기' },
   findPrevious: { where: '찾기', what: '이전 찾기' },
   columnMenu: { where: '목록', what: '열 메뉴 (정렬, 필터, 그룹, 고정, 숨기기)' },
+  dialogSubmit: { where: '대화상자', what: '대화상자의 주 버튼 누르기 (한 줄 칸에서는 Enter도 됩니다)' },
+  dialogClose: { where: '대화상자, 메뉴', what: '닫고 열기 전 자리로 돌아가기' },
   closePanel: { where: '상세', what: '상세 닫기' },
   closeViewer: { where: '첨부', what: '크게 본 그림 닫기' },
   drawerStep: { where: '상세 왼쪽 끝', what: '상세 너비를 16만큼 넓히기(←) 또는 좁히기(→)' },
