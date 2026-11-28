@@ -52,7 +52,8 @@ export function ImportPage() {
   const typeMeta = meta?.itemTypes.find((t) => t.code === type)
 
   const [step, setStep] = useState<Step>('file')
-  const [busy, setBusy] = useState(false)
+  /** What runs now, as the mapping says it; null when nothing does. */
+  const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [upload, setUpload] = useState<ImportUpload | null>(null)
   const [request, setRequest] = useState<ImportRequest>(() => startRequest(type))
@@ -95,15 +96,15 @@ export function ImportPage() {
   if (!typeMeta) return <p className="meta">알 수 없는 목록입니다: {type}</p>
   if (!canImport(user, typeMeta)) return <p className="meta">{typeMeta.label} 목록에 가져올 권한이 없습니다.</p>
 
-  const run = async (work: () => Promise<void>, fallback: string) => {
-    setBusy(true)
+  const run = async (doing: string, work: () => Promise<void>, fallback: string) => {
+    setBusy(doing)
     setError(null)
     try {
       await work()
     } catch (e) {
       setError(message(e, fallback))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
@@ -116,7 +117,7 @@ export function ImportPage() {
     setNotices(fit.notices)
   }
 
-  const doUpload = (file: File) => run(async () => {
+  const doUpload = (file: File) => run('파일을 읽는 중입니다.', async () => {
     if (projectId === undefined) return
     const u = await importApi.upload(projectId, typeMeta.code, file)
     setUpload(u)
@@ -130,26 +131,26 @@ export function ImportPage() {
     setStep('sheet')
   }, '파일을 올리지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
-  const doPreset = (preset: PresetName) => run(async () => {
+  const doPreset = (preset: PresetName) => run('형식을 맞추는 중입니다.', async () => {
     if (!upload) return
     setRequest(await importApi.preset(upload.importId, preset, Math.max(request.sheet, 0)))
     setNotices([])
   }, '형식을 적용하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
-  const doSave = (name: string) => run(async () => {
+  const doSave = (name: string) => run('매핑을 저장하는 중입니다.', async () => {
     if (!upload || projectId === undefined) return
     await importApi.saveMapping(upload.importId, name, request)
     setSaved(await importApi.mappings(projectId, typeMeta.code))
     notify(`매핑 '${name}'${josa(name, '을/를')} 저장했습니다.`)
   }, '매핑을 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
-  const doPreview = () => run(async () => {
+  const doPreview = () => run('미리보기를 만드는 중입니다.', async () => {
     if (!upload) return
     setPreview(await importApi.preview(upload.importId, request))
     setStep('preview')
   }, '미리보기를 만들지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
-  const doCommit = () => run(async () => {
+  const doCommit = () => run('반영하는 중입니다.', async () => {
     if (!upload) return
     setResult(await importApi.commit(upload.importId, request))
     setStep('result') // the upload is gone on the server; its sheet names still name the rows left out
@@ -186,7 +187,7 @@ export function ImportPage() {
       </ol>
       {error && <ErrorNote>{error}</ErrorNote>}
 
-      {step === 'file' && <FileStep busy={busy} onUpload={(f) => void doUpload(f)} />}
+      {step === 'file' && <FileStep busy={busy !== null} onUpload={(f) => void doUpload(f)} />}
       {step === 'sheet' && upload && (
         <SheetStep sheets={upload.sheets} request={request} onChange={setRequest} onBack={() => setStep('file')}
           onNext={() => setStep('mapping')} />
@@ -198,7 +199,7 @@ export function ImportPage() {
           onSave={(n) => void doSave(n)} onBack={() => setStep('sheet')} onPreview={() => void doPreview()} />
       )}
       {step === 'preview' && upload && preview && (
-        <PreviewStep preview={preview} sheets={upload.sheets} multiSheet={multiSheet} labels={labels} busy={busy}
+        <PreviewStep preview={preview} sheets={upload.sheets} multiSheet={multiSheet} labels={labels} busy={busy !== null}
           onBack={() => setStep('mapping')} onCommit={() => void doCommit()} />
       )}
       {step === 'result' && result && (

@@ -20,7 +20,8 @@ interface Props {
   suggestedName: string | null
   /** What applying a saved mapping left out (a 기본 업무 the user may not use, a 시스템 gone). */
   notices: readonly string[]
-  busy: boolean
+  /** What runs now, as a sentence ("형식을 맞추는 중입니다."); null when nothing does. */
+  busy: string | null
   onChange: (r: ImportRequest) => void
   onPickSaved: (m: SavedMapping) => void
   onPreset: (preset: PresetName) => void
@@ -51,13 +52,15 @@ export function MappingStep(p: Props) {
   const child = p.kind === 'CHILD'
   const mapped = r.mapping.length > 0
   // While busy a 형식's answer may be on its way, and it replaces the whole request: an edit made meanwhile would go.
+  const off = p.busy !== null
 
   return (
     <div className="istep">
+      {p.busy && <p className="meta" role="status">{p.busy} 끝날 때까지 매핑은 바꿀 수 없습니다.</p>}
       {p.type === 'SCREEN' && (
         <div className="ipresets" role="group" aria-label="WINGS 형식">
           {PRESETS.map((x) => (
-            <button key={x.name} type="button" className="btn" aria-pressed={r.preset === x.name} disabled={p.busy}
+            <button key={x.name} type="button" className="btn" aria-pressed={r.preset === x.name} disabled={off}
               onClick={() => p.onPreset(x.name)}>{x.label}</button>
           ))}
           {preset && (
@@ -72,7 +75,7 @@ export function MappingStep(p: Props) {
       {p.saved.length > 0 && (
         <label className="field">
           <span>저장된 매핑</span>
-          <select className="sel" value="" disabled={p.busy} onChange={(e) => {
+          <select className="sel" value="" disabled={off} onChange={(e) => {
             const m = p.saved.find((x) => x.name === e.target.value)
             if (!m) return
             setName(m.name)
@@ -95,7 +98,7 @@ export function MappingStep(p: Props) {
               <tr key={t.target} className={t.mark ? 'imark' : undefined}>
                 <td>{t.label}{(t.target === 'parent' || t.required) && <span className="meta"> (필수)</span>}</td>
                 <td>
-                  <select className="sel sm" aria-label={`${t.label} 열`} value={col ?? ''} disabled={p.busy}
+                  <select className="sel sm" aria-label={`${t.label} 열`} value={col ?? ''} disabled={off}
                     onChange={(e) => onChange({ ...r, mapping: withColumn(r.mapping, t.target, e.target.value === '' ? null : Number(e.target.value)) })}>
                     <option value="">가져오지 않음</option>
                     {columns.map((c) => <option key={c.col} value={c.col}>{c.text}</option>)}
@@ -113,16 +116,16 @@ export function MappingStep(p: Props) {
 
       <div className="inline-form">
         <label className="check">
-          <input type="checkbox" checked={r.matchOnCode} disabled={p.busy} onChange={(e) => onChange({ ...r, matchOnCode: e.target.checked })} />
+          <input type="checkbox" checked={r.matchOnCode} disabled={off} onChange={(e) => onChange({ ...r, matchOnCode: e.target.checked })} />
           <span>코드가 같은 항목은 갱신</span>
         </label>
         <label className="check">
-          <input type="checkbox" checked={r.createMissing} disabled={p.busy} onChange={(e) => onChange({ ...r, createMissing: e.target.checked })} />
+          <input type="checkbox" checked={r.createMissing} disabled={off} onChange={(e) => onChange({ ...r, createMissing: e.target.checked })} />
           <span>목록에 없는 코드는 새로 추가</span>
         </label>
         <label className="field">
           <span>이 글자가 있는 행은 건너뜀</span>
-          <input className="inp" value={r.skipIfContains ?? ''} placeholder="예: 예시" disabled={p.busy}
+          <input className="inp" value={r.skipIfContains ?? ''} placeholder="예: 예시" disabled={off}
             onChange={(e) => onChange({ ...r, skipIfContains: e.target.value === '' ? null : e.target.value })} />
         </label>
       </div>
@@ -131,7 +134,7 @@ export function MappingStep(p: Props) {
         {!child && (
           <label className="field">
             <span>기본 업무</span>
-            <select className="sel" value={typeof r.defaults.biz === 'number' ? r.defaults.biz : ''} disabled={p.busy}
+            <select className="sel" value={typeof r.defaults.biz === 'number' ? r.defaults.biz : ''} disabled={off}
               onChange={(e) => onChange(withDefault(r, 'biz', e.target.value === '' ? '' : Number(e.target.value)))}>
               <option value="">내 업무</option>
               {p.bizChoices.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -144,7 +147,7 @@ export function MappingStep(p: Props) {
         {!child && (
           <label className="field">
             <span>기본 현행 시스템</span>
-            <select className="sel" value={typeof r.defaults.system === 'number' ? r.defaults.system : ''} disabled={p.busy}
+            <select className="sel" value={typeof r.defaults.system === 'number' ? r.defaults.system : ''} disabled={off}
               onChange={(e) => onChange(withDefault(r, 'system', e.target.value === '' ? '' : Number(e.target.value)))}>
               <option value="">없음</option>
               {p.systems.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -157,7 +160,7 @@ export function MappingStep(p: Props) {
         {p.kind !== 'REQUIREMENT' && (
           <label className="field">
             <span>기본 구분</span>
-            <select className="sel" value={typeof r.defaults.origin === 'string' ? r.defaults.origin : ''} disabled={p.busy}
+            <select className="sel" value={typeof r.defaults.origin === 'string' ? r.defaults.origin : ''} disabled={off}
               onChange={(e) => onChange(withDefault(r, 'origin', e.target.value))}>
               <option value="">현행 (지정 안 함)</option>
               <option value="CURRENT">현행</option>
@@ -176,14 +179,12 @@ export function MappingStep(p: Props) {
           <span>매핑 이름</span>
           <input className="inp" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
         </label>
-        <button type="submit" className="btn" disabled={!name.trim() || !mapped || p.busy}>이 매핑 저장</button>
+        <button type="submit" className="btn" disabled={!name.trim() || !mapped || off}>이 매핑 저장</button>
       </form>
 
       <div className="iactions">
-        <button type="button" className="btn" disabled={p.busy} onClick={p.onBack}>이전</button>
-        <button type="button" className="btn primary" disabled={!mapped || p.busy} onClick={p.onPreview}>
-          {p.busy ? '읽는 중…' : '미리보기'}
-        </button>
+        <button type="button" className="btn" disabled={off} onClick={p.onBack}>이전</button>
+        <button type="button" className="btn primary" disabled={!mapped || off} onClick={p.onPreview}>미리보기</button>
       </div>
     </div>
   )

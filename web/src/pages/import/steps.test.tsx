@@ -40,13 +40,16 @@ describe('MappingStep', () => {
       suggestedName: null, notices: [], onChange: () => {}, onPickSaved: () => {}, onPreset: () => {}, onSave: () => {},
       onBack: () => {}, onPreview: () => {},
     } as unknown as Parameters<typeof MappingStep>[0]
-    const { rerender } = render(<MappingStep {...props} busy={false} />)
+    const { rerender } = render(<MappingStep {...props} busy={null} />)
     const controls = () => [...screen.getAllByRole('combobox'), ...screen.getAllByRole('checkbox'),
       screen.getByRole('textbox', { name: '이 글자가 있는 행은 건너뜀' })] as (HTMLSelectElement | HTMLInputElement)[]
     expect(controls().length).toBeGreaterThanOrEqual(9)
     expect(controls().filter((c) => c.disabled)).toEqual([])
-    rerender(<MappingStep {...props} busy />)
+    expect(screen.queryByRole('status')).toBeNull()
+    rerender(<MappingStep {...props} busy="형식을 맞추는 중입니다." />)
     expect(controls().filter((c) => !c.disabled).map((c) => c.getAttribute('aria-label') ?? c.closest('label')?.textContent)).toEqual([])
+    expect(screen.getByRole('status').textContent, 'why everything is grey, and for how long').toBe('형식을 맞추는 중입니다. 끝날 때까지 매핑은 바꿀 수 없습니다.')
+    expect(screen.getByRole('button', { name: '미리보기' }), 'the button keeps its name: it is not what runs').toBeTruthy()
   })
 })
 
