@@ -10,13 +10,13 @@ import { ItemPicker } from '../search/ItemPicker'
 import type { Meta } from '../meta'
 import { canCreate, canEdit } from '../permissions'
 import { ErrorNote, Loading } from '../ui/State'
-import { attrEditors, CARDINALITIES, CRUD, itemLinks, linkOptions, withAttr, withCrud, type ItemLink, type LinkOption } from './linkOptions'
+import { attrEditors, CARDINALITIES, CRUD, itemLinks, linkOptions, NOTE_MAX, withAttr, withCrud, type ItemLink, type LinkOption } from './linkOptions'
 import { useSuggestions, WHY, type LinkSuggestion } from './linkSuggest'
 import { seenBefore } from './seen'
 import { quickFor } from './makeLinked'
 import { QuickMake } from './QuickMake'
 import { UsedTogether } from './UsedTogether'
-import { attrText, TraceTree } from './TraceTree'
+import { attrText, noteText, TraceTree } from './TraceTree'
 import { useTrace, type TrailStep } from './useTrace'
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
@@ -207,6 +207,7 @@ function OwnLinks({ mine, editable, removable, onAttrs, onRemove }: {
               <span className="tcode">{l.other.code}</span>
               {l.other.name && <span className="tname">{l.other.name}</span>}
               <ErdLink item={l.other} />
+              {!editable && noteText(l.link.attrs) && <span className="linknote" title="연결 메모">{noteText(l.link.attrs)}</span>}
               {editable && (
                 <>
                   <AttrEditor l={l} onSave={(attrs) => onAttrs(l, attrs)} />
@@ -257,6 +258,9 @@ function AttrEditor({ l, onSave }: { l: ItemLink; onSave: (attrs: Record<string,
   const label = String(attrs.label ?? '')
   const [draft, setDraft] = useState(label)
   useEffect(() => setDraft(label), [label])
+  const note = noteText(attrs)
+  const [noteDraft, setNoteDraft] = useState(note)
+  useEffect(() => setNoteDraft(note), [note])
   if (!kinds.length) return null
   const crud = String(attrs.crud ?? '').toUpperCase()
   return (
@@ -283,6 +287,18 @@ function AttrEditor({ l, onSave }: { l: ItemLink; onSave: (attrs: Record<string,
             if (e.key === 'Enter' && !isImeKey(e)) {
               e.preventDefault()
               if (draft !== label) onSave(withAttr(attrs, 'label', draft))
+            }
+          }} />
+      )}
+      {kinds.includes('note') && (
+        <input className="inp sm notein" aria-label={`${l.other.code} 연결 메모`} value={noteDraft} maxLength={NOTE_MAX}
+          placeholder="메모: 이 산출물이 바꿀 것"
+          onChange={(e) => setNoteDraft(e.target.value)}
+          onBlur={() => noteDraft !== note && onSave(withAttr(attrs, 'note', noteDraft))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !isImeKey(e)) {
+              e.preventDefault()
+              if (noteDraft !== note) onSave(withAttr(attrs, 'note', noteDraft))
             }
           }} />
       )}

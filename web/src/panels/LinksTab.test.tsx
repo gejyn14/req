@@ -42,6 +42,48 @@ describe('LinksTab', () => {
     expect(within(edit).getByRole('checkbox', { name: 'TBL-2 C' })).toBeTruthy()
   })
 
+  describe('연결 메모', () => {
+    const BA: ItemDto = gridItem(30, { type: 'BA_REQ', code: 'REQ-B-30', bizId: 3 })
+    const SCR: ItemDto = gridItem(31, { type: 'SCREEN', code: 'SCR-31', bizId: 3 })
+    const NOTE = link(40, 'REQ_ITEM', ref(30, 'BA_REQ', 'REQ-B-30', { bizId: 3 }), ref(31, 'SCREEN', 'SCR-31', { bizId: 3 }), { note: '조회 조건을 바꾼다' })
+    const mount = (item: ItemDto, me: SessionUser) => {
+      render(
+        <MemoryRouter>
+          <LinksTab item={item} links={[NOTE]} meta={TEST_META} projectId={1} me={me} onOpen={() => {}} />
+        </MemoryRouter>,
+      )
+    }
+
+    it('a requirement and its 산출물 each show the note in a box of its own, and saving it sends every attribute of the link', async () => {
+      const patch = vi.spyOn(api, 'patch').mockResolvedValue({})
+      for (const [item, other] of [[BA, 'SCR-31'], [SCR, 'REQ-B-30']] as const) {
+        mount(item, testUser(1, 'ADMIN'))
+        const box = screen.getByRole('textbox', { name: `${other} 연결 메모` }) as HTMLInputElement
+        expect(box.value).toBe('조회 조건을 바꾼다')
+        fireEvent.change(box, { target: { value: '  입력 항목을 더한다 ' } })
+        fireEvent.blur(box)
+        await waitFor(() => expect(patch).toHaveBeenLastCalledWith('/api/links/40', { attrs: { note: '입력 항목을 더한다' } }))
+        cleanup()
+      }
+    })
+
+    it('a blank note is sent as no attribute, and 500 is the most the box takes', async () => {
+      const patch = vi.spyOn(api, 'patch').mockResolvedValue({})
+      mount(BA, testUser(1, 'ADMIN'))
+      const box = screen.getByRole('textbox', { name: 'SCR-31 연결 메모' }) as HTMLInputElement
+      expect(box.maxLength).toBe(500)
+      fireEvent.change(box, { target: { value: '   ' } })
+      fireEvent.keyDown(box, { key: 'Enter' })
+      await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/links/40', { attrs: {} }))
+    })
+
+    it('one who may not edit reads the note as text, with no box', () => {
+      mount(BA, testUser(20, 'VIEWER'))
+      expect(screen.queryByRole('textbox', { name: 'SCR-31 연결 메모' })).toBeNull()
+      expect(screen.getByText('조회 조건을 바꾼다')).toBeTruthy()
+    })
+  })
+
   it('a linked 테이블 is shown on the 물리 ERD from its row, to anyone', () => {
     const edit = setup(testUser(20, 'VIEWER'))
     expect(within(edit).getByRole('link', { name: 'TBL-2 ERD에서 보기' }).getAttribute('href')).toBe('/erd/physical?focus=2')

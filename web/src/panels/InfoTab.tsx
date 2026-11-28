@@ -66,8 +66,8 @@ function Field(p: FieldProps) {
   const shown = cellText(col, p.item, p.ctx)
   const control = !editable
     ? kind === 'longtext'
-      ? <textarea className="inp" rows={4} aria-label={col.label} readOnly value={shown} />
-      : <input className="inp" aria-label={col.label} readOnly value={shown} />
+      ? <textarea className="inp" rows={4} aria-label={col.label} aria-describedby={helpId(col, p.item)} readOnly value={shown} />
+      : <input className="inp" aria-label={col.label} aria-describedby={helpId(col, p.item)} readOnly value={shown} />
     : kind === 'choice'
       ? <ChoiceField {...p} />
       : kind === 'multi'
@@ -85,9 +85,20 @@ function Field(p: FieldProps) {
           {control}
         </label>
       )}
+      <HelpCaption col={col} item={p.item} />
       {error && <span className="ierr" role="alert">{error}</span>}
     </div>
   )
+}
+
+/** The id of a field's 칸 설명 caption, for aria-describedby; undefined when the field has none. */
+function helpId(col: ColumnDef, item: ItemDto): string | undefined {
+  return col.help ? `fhelp-${item.id}-${col.key}` : undefined
+}
+
+/** 칸 설명: the template field's help, under its input. */
+function HelpCaption({ col, item }: { col: ColumnDef; item: ItemDto }) {
+  return col.help ? <span className="fhelp" id={helpId(col, item)}>{col.help}</span> : null
 }
 
 /**
@@ -114,6 +125,7 @@ function RichField({ col, item, ctx, pending, error, editable, onEdit, ai }: Fie
           setNote(null)
           onEdit({ itemId: item.id, field: col.key, value: richValue(d) })
         }} />
+      <HelpCaption col={col} item={item} />
       {error && <span className="ierr" role="alert">{error}</span>}
       {note && <span className="ierr" role="status">{note}</span>}
     </div>
@@ -191,6 +203,7 @@ function TextField({ col, item, ctx, error, onEdit, long, onSave }: FieldProps &
   const common = {
     className: 'inp',
     'aria-label': col.label,
+    'aria-describedby': helpId(col, item),
     'aria-invalid': error ? true : undefined,
     value: draft,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -212,7 +225,7 @@ function ChoiceField({ col, item, ctx, error, onEdit }: FieldProps) {
   const current = currentChoices(col, item, ctx)[0] ?? ''
   const choices = choicesFor(col, ctx)
   return (
-    <select className="sel" aria-label={col.label} aria-invalid={error ? true : undefined} value={current}
+    <select className="sel" aria-label={col.label} aria-describedby={helpId(col, item)} aria-invalid={error ? true : undefined} value={current}
       onChange={(e) => {
         const v = e.target.value
         if (v === '') {
@@ -233,7 +246,7 @@ function ChoiceField({ col, item, ctx, error, onEdit }: FieldProps) {
 function MultiField({ col, item, ctx, onEdit, ai }: FieldProps) {
   const current = currentChoices(col, item, ctx)
   return (
-    <fieldset className="imulti" aria-label={col.label}>
+    <fieldset className="imulti" aria-label={col.label} aria-describedby={helpId(col, item)}>
       <legend className="ilabel">{col.label}{ai && <AiTag />}</legend>
       {choicesFor(col, ctx).map((c) => (
         <label key={c} className="icheck">

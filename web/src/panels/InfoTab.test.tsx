@@ -32,6 +32,19 @@ function changeable(form: HTMLElement): string[] {
 describe('InfoTab', () => {
   afterEach(cleanup)
 
+  it('a field with a 칸 설명 shows it as a caption under its input, in read-only and in editable form; one without shows none', () => {
+    const cols: ColumnDef[] = [...COLS.slice(0, -1), { ...COLS.at(-1)!, help: '무엇을 바꾸는지 한 줄로 씁니다.' }]
+    for (const me of [testUser(20, 'VIEWER'), testUser(1, 'ADMIN')]) {
+      render(<InfoTab item={REQ} columns={cols} ctx={gridContext()} pending={new Map()} rejected={new Map()} me={me} onEdit={() => {}} />)
+      const caption = screen.getByText('무엇을 바꾸는지 한 줄로 씁니다.')
+      expect(caption.className).toBe('fhelp')
+      expect(screen.getByLabelText('요구사항 내용').getAttribute('aria-describedby')).toBe(caption.id)
+      expect(screen.getByLabelText('화면명').getAttribute('aria-describedby')).toBeNull()
+      expect(document.querySelectorAll('.fhelp')).toHaveLength(1)
+      cleanup()
+    }
+  })
+
   it('a VIEWER reads every value and can change none', () => {
     const { form } = setup(testUser(20, 'VIEWER'))
     expect(changeable(form)).toEqual([])

@@ -156,6 +156,12 @@ function Groups(p: GroupsProps) {
   )
 }
 
+/** The 연결 메모 of a link: what its 산출물 must change; empty when none. */
+export function noteText(attrs: Record<string, unknown> | undefined): string {
+  const n = attrs?.note
+  return typeof n === 'string' ? n : ''
+}
+
 export function attrText(attrs: Record<string, unknown>): string {
   const parts = [attrs.crud, attrs.cardinality, attrs.label].filter((v) => typeof v === 'string' && v !== '')
   return parts.length ? ` · ${parts.join(' ')}` : ''
@@ -171,6 +177,7 @@ function Node({ n, dir, meta, origin, flash, onReroot, onOpen, onSeen }: Omit<Gr
     <li className={cls.join(' ')} data-id={n.item.id}>
       <div className="trow">
         <span className="tvia">{label}{attrText(n.attrs)}</span>
+        {noteText(n.attrs) && <span className="linknote" title="연결 메모">{noteText(n.attrs)}</span>}
         <button type="button" className="tgo" title="이 항목에서 연결 보기" onClick={() => onReroot(n.item.id)}>
           <span className="tcode">{n.item.code}</span>{n.item.name ? <> <span className="tname">{n.item.name}</span></> : null}
         </button>

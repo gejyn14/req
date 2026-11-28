@@ -34,14 +34,18 @@ export function linkOptions(meta: Meta, itemType: string): LinkOption[] {
   return out
 }
 
-export type AttrKey = 'crud' | 'cardinality' | 'label'
+export type AttrKey = 'crud' | 'cardinality' | 'label' | 'note'
 
-/** The attributes a link may carry (req.link.LinkService): CRUD only on 프로그램 → 테이블 사용, cardinality and label on ERD 관계. */
+/** The attributes a link may carry (req.link.LinkService): CRUD only on 프로그램 → 테이블 사용, cardinality and label on ERD 관계, a 메모 on 요구사항 → 산출물. */
 export function attrEditors(type: string, fromType: string, toType: string): AttrKey[] {
   if (type === 'USES' && fromType === 'PROGRAM' && toType === 'TABLE') return ['crud']
   if (type === 'ERD_REL') return ['cardinality', 'label']
+  if (type === 'REQ_ITEM') return ['note']
   return []
 }
+
+/** The longest 연결 메모 (req.link.LinkService). */
+export const NOTE_MAX = 500
 
 export const CRUD = ['C', 'R', 'U', 'D'] as const
 export const CARDINALITIES = ['1:1', '1:N', 'N:M'] as const

@@ -95,6 +95,12 @@ export function shows(key: DraftKey, template: ResolvedTemplate | null): boolean
   return !p.field || !template || template.fields.some((f) => f.key === p.field)
 }
 
+/** 칸 설명 of the part's template field: what to write there; empty when the field has none. */
+export function helpOf(key: DraftKey, template: ResolvedTemplate | null): string {
+  const p = PARTS.find((x) => x.key === key)!
+  return (p.field && template?.fields.find((f) => f.key === p.field)?.help) || ''
+}
+
 export function required(key: DraftKey, template: ResolvedTemplate | null): boolean {
   const p = PARTS.find((x) => x.key === key)!
   return !!p.need || (!!p.field && !!template?.fields.find((f) => f.key === p.field)?.required)

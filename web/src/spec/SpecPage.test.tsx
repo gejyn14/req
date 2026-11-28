@@ -178,6 +178,21 @@ describe('SpecPage', () => {
     expect(root.textContent).toContain('김민준')
   })
 
+  it('shows the 연결 메모 of a link next to the 산출물 or requirement it joins', async () => {
+    const spec = structuredClone(SPEC)
+    spec.sections[0].items[0].via = [{ type: 'REQ_ITEM', up: true, attrs: { note: '조회 조건을 바꾼다' }, through: null }]
+    vi.mocked(api.get).mockImplementation(async (path: string) => {
+      if (path === '/api/projects') return [{ id: 2, code: 'P', name: '프로젝트' }]
+      if (path === '/api/projects/2/biz') return [{ id: MG, code: 'MG', name: '증거금', active: true }]
+      if (path === '/api/items/7/spec') return spec
+      throw new Error(`unexpected GET ${path}`)
+    })
+    open()
+    const region = await screen.findByRole('region', { name: 'BA 요구사항' })
+    expect(region.querySelector('.specnote')?.textContent).toBe('조회 조건을 바꾼다')
+    expect(region.querySelector('.specvia')?.textContent).toBe('관련 요구사항')
+  })
+
   it('lists the IT 요건 the item carries beside its BA 요구사항, above it, labelled by the IT 요건 template', async () => {
     const it1 = item(12, 'IT_REQ', 'REQ-IT-0001', { name: '조회 응답 2초 이내', status: '확정', fields: { category: '성능', content: rich('첫 화면이 2초 안에 뜬다') } })
     const spec = structuredClone(SPEC)

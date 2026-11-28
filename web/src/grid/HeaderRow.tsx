@@ -147,6 +147,16 @@ export function HeaderRow({ columns, colIdx, frozenCount, offsets, lead, width, 
         onContextMenu={interactive ? (e) => openMenu(e, col) : undefined}>
         <span className="ghlabel">{col.label}</span>
         {col.required && <span className="req" aria-hidden="true">*</span>}
+        {col.help && (
+          <>
+            <button type="button" className="ghhelp" tabIndex={-1} aria-label={`${col.label} 설명`} aria-describedby={`ghhelp-${col.key}`} title={col.help}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+              }}>?</button>
+            <span id={`ghhelp-${col.key}`} className="sr">{col.help}</span>
+          </>
+        )}
         {col.bizId != null && (
           <span className="gbizmark" aria-hidden="true" title={`${biz ?? `#${col.bizId}`} 업무에서 추가한 열`}>업무</span>
         )}

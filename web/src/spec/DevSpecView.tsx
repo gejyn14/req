@@ -14,7 +14,7 @@ import { commentField } from '../grid/commentMarks'
 import { ReasonSentence, reasonText } from '../flow/ImpactReason'
 import { buildColumns, originLabel, tableColumns, type ColumnDef } from '../grid/columns'
 import type { ItemTypeMeta, Meta } from '../meta'
-import { attrText, OriginPill } from '../panels/TraceTree'
+import { attrText, noteText, OriginPill } from '../panels/TraceTree'
 import { platform } from '../platform'
 import { RichBody } from '../richtext/RichBody'
 import { DrawingViewContext } from '../richtext/drawingView'
@@ -415,6 +415,7 @@ function Head({ si, m, fold }: { si: SpecItem; m: SpecModel; fold?: Fold | null 
       {item.name && <span className="specname"><Named item={item} m={m} /></span>}
       <Badges item={item} m={m} />
       {si.via.length > 0 && <span className="specvia">{si.via.map((v) => m.via(v)).join(', ')}</span>}
+      {si.via.filter((v) => noteText(v.attrs)).map((v, i) => <span key={i} className="specnote linknote" title="연결 메모">{noteText(v.attrs)}</span>)}
       {fold && !fold.open && childType && <span className="meta">{childType} {si.children.length.toLocaleString('ko-KR')}</span>}
       {childChanges > 0 && <span className="pill chg">{childType ?? '하위 항목'} 변경 {childChanges.toLocaleString('ko-KR')}</span>}
       <div className="grow" />

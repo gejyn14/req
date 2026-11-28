@@ -7,6 +7,7 @@ import { useBiz, type BizItem } from '../../biz/BizContext'
 import { can, canManageAccount } from '../../permissions'
 import { ErrorNote, Loading } from '../../ui/State'
 import { HiddenLists } from './HiddenLists'
+import { RemindDays } from './RemindDays'
 import { matchesUser } from './userSearch'
 
 interface SystemItem {
@@ -173,6 +174,7 @@ export function ProjectPage() {
       </table>
 
       {settings && <HiddenLists />}
+      {settings && <RemindDays />}
 
       <h3>사용자별 업무</h3>
       <div className="tablebar">

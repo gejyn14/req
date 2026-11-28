@@ -14,6 +14,8 @@ export interface ProjectItem {
   name: string
   /** The item types the project leaves out of the menu (프로젝트 관리's 쓰는 목록). */
   hiddenTypes?: string[]
+  /** 다시 알림: days a waiting 확인요청 or 영향확인 waits before the bell tells again; 0 for never. */
+  remindDays?: number
 }
 
 interface BizState {

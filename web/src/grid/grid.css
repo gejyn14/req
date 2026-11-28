@@ -132,6 +132,24 @@
 .ghmenu:hover {
   background: var(--line);
 }
+/* 칸 설명: a small ? after the label; its text is the tooltip and the accessible description. */
+.ghhelp {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0;
+  border: 1px solid var(--field-edge);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 14px;
+  cursor: help;
+}
+.ghhelp:hover {
+  background: var(--line);
+}
 /* Inside the cell, which clips what overflows it. */
 .ghresize {
   position: absolute;

@@ -135,7 +135,7 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
     if (v === null || v === undefined) return ''
     if (h.field?.startsWith('link.') && typeof v === 'object') {
       const o = v as { code?: string; attrs?: Record<string, unknown> }
-      const a = o.attrs ? Object.values(o.attrs).filter((x) => x !== '' && x !== null).join(' ') : ''
+      const a = o.attrs ? Object.entries(o.attrs).filter(([, x]) => x !== '' && x !== null).map(([k, x]) => (k === 'note' ? `메모: ${String(x)}` : String(x))).join(' ') : ''
       return a ? `${o.code ?? ''} (${a})` : o.code ?? ''
     }
     if (h.op === 'MOVE' || !h.field) return ''
