@@ -18,6 +18,36 @@ class ProjectAdminTest extends IntegrationTest {
         throw new AssertionError("no SWJ");
     }
 
+    private static java.util.List<String> hiddenTypes(TestSession s, long project) {
+        for (JsonNode p : s.get("/api/projects").json()) {
+            if (p.path("id").asLong() == project) {
+                java.util.List<String> out = new java.util.ArrayList<>();
+                p.path("hiddenTypes").forEach(t -> out.add(t.asString()));
+                return out;
+            }
+        }
+        throw new AssertionError("no project " + project);
+    }
+
+    @Test
+    void a관리자HidesTheListsAPilotDoesNotUse_everyoneReadsThem_andTheFlowsListsStay() {
+        TestSession admin = admin();
+        long p = bootstrapId(admin);
+        String path = "/api/admin/projects/" + p + "/hidden-types";
+        try {
+            assertThat(admin.put(path, java.util.Map.of("types", java.util.List.of("UNIT_TEST", "INTERFACE"))).status()).isEqualTo(200);
+            assertThat(hiddenTypes(user(Role.VIEWER), p)).containsExactly("INTERFACE", "UNIT_TEST");
+            assertThat(user(Role.BA).put(path, java.util.Map.of("types", java.util.List.of())).status()).isEqualTo(403);
+            for (String kept : java.util.List.of("BIZ_REQ", "BA_REQ", "SCREEN_IO", "NO_SUCH_TYPE")) {
+                assertThat(admin.put(path, java.util.Map.of("types", java.util.List.of(kept))).status()).as(kept).isEqualTo(400);
+            }
+            assertThat(hiddenTypes(admin, p)).containsExactly("INTERFACE", "UNIT_TEST");
+        } finally {
+            admin.put(path, java.util.Map.of("types", java.util.List.of()));
+        }
+        assertThat(hiddenTypes(admin, p)).isEmpty();
+    }
+
     @Test
     void bootstrapProjectExists() {
         TestResponse r = user(Role.VIEWER).get("/api/projects");

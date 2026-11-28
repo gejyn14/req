@@ -54,6 +54,15 @@ public class ProjectController {
         return service.systems(p).stream().map(s -> new SystemRef(s.id(), s.name(), s.sortKey())).toList();
     }
 
+    public record HiddenTypes(List<String> types) {}
+
+    /** The lists the project leaves out of the menu: all of them, as now kept. */
+    @PutMapping("/api/admin/projects/{p}/hidden-types")
+    List<String> hideTypes(UserPrincipal me, @PathVariable long p, @RequestBody HiddenTypes body) {
+        me.require(Capability.PROJECT_SETTINGS);
+        return service.hideTypes(p, body.types() == null ? List.of() : body.types());
+    }
+
     @PostMapping("/api/admin/projects")
     Map<String, Object> createProject(UserPrincipal me, @RequestBody CreateProject body) {
         me.require(Capability.PROJECT_SETTINGS);

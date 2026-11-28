@@ -6,6 +6,7 @@ import { useAuth } from '../../auth/AuthContext'
 import { useBiz, type BizItem } from '../../biz/BizContext'
 import { can, canManageAccount } from '../../permissions'
 import { ErrorNote, Loading } from '../../ui/State'
+import { HiddenLists } from './HiddenLists'
 import { matchesUser } from './userSearch'
 
 interface SystemItem {
@@ -170,6 +171,8 @@ export function ProjectPage() {
           ))}
         </tbody>
       </table>
+
+      {settings && <HiddenLists />}
 
       <h3>사용자별 업무</h3>
       <div className="tablebar">

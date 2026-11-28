@@ -104,16 +104,16 @@ function useFolded(): [boolean, () => void] {
 }
 
 /** The lists by group, labelled from /api/meta, then the 관리 pages the user may open; a 현업's few lists first and the rest folded. */
-export function SideNav({ role, capabilities = [] }: { role: Role; capabilities?: Capability[] }) {
+export function SideNav({ role, capabilities = [], hidden = [] }: { role: Role; capabilities?: Capability[]; hidden?: string[] }) {
   const [meta, setMeta] = useState<Meta | null>(null)
   const { pathname } = useLocation()
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
   }, [])
-  const daily = DAILY[role]
+  const daily = DAILY[role]?.filter((c) => !hidden.includes(c))
   const admin = ADMIN_PAGES.filter((a) => capabilities.includes(a.needs))
   const [folded, toggle] = useFolded()
-  const lists = <ListGroups meta={meta} skip={daily ?? []} admin={admin} />
+  const lists = <ListGroups meta={meta} skip={[...(daily ?? []), ...hidden]} admin={admin} erd={!(hidden.includes('ENTITY') && hidden.includes('TABLE'))} />
   const inFolded = daily !== undefined && /^\/(lists|trace-matrix|erd|status|baselines|admin)\b/.test(pathname) && !daily.some((c) => pathname === `/lists/${c}`)
   let body: ReactNode = lists
   if (daily) {
@@ -144,7 +144,8 @@ export function SideNav({ role, capabilities = [] }: { role: Role; capabilities?
   )
 }
 
-function ListGroups({ meta, skip, admin }: { meta: Meta | null; skip: string[]; admin: typeof ADMIN_PAGES }) {
+/** erd: false when the project hides both lists an ERD draws (엔터티, 테이블). */
+function ListGroups({ meta, skip, admin, erd }: { meta: Meta | null; skip: string[]; admin: typeof ADMIN_PAGES; erd: boolean }) {
   return (
     <>
       {LIST_GROUPS.map((g) => (
@@ -155,11 +156,7 @@ function ListGroups({ meta, skip, admin }: { meta: Meta | null; skip: string[]; 
               <Entry key={t.code} to={`/lists/${t.code}`} icon={TYPE_ICONS[t.code] ?? ClipboardList}>{t.label}</Entry>
             ))}
             {g.kind === 'REQUIREMENT' && <Entry to="/trace-matrix" icon={Waypoints}>요구사항추적표</Entry>}
-            {g.kind === 'DELIVERABLE' && (
-              <>
-                <Entry to="/erd/logical" under="/erd/" icon={Network}>ERD</Entry>
-              </>
-            )}
+            {g.kind === 'DELIVERABLE' && erd && <Entry to="/erd/logical" under="/erd/" icon={Network}>ERD</Entry>}
           </ul>
         </section>
       ))}
@@ -223,7 +220,7 @@ function Shell() {
         </div>
       </header>
       <div className="appbody">
-        <SideNav role={user.role} capabilities={user.capabilities} />
+        <SideNav role={user.role} capabilities={user.capabilities} hidden={project?.hiddenTypes} />
         <main id="main" tabIndex={-1}>
           <Outlet />
         </main>

@@ -62,6 +62,16 @@ describe('SideNav', () => {
     expect(within(nav).queryByRole('link', { name: '화면 IO 항목' })).toBeNull()
   })
 
+  it('leaves out the lists the project hides, ERD too once 엔터티 and 테이블 are both hidden', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
+    render(<MemoryRouter><SideNav role="DEV" hidden={['TABLE', 'ENTITY', 'UNIT_TEST']} /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: '목록' })
+    await within(nav).findByRole('link', { name: '프로그램' })
+    const names = within(nav).getAllByRole('link').map((l) => l.textContent)
+    for (const gone of ['테이블', '엔터티', '단위테스트 케이스', 'ERD']) expect(names, gone).not.toContain(gone)
+    expect(names.slice(0, 4)).toEqual(['내 할 일', 'BA 요구사항', '화면', '프로그램'])
+  })
+
   it('opens 더 보기 for a 현업 who is on one of its lists', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
     render(<MemoryRouter initialEntries={['/lists/SCREEN']}><SideNav role="BUSINESS" /></MemoryRouter>)

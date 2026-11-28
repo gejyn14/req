@@ -30,8 +30,13 @@ public class ProjectRepository {
     }
 
     public List<ProjectView> projects() {
-        return jdbc.sql("select id, code, name from project order by id")
-                .query((rs, n) -> new ProjectView(rs.getLong(1), rs.getString(2), rs.getString(3))).list();
+        return jdbc.sql("select id, code, name, hidden_types from project order by id")
+                .query((rs, n) -> new ProjectView(rs.getLong(1), rs.getString(2), rs.getString(3),
+                        java.util.List.of((String[]) rs.getArray(4).getArray()))).list();
+    }
+
+    public void setHiddenTypes(long projectId, java.util.List<String> types) {
+        jdbc.sql("update project set hidden_types = ? where id = ?").param(types.toArray(String[]::new)).param(projectId).update();
     }
 
     private static BizView bizRow(java.sql.ResultSet rs, int n) throws java.sql.SQLException {

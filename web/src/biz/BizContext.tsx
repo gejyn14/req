@@ -12,6 +12,8 @@ export interface ProjectItem {
   id: number
   code: string
   name: string
+  /** The item types the project leaves out of the menu (프로젝트 관리's 쓰는 목록). */
+  hiddenTypes?: string[]
 }
 
 interface BizState {

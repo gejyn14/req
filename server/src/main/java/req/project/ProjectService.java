@@ -11,6 +11,7 @@ import req.auth.BizAssigner;
 import req.auth.UserDirectory;
 import req.common.ApiException;
 import req.common.Josa;
+import req.meta.ItemType;
 
 @Service
 public class ProjectService implements BizAssigner {
@@ -105,6 +106,29 @@ public class ProjectService implements BizAssigner {
     public java.util.Map<Long, List<Long>> userBiz(long projectId) {
         requireProject(projectId);
         return repo.userBizByProject(projectId);
+    }
+
+    /** The lists a project's flow needs: never hidden. */
+    private static final Set<ItemType> ALWAYS_SHOWN = Set.of(ItemType.BIZ_REQ, ItemType.BA_REQ);
+
+    /**
+     * Leaves `types` out of the project's menu. Only lists of their own can go (a 하위 목록 opens inside its 상위 문서),
+     * and not 현업 or BA 요구사항, which the flow runs on. Sorted, so the setting reads the same however it was sent.
+     */
+    public List<String> hideTypes(long projectId, List<String> types) {
+        requireProject(projectId);
+        java.util.TreeSet<String> hidden = new java.util.TreeSet<>();
+        for (String code : types) {
+            ItemType t = java.util.Arrays.stream(ItemType.values()).filter(v -> v.name().equals(code)).findFirst()
+                    .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "없는 목록입니다: " + code));
+            if (t.kind() == ItemType.Kind.CHILD || ALWAYS_SHOWN.contains(t)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", Josa.subject(t.label()) + " 숨길 수 없는 목록입니다.");
+            }
+            hidden.add(t.name());
+        }
+        List<String> out = List.copyOf(hidden);
+        repo.setHiddenTypes(projectId, out);
+        return out;
     }
 
     private void requireProject(long projectId) {
