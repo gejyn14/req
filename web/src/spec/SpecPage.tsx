@@ -10,6 +10,7 @@ import { useBiz } from '../biz/BizContext'
 import { quickFor } from '../panels/makeLinked'
 import { QuickMake } from '../panels/QuickMake'
 import { loadMeta, type Meta } from '../meta'
+import { ErrorNote, Loading } from '../ui/State'
 import { useNames, useRefs } from '../useLookups'
 import { DevSpecView, specRefIds } from './DevSpecView'
 
@@ -56,8 +57,8 @@ function SpecBody({ itemId }: { itemId: number }) {
   const refs = useRefs(projectId, ids)
   const lookups = useMemo(() => ({ bizList, users, systems, refs }), [bizList, users, systems, refs])
 
-  if (error) return <p className="error page" role="alert">{error}</p>
-  if (!spec || !meta) return <p className="meta">불러오는 중…</p>
+  if (error) return <ErrorNote className="page">{error}</ErrorNote>
+  if (!spec || !meta) return <Loading />
   const quick = projectId === undefined ? null : quickFor(spec.root.item, me)
   const make = quick && projectId !== undefined
     ? <QuickMake projectId={projectId} item={spec.root.item} quick={quick} onMade={(made) => navigate(`/items/${made.id}`)} />

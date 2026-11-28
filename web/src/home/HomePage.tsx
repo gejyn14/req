@@ -14,6 +14,7 @@ import { loadMeta, type Meta } from '../meta'
 import { OsNotifyToggle } from '../notify/osNotify'
 import { useSync } from '../sync/SyncContext'
 import { seoulText } from '../time'
+import { ErrorNote, Loading } from '../ui/State'
 import { GuideCard } from './GuideCard'
 import { reloadGate } from './reloadGate'
 import { homeApi, sectionAnchor, type Home, type HomeGroup, type HomeRow, type HomeSection, type SectionKey } from './api'
@@ -131,9 +132,9 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
         <div className="grow" />
         <OsNotifyToggle />
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {home?.guide && !guideClosed && <GuideCard role={home.role} onClose={() => setGuideClosed(true)} />}
-      {home === null ? <p className="meta">불러오는 중…</p> : (
+      {home === null ? <Loading /> : (
         <div className="hsections">
           {shown.map((s) => (
             <Section key={s.key} s={s} role={home.role} typeLabel={typeLabel} onOpen={(i, tab) => navigate(`/items/${i.id}${tab ? `?tab=${tab}` : ''}`)}

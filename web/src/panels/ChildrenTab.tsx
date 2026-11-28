@@ -7,6 +7,7 @@ import { Grid, type GridHandle } from '../grid/Grid'
 import type { ItemTypeMeta, Meta } from '../meta'
 import { listRights } from '../permissions'
 import { useNotify, useSync } from '../sync/SyncContext'
+import { ErrorNote, Loading } from '../ui/State'
 import { useChildList } from './useChildList'
 
 /**
@@ -26,7 +27,7 @@ export function ChildrenTab({ parent, childType, meta, projectId, onComment }: {
   const rights = useMemo(() => (user ? listRights(user, childType.code) : undefined), [user, childType.code])
   const grid = useRef<GridHandle>(null)
 
-  if (!store || !snap || !snap.loaded || !columns || !ctx) return <p className="meta">하위 항목을 불러오는 중…</p>
+  if (!store || !snap || !snap.loaded || !columns || !ctx) return <Loading>하위 항목을 불러오는 중…</Loading>
   return (
     <div className="childtab">
       <div className="tabbar">
@@ -34,7 +35,7 @@ export function ChildrenTab({ parent, childType, meta, projectId, onComment }: {
         <div className="grow" />
         {rights?.create(parent.bizId) && <button type="button" className="btn sm" onClick={() => grid.current?.insertRow()}>행 추가</button>}
       </div>
-      {snap.error && <p className="error" role="alert">{snap.error}</p>}
+      {snap.error && <ErrorNote>{snap.error}</ErrorNote>}
       <Grid ref={grid} label={childType.label} columns={columns} frozen={2} rows={snap.items} pending={snap.pending} rejected={snap.rejected}
         ctx={ctx} commentCounts={snap.commentCounts} attachmentCounts={snap.attachmentCounts} impactCounts={snap.impactCounts} store={store}
         list={list} rights={rights} notify={notify}

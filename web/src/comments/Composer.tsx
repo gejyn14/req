@@ -10,6 +10,7 @@ import { useProjectId } from '../biz/BizContext'
 import { searchUsers, type UserRef } from '../lookups'
 import { searchProject, type ItemHit } from '../search/api'
 import { hitCode } from '../search/hits'
+import { ErrorNote } from '../ui/State'
 import { insertMention, itemToken, mentionQuery, mentionToken, shownOf, toBody, toShown, type MentionQuery, type Shown } from './mentions'
 
 const SEARCH_MS = 200
@@ -247,7 +248,7 @@ export function Composer({
           ))}
         </ul>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {attachments && (
         <UploadList uploads={files.uploads} label="첨부할 파일" onRemove={files.remove}
           onRetry={(key) => savedId !== null && void files.send(toComment(savedId), [key])} />

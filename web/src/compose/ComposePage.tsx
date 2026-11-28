@@ -11,6 +11,7 @@ import { canCreate } from '../permissions'
 import { RichBody } from '../richtext/RichBody'
 import { useNotify } from '../sync/SyncContext'
 import { seoulText } from '../time'
+import { ErrorNote, Loading } from '../ui/State'
 import type { SimilarItem } from './api'
 import {
   canResume, canWrite, changed, draftOf, DRAFT_STATUS, emptyDraft, PARTS, partAt, required, shows, similarQuery, TYPE,
@@ -252,9 +253,9 @@ function Composer({ openedId, entry, onCreated, onNew }: {
   }
   const upload = async (file: File) => (await attachmentApi.toItem(await saved('그림을'), file)).id
 
-  if (!user || projectId === undefined || (phase === 'loading' && errors.length === 0)) return <p className="meta page">불러오는 중…</p>
-  if (opened === null && !canWrite(user)) return <p className="error page" role="alert">요구사항을 쓸 권한이 없습니다.</p>
-  if (phase === 'loading') return <p className="error page" role="alert">{errors.join(' ')}</p>
+  if (!user || projectId === undefined || (phase === 'loading' && errors.length === 0)) return <Loading className="page" />
+  if (opened === null && !canWrite(user)) return <ErrorNote className="page">요구사항을 쓸 권한이 없습니다.</ErrorNote>
+  if (phase === 'loading') return <ErrorNote className="page">{errors.join(' ')}</ErrorNote>
 
   const flagged = (key: DraftKey) => {
     const p = PARTS.find((x) => x.key === key)!
@@ -318,7 +319,7 @@ function Composer({ openedId, entry, onCreated, onNew }: {
                 onUploading={setUploading} onError={(t) => setErrors([t])} onFiles={(f) => filesRef.current?.add(f)} />
             </div>
             <ComposeFiles ref={filesRef} projectId={projectId} itemId={itemId} me={user.id} ensure={() => saved('파일을')} onBusy={setFilesUp} />
-            {errors.length > 0 && <p className="error" role="alert">{errors.join(' ')}</p>}
+            {errors.length > 0 && <ErrorNote>{errors.join(' ')}</ErrorNote>}
             <div className="wactions">
               <span className="meta grow" role="status">{status}</span>
               <button type="button" className="btn" disabled={!dirty || busy !== null} onClick={() => void onSave()}>저장</button>

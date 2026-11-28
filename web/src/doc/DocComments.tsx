@@ -9,6 +9,7 @@ import { ThreadCard } from '../comments/Thread'
 import type { RangeAnchor, ThreadView } from '../comments/types'
 import { keyLabel, keymap } from '../keymap'
 import { canEdit } from '../permissions'
+import { ErrorNote, Loading } from '../ui/State'
 import { useNames } from '../useLookups'
 import { drawnAt } from './rangeMarks'
 import { samePlace, whereOf, type Where } from './ranges'
@@ -259,8 +260,8 @@ export function DocComments({
             onSaved={() => onDraftDone(made.current)} />
         </section>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
-      {!threads ? <p className="meta">불러오는 중…</p> : shown.length === 0 ? (
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!threads ? <Loading /> : shown.length === 0 ? (
         <p className="meta">{filter === 'open' ? `글을 고르고 댓글을 누르면 그 글에 댓글을 답니다.` : '댓글이 없습니다.'}</p>
       ) : (
         <ul ref={list} className="docnotelist">

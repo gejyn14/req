@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { LinkedNote } from '../api/types'
 import { seoulText } from '../time'
+import { ErrorNote } from '../ui/State'
 
 /** /notes/:id — what a 연결 알림 holds: the links one person changed, by the item each landed on, each end opening its item. */
 export function LinkedNotePage() {
@@ -17,7 +18,7 @@ function NoteBody({ id }: { id: string }) {
     api.get<LinkedNote>(`/api/notifications/${encodeURIComponent(id)}/links`).then(setNote,
       (e) => setError(e instanceof ApiError ? e.message : '알림을 불러오지 못했습니다.'))
   }, [id])
-  if (error) return <p className="error page" role="alert">{error}</p>
+  if (error) return <ErrorNote className="page">{error}</ErrorNote>
   if (!note) return null
   return (
     <div className="page notepage">

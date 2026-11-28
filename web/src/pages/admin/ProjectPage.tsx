@@ -5,6 +5,7 @@ import { Navigate } from 'react-router'
 import { useAuth } from '../../auth/AuthContext'
 import { useBiz, type BizItem } from '../../biz/BizContext'
 import { can, canManageAccount } from '../../permissions'
+import { ErrorNote, Loading } from '../../ui/State'
 import { matchesUser } from './userSearch'
 
 interface SystemItem {
@@ -57,7 +58,7 @@ export function ProjectPage() {
   }
 
   if (!can(user, 'REGISTER_TEAM')) return <Navigate to="/" replace />
-  if (!project) return <p className="meta">프로젝트를 불러오는 중입니다.</p>
+  if (!project) return <Loading>프로젝트를 불러오는 중…</Loading>
   const base = `/api/admin/projects/${project.id}`
   // 현행 시스템 and whether a 업무 is in use are the project's; registering a team leaves them to the 관리자.
   const settings = can(user, 'PROJECT_SETTINGS')
@@ -108,7 +109,7 @@ export function ProjectPage() {
   return (
     <section className="page">
       <h2>{project.name} 프로젝트 관리</h2>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
 
       <h3>업무</h3>
       <form className="inline-form" onSubmit={addBiz}>

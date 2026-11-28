@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError, api } from '../api/http'
 import { useAuth } from '../auth/AuthContext'
+import { ErrorNote } from '../ui/State'
 
 export function PasswordPage() {
   const { user, refresh } = useAuth()
@@ -50,7 +51,7 @@ export function PasswordPage() {
           <span>새 비밀번호 확인</span>
           <input className="inp" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" />
         </label>
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <ErrorNote>{error}</ErrorNote>}
         <button className="btn primary" type="submit" disabled={busy || !current || !next || !again}>변경</button>
       </form>
     </div>

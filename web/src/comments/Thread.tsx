@@ -81,7 +81,7 @@ export function ThreadCard({ thread, anchor, gone = false, meId, mayResolve, use
           <CommentRow key={c.id} comment={c} own={c.authorId === meId} users={users} itemId={thread.item.id} onChanged={onChanged} />
         ))}
       </ol>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {!resolved && (replying ? (
         <Composer label="답글 입력" submitLabel="답글" autoFocus attachments itemId={thread.item.id} onCancel={() => setReplying(false)}
           onSubmit={async (body) => (await commentApi.reply(thread.id, body)).id}

@@ -38,6 +38,7 @@ import { ListStore, type CellKey, type ListSnapshot } from '../sync/ListStore'
 import { usePresence } from '../sync/presence'
 import { useGapRows } from '../status/useGapRows'
 import { useNotify, useSync, useSyncStatus } from '../sync/SyncContext'
+import { ErrorNote, Loading } from '../ui/State'
 import { useNames, useRefs } from '../useLookups'
 import { exportDocuments, exportList, listConditions } from './exportList'
 import { canImport } from './import/model'
@@ -360,7 +361,7 @@ function TypeList({ type }: { type: string }) {
     return () => clearTimeout(t)
   }, [snap.notice])
 
-  if (metaFailed) return <p className="error" role="alert">기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.</p>
+  if (metaFailed) return <ErrorNote>기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.</ErrorNote>
   if (!meta) return null
   if (!typeMeta) return <p className="meta">알 수 없는 목록입니다: {type}</p>
 
@@ -446,11 +447,11 @@ function TypeList({ type }: { type: string }) {
         )}
       </header>
       {snap.loaded && !trash && <CompareBar compare={compare} at={null} />}
-      {snap.error && <p className="error" role="alert">{snap.error}</p>}
-      {snap.notice && noticeShown === snap.notice.at && <p className="error" role="status">{snap.notice.message}</p>}
+      {snap.error && <ErrorNote>{snap.error}</ErrorNote>}
+      {snap.notice && noticeShown === snap.notice.at && <ErrorNote polite>{snap.notice.message}</ErrorNote>}
       <div className="listbody" style={{ '--rownum-w': `${rowNum}px` } as CSSProperties}>
         {!snap.loaded || !columns || !shown || !split || !cmp.ctx || !store || !list ? (
-          <p className="meta">목록을 불러오는 중…</p>
+          <Loading>목록을 불러오는 중…</Loading>
         ) : trash ? (
           <TrashView store={store} label={typeMeta.label} rights={rights} />
         ) : (

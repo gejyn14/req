@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ApiError } from '../api/http'
 import type { ItemDto, ItemRef } from '../api/types'
+import { ErrorNote } from '../ui/State'
 import type { Quick } from './makeLinked'
 import { makeLinked } from './makeLinked'
 
@@ -28,7 +29,7 @@ export function QuickMake({ projectId, item, quick, onMade }: { projectId: numbe
     <>
       <button type="button" className="btn sm" disabled={busy} title="이 항목의 이름과 업무로 만들어 잇고, 담당자를 나로 하고 엽니다"
         onClick={() => void make()}>{quick.label}</button>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
     </>
   )
 }

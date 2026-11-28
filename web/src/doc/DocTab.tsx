@@ -19,6 +19,7 @@ import type { RichNode } from '../richtext/value'
 import { useSync } from '../sync/SyncContext'
 import { Dialog, useCloseDialog } from '../ui/Dialog'
 import { seoulText } from '../time'
+import { ErrorNote, Loading } from '../ui/State'
 import { DocComments, inFilter, SelectionButton, selectedRange, useRangeThreads, type NoteFilter } from './DocComments'
 import { exportDocument, fileSafe, importedDoc, putImported, readImport, useMarkdownOut, type Imported } from './docMarkdown'
 import { DocEditor } from './DocEditor'
@@ -352,7 +353,7 @@ function Live({ session, item, me, notice, editor, out, notes }: { session: Sess
       </div>
       {asking && <ImportChoice onClose={() => setAsking(null)} onChoose={(how) => void put(asking, how)} />}
       {notice && <p className="meta" role="status">{notice}</p>}
-      {note && <p className="error" role="alert">{note}</p>}
+      {note && <ErrorNote>{note}</ErrorNote>}
       {snap.status === 'gone' ? null : (
         <div className={side ? 'docsplit' : 'docone'}>
           {started ? (
@@ -456,7 +457,7 @@ function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; 
         <h4>버전 기록</h4>
         <button type="button" className="btn ghost sm" onClick={onClose}>닫기</button>
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {named.length > 0 && (
         <ul className="docvlist" aria-label="이름 붙은 버전">
           {named.map((n) => (
@@ -470,7 +471,7 @@ function Versions({ itemId, canRestore, onRestore, onClose }: { itemId: number; 
           ))}
         </ul>
       )}
-      {list === null ? <p className="meta">불러오는 중…</p> : list.length === 0
+      {list === null ? <Loading /> : list.length === 0
         ? <p className="meta">아직 남은 버전이 없습니다. 고친 뒤 1분쯤 지나면 버전이 남습니다.</p>
         : (
           <ul className="docvlist">

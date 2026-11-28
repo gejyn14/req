@@ -9,6 +9,7 @@ import type { Person as LinePerson } from './progress'
 import { ASK_TITLE, ProgressLine } from './ProgressLine'
 import { Recipients, type Person } from './Recipients'
 import { SameKindAck } from '../inbox/SameKindAck'
+import { ErrorNote } from '../ui/State'
 import { TextDialog } from './TextDialog'
 import { useFlow } from './useFlow'
 
@@ -69,7 +70,7 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
       {view && view.impact.reasons.length > 0 && (
         <ImpactLine itemId={item.id} impact={view.impact} busy={busy !== null} onAck={flow.acknowledge} onSame={flow.reload} />
       )}
-      {error && !asking && <p className="error" role="alert">{error}</p>}
+      {error && !asking && <ErrorNote>{error}</ErrorNote>}
       {asking?.action === 'REQUEST_CONFIRM' && view && (
         <RequestDialog view={view} label={asking.label} onSubmit={(text, to) => flow.act('REQUEST_CONFIRM', text, to)}
           onClose={() => setAsking(null)} />

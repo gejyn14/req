@@ -8,6 +8,7 @@ import type { PanelFilter, ThreadView } from '../comments/types'
 import type { ColumnDef } from '../grid/columns'
 import { keymap, matches } from '../keymap'
 import { seoulText } from '../time'
+import { ErrorNote, Loading } from '../ui/State'
 import { useNames } from '../useLookups'
 import { tab, Tablist } from '../ui/Tablist'
 
@@ -86,8 +87,8 @@ export function CommentsPanel({ projectId, type, columns, items, watch, onPick, 
         ))}
       </Tablist>
       <div className="dbody">
-        {error && <p className="error" role="alert">{error}</p>}
-        {!shown ? <p className="meta">불러오는 중…</p> : shown.length === 0 ? <p className="meta">댓글이 없습니다.</p> : (
+        {error && <ErrorNote>{error}</ErrorNote>}
+        {!shown ? <Loading /> : shown.length === 0 ? <p className="meta">댓글이 없습니다.</p> : (
           <ul className="cplist">
             {shown.map((t) => {
               const head = t.comments.find((c) => !c.deleted)

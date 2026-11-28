@@ -13,6 +13,7 @@ import { buildColumns, tableColumns } from '../grid/columns'
 import { loadMeta, type Meta } from '../meta'
 import { DrawingViewContext, type DrawingViewRenderer } from '../richtext/drawingView'
 import { IoViewContext, type IoViewRenderer } from '../richtext/ioView'
+import { ErrorNote, Loading } from '../ui/State'
 import {
   baselineChildrenPath, baselineDiffPath, baselineDocumentPath, baselineTemplatePath, type BaselineDiff, type BaselineList,
 } from './api'
@@ -99,7 +100,7 @@ export function BaselineDocumentPage() {
   }, [meta, rows, childType, item])
   const ioView = useCallback<IoViewRenderer>((screenId) => {
     if (!item || (screenId !== null && screenId !== item.id)) return <p className="meta">다른 화면의 IO 항목은 그 화면의 기준선 문서에서 봅니다.</p>
-    if (!io) return <p className="meta">IO 항목을 불러오는 중…</p>
+    if (!io) return <Loading>IO 항목을 불러오는 중…</Loading>
     return (
       <>
         <div className="rtiohead" contentEditable={false}><span>{item.code} {io.label} {io.byId.size.toLocaleString('ko-KR')}건</span></div>
@@ -108,11 +109,11 @@ export function BaselineDocumentPage() {
     )
   }, [item, io, rows])
   const drawingView = useCallback<DrawingViewRenderer>(
-    (d) => (d && item && io ? <FrozenDrawing doc={d} screen={item} rows={io.byId} /> : <p className="meta">화면 그림을 불러오는 중…</p>),
+    (d) => (d && item && io ? <FrozenDrawing doc={d} screen={item} rows={io.byId} /> : <Loading>화면 그림을 불러오는 중…</Loading>),
     [item, io],
   )
 
-  if (error) return <p className="error" role="alert">{error}</p>
+  if (error) return <ErrorNote>{error}</ErrorNote>
   if (!diff || !doc || !item) return <p className="meta">기준선 문서를 여는 중…</p>
   const b = diff.baseline
   return (

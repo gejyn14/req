@@ -9,6 +9,7 @@ import type { Meta } from '../meta'
 import { usePanelCells } from '../panels/usePanelCells'
 import { RichBody } from '../richtext/RichBody'
 import { docOf, textOf } from '../richtext/value'
+import { ErrorNote, Loading } from '../ui/State'
 import {
   baselineDiffPath, baselineDocumentPage, baselineOption, type BaselineDiff, type BaselineView, type BlockEdit, type ChildChange, type DocBlock, type DocumentDiff,
   type LinkChange,
@@ -301,8 +302,8 @@ export function BaselineCompare({ itemId, projectId, meta, baselines }: Baseline
           {baselines.map((b) => <option key={b.id} value={b.id}>{baselineOption(b)}</option>)}
         </select>
       </label>
-      {error && <p className="error" role="alert">{error}</p>}
-      {!error && !current && <p className="meta">불러오는 중…</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!error && !current && <Loading />}
       {current && live.ctx && <BaselineCompareView diff={current} meta={meta} live={{ columns: live.columns, ctx: live.ctx }} />}
     </div>
   )

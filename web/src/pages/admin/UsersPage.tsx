@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../../ui/Dialog'
 import { toTsv } from '../../grid/tsv'
 import { can, canManageAccount, rolesFor } from '../../permissions'
 import { platform } from '../../platform'
+import { ErrorNote } from '../../ui/State'
 import { matchesUser, ro } from './userSearch'
 
 /** An account made, or a password reset, on this visit: kept to hand over until the page is left (F44). */
@@ -117,7 +118,7 @@ export function UsersPage() {
   return (
     <section className="page">
       <h2>사용자 관리</h2>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {notice && <p className="notice" role="status">{notice}</p>}
 
       <form className="inline-form" aria-label="사용자 추가" onSubmit={create}>

@@ -7,6 +7,7 @@ import { loadMeta, type Meta } from '../meta'
 import { can } from '../permissions'
 import { seoulText } from '../time'
 import { ConfirmDialog } from '../ui/Dialog'
+import { ErrorNote } from '../ui/State'
 import { baselineBiz, baselinesPath, baselineStagesPath, FIRST_BASELINE_NAME, type BaselineStage, type BaselineView } from './api'
 import './baseline.css'
 
@@ -144,7 +145,7 @@ export function BaselinesPage() {
           </select>
         </label>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {rows !== null && rows.length === 0 && <p className="meta">아직 기준선이 없습니다.</p>}
       {shown !== null && shown.length > 0 && (
         <table className="tbl" aria-label="기준선 목록">
@@ -221,7 +222,7 @@ function Stages({ projectId, stages, onChange }: { projectId: number; stages: Ba
         <input className="inp" aria-label="새 단계 이름" maxLength={40} value={adding} onChange={(e) => setAdding(e.target.value)} />
         <button type="submit" className="btn" disabled={adding.trim() === ''}>단계 추가</button>
       </form>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
     </section>
   )
 }

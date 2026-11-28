@@ -1,3 +1,4 @@
+import { ErrorNote } from '../../ui/State'
 import type { ImportRequest, SheetInfo } from './api'
 import { columnLetter } from './model'
 
@@ -43,7 +44,7 @@ export function SheetStep({ sheets, request: r, onChange, onBack, onNext }: Prop
         </label>
       </div>
       <p className="meta">머리글 행 0은 머리글이 없다는 뜻입니다. 머리글이 여러 줄이면 열 이름이 있는 줄을 고르세요.</p>
-      {!valid && <p className="error" role="alert">데이터 시작 행은 머리글 행보다 아래여야 합니다.</p>}
+      {!valid && <ErrorNote>데이터 시작 행은 머리글 행보다 아래여야 합니다.</ErrorNote>}
       {shown && shown.sample.length === 0 && <p className="meta">이 시트는 비어 있습니다.</p>}
       {shown && shown.sample.length > 0 && (
         <div className="isample">

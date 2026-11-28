@@ -5,6 +5,7 @@ import type { ItemDto, ListPayload } from '../api/types'
 import type { ListRights } from '../permissions'
 import { cellKey, type ListStore } from '../sync/ListStore'
 import { seoulText } from '../time'
+import { ErrorNote, Loading } from '../ui/State'
 
 /**
  * Every row is one line of this height (app.css keeps it so), so only the rows in view are drawn: thousands can be
@@ -78,8 +79,8 @@ export function TrashView({ store, label, rights }: { store: ListStore; label: s
 
   return (
     <div ref={scrollRef} className="trash">
-      {error && <p className="error" role="alert">{error}</p>}
-      {!items ? <p className="meta">휴지통을 불러오는 중…</p> : items.length === 0 ? <p className="meta">휴지통이 비어 있습니다.</p> : (
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!items ? <Loading>휴지통을 불러오는 중…</Loading> : items.length === 0 ? <p className="meta">휴지통이 비어 있습니다.</p> : (
         <table className="tbl" aria-label="휴지통" aria-rowcount={items.length + 1}>
           <caption className="meta">{items.length.toLocaleString('ko-KR')}건</caption>
           <thead>

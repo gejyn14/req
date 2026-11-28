@@ -7,6 +7,7 @@ import { useBiz } from '../biz/BizContext'
 import { loadSystems, type SystemRef } from '../lookups'
 import { loadMeta, type Meta } from '../meta'
 import { useNotify } from '../sync/SyncContext'
+import { ErrorNote } from '../ui/State'
 import {
   importApi, PRESETS, type ImportPreview, type ImportRequest, type ImportResult, type ImportUpload, type PresetName, type PreviewRow,
   type SavedMapping,
@@ -88,7 +89,7 @@ export function ImportPage() {
   )
   const labels = useMemo(() => new Map(targets.filter((t) => !t.mark).map((t) => [t.target, t.label])), [targets])
 
-  if (metaFailed) return <p className="error" role="alert">기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.</p>
+  if (metaFailed) return <ErrorNote>기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.</ErrorNote>
   if (!meta || !user) return null
   if (!typeMeta) return <p className="meta">알 수 없는 목록입니다: {type}</p>
   if (!canImport(user, typeMeta)) return <p className="meta">{typeMeta.label} 목록에 가져올 권한이 없습니다.</p>
@@ -182,7 +183,7 @@ export function ImportPage() {
           </li>
         ))}
       </ol>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
 
       {step === 'file' && <FileStep busy={busy} onUpload={(f) => void doUpload(f)} />}
       {step === 'sheet' && upload && (

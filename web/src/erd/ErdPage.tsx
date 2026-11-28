@@ -17,6 +17,7 @@ import { namesCode } from '../search/code'
 import { diagramApi, ERD, type Cardinality, type Diagram, type ErdKind } from './api'
 import { DiagramStore, type DiagramSnapshot, type DiagramSocket } from './DiagramStore'
 import { ConfirmDialog } from '../ui/Dialog'
+import { ErrorNote, Loading } from '../ui/State'
 import { AddBoxDialog, ConnectDialog, NameDialog, PickItemsDialog, reason, RelationDialog, type Pair, type ProgramPick } from './dialogs'
 import { BOX_WIDTH, EntityBox, estimateHeight, RelationLine, relationName, type BoxData, type MapEnd, type RelData } from './parts'
 import './erd.css'
@@ -548,7 +549,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
           </div>
         )}
       </header>
-      {(openError || snap.error) && <p className="error" role="alert">{openError ?? snap.error}</p>}
+      {(openError || snap.error) && <ErrorNote>{openError ?? snap.error}</ErrorNote>}
       {snap.deleted && named !== null && <p className="meta">이 다이어그램은 삭제되었습니다. 위쪽에서 다른 보기를 고르세요.</p>}
       {noBiz && <p className="meta">업무가 없습니다.</p>}
       <div className="erdbody">
@@ -576,7 +577,7 @@ function ErdView({ kind, injected }: { kind: ErdKind; injected?: DiagramSocket |
             handleRef={handle}
           />
         )}
-        {loading && <p className="meta erd-loading">불러오는 중…</p>}
+        {loading && <Loading className="erd-loading" />}
         {snap.loaded && snap.items.length === 0 && !snap.error && (
           <p className="meta erd-empty">{canArrange ? `${spec.noun} 추가를 누르거나 ${spec.noun} 목록에 행을 추가하면 여기에 나옵니다.` : `${spec.noun}이 없습니다.`}</p>
         )}

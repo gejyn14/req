@@ -1,3 +1,4 @@
+import { ErrorNote } from '../ui/State'
 import { fileSize } from './api'
 import type { Upload } from './useUploads'
 
@@ -19,7 +20,7 @@ export function UploadList({ uploads, label, onRetry, onRemove }: {
           <span className="upname">{u.file.name}</span>
           <span className="meta">{fileSize(u.file.size)}</span>
           {u.state === 'uploading' && <span className="meta">올리는 중…</span>}
-          {u.state === 'failed' && <span className="error">{u.error}</span>}
+          {u.state === 'failed' && <ErrorNote inline>{u.error}</ErrorNote>}
           {u.state === 'failed' && u.retry && <button type="button" className="btn ghost sm" onClick={() => onRetry(u.key)}>다시 시도</button>}
           {u.state !== 'uploading' && <button type="button" className="btn ghost sm" onClick={() => onRemove(u.key)}>빼기</button>}
         </li>

@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { platform } from '../platform'
 import { seoulText } from '../time'
+import { ErrorNote, Loading } from '../ui/State'
 import { analysisApi, type AnalysisRun, type SummaryKey } from './api'
 import { readAnalysis, uploadBody } from './read'
 import './analysis.css'
@@ -131,12 +132,12 @@ export function AnalysisPage() {
           </label>
           {busy && <span className="meta" role="status">{busy}</span>}
         </div>
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <ErrorNote>{error}</ErrorNote>}
       </div>
       {shown && <RunCard run={shown} onResume={() => void act(analysisApi.resume(shown.id))}
         onErrors={() => void act(analysisApi.errors(shown.id), `${shown.fileName} 오류 목록.xlsx`)} />}
       <h3>지난 가져오기</h3>
-      {runs === null ? <p className="meta">불러오는 중…</p> : runs.length === 0 ? <p className="meta">아직 가져온 적이 없습니다.</p> : (
+      {runs === null ? <Loading /> : runs.length === 0 ? <p className="meta">아직 가져온 적이 없습니다.</p> : (
         <table className="tbl" aria-label="지난 가져오기">
           <thead>
             <tr><th scope="col">시작</th><th scope="col">이름</th><th scope="col">파일</th><th scope="col">가져온 사람</th><th scope="col">상태</th></tr>
@@ -189,15 +190,15 @@ export function RunCard({ run, onResume, onErrors }: { run: AnalysisRun; onResum
       )}
       {run.state === 'FAILED' && (
         <>
-          <p className="error" role="alert">
+          <ErrorNote>
             {run.error ?? '가져오다 멈췄습니다.'} {PHASES[run.phase] ?? ''} {run.done.toLocaleString('ko-KR')}건까지 썼습니다. 반쯤 쓴 묶음은 없습니다.
-          </p>
+          </ErrorNote>
           <div><button type="button" className="btn primary" onClick={onResume}>이어서 하기</button></div>
         </>
       )}
       {run.state === 'INVALID' && (
         <>
-          <p className="error" role="alert">문제 {run.problems.length.toLocaleString('ko-KR')}건{run.problems.length >= 200 ? ' 이상' : ''}이 있어 아무것도 쓰지 않았습니다. 고친 파일을 다시 가져오세요.</p>
+          <ErrorNote>문제 {run.problems.length.toLocaleString('ko-KR')}건{run.problems.length >= 200 ? ' 이상' : ''}이 있어 아무것도 쓰지 않았습니다. 고친 파일을 다시 가져오세요.</ErrorNote>
           <div><button type="button" className="btn" onClick={onErrors}>오류 목록 받기</button></div>
           <div className="aproblems">
             <table className="tbl" aria-label="문제">

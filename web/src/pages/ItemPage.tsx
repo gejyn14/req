@@ -8,6 +8,7 @@ import type { CommentCompose } from '../panels/CommentsTab'
 import { DetailPanel, type DetailTab } from '../panels/DetailPanel'
 import { ListStore } from '../sync/ListStore'
 import { useSync } from '../sync/SyncContext'
+import { ErrorNote, Loading } from '../ui/State'
 import type { ItemPageState } from './openDetail'
 
 /** /items/:id — one item on its own page (or window), live: a store of that item alone, never its whole list. */
@@ -75,8 +76,8 @@ function ItemPageBody({ itemId }: { itemId: number }) {
     }
   }, [socket, type, projectId, itemId])
 
-  if (error) return <p className="error page" role="alert">{error}</p>
-  if (!store || !meta || projectId === undefined) return <p className="meta">불러오는 중…</p>
+  if (error) return <ErrorNote className="page">{error}</ErrorNote>
+  if (!store || !meta || projectId === undefined) return <Loading />
   return (
     <div className="page itempage">
       <DetailPanel mode="page" store={store} itemId={itemId} meta={meta} projectId={projectId} tab={tab} comment={comment} thread={thread} openAt={openAt}

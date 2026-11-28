@@ -32,4 +32,8 @@ describe('one way each', () => {
   it('builds every menu and popover on the one popup, and every tab set on the one tablist', () => {
     expect(own(['menu', 'popover', 'tabs'])).toEqual([])
   })
+
+  it('draws every loading line and every error line with the one Loading and the one ErrorNote', () => {
+    expect(states().filter((s) => !s.how.startsWith('ui:')).map((s) => `${s.file}:${s.line} ${s.how} ${s.text}`)).toEqual([])
+  })
 })

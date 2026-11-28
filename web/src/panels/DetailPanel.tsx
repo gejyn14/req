@@ -21,6 +21,7 @@ import { CopyLink } from '../CopyLink'
 import { platform } from '../platform'
 import { lazyChunk, StaleChunkBoundary } from '../staleChunk'
 import type { ListStore } from '../sync/ListStore'
+import { ErrorNote, Loading } from '../ui/State'
 import { AttachmentsTab, type AttachmentsTabHandle } from './AttachmentsTab'
 import { ChildrenTab } from './ChildrenTab'
 import { CommentsTab, type CommentCompose } from './CommentsTab'
@@ -158,15 +159,15 @@ export function DetailPanel({
   }
 
   const body = () => {
-    if (!snap.loaded) return <p className="meta">불러오는 중…</p>
-    if (!item) return <p className="error" role="alert">{snap.error ?? '삭제되었거나 없는 항목입니다.'}</p>
+    if (!snap.loaded) return <Loading />
+    if (!item) return <ErrorNote>{snap.error ?? '삭제되었거나 없는 항목입니다.'}</ErrorNote>
     switch (current) {
       case 'info':
         return columns && ctx
           ? <InfoTab item={item} columns={columns} ctx={ctx} pending={snap.pending} rejected={snap.rejected} me={user ?? null}
               onEdit={(edit) => store.applyBatch({ edits: [edit] })} ai={aiMark && aiFields?.itemId === itemId ? aiFields.fields : undefined}
               signOff={typeMeta?.signOff} />
-          : <p className="meta">불러오는 중…</p>
+          : <Loading />
       case 'document':
         return (
           <StaleChunkBoundary>
@@ -199,7 +200,7 @@ export function DetailPanel({
       case 'history':
         return columns && ctx
           ? <HistoryTab key={item.id} item={item} columns={columns} ctx={ctx} meta={meta} me={user ?? null} watch={store.watchAttachments} />
-          : <p className="meta">불러오는 중…</p>
+          : <Loading />
       case 'baseline':
         return baselines?.length
           ? <BaselineCompare key={item.id} itemId={item.id} projectId={projectId} meta={meta} baselines={baselines} />

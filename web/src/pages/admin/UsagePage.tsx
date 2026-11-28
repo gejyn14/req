@@ -4,6 +4,7 @@ import { ROLES } from '../../api/types'
 import { useBiz } from '../../biz/BizContext'
 import { loadMeta, type Meta } from '../../meta'
 import { seoulText } from '../../time'
+import { ErrorNote } from '../../ui/State'
 import { bizLogins, bizReqShare, byRole, windowDays, type RoleRow, type UsageView } from './usage'
 
 const percent = (part: number, whole: number) => `${Math.round((part * 100) / whole)}%`
@@ -28,7 +29,7 @@ export function UsagePage() {
     })
   }, [project])
 
-  if (error) return <section className="page"><h2>사용 현황</h2><p className="error" role="alert">{error}</p></section>
+  if (error) return <section className="page"><h2>사용 현황</h2><ErrorNote>{error}</ErrorNote></section>
   if (!usage) return <section className="page"><h2>사용 현황</h2></section>
 
   const days = windowDays(usage.from, usage.to)

@@ -5,6 +5,7 @@ import { withChanges, type CellContext } from '../grid/cells'
 import type { ColumnDef } from '../grid/columns'
 import { applyView, type ViewState } from '../grid/viewModel'
 import type { ListRights } from '../permissions'
+import { ErrorNote } from '../ui/State'
 import { baselineChangesPath, baselineOption, baselinesPath, type BaselineView, type ChangeMark, type ListChanges } from './api'
 import { CHANGE_COLUMNS, CHANGED_ONLY, changeIndex, compareRights, withChangeColumns } from './changes'
 import './baseline.css'
@@ -168,7 +169,7 @@ export function CompareBar({ compare, at }: { compare: ListCompare; at: number |
       {!counts && !error && !none && <span className="meta">비교하는 중…</span>}
       <button type="button" className="btn" aria-pressed={compare.changedOnly} disabled={!changes}
         onClick={() => compare.setChangedOnly(!compare.changedOnly)}>바뀐 행만</button>
-      {error && <span className="error" role="alert">{error}</span>}
+      {error && <ErrorNote inline>{error}</ErrorNote>}
     </div>
   )
 }

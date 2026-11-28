@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { loadMeta, type Meta } from '../meta'
 import { TraceTree } from '../panels/TraceTree'
 import { useTrace, type TrailStep } from '../panels/useTrace'
+import { ErrorNote } from '../ui/State'
 
 /** /items/:id/trace — 연결 보기 on a page of its own, hop by hop with the trail it was opened with (전체 화면). */
 export function TracePage() {
@@ -20,7 +21,7 @@ function TraceBody({ start, trail }: { start: number; trail: TrailStep[] }) {
     loadMeta().then(setMeta, () => setFailed(true))
   }, [])
   const t = useTrace(start, trail)
-  if (failed) return <p className="error page" role="alert">기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.</p>
+  if (failed) return <ErrorNote className="page">기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.</ErrorNote>
   if (!meta) return null
   return (
     <div className="page tracepage">

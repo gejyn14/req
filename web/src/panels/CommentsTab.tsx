@@ -8,6 +8,7 @@ import { ThreadCard } from '../comments/Thread'
 import type { ThreadView } from '../comments/types'
 import type { ColumnDef } from '../grid/columns'
 import { canEdit } from '../permissions'
+import { ErrorNote, Loading } from '../ui/State'
 import { useNames } from '../useLookups'
 
 /**
@@ -110,14 +111,14 @@ export function CommentsTab({ item, columns, watch, projectId, me, compose, open
           <button type="button" className="btn sm" onClick={() => setDraft({ field: null, key: Date.now() })}>댓글 쓰기</button>
         </div>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {threads && only !== null && (
         <p className="meta conly">
           {placeLabel}의 열린 질문 {open.length}개만 봅니다.{' '}
           <button type="button" className="btn ghost sm" onClick={() => setOnly(null)}>모든 댓글 보기</button>
         </p>
       )}
-      {!threads ? <p className="meta">댓글을 불러오는 중…</p> : threads.length === 0 ? <p className="meta">댓글이 없습니다.</p> : (
+      {!threads ? <Loading>댓글을 불러오는 중…</Loading> : threads.length === 0 ? <p className="meta">댓글이 없습니다.</p> : (
         <>
           {open.map(card)}
           {resolved.length > 0 && (

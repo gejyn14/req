@@ -7,6 +7,7 @@ import { listLink } from '../grid/listLink'
 import { useHashTarget } from '../hashTarget'
 import { platform } from '../platform'
 import { seoulText } from '../time'
+import { ErrorNote, Loading } from '../ui/State'
 import { statusApi, type Change, type Kind, type Place, type Waiting, type WeeklyReport } from './api'
 import { BizPicker } from './BizPicker'
 import { fileSafe, mondayOf, number, readStatusFilter, shiftWeek, writeStatusFilter } from './model'
@@ -79,8 +80,8 @@ export function WeeklyPage() {
       <form className="sfilters" role="search" aria-label="주간 보고 필터" onSubmit={(e) => e.preventDefault()}>
         <BizPicker bizList={bizList} chosen={biz} onChange={(b) => write((p) => writeStatusFilter(p, { biz: b }), { replace: true })} />
       </form>
-      {error && <p className="error" role="alert">{error}</p>}
-      {!report ? (!error && <p className="meta">불러오는 중…</p>) : <Report report={report} biz={biz} />}
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!report ? (!error && <Loading />) : <Report report={report} biz={biz} />}
     </section>
   )
 }

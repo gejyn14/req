@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { useHashTarget } from '../hashTarget'
 import { homeApi } from '../home/api'
 import { keyLabel, keymap, type KeyAction } from '../keymap'
+import { ErrorNote } from '../ui/State'
 import { HELP } from './sections'
 import { SHORTCUTS } from './shortcuts'
 
@@ -28,7 +29,7 @@ export default function HelpPage() {
         <div className="grow" />
         <button type="button" className="btn" onClick={guideAgain}>안내 다시 보기</button>
       </header>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       <nav className="helptoc" aria-label="차례">
         <ul>
           {HELP.map((s) => <li key={s.id}><Link to={`/help#${s.id}`}>{s.title}</Link></li>)}

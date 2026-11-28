@@ -9,6 +9,7 @@ import type { AttachmentView } from '../attachments/types'
 import { UploadList } from '../attachments/UploadList'
 import { useUploads } from '../attachments/useUploads'
 import { canRewrite } from '../permissions'
+import { ErrorNote, Loading } from '../ui/State'
 import { useNames } from '../useLookups'
 
 export interface AttachmentsTabProps {
@@ -110,8 +111,8 @@ export function AttachmentsTab({ item, projectId, watch, me, ref }: AttachmentsT
       {writer && <DropZone over={over} onFiles={upload} />}
       <UploadList uploads={uploads} label="올리는 파일" onRemove={remove}
         onRetry={(key) => void send(to, [key]).then(reload)} />
-      {error && <p className="error" role="alert">{error}</p>}
-      {!files ? <p className="meta">첨부 파일을 불러오는 중…</p> : (
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!files ? <Loading>첨부 파일을 불러오는 중…</Loading> : (
         <>
           {files.length === 0 && <p className="meta">첨부 파일이 없습니다.</p>}
           <FileList files={files} label="첨부 파일 목록" users={users}

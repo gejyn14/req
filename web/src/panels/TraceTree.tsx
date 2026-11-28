@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ItemRef, Trace, TraceNode } from '../api/types'
 import { originLabel } from '../grid/columns'
 import type { Meta } from '../meta'
+import { ErrorNote } from '../ui/State'
 import { TraceList } from './TraceList'
 import type { TrailStep } from './useTrace'
 
@@ -99,7 +100,7 @@ export function TraceTree({ trace, meta, trail, depth, onDepth, onReroot, onOpen
         </button>
         {actions}
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {trace && asList && <TraceList trace={trace} meta={meta} onOpen={onOpen} />}
       {trace && !asList && (
         <>

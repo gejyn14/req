@@ -13,6 +13,7 @@ import { canSetAside } from '../permissions'
 import { platform } from '../platform'
 import { useNotify } from '../sync/SyncContext'
 import { seoulText } from '../time'
+import { ErrorNote } from '../ui/State'
 import { filterGaps, filterNotApplicable, filterRows, ORIGINS, readFilter, undocumentedByBiz, writeFilter, type MatrixFilter } from './filter'
 import { LinkDialog, SetAsideDialog, UndoDialog } from './GapDialogs'
 import { afterAction, bizOf, IT_WITHOUT_DELIVERABLE, NEW_WITHOUT_REQ, SETS_ASIDE, type GapAction } from './gapList'
@@ -187,7 +188,7 @@ export function TraceMatrixPage() {
           </label>
         </form>
       </header>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {!view || !rows || !gaps ? (!error && <p className="meta">요구사항추적표를 만드는 중…</p>) : (
         <>
           <Tablist label="요구사항추적표 보기" after={<HelpMark at="matrix-gaps" what="누락 점검" />}>

@@ -16,6 +16,7 @@ import { exportList } from '../pages/exportList'
 import { platform } from '../platform'
 import { useNotify } from '../sync/SyncContext'
 import { seoulText } from '../time'
+import { ErrorNote, Loading } from '../ui/State'
 import { baselineBiz, baselineDocumentPage, baselineItemsPath, baselineTemplatePath, type BaselineList } from './api'
 import { BaselineCompare } from './BaselineCompare'
 import { FROZEN_RIGHTS, frozenColumns, frozenContext, frozenStore } from './FrozenStore'
@@ -145,10 +146,10 @@ export function BaselineListPage() {
         )}
       </header>
       {data && <CompareBar compare={compare} at={baselineId} />}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       <div className="listbody">
         {!error && (!split || !shown || !cmp.ctx || !store || !list) ? (
-          <p className="meta">목록을 불러오는 중…</p>
+          <Loading>목록을 불러오는 중…</Loading>
         ) : split && shown && cmp.ctx && store && list ? (
           <Grid key={`${baselineId}:${type}`} ref={grid} label={`${typeMeta.label} (기준선)`} columns={shown.columns} frozen={shown.frozen}
             rows={split.items} groups={split.groups} pending={NO_CELLS} rejected={NO_CELLS} ctx={cmp.ctx} store={store} list={list}

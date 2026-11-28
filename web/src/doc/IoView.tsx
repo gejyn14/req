@@ -10,6 +10,7 @@ import { useChildList } from '../panels/useChildList'
 import { platform } from '../platform'
 import type { IoTable as IoTableText } from '../richtext/markdown'
 import type { SocketLike } from '../sync/SyncSocket'
+import { ErrorNote, Loading } from '../ui/State'
 
 export interface IoViewProps {
   /** The 화면 whose IO 항목 show. */
@@ -41,7 +42,7 @@ export function IoView({ screenId, own, ...rest }: IoViewProps) {
   }, [screenId, own.id])
   const screen = screenId === own.id ? own : other
   if (gone) return <p className="meta">IO 항목을 볼 화면이 없습니다.</p>
-  if (!screen) return <p className="meta">IO 항목을 불러오는 중…</p>
+  if (!screen) return <Loading>IO 항목을 불러오는 중…</Loading>
   return <Rows screen={screen} {...rest} />
 }
 
@@ -68,11 +69,11 @@ function Live({ screen, childType, socket, projectId, meta, bizList, onTable }: 
       }}>목록에서 보기</a>
     </div>
   )
-  if (!snap?.loaded || !columns || !ctx) return <>{head}<p className="meta">IO 항목을 불러오는 중…</p></>
+  if (!snap?.loaded || !columns || !ctx) return <>{head}<Loading>IO 항목을 불러오는 중…</Loading></>
   return (
     <>
       {head}
-      {snap.error && <p className="error" role="alert">{snap.error}</p>}
+      {snap.error && <ErrorNote>{snap.error}</ErrorNote>}
       <IoTable label={childType.label} rows={snap.items} cols={tableColumns(columns)} ctx={ctx} />
     </>
   )

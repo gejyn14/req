@@ -5,6 +5,7 @@ import type { InboxPage, ItemLabel, NotificationView, Todo } from '../api/types'
 import { noteLink } from '../notify/osNotify'
 import { seoulText } from '../time'
 import { Popup } from '../ui/Popup'
+import { ErrorNote, Loading } from '../ui/State'
 import { RecheckGroups } from './RecheckGroups'
 import { tab, Tablist } from '../ui/Tablist'
 
@@ -104,9 +105,9 @@ export function InboxPanel({ projectId, initial = 'notes', button, onClose, onRe
           <button type="button" className="btn ghost sm" onClick={readAll}>모두 읽음</button>
         )}
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       <div className="inboxbody" role="tabpanel">
-        {view === 'notes' && (notes === null ? <p className="empty">불러오는 중…</p> : (
+        {view === 'notes' && (notes === null ? <Loading /> : (
           <>
             {notes.length === 0 && <p className="empty">알림이 없습니다</p>}
             <ul className="notes">
@@ -125,7 +126,7 @@ export function InboxPanel({ projectId, initial = 'notes', button, onClose, onRe
             {next && <button type="button" className="btn ghost sm more" onClick={more}>더 보기</button>}
           </>
         ))}
-        {view === 'confirm' && (todo === null ? <p className="empty">불러오는 중…</p> : (
+        {view === 'confirm' && (todo === null ? <Loading /> : (
           <>
             {todo.confirm.length === 0 && <p className="empty">확인할 요구사항이 없습니다</p>}
             <ul className="notes">
@@ -140,7 +141,7 @@ export function InboxPanel({ projectId, initial = 'notes', button, onClose, onRe
             </ul>
           </>
         ))}
-        {view === 'recheck' && (todo === null ? <p className="empty">불러오는 중…</p> : (
+        {view === 'recheck' && (todo === null ? <Loading /> : (
           <>
             {todo.recheck.length === 0 && <p className="empty">영향확인할 항목이 없습니다</p>}
             <RecheckGroups groups={todo.recheck} onOpen={go} onAck={ack} onSame={() => {

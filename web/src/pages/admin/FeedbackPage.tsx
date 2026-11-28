@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { api, ApiError } from '../../api/http'
 import { ROLES, type Role } from '../../api/types'
 import { seoulText } from '../../time'
+import { ErrorNote } from '../../ui/State'
 
 /** One 의견 (req.feedback.FeedbackView). */
 export interface FeedbackView {
@@ -68,7 +69,7 @@ export function FeedbackPage() {
           </button>
         ))}
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {rows !== null && rows.length === 0 && <p className="meta">의견이 없습니다.</p>}
       {rows !== null && rows.length > 0 && (
         <table className="tbl" aria-label="의견">

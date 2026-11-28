@@ -11,6 +11,7 @@ import { SETS_ASIDE } from '../matrix/gapList'
 import { loadMeta, type Meta } from '../meta'
 import { platform } from '../platform'
 import { seoulText } from '../time'
+import { ErrorNote, Loading } from '../ui/State'
 import { statusApi, type Numbers, type StatusView } from './api'
 import { BizPicker } from './BizPicker'
 import {
@@ -120,8 +121,8 @@ export function StatusPage() {
           onChange={(compare) => set({ compare })} />
       </form>
       {view?.then && <p className="sthenline" aria-label="비교 기준 설명">{compareText(view.then)}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      {!view || !meta ? (!error && <p className="meta">불러오는 중…</p>) : (
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!view || !meta ? (!error && <Loading />) : (
         <div className="sbody">
           <h3>요구사항</h3>
           <ReqTable view={view} type="BIZ_REQ" label={typeLabel('BIZ_REQ')} statuses={statusColumns(view, 'BIZ_REQ', workflow('BIZ_REQ'))}

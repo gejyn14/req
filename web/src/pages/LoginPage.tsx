@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError } from '../api/http'
 import { useAuth } from '../auth/AuthContext'
+import { ErrorNote } from '../ui/State'
 
 function untilText(until: unknown): string {
   if (typeof until !== 'string') return ''
@@ -54,7 +55,7 @@ export function LoginPage() {
           <span>비밀번호</span>
           <input className="inp" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
         </label>
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <ErrorNote>{error}</ErrorNote>}
         <button className="btn primary" type="submit" disabled={busy || !id || !password}>로그인</button>
       </form>
     </main>

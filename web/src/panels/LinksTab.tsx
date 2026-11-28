@@ -9,6 +9,7 @@ import { isImeKey } from '../keymap'
 import { ItemPicker } from '../search/ItemPicker'
 import type { Meta } from '../meta'
 import { canCreate, canEdit } from '../permissions'
+import { ErrorNote, Loading } from '../ui/State'
 import { attrEditors, CARDINALITIES, CRUD, itemLinks, linkOptions, withAttr, withCrud, type ItemLink, type LinkOption } from './linkOptions'
 import { useSuggestions, WHY, type LinkSuggestion } from './linkSuggest'
 import { seenBefore } from './seen'
@@ -179,7 +180,7 @@ function LinkEditor({ item, meta, projectId, mine, bizList, me, onOpen, editable
         <Suggestions key={option.key} itemId={item.id} option={option} meta={meta} bizList={bizList} taken={taken} busy={busy}
           again={mine.map((l) => l.link.id).join(',')} onLink={link} />
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
     </section>
   )
 }
@@ -323,8 +324,8 @@ function Suggestions({ itemId, option, meta, bizList, taken, busy, again, onLink
   return (
     <section className="suggest" aria-label="추천">
       <h4>추천</h4>
-      {error && <p className="error" role="alert">{error}</p>}
-      {!error && list === null && <p className="meta">추천을 찾는 중…</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!error && list === null && <Loading>추천을 찾는 중…</Loading>}
       {!error && list !== null && ordered.length === 0 && <p className="meta">추천할 항목이 없습니다. 위에서 코드나 이름으로 찾으세요.</p>}
       {shown.length > 0 && (
         <ul className="suggestlist" aria-label="추천 항목">

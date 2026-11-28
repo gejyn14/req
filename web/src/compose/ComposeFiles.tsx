@@ -6,6 +6,7 @@ import { dragsFiles, filesOf } from '../attachments/files'
 import type { AttachmentView } from '../attachments/types'
 import { UploadList } from '../attachments/UploadList'
 import { useUploads } from '../attachments/useUploads'
+import { ErrorNote } from '../ui/State'
 import { useNames } from '../useLookups'
 
 export interface ComposeFilesHandle {
@@ -71,7 +72,7 @@ export function ComposeFiles({ projectId, itemId, me, ensure, onBusy, ref }: {
       <span className="ilabel">첨부</span>
       <DropZone over={over} onFiles={upload} />
       <UploadList uploads={uploads} label="올리는 파일" onRemove={remove} onRetry={(key) => void send(to, [key]).then(reload)} />
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {files.length > 0 && (
         <FileList files={files} label="첨부 파일 목록" users={users}
           action={(a) => a.uploadedBy === me && (

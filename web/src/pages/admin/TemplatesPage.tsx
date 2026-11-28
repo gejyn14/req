@@ -6,6 +6,7 @@ import { useBiz } from '../../biz/BizContext'
 import { loadMeta, type Meta } from '../../meta'
 import { can } from '../../permissions'
 import { ConfirmDialog } from '../../ui/Dialog'
+import { ErrorNote, Loading } from '../../ui/State'
 import { CopyFromBiz } from './TemplateCopy'
 import { FIELD_TYPE_LABELS, moveItem, parseChoices } from './templateEdit'
 
@@ -85,7 +86,7 @@ export function TemplatesPage() {
   }
 
   if (!can(user, 'REGISTER_TEAM')) return <Navigate to="/" replace />
-  if (!project || !meta) return <p className="meta">불러오는 중입니다.</p>
+  if (!project || !meta) return <Loading />
   const base = `/api/admin/projects/${project.id}/templates/${type}`
   // The common fields and the statuses show in every 업무: the project's settings, read-only to whoever registers a team.
   const settings = can(user, 'PROJECT_SETTINGS')
@@ -170,7 +171,7 @@ export function TemplatesPage() {
   return (
     <section className="page">
       <h2>템플릿 관리</h2>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       <label className="field">
         <span>항목 유형</span>
         <select className="sel" aria-label="항목 유형" value={type} onChange={(e) => { setType(e.target.value); setTpl(null) }}>

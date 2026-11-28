@@ -16,6 +16,7 @@ import { InfoTab } from '../panels/InfoTab'
 import { useChildList, type ChildList } from '../panels/useChildList'
 import { useSync } from '../sync/SyncContext'
 import type { SocketLike } from '../sync/SyncSocket'
+import { ErrorNote, Loading } from '../ui/State'
 import {
   aligned, BOUND_KINDS, Drawing, FREE_KINDS, isBound, KINDS, newElement, placedRows, shown, type Align, type BoundKind, type Draft,
   type Element, type FreeElement, type Kind, type Restack, type Shown,
@@ -476,7 +477,7 @@ function Live({ provider, drawing, item, me, list, notice }: Opened & { item: It
         <button type="button" className="btn ghost sm" onClick={() => handle.current?.fit()}>전체 보기</button>
       </div>
       {notice && <p className="meta" role="status">{notice}</p>}
-      {rowsSnap?.notice && <p className="error" role="alert">{rowsSnap.notice.message}</p>}
+      {rowsSnap?.notice && <ErrorNote>{rowsSnap.notice.message}</ErrorNote>}
       {status.status === 'gone' ? null : (
         <div className="drawbody">
           {editable && <Palette unplaced={unplaced} onKind={(k) => placeKind(k)} onRow={(r) => placeRow(r)} />}
@@ -562,7 +563,7 @@ function SideForm({ el, editable, list, me, itemId, drawing, onTakeOff }: { el: 
 function RowForm({ item, list, me }: { item: number; list: ChildList; me: SessionUser | null }) {
   const { store, snap, columns, ctx } = list
   const row = snap?.byId.get(item)
-  if (!store || !snap || !columns || !ctx || !row) return <p className="meta">불러오는 중…</p>
+  if (!store || !snap || !columns || !ctx || !row) return <Loading />
   if (row.id < 0) return <p className="meta">IO 항목을 만드는 중…</p>
   return <InfoTab item={row} columns={columns} ctx={ctx} pending={snap.pending} rejected={snap.rejected} me={me}
     onEdit={(edit) => store.applyBatch({ edits: [edit] })} />

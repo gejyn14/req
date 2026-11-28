@@ -10,6 +10,7 @@ import { canEditCell } from '../permissions'
 import { causeLabel, eventNote } from '../flow/notes'
 import { fieldValue, withField } from '../sync/ListStore'
 import { fromSeoulLocal, seoulText, toSeoulLocal } from '../time'
+import { ErrorNote, Loading } from '../ui/State'
 
 const OPS: Record<HistoryEntry['op'], string> = { CREATE: '생성', UPDATE: '수정', DELETE: '삭제', RESTORE: '복원', MOVE: '이동', EVENT: '진행' }
 const CORE = new Set(['code', 'name', 'biz', 'system', 'origin', 'owner', 'status'])
@@ -150,8 +151,8 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
   return (
     <div className="historytab">
       <AsOf item={item} columns={columns} ctx={ctx} />
-      {error && <p className="error" role="alert">{error}</p>}
-      {!rows ? <p className="meta">이력을 불러오는 중…</p> : (
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {!rows ? <Loading>이력을 불러오는 중…</Loading> : (
         <table className="tbl htable" aria-label="변경 이력">
           <thead>
             <tr><th>일시</th><th>사용자</th><th>작업</th><th>항목</th><th>이전 값</th><th>새 값</th><th><span className="sr">되돌리기</span></th></tr>
@@ -212,7 +213,7 @@ function AsOf({ item, columns, ctx }: { item: ItemDto; columns: ColumnDef[]; ctx
         <button type="button" className="btn sm" onClick={() => void show()}>이 시점 보기</button>
         {shown && <button type="button" className="btn ghost sm" onClick={() => setShown(null)}>닫기</button>}
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {shown && (
         <section className="asofvals" aria-label="이 시점의 값">
           <p className="meta">{shown.at.replace('T', ' ')} 기준 (읽기 전용)</p>
