@@ -123,7 +123,7 @@ export function ProjectPage() {
         </label>
         <button className="btn primary" type="submit" disabled={!bizForm.code.trim() || !bizForm.name.trim()}>업무 추가</button>
       </form>
-      <table className="tbl">
+      <table className="tbl" aria-label="업무">
         <thead><tr><th>순서</th><th>코드</th><th>이름</th><th>사용</th></tr></thead>
         <tbody>
           {biz.map((b, i) => (
@@ -154,7 +154,7 @@ export function ProjectPage() {
           <button className="btn primary" type="submit" disabled={!systemName.trim()}>시스템 추가</button>
         </form>
       ) : <p className="meta">현행 시스템은 관리자가 정합니다.</p>}
-      <table className="tbl">
+      <table className="tbl" aria-label="현행 시스템">
         <thead><tr><th>순서</th><th>이름</th></tr></thead>
         <tbody>
           {systems.map((s, i) => (

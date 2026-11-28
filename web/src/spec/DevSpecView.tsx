@@ -628,7 +628,7 @@ function Children({ parent, rows, m }: { parent: ItemDto; rows: ItemDto[]; m: Sp
 /** What uses the item, one row each: no fields, since it is built elsewhere. */
 function UsedBy({ items, m }: { items: SpecItem[]; m: SpecModel }) {
   return (
-    <table className="tbl spectable">
+    <table className="tbl spectable" aria-label="이 항목을 쓰는 것">
       <thead>
         <tr>
           <th scope="col">코드</th>

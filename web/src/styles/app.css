@@ -276,7 +276,7 @@ main > .meta {
   font-size: 13px;
   color: var(--fg);
   background: var(--surface);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-edge);
   border-radius: var(--r);
   padding: 5px 8px;
 }

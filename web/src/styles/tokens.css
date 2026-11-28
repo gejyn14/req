@@ -4,8 +4,10 @@
   --surface-2: #eef2f6;
   --line: #d8dee7;
   --line-strong: #b9c3d0;
+  /* A form field's edge: 3:1 on every background it sits on (WCAG 1.4.11), where --line-strong is too light. */
+  --field-edge: #7a8594;
   --fg: #16202b;
-  --muted: #5a6676;
+  --muted: #566271;
   --accent: #1d5c8a;
   --accent-weak: #e2edf6;
   --on-accent: #ffffff;
@@ -19,7 +21,7 @@
   --violet-weak: #eee7fb;
   --grey: #56606d;
   --grey-weak: #eceff3;
-  --p1: #c2410c;
+  --p1: #ad390a;
   --p1-weak: #fde7da;
   --p2: #7c3aed;
   --p2-weak: #efe6fe;

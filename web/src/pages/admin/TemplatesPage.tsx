@@ -182,8 +182,8 @@ export function TemplatesPage() {
 
       <h3>칸 (프로젝트 공통)</h3>
       {settings ? (<>
-        <table className="tbl">
-          <thead><tr><th>순서</th><th>이름</th><th>유형</th><th>필수</th><th>선택지</th><th /></tr></thead>
+        <table className="tbl" aria-label="칸">
+          <thead><tr><th>순서</th><th>이름</th><th>유형</th><th>필수</th><th>선택지</th><th><span className="sr">삭제</span></th></tr></thead>
           <tbody>
             {fields.map((f, i) => (
               <tr key={`${f.key}:${f.label}:${(f.options.choices ?? []).join('|')}`}>

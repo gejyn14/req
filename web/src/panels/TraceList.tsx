@@ -71,7 +71,7 @@ export function TraceList({ trace, meta, onOpen }: { trace: Trace; meta: Meta; o
       {groups.map((g) => (
         <section key={g.type} aria-label={g.label}>
           <h4>{g.label} {g.rows.length.toLocaleString()}건</h4>
-          <table className="tracetable">
+          <table className="tracetable" aria-label={g.label}>
             <tbody>
               {g.rows.map((r) => (
                 <tr key={r.item.id}>

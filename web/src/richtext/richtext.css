@@ -1,5 +1,5 @@
 .rt {
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-edge);
   border-radius: var(--r);
   background: var(--surface);
 }
