@@ -58,6 +58,7 @@ class AdminRoutesTest extends IntegrationTest {
                 new Probe("PATCH", "/api/admin/projects/{p}/systems/{id}", "/api/admin/projects/" + p + "/systems/0", Map.of("name", "x"), false),
                 new Probe("PUT", "/api/admin/projects/{p}/hidden-types", "/api/admin/projects/" + p + "/hidden-types",
                         Map.of("types", java.util.List.of("NO_SUCH_TYPE")), false),
+                new Probe("PUT", "/api/admin/projects/{p}/remind-days", "/api/admin/projects/" + p + "/remind-days", Map.of("days", 999), false),
                 new Probe("GET", "/api/admin/projects/{p}/user-biz", "/api/admin/projects/" + p + "/user-biz", null, true),
                 new Probe("GET", "/api/admin/projects/{p}/usage", "/api/admin/projects/" + p + "/usage", null, true),
                 new Probe("GET", "/api/admin/feedback", "/api/admin/feedback", null, false),
