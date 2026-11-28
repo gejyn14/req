@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
-import { analysisApi, reviewableIds } from '../analysis/api'
+import { analysisApi, deletableIds, DELETE, reviewableIds } from '../analysis/api'
 import { cursorBox, ProposalBar } from '../analysis/ProposalBar'
 import { api, ApiError } from '../api/http'
 import type { ItemLabel, ResolvedTemplate, SessionUser } from '../api/types'
@@ -11,6 +11,7 @@ import { AddColumnDialog } from '../grid/AddColumnDialog'
 import { CompareBar, CompareToggle, useCompared, useListCompare } from '../baseline/ListCompare'
 import { useUsedChanges } from '../baseline/usedChanges'
 import { CopyLink } from '../CopyLink'
+import { ConfirmDialog } from '../erd/dialogs'
 import { makeCellContext, refIds, withAnalysis, withAttachments, withChanges, withComments, withImpact, withNeed, withUsedChanges } from '../grid/cells'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
 import { AI_COUNT, buildColumns, ROW_NUM, USED_BY_TYPE, withUsedColumn, type ColumnDef } from '../grid/columns'
@@ -247,6 +248,7 @@ function TypeList({ type }: { type: string }) {
   const analysed = !!columns?.some((c) => c.key === AI_COUNT)
   const reviewer = user?.role === 'ADMIN' || user?.role === 'BA'
   const unreviewed = useMemo(() => [...snap.analysis.values()].some((m) => m.unreviewed), [snap.analysis])
+  const deletions = useMemo(() => [...snap.analysis.values()].some((m) => m.proposals[DELETE] !== undefined), [snap.analysis])
   // 바뀐 행만 is a filter too: turning it on or off lets the pins go, as any other filter does.
   const { pins, pin, hold } = usePins(store, [view.sort, cmp.listView.filters, view.groupBy, bizId, mine, type, gapRows])
   const rowsMemo = useState(createRowsMemo)[0]
@@ -301,6 +303,20 @@ function TypeList({ type }: { type: string }) {
       setReviewing(false)
       grid.current?.focus()
     })
+  }
+
+  // 삭제 제안 받아들이기 of the selected rows: what goes (and the links with it) is asked first; 휴지통 gives it back.
+  const [deleting, setDeleting] = useState<{ ids: number[]; items: number; links: number } | null>(null)
+  const deleteSelected = () => {
+    const ids = user ? deletableIds(grid.current?.selectedIds() ?? [], snap.analysis, snap.byId, user) : []
+    if (!ids.length || projectId === undefined) {
+      notify('삭제 제안이 있는 행을 고르세요. 내 업무의 행만 받아들입니다.')
+      return
+    }
+    analysisApi.deletionsPreview(projectId, ids).then(
+      (r) => setDeleting({ ids, ...r }),
+      (e: unknown) => notify(e instanceof ApiError ? e.message : '삭제 제안을 읽지 못했습니다. 잠시 뒤 다시 해 보세요.'),
+    )
   }
 
   // 휴지통: the type's deleted items instead of the grid.
@@ -403,6 +419,10 @@ function TypeList({ type }: { type: string }) {
           <button type="button" className="btn" disabled={reviewing} title="고른 행을 검토 완료로 바꿉니다. 행 번호를 끌면 여러 행을 고릅니다."
             onClick={reviewSelected}>검토 완료</button>
         )}
+        {analysed && !trash && reviewer && deletions && (
+          <button type="button" className="btn" title="고른 행 가운데 새 현행 분석에 없는 행을 휴지통으로 옮깁니다. 행 번호를 끌면 여러 행을 고릅니다."
+            onClick={deleteSelected}>삭제 제안 받아들이기</button>
+        )}
         <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="행을 한 줄이나 세 줄로 봅니다."
           onClick={() => setView(toggleRowLines)}>줄 높이</button>
         <button type="button" className="btn" aria-pressed={trash} title="삭제된 항목" onClick={() => {
@@ -466,6 +486,25 @@ function TypeList({ type }: { type: string }) {
             notify(text)
             grid.current?.focus()
           }} />
+        )}
+        {deleting && projectId !== undefined && (
+          <ConfirmDialog title={`${deleting.items.toLocaleString('ko-KR')}건을 휴지통으로 옮길까요?`} submitLabel="휴지통으로"
+            note={deleting.links > 0
+              ? `새 현행 분석에 없는 행입니다. 걸린 연결 ${deleting.links.toLocaleString('ko-KR')}건도 함께 보이지 않게 됩니다. 휴지통에서 되살리면 연결도 돌아옵니다.`
+              : '새 현행 분석에 없는 행입니다. 휴지통에서 되살릴 수 있습니다.'}
+            onClose={() => {
+              setDeleting(null)
+              grid.current?.focus()
+            }}
+            onConfirm={async () => {
+              try {
+                const r = await analysisApi.acceptDeletions(projectId, deleting.ids)
+                notify(`${r.deleted.toLocaleString('ko-KR')}건을 휴지통으로 옮겼습니다.`)
+                return null
+              } catch (e) {
+                return e instanceof ApiError ? e.message : '휴지통으로 옮기지 못했습니다. 잠시 뒤 다시 해 보세요.'
+              }
+            }} />
         )}
         {comments && projectId !== undefined && store && (
           <CommentsPanel projectId={projectId} type={typeMeta.code} columns={columns} items={snap.byId} watch={store.watchComments}

@@ -13,9 +13,10 @@ import './analysis.css'
 const STATES: Record<AnalysisRun['state'], string> = {
   INVALID: '오류', QUEUED: '기다리는 중', RUNNING: '가져오는 중', DONE: '완료', FAILED: '중단',
 }
-const PHASES: Record<string, string> = { items: '항목', links: '연결', documents: '문서' }
+const PHASES: Record<string, string> = { items: '항목', links: '연결', documents: '문서', deletions: '없어진 항목' }
 const SUMMARY: [SummaryKey, string][] = [
-  ['created', '새로 만듦'], ['updated', '바꿈'], ['proposed', '제안'], ['unchanged', '그대로'], ['links', '연결'], ['documents', '문서'],
+  ['created', '새로 만듦'], ['updated', '바꿈'], ['proposed', '제안'], ['deletions', '삭제 제안'], ['unchanged', '그대로'], ['links', '연결'],
+  ['documents', '문서'],
   ['versions', '이름 붙은 버전'],
 ]
 const POLL_MS = 1000

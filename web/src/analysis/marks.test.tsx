@@ -84,6 +84,7 @@ describe('AnalysisStrip', () => {
   const MARK: ItemMark = {
     unreviewed: true, run: '현행 분석 2026-12-01', reviewedAt: null, reviewedBy: null, fields: ['name'],
     proposals: { 'fields.menu_path': '관리 > 사용자', document: { version: 9, name: '현행 분석 2026-12-08' } }, document: true, canReview: true,
+    linked: [],
   }
 
   it('says AI 작성 · 검토 전 with its run, confirms the item, and applies or dismisses each proposal', async () => {

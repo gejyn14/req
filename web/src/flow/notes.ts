@@ -1,4 +1,4 @@
-import { proposalText } from '../analysis/api'
+import { DELETE, deletedLinks, proposalText } from '../analysis/api'
 import type { FlowAction, HistoryEntry } from '../api/types'
 
 const ACTIONS: Record<FlowAction, string> = {
@@ -74,7 +74,11 @@ export function eventNote(h: HistoryEntry, names: ReadonlyMap<number, string>): 
     return { op: '검토 완료', field: '현행 분석', text: String(now.run ?? '') }
   }
   if (h.field === 'proposal' && was) {
-    return { op: '제안 무시', field: String(was.field), text: proposalText(was.value), address: String(was.field) }
+    const f = String(was.field)
+    const links = deletedLinks(f)
+    if (f === DELETE) return { op: '삭제 제안 그대로 두기', field: '현행 분석', text: proposalText(was.value) }
+    if (links !== null) return { op: '삭제 제안 그대로 두기', field: links, text: proposalText(was.value), address: links }
+    return { op: '제안 무시', field: f, text: proposalText(was.value), address: f }
   }
   if (h.field === 'not_applicable') {
     if (now) return { op: '해당 없음', field: '누락 점검', text: was ? `${String(now.reason)} (이전 사유: ${String(was.reason)})` : String(now.reason) }

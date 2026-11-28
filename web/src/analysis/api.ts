@@ -23,7 +23,7 @@ export interface AnalysisRun {
   error: string | null
 }
 
-export type SummaryKey = 'created' | 'updated' | 'proposed' | 'unchanged' | 'links' | 'documents' | 'versions'
+export type SummaryKey = 'created' | 'updated' | 'proposed' | 'deletions' | 'unchanged' | 'links' | 'documents' | 'versions'
 
 /** One item's mark for the 상세 (AnalysisService.ItemMark): `fields` the import wrote and the item still holds. */
 export interface ItemMark {
@@ -32,10 +32,16 @@ export interface ItemMark {
   reviewedAt: string | null
   reviewedBy: string | null
   fields: string[]
-  /** By field address; `document` is {version, name}: a named version of the document. */
+  /**
+   * By field address; `document` is {version, name}: a named version of the document. A 삭제 제안 is `delete` ({run}:
+   * the item or row is gone from that run's file) or `delete:<link column>` (the codes of links the import made that the
+   * file no longer names).
+   */
   proposals: Record<string, unknown>
   document: boolean
   canReview: boolean
+  /** With a `delete` proposal: what the item is linked to now. */
+  linked: { what: string; code: string; name: string }[]
 }
 
 /** A document version a rerun kept beside a document someone wrote in (AnalysisRepository.Named). */
@@ -56,6 +62,11 @@ export const analysisApi = {
   review: (projectId: number, ids: number[]) => api.post<{ reviewed: number }>(`/api/projects/${projectId}/analysis/review`, { ids }),
   apply: (itemId: number, field: string) => api.post<void>(`/api/items/${itemId}/analysis/apply`, { field }),
   dismiss: (itemId: number, field: string) => api.post<void>(`/api/items/${itemId}/analysis/dismiss`, { field }),
+  /** What 삭제 제안 받아들이기 of the rows would take: those with one, and the links that go with them to 휴지통. */
+  deletionsPreview: (projectId: number, ids: number[]) =>
+    api.post<{ items: number; links: number }>(`/api/projects/${projectId}/analysis/deletions/preview`, { ids }),
+  acceptDeletions: (projectId: number, ids: number[]) =>
+    api.post<{ deleted: number; links: number }>(`/api/projects/${projectId}/analysis/deletions`, { ids }),
   /** Undefined when no import wrote or proposed anything of the item. */
   mark: (itemId: number) => api.get<ItemMark | undefined>(`/api/items/${itemId}/analysis`),
   named: (itemId: number) => api.get<NamedVersion[]>(`/api/items/${itemId}/document/named`),
@@ -64,6 +75,14 @@ export const analysisApi = {
 
 export const AI_MARK = 'AI 작성 · 검토 전'
 
+/** The proposal of an item or row the newer 현행 분석 no longer has. */
+export const DELETE = 'delete'
+
+/** The link column of a 삭제 제안 of links (`delete:link:USES:out`), else null. */
+export function deletedLinks(address: string): string | null {
+  return address.startsWith(`${DELETE}:`) ? address.slice(DELETE.length + 1) : null
+}
+
 /** A proposed value in a line of text: codes joined, a rich text's words, a document's version name. */
 export function proposalText(value: unknown): string {
   if (value === null || value === undefined) return ''
@@ -71,6 +90,7 @@ export function proposalText(value: unknown): string {
   if (typeof value === 'object') {
     const v = value as Record<string, unknown>
     if (typeof v.name === 'string' && 'version' in v) return `문서 버전 ${v.name}`
+    if (typeof v.run === 'string') return `${v.run}에 없습니다`
     return plainText(v)
   }
   return String(value)
@@ -80,6 +100,15 @@ function plainText(node: Record<string, unknown>): string {
   if (typeof node.text === 'string') return node.text
   const content = Array.isArray(node.content) ? (node.content as Record<string, unknown>[]) : []
   return content.map(plainText).join(node.type === 'doc' ? ' ' : '')
+}
+
+/** 삭제 제안 받아들이기 of selected rows: those with one, of a 업무 the user is a BA of (ADMIN: any). */
+export function deletableIds(selected: readonly number[], marks: ReadonlyMap<number, AnalysisMark>, items: ReadonlyMap<number, ItemDto>,
+  user: SessionUser): number[] {
+  return selected.filter((id) => {
+    const it = items.get(id)
+    return marks.get(id)?.proposals[DELETE] !== undefined && it !== undefined && canSetAside(user, it.bizId)
+  })
 }
 
 /** 검토 완료 of selected rows: those not reviewed yet, of a 업무 the user is a BA of (ADMIN: any). */

@@ -32,6 +32,11 @@
   font-weight: 700;
   line-height: 18px;
 }
+/* 삭제 제안: what a newer analysis no longer has, for the BA to remove or keep. */
+.proptag.del {
+  background: var(--bad-weak);
+  color: var(--bad);
+}
 .proptext {
   min-width: 0;
   overflow: hidden;

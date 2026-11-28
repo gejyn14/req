@@ -3,12 +3,14 @@ import { ApiError } from '../api/http'
 import type { AnalysisMark } from '../api/types'
 import type { ColumnDef } from '../grid/columns'
 import { seoulText } from '../time'
-import { AI_MARK, analysisApi, proposalText, type ItemMark } from './api'
+import { AI_MARK, analysisApi, DELETE, deletedLinks, proposalText, type ItemMark } from './api'
 import './analysis.css'
 
 /**
  * The item's 현행 분석 mark: the 상세 header's line under 정보, 문서 and the other tabs. AI 작성 · 검토 전 with the run that
  * wrote it, and 검토 완료 for a BA of the item's 업무 (or ADMIN); then each proposal of a rerun, applied or dismissed here.
+ * A 삭제 제안 (the newer file no longer has the item, or a link the import made) says what goes with it: the BA moves the
+ * item to 휴지통 or cuts the links, or leaves them.
  * Loaded again whenever the list's mark of the item changes (a review, a proposal, a rerun), and on `again`.
  */
 export function AnalysisStrip({ projectId, itemId, mark, again, columns, onMark }: {
@@ -60,7 +62,33 @@ export function AnalysisStrip({ projectId, itemId, mark, again, columns, onMark 
       </div>
       {proposals.length > 0 && (
         <ul className="aiprops" aria-label="제안">
-          {proposals.map(([address, value]) => (
+          {proposals.map(([address, value]) => {
+            const links = deletedLinks(address)
+            if (address === DELETE || links !== null) {
+              return (
+                <li key={address} className="deletion">
+                  <span className="proptag del">삭제 제안</span>
+                  <b>{address === DELETE ? '이 항목' : `${label(links!)} 연결`}</b>
+                  <span className="proptext">
+                    {address === DELETE
+                      ? `${proposalText(value)}. ${m.linked.length ? `지금 연결 ${m.linked.length}건: ${linkedText(m.linked)}` : '지금 연결은 없습니다.'}`
+                      : `${proposalText(value)}: 새 현행 분석에 없는 연결입니다.`}
+                  </span>
+                  {m.canReview && (
+                    <button type="button" className="btn sm danger" disabled={busy}
+                      onClick={() => run(analysisApi.apply(itemId, address), address === DELETE ? '휴지통으로 옮겼습니다.' : '연결을 끊었습니다.')}>
+                      {address === DELETE ? '휴지통으로' : '연결 끊기'}
+                    </button>
+                  )}
+                  {m.canReview && (
+                    <button type="button" className="btn sm" disabled={busy} onClick={() => run(analysisApi.dismiss(itemId, address), '그대로 두었습니다.')}>
+                      그대로 두기
+                    </button>
+                  )}
+                </li>
+              )
+            }
+            return (
             <li key={address}>
               <span className="proptag">제안</span>
               <b>{label(address)}</b>
@@ -77,9 +105,16 @@ export function AnalysisStrip({ projectId, itemId, mark, again, columns, onMark 
                 </button>
               )}
             </li>
-          ))}
+            )
+          })}
         </ul>
       )}
     </div>
   )
+}
+
+/** The links of an item as one line: 사용처 PGM-1, 사용처 PGM-2 외 3건. */
+export function linkedText(linked: ItemMark['linked'], shown = 5): string {
+  const head = linked.slice(0, shown).map((l) => `${l.what} ${l.code}`).join(', ')
+  return linked.length > shown ? `${head} 외 ${(linked.length - shown).toLocaleString('ko-KR')}건` : head
 }

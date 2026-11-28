@@ -159,7 +159,7 @@ export function buildColumns(
   cols.push(count('count:attachments', '첨부'), count('count:comments', '댓글'), count('count:impact', '영향'))
   if (ANALYSED.has(type) || ANALYSED.has(t?.parent ?? '')) {
     cols.push({ ...count(AI_COUNT, 'AI 검토 전'), width: 72, hint: '현행 분석이 쓰고 아직 검토하지 않은 행은 1입니다.' },
-      { ...count(PROPOSAL_COUNT, '제안'), hint: '다시 가져온 현행 분석이 바꾸자고 하는 칸의 수입니다.' })
+      { ...count(PROPOSAL_COUNT, '제안'), hint: '다시 가져온 현행 분석이 바꾸거나 지우자고 하는 것의 수입니다. 삭제 제안도 셉니다.' })
   }
   return cols
 }
