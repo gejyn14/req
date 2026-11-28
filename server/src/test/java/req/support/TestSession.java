@@ -11,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
@@ -24,7 +25,9 @@ public class TestSession {
     private final String base;
     private final JsonMapper json;
     private final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
-    private final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).build();
+    /** A request the server never answers fails the test here instead of holding the whole run (it once held one 4 h). */
+    private static final Duration LIMIT = Duration.ofMinutes(2);
+    private final HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).connectTimeout(Duration.ofSeconds(10)).build();
 
     public TestSession(int port, JsonMapper json) {
         this.base = "http://localhost:" + port;
@@ -37,7 +40,7 @@ public class TestSession {
 
     /** A GET with extra request headers; the body is left as the server sent it (a gzip body is not parsed). */
     public TestResponse get(String path, Map<String, String> headers) {
-        var req = HttpRequest.newBuilder(URI.create(base + path)).GET().header("Accept", "application/json, */*");
+        var req = HttpRequest.newBuilder(URI.create(base + path)).timeout(LIMIT).GET().header("Accept", "application/json, */*");
         headers.forEach(req::header);
         try {
             HttpResponse<byte[]> res = client.send(req.build(), HttpResponse.BodyHandlers.ofByteArray());
@@ -54,9 +57,9 @@ public class TestSession {
     public HttpResponse<java.io.InputStream> postForStream(String path, Object body) {
         try {
             if (xsrfToken() == null) {
-                client.send(HttpRequest.newBuilder(URI.create(base + "/actuator/health")).GET().build(), HttpResponse.BodyHandlers.discarding());
+                client.send(HttpRequest.newBuilder(URI.create(base + "/actuator/health")).timeout(LIMIT).GET().build(), HttpResponse.BodyHandlers.discarding());
             }
-            var req = HttpRequest.newBuilder(URI.create(base + path)).POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
+            var req = HttpRequest.newBuilder(URI.create(base + path)).timeout(LIMIT).POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
                     .header("Content-Type", "application/json").header("X-XSRF-TOKEN", xsrfToken());
             return client.send(req.build(), HttpResponse.BodyHandlers.ofInputStream());
         } catch (InterruptedException e) {
@@ -113,10 +116,10 @@ public class TestSession {
         try {
             if (csrf && xsrfToken() == null) {
                 // The server issues the XSRF-TOKEN cookie on any response.
-                client.send(HttpRequest.newBuilder(URI.create(base + "/actuator/health")).GET().build(),
+                client.send(HttpRequest.newBuilder(URI.create(base + "/actuator/health")).timeout(LIMIT).GET().build(),
                         HttpResponse.BodyHandlers.discarding());
             }
-            var req = HttpRequest.newBuilder(URI.create(base + path)).method(method, publisher)
+            var req = HttpRequest.newBuilder(URI.create(base + path)).timeout(LIMIT).method(method, publisher)
                     .header("Content-Type", contentType).header("Accept", "application/json, */*");
             String token = csrf ? xsrfToken() : null;
             if (token != null) req.header("X-XSRF-TOKEN", token);
