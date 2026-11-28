@@ -405,21 +405,6 @@ main > .meta {
 .copybiz .changes dd {
   margin: 0;
 }
-.copybiz .undoask {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  margin: 6px 0 4px;
-  padding: 8px 10px;
-  border-left: 3px solid var(--warn);
-  background: var(--warn-weak);
-}
-.copybiz .undoask p {
-  flex-basis: 100%;
-  margin: 0;
-}
-
 .sr {
   position: absolute;
   width: 1px;

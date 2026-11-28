@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ApiError, api } from '../../api/http'
 import type { BizItem } from '../../biz/BizContext'
 import { loadMeta, type Meta } from '../../meta'
 import { seoulText } from '../../time'
+import { ConfirmDialog } from '../../ui/Dialog'
+import { ErrorNote } from '../../ui/State'
 import { FIELD_TYPE_LABELS } from './templateEdit'
 
 export interface FieldRef {
@@ -60,9 +62,7 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
   const [chosen, setChosen] = useState<string[]>([])
   const [history, setHistory] = useState<TemplateCopy[]>([])
   const [busy, setBusy] = useState(false)
-  const [asking, setAsking] = useState<{ id: number; ask: UndoAsk } | null>(null)
-  const opener = useRef<HTMLButtonElement | null>(null)
-  const cancel = useRef<HTMLButtonElement | null>(null)
+  const [asking, setAsking] = useState<{ copy: TemplateCopy; ask: UndoAsk } | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const base = `/api/admin/projects/${projectId}/template-copies`
@@ -116,31 +116,29 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
   })
 
   // Undo deletes the fields the copy added even if people typed into them since: it says so, with how many, and asks.
-  const ask = async (c: TemplateCopy, button: HTMLButtonElement) => {
-    opener.current = button
+  const ask = async (c: TemplateCopy) => {
     setError('')
     try {
-      setAsking({ id: c.id, ask: await api.get<UndoAsk>(`${base}/${c.id}/undo`) })
+      setAsking({ copy: c, ask: await api.get<UndoAsk>(`${base}/${c.id}/undo`) })
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '되돌릴 내용을 불러오지 못했습니다. 새로 고쳐 보세요.')
     }
-  }
-  useEffect(() => {
-    if (asking) cancel.current?.focus()
-  }, [asking])
-  const stopAsking = () => {
-    setAsking(null)
-    opener.current?.focus()
   }
   const askText = (a: UndoAsk) => a.fields.length === 0
     ? '되돌리면 숨김과 다시 보임을 복사하기 전으로 돌립니다. 목록에서 빠지는 칸은 없습니다.'
     : `되돌리면 ${a.fields.map((f) => `${label(f.type)}의 ${f.label}`).join(', ')} 칸이 이 업무의 목록에서 빠집니다. 값이 있는 항목 ${a.filled.toLocaleString('ko-KR')}개. 값은 지우지 않고 남겨 둡니다.`
 
-  const undo = (c: TemplateCopy) => run(async () => {
-    setAsking(null)
-    await api.post(`${base}/${c.id}/undo`)
-    return `${c.from.name}에서 복사한 것을 되돌렸습니다.`
-  })
+  const undo = async (c: TemplateCopy): Promise<string | null> => {
+    try {
+      await api.post(`${base}/${c.id}/undo`)
+    } catch (e) {
+      return e instanceof ApiError ? e.message : '되돌리지 못했습니다. 잠시 뒤 다시 해 보세요.'
+    }
+    setNotice(`${c.from.name}에서 복사한 것을 되돌렸습니다.`)
+    onCopied()
+    loadHistory().catch(() => setError('복사 기록을 불러오지 못했습니다. 새로 고쳐 보세요.'))
+    return null
+  }
 
   const toggle = (type: string, on: boolean) =>
     setChosen((all) => (on ? preview?.map((c) => c.type).filter((t) => t === type || all.includes(t)) ?? all : all.filter((t) => t !== type)))
@@ -156,7 +154,7 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
         </select>
       </label>
       <p className="meta">숨긴 공통 칸과 추가한 칸을 그 업무와 같게 맞춥니다. 상태는 프로젝트 공통이라 복사하지 않습니다. 이 업무가 추가한 칸은 지우지 않습니다.</p>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <ErrorNote>{error}</ErrorNote>}
       {notice && <p className="meta" role="status">{notice}</p>}
       {preview && preview.length === 0 && <p className="meta">이미 같습니다. 복사할 것이 없습니다.</p>}
       {preview && preview.length > 0 && (
@@ -203,20 +201,16 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
                 {c.undoneAt ? (
                   <span className="meta">되돌림 ({c.undoneBy?.name}, {seoulText(c.undoneAt)})</span>
                 ) : (
-                  <button className="btn sm" type="button" disabled={busy} aria-expanded={asking?.id === c.id}
-                    onClick={(e) => void ask(c, e.currentTarget)}>되돌리기</button>
-                )}
-                {asking?.id === c.id && (
-                  <div className="undoask" role="group" aria-labelledby={`undoask-${c.id}`}>
-                    <p id={`undoask-${c.id}`}>{askText(asking.ask)}</p>
-                    <button className="btn sm danger" type="button" disabled={busy} onClick={() => void undo(c)}>그래도 되돌리기</button>
-                    <button className="btn sm" type="button" ref={cancel} onClick={stopAsking}>취소</button>
-                  </div>
+                  <button className="btn sm" type="button" disabled={busy} onClick={() => void ask(c)}>되돌리기</button>
                 )}
               </li>
             ))}
           </ul>
         </>
+      )}
+      {asking && (
+        <ConfirmDialog title={`${asking.copy.from.name}에서 복사한 것을 되돌릴까요?`} note={askText(asking.ask)} submitLabel="되돌리기"
+          onConfirm={() => undo(asking.copy)} onClose={() => setAsking(null)} />
       )}
     </div>
   )
