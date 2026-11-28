@@ -21,7 +21,7 @@ import type { HeaderControls } from '../grid/HeaderRow'
 import { rowNumWidth } from '../grid/layout'
 import { usePins } from '../grid/pins'
 import type { PresenceMark } from '../grid/PresenceLayer'
-import { countLabel, rowsBesides } from '../grid/listCount'
+import { bizPart, countLabel, rowsBesides } from '../grid/listCount'
 import { listBizId, ownView, scopedView, scopeKeys, shareLink } from '../grid/listLink'
 import { scopeConditions, ScopeButtons, useListScope, type ScopeNames } from '../grid/ListScope'
 import { useListView } from '../grid/useListView'
@@ -388,7 +388,7 @@ function TypeList({ type }: { type: string }) {
         {snap.loaded && (
           <span className="meta" aria-label="건수">
             {countLabel(split?.items.length ?? (cmp.rows ?? snap.items).length, (cmp.rows ?? snap.items).length, [
-              bizId !== null ? `업무 ${bizList.find((b) => b.id === bizId)?.name ?? bizId}` : '',
+              bizId !== null ? bizPart(bizList.find((b) => b.id === bizId)?.name ?? String(bizId)) : '',
               mine !== null ? '내 것만' : '',
               gapRows?.label ?? '',
               scope.parent !== null ? '상위 항목' : '',

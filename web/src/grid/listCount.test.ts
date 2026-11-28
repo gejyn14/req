@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { countLabel, rowsBesides } from './listCount'
+import { bizPart, countLabel, rowsBesides } from './listCount'
 import { GRID_COLS, gridContext, gridItem } from './testing'
 import { distinctValues, DEFAULT_VIEW } from './viewModel'
 
 describe('countLabel', () => {
   it('says what the shown rows are counted by, and the whole list beside', () => {
     expect(countLabel(20027, 20027, [])).toBe('20,027건')
-    expect(countLabel(1680, 20027, ['업무 수신 업무'])).toBe('업무 수신 업무 1,680건 (전체 20,027건)')
-    expect(countLabel(60, 20027, ['업무 수신 업무', '필터'])).toBe('업무 수신 업무 · 필터 60건 (전체 20,027건)')
+    expect(countLabel(1680, 20027, ['수신 업무'])).toBe('수신 업무 1,680건 (전체 20,027건)')
+    expect(countLabel(60, 20027, ['수신 업무', '필터'])).toBe('수신 업무 · 필터 60건 (전체 20,027건)')
     expect(countLabel(60, 200, [])).toBe('60건 (전체 200건)')
+  })
+})
+
+describe('bizPart', () => {
+  it('names the 업무 once, whether or not its name already says 업무', () => {
+    expect(bizPart('수신')).toBe('수신 업무')
+    expect(bizPart('수신 업무')).toBe('수신 업무')
+    expect(bizPart('업무 0')).toBe('업무 0')
   })
 })
 
