@@ -72,4 +72,4 @@ powershell -ExecutionPolicy Bypass -File desktop\scripts\build-windows.ps1 -Serv
 
 설치파일은 `C:\req-out\req_0.1.0_x64-setup.exe`. 조용히 설치는 `/S`. 서명하지 않았으므로 SmartScreen 경고가 뜰 수 있다.
 
-GitHub Actions로 만들려면 `desktop/ci/desktop-windows.yml`을 `.github/workflows/`로 옮기고 수동으로 실행한다 (지금은 켜지 않았다).
+GitHub Actions로 만든다: `gh workflow run desktop-windows.yml [-f server=<서버 주소>]`. 설치파일은 실행의 artifact(req-desktop-windows)로 받는다 (`.github/workflows/desktop-windows.yml`).
