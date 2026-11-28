@@ -17,11 +17,9 @@ const answer = {
   comments: [{ commentId: 9, threadId: 3, item: ref(1, 'SCREEN', 'TMP-SCR-0001'), parentCode: null, snippet: '확인 @[홍](user:5) 부탁 화면' }],
 }
 
-/** What the 문서 part of the search answers (GET /api/projects/{p}/documents/search). */
+/** What the search answers as its 문서 part. */
 let docAnswer: unknown[] = []
-/** The main search's requests: not the 문서 part, nor the 요구사항 one beside it. */
-const searches = () => vi.mocked(api.get).mock.calls.filter(([path]) => !path.includes('/documents/') && !path.includes(REQ_TYPES))
-const REQ_TYPES = `types=${encodeURIComponent('BIZ_REQ,BA_REQ')}`
+const searches = () => vi.mocked(api.get).mock.calls.filter(([path]) => path.includes('/search?'))
 
 function Where() {
   const l = useLocation()
@@ -52,7 +50,7 @@ describe('SearchBox', () => {
     vi.spyOn(lookups, 'loadUsers').mockResolvedValue([{ id: 5, login: 'u', displayName: '김현재', department: '', active: true }])
     vi.spyOn(lookups, 'loadSystems').mockResolvedValue([])
     docAnswer = []
-    vi.spyOn(api, 'get').mockImplementation(async (path: string) => (path.includes('/documents/search') ? docAnswer : answer) as never)
+    vi.spyOn(api, 'get').mockImplementation(async () => ({ ...answer, documents: docAnswer }) as never)
     vi.spyOn(homeApi, 'marks').mockResolvedValue({ pinned: [], recent: [] })
   })
   afterEach(() => {
@@ -70,18 +68,25 @@ describe('SearchBox', () => {
     expect(document.querySelector('mark')?.textContent).toBe('화면')
   })
 
-  it('a 요구사항 the 20 hits leave out still comes first, from a search of its own; the box names its shortcut', async () => {
+  it('a 요구사항 the 20 hits leave out still comes first, as the server puts it; the box names its shortcut', async () => {
     vi.mocked(metaModule.loadMeta).mockResolvedValue({
       itemTypes: [{ code: 'BIZ_REQ', label: '현업 요구사항' }, { code: 'SCREEN', label: '화면' }, { code: 'SCREEN_IO', label: '화면 IO 항목' }],
     } as unknown as metaModule.Meta)
     const req = { item: ref(7, 'BIZ_REQ', 'REQ-H-0001'), parentCode: null, snippet: '정산 내역 조회' }
-    vi.mocked(api.get).mockImplementation(async (path: string) =>
-      (path.includes('/documents/search') ? [] : path.includes(REQ_TYPES) ? { items: [req], comments: [] } : answer) as never)
+    vi.mocked(api.get).mockImplementation(async () => ({ ...answer, items: [req, ...answer.items], documents: [] }) as never)
     const box = setup()
     expect(box.getAttribute('placeholder')).toContain(keyLabel(keymap.search as string))
     await typeAndWait(box, '정산 내역')
     await waitFor(() => expect(screen.getAllByRole('presentation').map((g) => g.textContent)).toEqual(['현업 요구사항', '화면', '화면 IO 항목', '댓글']))
-    expect(vi.mocked(api.get).mock.calls.some(([path]) => path.includes(REQ_TYPES) && path.includes('limit=5') && path.includes('comments=false'))).toBe(true)
+  })
+
+  it('a typed query asks the server once: its 요구사항 first, the rest and the documents in one answer', async () => {
+    const box = setup()
+    await typeAndWait(box, '화면')
+    const asked = vi.mocked(api.get).mock.calls.map(([path]) => path).filter((path) => path.includes('search'))
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain('documents=true')
+    expect(asked[0]).toContain(`lead=${encodeURIComponent('BIZ_REQ,BA_REQ,IT_REQ')}&first=5`)
   })
 
   it('moves with the arrow keys and Enter opens /items/:id', async () => {
@@ -114,7 +119,6 @@ describe('SearchBox', () => {
     const box = setup()
     fireEvent.change(box, { target: { value: '화면' } })
     await waitFor(() => expect(screen.getAllByRole('presentation').map((g) => g.textContent)).toEqual(['화면', '화면 IO 항목', '댓글', '문서']))
-    expect(vi.mocked(api.get)).toHaveBeenCalledWith('/api/projects/1/documents/search?q=%ED%99%94%EB%A9%B4')
     fireEvent.click(screen.getByRole('option', { name: /SCR-7/ }))
     expect(screen.getByTestId('where').textContent).toBe('/items/7|{"tab":"document"}')
   })

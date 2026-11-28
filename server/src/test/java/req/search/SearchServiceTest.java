@@ -351,6 +351,19 @@ class SearchServiceTest extends IntegrationTest {
     }
 
     @Test
+    void theTopBarAsksOnceForItsRequirementsFirstAndTheRest() {
+        long a = screen("A" + tag, tag + " 화면 하나");
+        long b = screen("B" + tag, tag + " 화면 둘");
+        long wanted = create(ItemType.BIZ_REQ, null, null, tag + " 요구사항", Map.of());
+        JsonNode r = user(req.auth.Role.VIEWER).get("/api/projects/" + p + "/search?q=" + tag + "&limit=2&lead=BIZ_REQ,BA_REQ&first=1").json();
+        List<Long> found = r.path("items").valueStream().map(h -> h.path("item").path("id").asLong()).toList();
+        assertThat(found.get(0)).isEqualTo(wanted);
+        assertThat(found).doesNotHaveDuplicates().hasSize(3).contains(a, b);
+        assertThat(r.path("documents").isArray()).isTrue();
+        assertThat(r.path("documents").size()).isZero();
+    }
+
+    @Test
     void twoCharacterQueryOver50kItemsIsFast() {
         long proj = seed50k();
         try {
@@ -366,6 +379,12 @@ class SearchServiceTest extends IntegrationTest {
             long triMs = (System.nanoTime() - t0) / 1_000_000;
             System.out.println("SEARCH-TIMING 50k items: 2-char matching all=" + matchAllMs + "ms (hits " + all.items().size() + "), 2-char rare="
                     + rareMs + "ms (hits " + rare.items().size() + "), 9-char prefix=" + triMs + "ms (hits " + tri.items().size() + ")");
+            Set<ItemType> reqs = Set.of(ItemType.BIZ_REQ, ItemType.BA_REQ, ItemType.IT_REQ);
+            t0 = System.nanoTime();
+            SearchResult top = search.search(proj, "명세", Set.of(), 20, true, reqs, 5);
+            long topMs = (System.nanoTime() - t0) / 1_000_000;
+            System.out.println("SEARCH-TIMING 50k items: the top bar's one request (요구사항 first, then 20, comments)=" + topMs + "ms (hits " + top.items().size() + ")");
+            assertThat(topMs).isLessThan(3000);
             assertThat(all.items()).hasSize(50);
             assertThat(matchAllMs).isLessThan(3000);
             assertThat(rareMs).isLessThan(3000);

@@ -49,7 +49,7 @@ public class SearchService {
         this.tx.setReadOnly(true);
     }
 
-    private record Rows(List<SearchRepository.ItemRow> items, List<SearchRepository.CommentRow> comments) {}
+    private record Rows(List<SearchRepository.ItemRow> lead, List<SearchRepository.ItemRow> items, List<SearchRepository.CommentRow> comments) {}
 
     public SearchResult search(long projectId, String q, Set<ItemType> types, int limit) {
         return search(projectId, q, types, limit, true);
@@ -57,6 +57,14 @@ public class SearchService {
 
     /** {@code withComments=false} skips the comment search (the link picker only wants items). */
     public SearchResult search(long projectId, String q, Set<ItemType> types, int limit, boolean withComments) {
+        return search(projectId, q, types, limit, withComments, Set.of(), 0);
+    }
+
+    /**
+     * With up to {@code first} hits of the {@code lead} types before the rest (the top bar's 요구사항 first), found in the
+     * same transaction; a hit is listed once.
+     */
+    public SearchResult search(long projectId, String q, Set<ItemType> types, int limit, boolean withComments, Set<ItemType> lead, int first) {
         String text = q == null ? "" : q.strip().toLowerCase(Locale.ROOT);
         if (text.isEmpty()) return SearchResult.EMPTY;
         int n = limit <= 0 ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
@@ -66,18 +74,21 @@ public class SearchService {
 
         boolean brief = text.codePointCount(0, text.length()) < SHORT;
         List<String> padded = padded(text);
+        int leading = lead.isEmpty() ? 0 : Math.min(Math.max(first, 0), n);
         Rows rows = tx.execute(s -> {
             repo.planForTheseValues();
-            boolean byCode = brief || repo.matchesMoreThan(projectId, like, only, SCORED_MATCHES);
-            List<SearchRepository.ItemRow> found = new ArrayList<>(repo.byCodes(projectId, padded, only));
-            found.addAll(byCode ? repo.shortItems(projectId, like, text, escaped + "%", brief ? null : text, only, n)
-                    : repo.items(projectId, like, text, escaped + "%", text, only, n));
-            return new Rows(found, withComments ? repo.comments(projectId, like, only, n) : List.of());
+            List<SearchRepository.ItemRow> ahead = leading == 0 ? List.of() : itemRows(projectId, text, escaped, like, brief, padded, lead, leading);
+            return new Rows(ahead, itemRows(projectId, text, escaped, like, brief, padded, only, n),
+                    withComments ? repo.comments(projectId, like, only, n) : List.of());
         });
         List<ItemHit> items = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
+        for (SearchRepository.ItemRow r : rows.lead()) {
+            if (items.size() < leading && seen.add(r.item().id())) items.add(new ItemHit(r.item(), r.parentCode(), itemSnippet(r, text)));
+        }
+        int cap = items.size() + n;
         for (SearchRepository.ItemRow r : rows.items()) {
-            if (items.size() < n && seen.add(r.item().id())) items.add(new ItemHit(r.item(), r.parentCode(), itemSnippet(r, text)));
+            if (items.size() < cap && seen.add(r.item().id())) items.add(new ItemHit(r.item(), r.parentCode(), itemSnippet(r, text)));
         }
         List<CommentHit> comments = new ArrayList<>();
         for (SearchRepository.CommentRow r : rows.comments()) {
@@ -85,7 +96,16 @@ public class SearchService {
             comments.add(new CommentHit(r.id(), r.threadId(), r.item(), r.parentCode(),
                     Snippets.aroundKeepingMentions(r.body(), at, text.length())));
         }
-        return new SearchResult(items, comments);
+        return new SearchResult(items, comments, List.of());
+    }
+
+    private List<SearchRepository.ItemRow> itemRows(long projectId, String text, String escaped, String like, boolean brief, List<String> padded,
+            Set<ItemType> only, int n) {
+        boolean byCode = brief || repo.matchesMoreThan(projectId, like, only, SCORED_MATCHES);
+        List<SearchRepository.ItemRow> found = new ArrayList<>(repo.byCodes(projectId, padded, only));
+        found.addAll(byCode ? repo.shortItems(projectId, like, text, escaped + "%", brief ? null : text, only, n)
+                : repo.items(projectId, like, text, escaped + "%", text, only, n));
+        return found;
     }
 
     private static final Pattern SHORT_CODE = Pattern.compile("(.+-)(\\d{1,7})");

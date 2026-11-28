@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { ItemLabel } from '../api/types'
 import { MentionText } from '../comments/MentionText'
-import { useDocSearch, type DocHit } from '../doc/useDocSearch'
 import { homeApi, type Marks } from '../home/api'
 import { isImeKey, keyLabel, keymap, matches } from '../keymap'
 import { loadMeta, type Meta } from '../meta'
@@ -15,11 +14,11 @@ type Row =
   | { kind: 'item'; hit: ItemHit; key: string }
   | { kind: 'mark'; item: ItemLabel; key: string }
   | { kind: 'comment'; hit: CommentHit; key: string }
-  | { kind: 'doc'; hit: DocHit; key: string }
+  | { kind: 'doc'; hit: ItemHit; key: string }
   | { kind: 'head'; label: string; key: string }
 
 const LIMIT = 20
-/** 요구사항 get a search of their own, so the IO 항목 that share their words cannot push every one out of the 20. */
+/** 요구사항 come first, ahead of the 20, so the IO 항목 that share their words cannot push every one out. */
 const REQ_TYPES = ['BIZ_REQ', 'BA_REQ', 'IT_REQ']
 const REQ_LIMIT = 5
 
@@ -37,17 +36,7 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
   const [hi, setHi] = useState(0)
   const [meta, setMeta] = useState<Meta | null>(null)
   const { users } = useNames(projectId)
-  const all = useSearch(projectId, query, { enabled: open, limit: LIMIT })
-  const reqs = useSearch(projectId, query, { enabled: open, limit: REQ_LIMIT, types: REQ_TYPES, comments: false })
-  const pending = all.pending || reqs.pending
-  const error = all.error ?? reqs.error
-  const result = useMemo(() => {
-    if (!all.result) return null
-    const items = [...(reqs.result?.items ?? []), ...all.result.items]
-    const seen = new Set<number>()
-    return { ...all.result, items: items.filter((h) => !seen.has(h.item.id) && !!seen.add(h.item.id)) }
-  }, [all.result, reqs.result])
-  const docs = useDocSearch(projectId, query, open)
+  const { result, pending, error } = useSearch(projectId, query, { enabled: open, limit: LIMIT, lead: REQ_TYPES, first: REQ_LIMIT, documents: true })
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
   }, [])
@@ -93,10 +82,11 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
     }
     if (result.comments.length) out.push({ kind: 'head', label: '댓글', key: 'h-comments' })
     for (const hit of result.comments) out.push({ kind: 'comment', hit, key: `c-${hit.commentId}` })
+    const docs = result.documents ?? []
     if (docs.length) out.push({ kind: 'head', label: '문서', key: 'h-docs' })
     for (const hit of docs) out.push({ kind: 'doc', hit, key: `d-${hit.item.id}` })
     return out
-  }, [blank, marks, result, meta, docs])
+  }, [blank, marks, result, meta])
   const options = useMemo(() => rows.filter((r) => r.kind !== 'head'), [rows])
   const current = options[Math.min(hi, options.length - 1)]
 

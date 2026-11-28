@@ -143,6 +143,8 @@ class ProcessSpecTest extends IntegrationTest {
         assertThat(hits.get(0).path("item").path("id").asLong()).isEqualTo(process);
         assertThat(hits.get(0).path("item").path("type").asString()).isEqualTo("PROCESS");
         assertThat(hits.get(0).path("snippet").asString()).contains(word);
+        JsonNode top = admin().get("/api/projects/" + p + "/search?documents=true&q=" + URLEncoder.encode(word, StandardCharsets.UTF_8)).json();
+        assertThat(top.path("documents").valueStream().map(h -> h.path("item").path("id").asLong()).toList()).containsExactly(process);
     }
 
     @Test

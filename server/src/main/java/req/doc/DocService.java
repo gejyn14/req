@@ -332,7 +332,7 @@ public class DocService {
 
     public static final int SEARCH_LIMIT = 20;
 
-    List<Hit> search(long projectId, String q) {
+    public List<Hit> search(long projectId, String q) {
         String text = q == null ? "" : q.strip().toLowerCase(Locale.ROOT);
         if (text.isEmpty()) return List.of();
         String like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";

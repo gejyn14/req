@@ -9,24 +9,33 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import req.common.ApiException;
+import req.doc.DocService;
 import req.auth.UserPrincipal;
 import req.meta.ItemType;
 import req.meta.LinkType;
 
-/** GET /api/projects/{p}/search?q=&types=SCREEN,PROGRAM&limit=&comments=false, for every signed-in role. */
+/**
+ * GET /api/projects/{p}/search?q=&types=SCREEN,PROGRAM&limit=&comments=false&lead=BIZ_REQ&first=5&documents=true, for
+ * every signed-in role. The top bar asks once a keystroke: its 요구사항 first, the rest, and the documents.
+ */
 @RestController
 public class SearchController {
 
     private final SearchService search;
+    private final DocService docs;
 
-    public SearchController(SearchService search) {
+    public SearchController(SearchService search, DocService docs) {
         this.search = search;
+        this.docs = docs;
     }
 
     @GetMapping("/api/projects/{p}/search")
     SearchResult search(@PathVariable long p, @RequestParam(defaultValue = "") String q, @RequestParam(required = false) String types,
-            @RequestParam(defaultValue = "" + SearchService.DEFAULT_LIMIT) int limit, @RequestParam(defaultValue = "true") boolean comments) {
-        return search.search(p, q, parse(types), limit, comments);
+            @RequestParam(defaultValue = "" + SearchService.DEFAULT_LIMIT) int limit, @RequestParam(defaultValue = "true") boolean comments,
+            @RequestParam(required = false) String lead, @RequestParam(defaultValue = "0") int first, @RequestParam(defaultValue = "false") boolean documents) {
+        SearchResult found = search.search(p, q, parse(types), limit, comments, parse(lead), first);
+        if (!documents) return found;
+        return found.withDocuments(docs.search(p, q).stream().map(h -> new ItemHit(h.item(), h.parentCode(), h.snippet())).toList());
     }
 
     /**

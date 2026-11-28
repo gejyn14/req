@@ -15,8 +15,9 @@ export interface UseSearchOptions extends SearchOptions {
  */
 export function useSearch(projectId: number | undefined, query: string, o: UseSearchOptions = {}) {
   const q = query.trim()
-  const { enabled = true, limit, comments } = o
+  const { enabled = true, limit, comments, first, documents } = o
   const typesKey = o.types?.join(',') ?? ''
+  const leadKey = o.lead?.join(',') ?? ''
   const [result, setResult] = useState<SearchResult | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -31,7 +32,9 @@ export function useSearch(projectId: number | undefined, query: string, o: UseSe
     let live = true
     setPending(true)
     const timer = setTimeout(() => {
-      searchProject(projectId, q, { types: typesKey ? typesKey.split(',') : undefined, limit, comments }).then(
+      searchProject(projectId, q, {
+        types: typesKey ? typesKey.split(',') : undefined, limit, comments, lead: leadKey ? leadKey.split(',') : undefined, first, documents,
+      }).then(
         (r) => {
           if (!live) return
           setResult(r)
@@ -49,6 +52,6 @@ export function useSearch(projectId: number | undefined, query: string, o: UseSe
       live = false
       clearTimeout(timer)
     }
-  }, [active, projectId, q, typesKey, limit, comments])
+  }, [active, projectId, q, typesKey, limit, comments, leadKey, first, documents])
   return { result, pending, error }
 }
