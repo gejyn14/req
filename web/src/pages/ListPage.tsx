@@ -23,6 +23,7 @@ import { rowNumWidth } from '../grid/layout'
 import { usePins } from '../grid/pins'
 import type { PresenceMark } from '../grid/PresenceLayer'
 import { bizPart, countLabel, rowsBesides } from '../grid/listCount'
+import { useDocumentTitle } from '../ui/title'
 import { listBizId, ownView, scopedView, scopeKeys, shareLink } from '../grid/listLink'
 import { scopeConditions, ScopeButtons, useListScope, type ScopeNames } from '../grid/ListScope'
 import { useListView } from '../grid/useListView'
@@ -112,6 +113,7 @@ function TypeList({ type }: { type: string }) {
     loadMeta().then(setMeta, () => setMetaFailed(true))
   }, [])
   const typeMeta = meta?.itemTypes.find((t) => t.code === type)
+  useDocumentTitle(typeMeta?.label)
   const projectId = project?.id
 
   const [store, setStore] = useState<ListStore | null>(null)

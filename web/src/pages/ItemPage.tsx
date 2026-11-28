@@ -9,6 +9,7 @@ import { DetailPanel, type DetailTab } from '../panels/DetailPanel'
 import { ListStore } from '../sync/ListStore'
 import { useSync } from '../sync/SyncContext'
 import { ErrorNote, Loading } from '../ui/State'
+import { useDocumentTitle } from '../ui/title'
 import type { ItemPageState } from './openDetail'
 
 /** /items/:id — one item on its own page (or window), live: a store of that item alone, never its whole list. */
@@ -23,6 +24,8 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const navigate = useNavigate()
   const [meta, setMeta] = useState<Meta | null>(null)
   const [type, setType] = useState<string | null>(null)
+  const [title, setTitle] = useState<string | null>(null)
+  useDocumentTitle(title)
   const [error, setError] = useState<string | null>(null)
   // Opened by keymap.comment in another item's 하위 항목: 댓글, with a composer for that cell. From a list (openDetail.ts):
   // what the drawer was asked to show.
@@ -56,7 +59,11 @@ function ItemPageBody({ itemId }: { itemId: number }) {
     }
     let live = true
     api.get<ItemDto>(`/api/items/${itemId}`).then(
-      (it) => live && setType(it.type),
+      (it) => {
+        if (!live) return
+        setType(it.type)
+        setTitle([it.code, it.name].filter(Boolean).join(' '))
+      },
       (e) => live && setError(e instanceof ApiError ? e.message : '항목을 불러오지 못했습니다. 새로 고쳐 보세요.'),
     )
     return () => {

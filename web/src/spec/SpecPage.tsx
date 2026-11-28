@@ -12,6 +12,7 @@ import { QuickMake } from '../panels/QuickMake'
 import { loadMeta, type Meta } from '../meta'
 import { ErrorNote, Loading } from '../ui/State'
 import { useNames, useRefs } from '../useLookups'
+import { useDocumentTitle } from '../ui/title'
 import { DevSpecView, specRefIds } from './DevSpecView'
 
 /**
@@ -29,6 +30,7 @@ function SpecBody({ itemId }: { itemId: number }) {
   const navigate = useNavigate()
   const [meta, setMeta] = useState<Meta | null>(null)
   const [spec, setSpec] = useState<DevSpec | null>(null)
+  useDocumentTitle(spec ? `명세 ${[spec.root.item.code, spec.root.item.name].filter(Boolean).join(' ')}` : null)
   const [error, setError] = useState<string | null>(null)
   const [read, setRead] = useState(0)
   const [params, write] = useAddressParams()
