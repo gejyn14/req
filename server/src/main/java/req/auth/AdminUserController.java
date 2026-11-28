@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -26,8 +27,9 @@ import req.common.ApiException;
 @RequestMapping("/api/admin/users")
 public class AdminUserController {
 
+    /** {@code bizIds}: the 업무 the account starts with, given in the same step. */
     public record CreateRequest(@NotBlank(message = "아이디를 입력하세요.") String login, String displayName,
-            String department, @NotBlank(message = "역할을 고르세요.") String role) {}
+            String department, @NotBlank(message = "역할을 고르세요.") String role, Set<Long> bizIds) {}
 
     private final UserService service;
     private final UserImportService importer;
@@ -46,7 +48,8 @@ public class AdminUserController {
     Map<String, Object> create(UserPrincipal me, @Valid @RequestBody CreateRequest body, HttpServletRequest req) {
         Role role = Role.parse(body.role());
         if (role == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ROLE", "알 수 없는 역할입니다.");
-        return service.create(me, body.login(), body.displayName(), body.department(), role, req.getRemoteAddr());
+        return service.create(me, body.login(), body.displayName(), body.department(), role,
+                body.bizIds() == null ? Set.of() : body.bizIds(), req.getRemoteAddr());
     }
 
     @PatchMapping("/{id}")

@@ -61,23 +61,22 @@ describe('UsersPage', () => {
     fireEvent.change(within(form).getByRole('textbox', { name: '이름' }), { target: { value: '김셋' } })
     fireEvent.change(within(form).getByRole('combobox', { name: '업무' }), { target: { value: '3' } })
     fireEvent.click(within(form).getByRole('button', { name: '사용자 추가' }))
-    await waitFor(() => expect(put).toHaveBeenCalledWith('/api/admin/users/50/biz', { bizIds: [3] }))
-    expect(post).toHaveBeenCalledWith('/api/admin/users', { login: 'kim', displayName: '김셋', department: '', role: 'BA' })
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/admin/users', { login: 'kim', displayName: '김셋', department: '', role: 'BA', bizIds: [3] }))
+    expect(put, 'the account and its 업무 are one request').not.toHaveBeenCalled()
 
     fireEvent.change(within(form).getByRole('textbox', { name: '아이디' }), { target: { value: 'lee' } })
     fireEvent.click(within(form).getByRole('button', { name: '사용자 추가' }))
     const made = await screen.findByRole('table', { name: '이번에 만든 계정' })
     await waitFor(() => expect(within(made).getAllByRole('row')).toHaveLength(3))
-    expect(put).toHaveBeenLastCalledWith('/api/admin/users/51/biz', { bizIds: [3] }) // the 업무 and 역할 stay for the next one of the team
+    expect(post).toHaveBeenLastCalledWith('/api/admin/users', { login: 'lee', displayName: '', department: '', role: 'BA', bizIds: [3] }) // the 업무 and 역할 stay for the next one of the team
     expect(within(made).getAllByRole('row').map((r) => r.textContent)).toEqual(['아이디이름업무임시 비밀번호', 'kim김셋수신 업무T-1', 'lee이넷수신 업무T-2'])
 
     fireEvent.click(screen.getByRole('button', { name: '계정과 임시 비밀번호 복사' }))
     await waitFor(() => expect(write).toHaveBeenCalledWith('아이디\t이름\t업무\t임시 비밀번호\r\nkim\t김셋\t수신 업무\tT-1\r\nlee\t이넷\t수신 업무\tT-2'))
   })
 
-  it('an account whose 업무 could not be given is listed without it, with its 임시 비밀번호, and says why', async () => {
-    vi.spyOn(api, 'post').mockResolvedValueOnce({ ...user(52, 'jung', '정다섯'), tempPassword: 'T-3' })
-    vi.spyOn(api, 'put').mockRejectedValueOnce(new ApiError(409, 'CONFLICT', '업무를 정하지 못했습니다.'))
+  it('an account whose 업무 is refused is not made: nothing is listed, and it says why', async () => {
+    vi.spyOn(api, 'post').mockRejectedValueOnce(new ApiError(400, 'UNKNOWN_BIZ', '알 수 없는 업무가 있습니다.'))
     show(<UsersPage />)
     await screen.findByText('park')
     const form = screen.getByRole('form', { name: '사용자 추가' })
@@ -86,9 +85,8 @@ describe('UsersPage', () => {
     fireEvent.change(within(form).getByRole('textbox', { name: '이름' }), { target: { value: '정다섯' } })
     fireEvent.change(within(form).getByRole('combobox', { name: '업무' }), { target: { value: '3' } })
     fireEvent.click(within(form).getByRole('button', { name: '사용자 추가' }))
-    const made = await screen.findByRole('table', { name: '이번에 만든 계정' })
-    await waitFor(() => expect(within(made).getAllByRole('row').map((r) => r.textContent)).toEqual(['아이디이름업무임시 비밀번호', 'jung정다섯T-3']))
-    expect((await screen.findByRole('alert')).textContent).toBe('업무를 정하지 못했습니다.')
+    expect((await screen.findByRole('alert')).textContent).toBe('알 수 없는 업무가 있습니다.')
+    expect(screen.queryByRole('table', { name: '이번에 만든 계정' })).toBeNull()
   })
 
   it('찾기 narrows the users by 아이디, 이름 or 부서, under a header that stays', async () => {

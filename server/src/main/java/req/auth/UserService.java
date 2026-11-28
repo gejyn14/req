@@ -6,11 +6,13 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import req.common.ApiException;
 
 /**
@@ -28,9 +30,11 @@ public class UserService {
     private final AuditLog audit;
     private final Clock clock;
     private final ApplicationEventPublisher events;
+    private final BizAssigner biz;
 
     public UserService(UserRepository users, UserDirectory directory, PasswordEncoder encoder, AuditLog audit,
-            Clock clock, ApplicationEventPublisher events) {
+            Clock clock, ApplicationEventPublisher events, BizAssigner biz) {
+        this.biz = biz;
         this.clock = clock;
         this.events = events;
         this.users = users;
@@ -60,6 +64,13 @@ public class UserService {
 
     public Map<String, Object> create(UserPrincipal actor, String login, String displayName, String department,
             Role role, String ip) {
+        return create(actor, login, displayName, department, role, Set.of(), ip);
+    }
+
+    /** With its 업무 in the same transaction: an unknown 업무 leaves no account behind. */
+    @Transactional
+    public Map<String, Object> create(UserPrincipal actor, String login, String displayName, String department,
+            Role role, Set<Long> bizIds, String ip) {
         requireOver(actor, role);
         String name = login.trim();
         if (name.isEmpty() || name.length() > 50 || name.chars().anyMatch(Character::isWhitespace)) {
@@ -73,6 +84,7 @@ public class UserService {
         } catch (DuplicateKeyException e) {
             throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_LOGIN", "이미 있는 아이디입니다.");
         }
+        if (!bizIds.isEmpty()) biz.assignBiz(id, bizIds);
         audit.record(actor.id(), actor.login(), "USER_CREATE", Map.of("target", name, "role", role.name()), ip);
         var out = new LinkedHashMap<>(view(users.findById(id).orElseThrow()));
         out.put("tempPassword", temp);

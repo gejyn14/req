@@ -59,20 +59,12 @@ export function UsersPage() {
     const { bizId, ...body } = form
     const biz = bizList.find((b) => String(b.id) === bizId)
     void guard(async () => {
-      const created = await api.post<CreatedUser>('/api/admin/users', body)
+      // the account and its 업무 in one request: a refused 업무 makes no account
+      const created = await api.post<CreatedUser>('/api/admin/users', biz ? { ...body, bizIds: [biz.id] } : body)
       setNotice(`${created.login} 계정을 만들었습니다. 임시 비밀번호는 아래 이번에 만든 계정에 있습니다.`)
       setForm({ login: '', displayName: '', department: '', role: form.role, bizId: form.bizId })
-      let given = ''
-      try {
-        if (biz) {
-          await api.put(`/api/admin/users/${created.id}/biz`, { bizIds: [biz.id] })
-          given = biz.name
-        }
-      } finally {
-        // the account exists either way: its 임시 비밀번호 is listed, with the 업무 only when it was given
-        setMade((m) => [...m, { login: created.login, name: created.displayName, biz: given, temp: created.tempPassword }])
-        await load()
-      }
+      setMade((m) => [...m, { login: created.login, name: created.displayName, biz: biz?.name ?? '', temp: created.tempPassword }])
+      await load()
     })
   }
 

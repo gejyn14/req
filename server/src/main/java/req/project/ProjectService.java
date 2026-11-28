@@ -7,11 +7,12 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import req.auth.BizAssigner;
 import req.auth.UserDirectory;
 import req.common.ApiException;
 
 @Service
-public class ProjectService {
+public class ProjectService implements BizAssigner {
 
     private final ProjectRepository repo;
     private final UserDirectory directory;
@@ -88,6 +89,7 @@ public class ProjectService {
         return repo.systemById(projectId, id).orElseThrow();
     }
 
+    @Override
     @Transactional
     public void assignBiz(long userId, Set<Long> bizIds) {
         if (!repo.userExists(userId)) throw notFound("사용자를 찾을 수 없습니다.");

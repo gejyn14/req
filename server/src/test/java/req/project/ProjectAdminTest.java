@@ -28,6 +28,27 @@ class ProjectAdminTest extends IntegrationTest {
     }
 
     @Test
+    void aNewAccountAndIts업무AreOneStep_aRefused업무LeavesNoAccount() {
+        TestSession admin = admin();
+        long p = bootstrapId(admin);
+        String code = "N" + uniqueLogin().substring(1, 8);
+        long bizId = admin.post("/api/admin/projects/" + p + "/biz", Map.of("code", code, "name", "새 계정 업무")).json().path("id").asLong();
+
+        String login = uniqueLogin();
+        TestResponse made = admin.post("/api/admin/users", Map.of("login", login, "role", "BA", "bizIds", List.of(bizId)));
+        assertThat(made.status()).isEqualTo(200);
+        long userId = made.json().path("id").asLong();
+        assertThat(admin.get("/api/admin/projects/" + p + "/user-biz").json().path(String.valueOf(userId)).valueStream().map(JsonNode::asLong).toList())
+                .containsExactly(bizId);
+
+        String refused = uniqueLogin();
+        TestResponse bad = admin.post("/api/admin/users", Map.of("login", refused, "role", "BA", "bizIds", List.of(bizId, -1L)));
+        assertThat(bad.status()).isEqualTo(400);
+        assertThat(bad.json().path("code").asString()).isEqualTo("UNKNOWN_BIZ");
+        assertThat(jdbc.sql("select count(*) from app_user where login = ?").param(refused).query(Long.class).single()).as("no account half made").isZero();
+    }
+
+    @Test
     void adminCreatesBizAndAssignsUser() {
         TestSession admin = admin();
         long p = bootstrapId(admin);
