@@ -20,11 +20,11 @@ final class Lanes {
     static Set<Lane> of(Change c, Origin origin) {
         Set<Lane> lanes = switch (c) {
             case Change.Content x -> lanes(x.type() == ItemType.BA_REQ, Lane.IMPACT, Lane.NOTIFY);
-            case Change.Deleted x -> lanes(x.type() == ItemType.BA_REQ, Lane.IMPACT, Lane.NOTIFY);
-            case Change.Restored x -> lanes(x.type() == ItemType.BA_REQ);
-            case Change.Status x -> lanes(settles(x), Lane.NOTIFY);
+            case Change.Deleted x -> lanes(isChild(x.type()), Lane.IMPACT, Lane.NOTIFY);
+            case Change.Restored x -> lanes(isChild(x.type()));
+            case Change.Status x -> lanes(settles(x) || rollsUp(x), Lane.NOTIFY);
             case Change.Linked x -> x.tells() ? lanes(false, Lane.NOTIFY)
-                    : lanes(x.type() == LinkType.REFINES && x.kind() != LinkKind.ATTRS);
+                    : lanes((x.type() == LinkType.REFINES || x.type() == LinkType.GOAL_REQ) && x.kind() != LinkKind.ATTRS);
             case Change.Commented x -> x.kind() == CommentKind.REPLY || x.kind() == CommentKind.THREAD || !x.mentioned().isEmpty()
                     ? lanes(false, Lane.NOTIFY) : lanes(false);
             case Change.Resolved x -> lanes(false);
@@ -45,6 +45,23 @@ final class Lanes {
         String confirmed = BaReqStatus.CONFIRMED.label();
         return s.type() == ItemType.BA_REQ && (confirmed.equals(s.from()) || confirmed.equals(s.to()))
                 || s.type() == ItemType.BIZ_REQ && BizReqStatus.ANALYZING.label().equals(s.to());
+    }
+
+    /**
+     * The children of req.flow.Rollup's rules, whose going or coming back may move their parent: a BA 요구사항 (its 현업
+     * 요구사항) and a 현업 요구사항 (its 추진 과제).
+     */
+    private static boolean isChild(ItemType type) {
+        return type == ItemType.BA_REQ || type == ItemType.BIZ_REQ;
+    }
+
+    /**
+     * A 현업 요구사항 reaching or leaving 반영완료 or 반려, or any move of a 추진 과제's own status: its 과제 may settle
+     * (req.flow.Rollup's GOAL_DONE). The 과제's status the flow writes comes back here once and settles where it is.
+     */
+    private static boolean rollsUp(Change.Status s) {
+        Set<String> ends = Set.of(BizReqStatus.REFLECTED.label(), BizReqStatus.REJECTED.label());
+        return s.type() == ItemType.BIZ_REQ && (ends.contains(s.from()) || ends.contains(s.to())) || s.type() == ItemType.GOAL;
     }
 
     /** FLOW when {@code flow}, and the others. */

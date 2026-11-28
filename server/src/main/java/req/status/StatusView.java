@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import req.flow.BuildReader;
 import req.matrix.Gap;
 import req.meta.ItemType;
 import req.template.TemplateService.RequiredRule;
@@ -15,12 +16,13 @@ import req.template.TemplateService.RequiredRule;
  * 누락 점검 lists them, with {@code gapLabels} in its tab order and {@code gapRules} saying what each counts.
  * {@code notApplicable}: by gap and 업무, the items 요구사항 없는 신규 항목 or 산출물 없는 IT 요건 leaves out for their
  * 해당 없음, as the 추적표 lists them. {@code documents}: the live 산출물 and their children by 업무 and type, with how many are 문서화 미완료 and
- * their 구분. {@code rules}: what 문서화 미완료 counts, per type, and {@code sentences} the same in words. {@code trend}: the last weeks, this one last.
+ * their 구분. {@code builds}: the live BA 요구사항 and IT 요건 by 업무 and type with their 구현 진행 summed (req.flow.BuildReader),
+ * as they are now: no nightly record keeps it. {@code rules}: what 문서화 미완료 counts, per type, and {@code sentences} the same in words. {@code trend}: the last weeks, this one last.
  * {@code recordedSince}: the day the nightly record of these numbers began ({@link StatusRecorder}), null before its
  * first night. {@code then}: the numbers of the point asked to set beside these ({@link ComparePoint}), null when none was.
  */
 public record StatusView(Instant at, List<Place> biz, List<StatusCount> statuses, List<GapCount> gaps, List<NotApplicableCount> notApplicable,
-        List<DocCount> documents, List<ReviewCount> reviews, Map<Gap, String> gapLabels, Map<Gap, String> gapRules, List<RequiredRule> rules,
+        List<DocCount> documents, List<ReviewCount> reviews, List<BuildReader.BuildCount> builds, Map<Gap, String> gapLabels, Map<Gap, String> gapRules, List<RequiredRule> rules,
         Sentences sentences, List<Week> trend, LocalDate recordedSince, Then then) {
 
     /**

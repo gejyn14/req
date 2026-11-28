@@ -3,15 +3,17 @@ package req.matrix;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import req.flow.BuildReader.Build;
 import req.meta.ItemType;
 
 /**
  * GET /api/projects/{p}/trace-matrix: the whole project's 요구사항추적표 and its gaps, built at {@code at}. Rows and gap
  * lists name items by id; {@code items} holds each item named, and the parent of each child named. {@code notApplicable}:
- * the items 요구사항 없는 신규 항목 or 산출물 없는 IT 요건 would list but for their 해당 없음, in their order.
+ * the items 요구사항 없는 신규 항목 or 산출물 없는 IT 요건 would list but for their 해당 없음, in their order. {@code builds}:
+ * each row's BA 요구사항 or IT 요건 with a live 산출물 linked, its 구현 진행 (req.flow.BuildReader).
  */
 public record TraceMatrixView(Instant at, List<Column> columns, Map<Long, Item> items, List<Row> rows, List<GapList> gaps,
-        List<NotApplicable> notApplicable) {
+        List<NotApplicable> notApplicable, Map<Long, Build> builds) {
 
     /** One 산출물 column: the cells of {@link Row#cells()} under this type. */
     public record Column(ItemType type, String label) {}

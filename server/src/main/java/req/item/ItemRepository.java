@@ -174,6 +174,13 @@ public class ItemRepository {
         return jdbc.sql("select exists (select 1 from item where id = ? and deleted_at is null)").param(id).query(Boolean.class).single();
     }
 
+    /** Those of the items whose document has text, as 문서화 미완료 reads it (LiveItems.undocumented). */
+    Set<Long> documentsWritten(Collection<Long> ids) {
+        if (ids.isEmpty()) return Set.of();
+        return new HashSet<>(jdbc.sql("select item_id from doc where item_id = any(?) and text <> ''").param(ids.toArray(Long[]::new))
+                .query(Long.class).list());
+    }
+
     boolean liveTopItem(long projectId, ItemType type, long id) {
         return jdbc.sql("select exists (select 1 from item where id = ? and project_id = ? and item_type = ? and parent_id is null "
                 + "and deleted_at is null)").param(id).param(projectId).param(type.name()).query(Boolean.class).single();

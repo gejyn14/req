@@ -17,6 +17,7 @@ import req.auth.Capability;
 import req.auth.Role;
 import req.auth.UserPrincipal;
 import req.common.ApiException;
+import req.common.Josa;
 import req.meta.FieldType;
 import req.meta.ItemType;
 import req.project.Permissions;
@@ -294,7 +295,8 @@ public class TemplateService {
 
     /**
      * P1: the statuses of the types with a workflow are fixed by code, {@code WORKFLOW_STATUSES} for those; so are those
-     * of a type with a sign-off status (I1), {@code FIXED_STATUSES}.
+     * of a type with a sign-off status (I1), {@code FIXED_STATUSES}. A 산출물's keep its {@link ItemType#done()} status,
+     * {@code DONE_STATUS} otherwise.
      */
     @Transactional
     public void setStatuses(UserPrincipal u, long projectId, ItemType type, List<String> statuses) {
@@ -308,6 +310,10 @@ public class TemplateService {
         List<String> clean = new ArrayList<>(new LinkedHashSet<>(
                 (statuses == null ? List.<String>of() : statuses).stream().map(String::trim).filter(s -> !s.isEmpty()).toList()));
         if (type.kind() == ItemType.Kind.CHILD && !clean.isEmpty()) throw invalid("하위 항목은 상태를 갖지 않습니다.");
+        if (type.done() != null && !clean.contains(type.done())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "DONE_STATUS", type.label() + "의 상태에는 " + Josa.subject(type.done())
+                    + " 있어야 합니다. 필수 칸을 다 채운 산출물만 이 상태가 되고 구현 진행이 이 상태를 셉니다.");
+        }
         TemplateRow t = require(projectId, type, true);
         repo.setStatuses(t.id(), clean);
         changed(projectId, type, t);

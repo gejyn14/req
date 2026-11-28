@@ -10,7 +10,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import req.flow.BuildReader;
+import req.flow.BuildReader.Build;
 import req.link.OriginLabel;
 import req.matrix.TraceMatrixView.Column;
 import req.matrix.TraceMatrixView.GapList;
@@ -168,7 +171,22 @@ final class TraceMatrixBuilder {
         setAside.forEach(id -> name(items, id));
 
         List<GapList> lists = gaps.entrySet().stream().map(e -> new GapList(e.getKey(), e.getKey().label(), e.getValue())).toList();
-        return new TraceMatrixView(at, COLUMNS, items, rows, lists, notApplicable);
+        Map<Long, Build> builds = new HashMap<>();
+        for (Row r : rows) if (r.req() != null) build(r.req()).ifPresent(x -> builds.put(r.req(), x));
+        return new TraceMatrixView(at, COLUMNS, items, rows, lists, notApplicable, builds);
+    }
+
+    /** The requirement's 구현 진행 over its live REQ_ITEM targets, as BuildReader counts it; empty with no 산출물 linked. */
+    private Optional<Build> build(long req) {
+        int done = 0;
+        int total = 0;
+        for (long id : targetsOf.getOrDefault(req, List.of())) {
+            ItemFact f = live.get(id);
+            if (!BuildReader.counted(f.type())) continue;
+            total++;
+            if (BuildReader.done(f.type(), f.status())) done++;
+        }
+        return total == 0 ? Optional.empty() : Optional.of(new Build(done, total));
     }
 
     private Row row(Long goal, Long biz, long req) {

@@ -258,6 +258,81 @@ class FlowReactorTest extends IntegrationTest {
         act(ba, h, Action.START_ANALYSIS);
         drain();
         assertThat(status(h)).isEqualTo("반영완료");
+        assertThat(rollups(h)).as("the history says which rule set it, and why")
+                .containsExactly("BIZ_REFLECTED 반영완료 BA 요구사항이 모두 확인완료입니다.");
+    }
+
+    // ---- roll-ups (Rollup.ROLLUPS)
+
+    private long goal(String name) {
+        BatchResult r = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.GOAL, null, null, Map.of("name", name))), List.of(), List.of(),
+                List.of(), List.of()));
+        assertThat(r.rejected()).isEmpty();
+        return r.createdIds().getFirst();
+    }
+
+    private void setStatus(long id, String status) {
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(items.apply(admin, p, new Batch(List.of(), List.of(new FieldEdit(id, "status", status)), List.of(), List.of(), List.of()))
+                .rejected()).isEmpty();
+    }
+
+    /** The item's roll-up EVENT rows: rule, status, why. */
+    private List<String> rollups(long id) {
+        return history.list(id).stream().filter(h -> "rollup".equals(h.field())).map(h -> {
+            JsonNode v = jsonMapper.valueToTree(h.newValue());
+            return v.get("rule").asString() + " " + v.get("to").asString() + " " + v.get("why").asString();
+        }).toList();
+    }
+
+    @Test
+    void aGoalIsDoneOnceEveryBizReqIsReflectedOrRejected_andReopensWithOne() {
+        long g = goal("추진 과제");
+        long reflected = create(biz1, ItemType.BIZ_REQ, "반영될 것");
+        long rejected = create(biz1, ItemType.BIZ_REQ, "반려될 것");
+        act(biz1, reflected, Action.SUBMIT);
+        act(biz1, rejected, Action.SUBMIT);
+        links.add(admin, LinkType.GOAL_REQ, g, reflected, Map.of());
+        links.add(admin, LinkType.GOAL_REQ, g, rejected, Map.of());
+        long one = create(ba, ItemType.BA_REQ, "하나");
+        refines(reflected, one);
+        drain();
+        act(admin, rejected, Action.REJECT);
+        drain();
+        assertThat(status(g)).as("one is still 분석중").isEqualTo("진행중");
+
+        act(ba, one, Action.REQUEST_CONFIRM);
+        act(biz1, one, Action.CONFIRM);
+        drain();
+        assertThat(status(reflected)).isEqualTo("반영완료");
+        assertThat(status(g)).isEqualTo("완료");
+
+        refines(reflected, create(ba, ItemType.BA_REQ, "둘"));
+        drain();
+        assertThat(status(reflected)).isEqualTo("분석중");
+        assertThat(status(g)).as("a 현업 요구사항 reopened: the 과제 reopens").isEqualTo("진행중");
+        assertThat(statusCauses(g)).containsExactly("완료 AUTO:ROLLUP", "진행중 AUTO:ROLLUP");
+        assertThat(rollups(g)).containsExactly("GOAL_DONE 완료 현업 요구사항이 모두 반영완료 또는 반려입니다.",
+                "GOAL_DONE 진행중 반영완료 또는 반려가 아닌 현업 요구사항이 있습니다.");
+        assertThat(history.list(g).getLast().changedBy()).as("as the one whose change it follows").isEqualTo(admin.id());
+    }
+
+    @Test
+    void aGoalSetByHandFollowsItsBizReqs_butOneWithoutAnyKeepsIt() {
+        long lone = goal("혼자인 과제");
+        setStatus(lone, "완료");
+        drain();
+        assertThat(status(lone)).isEqualTo("완료");
+
+        long g = goal("과제");
+        long h = create(biz1, ItemType.BIZ_REQ, "쓰는 중");
+        links.add(admin, LinkType.GOAL_REQ, g, h, Map.of());
+        drain();
+        assertThat(status(g)).isEqualTo("진행중");
+        setStatus(g, "완료");
+        drain();
+        assertThat(status(g)).as("its 현업 요구사항 is 작성중").isEqualTo("진행중");
+        assertThat(statusCauses(g)).containsExactly("완료 null", "진행중 AUTO:ROLLUP");
     }
 
     // ---- P3, P3a

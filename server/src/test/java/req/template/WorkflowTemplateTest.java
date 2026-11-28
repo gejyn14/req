@@ -70,4 +70,13 @@ class WorkflowTemplateTest extends IntegrationTest {
         assertThat(workflow).containsExactlyInAnyOrder("BIZ_REQ", "BA_REQ");
         assertThat(types).allSatisfy(t -> assertThat(t.has("workflow")).isTrue());
     }
+
+    @Test
+    void metaNamesEachDeliverablesDoneStatus() {
+        JsonNode types = admin().get("/api/meta").json().path("itemTypes");
+        for (JsonNode t : types) {
+            boolean deliverable = t.path("kind").asString().equals("DELIVERABLE");
+            assertThat(t.path("done").isNull() ? null : t.path("done").asString()).as(t.path("code").asString()).isEqualTo(deliverable ? "작성완료" : null);
+        }
+    }
 }

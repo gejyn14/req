@@ -2,6 +2,7 @@ package req.item;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -16,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -30,6 +32,7 @@ import req.change.Change;
 import req.change.ChangeLog;
 import req.change.Origin;
 import req.change.Summary;
+import req.flow.Transitions;
 import req.item.FieldAddress.Core;
 import req.item.ItemRepository.HistoryRow;
 import req.mention.MentionIndex;
@@ -131,6 +134,8 @@ final class BatchRun {
     private final Map<String, Anchor> anchors = new HashMap<>(); // per list and anchor id (null: no such live item)
     private final List<Pending> pending = new ArrayList<>();
     private final Map<Long, Update> updates = new LinkedHashMap<>(); // by row id, in the order first written
+    private final List<ReasonGiven> reasons = new ArrayList<>(); // the 작성완료 left with a reason, posted at the end
+    private Set<Long> documented; // the rows whose document has text, read when a move into 작성완료 first asks
     private CodeGenerator.Numbering numbering;
     private Optional<Long> defaultBiz;
     private final long[] spent = new long[Phase.values().length];
@@ -168,12 +173,13 @@ final class BatchRun {
         flush();
         numbering.save();
         enter(Phase.EDITS);
-        b.edits().forEach(this::edit);
+        statusLast(b.edits()).forEach(this::edit);
         writeUpdates();
         enter(Phase.MOVES);
         b.moves().forEach(this::move);
         enter(Phase.DELETES);
         b.deletes().forEach(this::delete);
+        for (ReasonGiven g : reasons) if (!rows.get(g.itemId()).deleted()) events.publishEvent(g); // req.comment posts it, in this transaction
         enter(Phase.HISTORY);
         Set<Long> continued = continueEdits();
         repo.insertHistory(batchId, actor, now, continued.isEmpty() ? history
@@ -363,6 +369,13 @@ final class BatchRun {
                 cellErrors.add(new Rejection(index, null, field, e.code(), e.getMessage()));
             }
         }
+        if (!t.statuses().isEmpty()) { // a new row into 작성완료 needs it written in full (it has no document yet)
+            Optional<Transitions.Refusal> no = Transitions.refusal(type, null, r.status, t.fields(), r.fields.keySet(), true, null);
+            if (no.isPresent()) {
+                r.status = t.statuses().getFirst();
+                cellErrors.add(new Rejection(index, null, Core.STATUS.address, no.get().code(), no.get().message()));
+            }
+        }
         // F15: a row someone makes is theirs to look after until handed on; a 현업 요구사항's is the BA's who takes it up.
         if (!values.containsKey(Core.OWNER.address) && type != ItemType.BIZ_REQ && writer instanceof Writer.Person w && w.origin() == Origin.USER) {
             r.ownerId = actor;
@@ -436,6 +449,16 @@ final class BatchRun {
         if (a.core() == Core.STATUS && writer instanceof Writer.Person p && !permissions.canMoveStatus(p.user(), r.type, r.bizId, r.status, (String) v)) {
             reject(null, r.id, e.field(), "FORBIDDEN", Permissions.SIGN_OFF);
             return;
+        }
+        if (a.core() == Core.STATUS && writer instanceof Writer.Person p) {
+            String from = (String) r.get(a);
+            Optional<Transitions.Refusal> no = Transitions.refusal(r.type, from, (String) v, cells.template(r.type, r.bizId).fields(),
+                    r.fields.keySet(), r.type.body() == ItemType.Body.DOCUMENT && !documented(r.id), e.reason());
+            if (no.isPresent()) {
+                reject(null, r.id, e.field(), no.get().code(), no.get().message());
+                return;
+            }
+            if (Transitions.posts(r.type, from, (String) v)) reasons.add(new ReasonGiven(p.user(), r.id, Transitions.comment(r.type, e.reason())));
         }
         // Moving an item to another 업무 needs the right to edit it there as well.
         if (a.core() == Core.BIZ && !permissions.canEdit(person(), r.type, (Long) v, r.createdBy)) {
@@ -598,7 +621,7 @@ final class BatchRun {
             return null;
         }
         if (writer instanceof Writer.Flow) {
-            if (!Core.STATUS.address.equals(field) || !r.type.hasWorkflow()) throw new IllegalStateException("the flow writes workflow statuses only");
+            if (!Core.STATUS.address.equals(field) || r.type.kind() == ItemType.Kind.CHILD) throw new IllegalStateException("the flow writes status cells only");
             return r;
         }
         UserPrincipal u = person();
@@ -743,6 +766,36 @@ final class BatchRun {
     private Long defaultBiz() {
         if (defaultBiz == null) defaultBiz = Optional.ofNullable(repo.defaultBiz(actor, projectId));
         return defaultBiz.orElse(null);
+    }
+
+    /**
+     * The edits in their order, but each status cell that moves into a done status (작성완료) after every other cell: a
+     * row filled and moved there in one batch (a pasted row, an imported one) is checked as it stands once filled,
+     * whatever the column order, and against the template of the 업무 it moves to. Every other cell lands in its order.
+     */
+    private static List<FieldEdit> statusLast(List<FieldEdit> edits) {
+        if (edits.stream().noneMatch(BatchRun::intoDone)) return edits;
+        List<FieldEdit> out = new ArrayList<>(edits.size());
+        for (FieldEdit e : edits) if (!intoDone(e)) out.add(e);
+        for (FieldEdit e : edits) if (intoDone(e)) out.add(e);
+        return out;
+    }
+
+    private static final Set<String> DONE = Arrays.stream(ItemType.values()).map(ItemType::done).filter(Objects::nonNull)
+            .collect(Collectors.toUnmodifiableSet());
+
+    private static boolean intoDone(FieldEdit e) {
+        return Core.STATUS.address.equals(e.field()) && e.value() instanceof String v && DONE.contains(v);
+    }
+
+    /** Whether the row's document has text; read once for every row of the batch whose document is its content. */
+    private boolean documented(long id) {
+        if (documented == null) {
+            Set<Long> ids = new TreeSet<>();
+            for (ItemRow r : rows.values()) if (r.type.body() == ItemType.Body.DOCUMENT) ids.add(r.id);
+            documented = repo.documentsWritten(ids);
+        }
+        return documented.contains(id);
     }
 
     /** The person a batch writes as; only the flow writes without one, and it writes status cells alone. */

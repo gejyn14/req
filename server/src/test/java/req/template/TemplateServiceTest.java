@@ -111,6 +111,14 @@ class TemplateServiceTest extends IntegrationTest {
         templates.setStatuses(ADMIN, p, ItemType.GOAL, List.of(" 열림 ", "닫힘"));
         assertThat(templates.resolve(p, ItemType.GOAL, null).statuses()).containsExactly("열림", "닫힘");
         assertThatThrownBy(() -> templates.setStatuses(ADMIN, p, ItemType.SCREEN_IO, List.of("x"))).isInstanceOf(ApiException.class);
+
+        // a 산출물 keeps 작성완료: 필수 칸 and 구현 진행 count on it
+        assertThatThrownBy(() -> templates.setStatuses(ADMIN, p, ItemType.SCREEN, List.of("작성중", "완료"))).isInstanceOfSatisfying(ApiException.class, e -> {
+            assertThat(e.code()).isEqualTo("DONE_STATUS");
+            assertThat(e.getMessage()).isEqualTo("화면의 상태에는 작성완료가 있어야 합니다. 필수 칸을 다 채운 산출물만 이 상태가 되고 구현 진행이 이 상태를 셉니다.");
+        });
+        templates.setStatuses(ADMIN, p, ItemType.SCREEN, List.of("작성중", "작성완료", "보류"));
+        assertThat(templates.resolve(p, ItemType.SCREEN, null).statuses()).containsExactly("작성중", "작성완료", "보류");
     }
 
     @Test
@@ -125,11 +133,11 @@ class TemplateServiceTest extends IntegrationTest {
     void copyTemplatesFromProject() {
         long a = newProject();
         FieldDef f = templates.addField(ADMIN, a, ItemType.PROGRAM, "추가", FieldType.TEXT, Map.of(), true, null);
-        templates.setStatuses(ADMIN, a, ItemType.PROGRAM, List.of("하나"));
+        templates.setStatuses(ADMIN, a, ItemType.PROGRAM, List.of("하나", "작성완료"));
         long b = projects.createProject("C" + UUID.randomUUID().toString().substring(0, 8), "복사", a);
         ResolvedTemplate t = templates.resolve(b, ItemType.PROGRAM, null);
         assertThat(keys(t)).contains(f.key());
-        assertThat(t.statuses()).containsExactly("하나");
+        assertThat(t.statuses()).containsExactly("하나", "작성완료");
         assertThat(t.version()).isEqualTo(1);
     }
 

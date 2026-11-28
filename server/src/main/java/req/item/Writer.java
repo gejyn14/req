@@ -27,8 +27,8 @@ sealed interface Writer {
     }
 
     /**
-     * A transition req.flow decided under its own locks: status cells of the types with a workflow and nothing else, no
-     * permission check, as the cause's actor. {@code causes}: each written item's history cause; {@code events}: the
+     * A transition req.flow decided under its own locks: status cells (of the types with a workflow, and of a roll-up's
+     * parent) and nothing else, no permission check, as the cause's actor. {@code causes}: each written item's history cause; {@code events}: the
      * EVENT rows that go with them.
      */
     record Flow(Cause cause, Map<Long, String> causes, List<HistoryEvent> events) implements Writer {

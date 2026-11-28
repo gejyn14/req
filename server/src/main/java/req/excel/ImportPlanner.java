@@ -13,12 +13,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.springframework.http.HttpStatus;
 import req.common.ApiException;
 import req.excel.SheetReader.Grid;
 import req.excel.SheetReader.GridRow;
+import req.flow.Transitions;
 import req.item.Batch;
 import req.item.FieldEdit;
 import req.item.ItemDto;
@@ -420,6 +422,13 @@ final class ImportPlanner {
             values.remove("status");
             changes.remove("status");
             notes.add(error("status", "FORBIDDEN", Permissions.SIGN_OFF));
+        } else if (values.get("status") instanceof String to) { // 작성완료 written in full only, as the batch has it
+            Optional<Transitions.Refusal> no = Transitions.refusal(type, null, to, t.fields(), filled(Map.of(), values), true, null);
+            if (no.isPresent()) {
+                values.remove("status");
+                changes.remove("status");
+                notes.add(error("status", no.get().code(), no.get().message()));
+            }
         }
         p.create = new NewItem(type, parent == null ? null : parent.id(), null, values);
         p.row = new ImportPreview.Row(g.index(), row.rowNum(), CREATE, code, changes, notes, null);
@@ -476,10 +485,35 @@ final class ImportPlanner {
             }
         }
         if (!errors.isEmpty()) return error(p, g, row, item.code(), errors);
+        // 작성완료 as the batch has it: in only written in full, out only with a reason, which an import has none of. The
+        // status cell alone is left out, and a row with nothing else to change is ERROR. A document the batch checks.
+        List<ImportPreview.Error> notes = new ArrayList<>();
+        if (changes.containsKey("status")) {
+            Optional<Transitions.Refusal> no = Transitions.refusal(type, item.status(), (String) next.get("status"), t.fields(),
+                    filled(item.fields(), next), false, null);
+            if (no.isPresent()) {
+                ImportPreview.Error refused = error("status", no.get().code(), no.get().message());
+                changes.remove("status");
+                edits.removeIf(e -> e.field().equals("status"));
+                if (edits.isEmpty() && p.linkCells.isEmpty()) return error(p, g, row, item.code(), List.of(refused));
+                notes.add(refused);
+            }
+        }
         p.edits = edits;
         p.item = item;
-        p.row = new ImportPreview.Row(g.index(), row.rowNum(), UPDATE, item.code(), changes, List.of(), null);
+        p.row = new ImportPreview.Row(g.index(), row.rowNum(), UPDATE, item.code(), changes, notes, null);
         return p;
+    }
+
+    /** The keys of an item's fields once a row's values are in: those stored and those written, less those cleared. */
+    private static Set<String> filled(Map<String, Object> stored, Map<String, Object> values) {
+        Set<String> out = new HashSet<>(stored == null ? Set.of() : stored.keySet());
+        values.forEach((address, v) -> {
+            if (!address.startsWith(FIELDS)) return;
+            if (v == null) out.remove(address.substring(FIELDS.length()));
+            else out.add(address.substring(FIELDS.length()));
+        });
+        return out;
     }
 
     /** Whether the address is a link column; its cell, when not blank, is kept for {@link #planLinks}. */

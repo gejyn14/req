@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import req.auth.Role;
 import req.meta.ItemType;
+import req.meta.LinkType;
 
 /** SQL for confirm_round and confirm_recipient, and the item and link reads the flow decides on. */
 @Repository
@@ -95,27 +96,30 @@ class FlowRepository {
                 .param(baReqId).param(Role.readers()).param(actorId).query(Long.class).list();
     }
 
-    /** The live BA 요구사항 that refine each 현업 요구사항, by id, with their status ("" for none); every id has an entry. */
-    Map<Long, Map<Long, String>> liveLinkedBa(Collection<Long> bizIds) {
+    /**
+     * The live items each of {@code fromIds} links to by {@code type} (a roll-up's children: the BA 요구사항 refining a 현업
+     * 요구사항, the 현업 요구사항 of a 추진 과제), by id, with their status ("" for none); every id has an entry.
+     */
+    Map<Long, Map<Long, String>> liveTo(LinkType type, Collection<Long> fromIds) {
         Map<Long, Map<Long, String>> out = new HashMap<>();
-        for (Long id : bizIds) out.put(id, new HashMap<>());
-        if (bizIds.isEmpty()) return out;
+        for (Long id : fromIds) out.put(id, new HashMap<>());
+        if (fromIds.isEmpty()) return out;
         jdbc.sql("""
                 select l.from_id, a.id, coalesce(a.status, '') as status from link l join item a on a.id = l.to_id
-                where l.link_type = 'REFINES' and l.from_id = any(?) and a.deleted_at is null""")
-                .param(bizIds.toArray(Long[]::new))
+                where l.link_type = ? and l.from_id = any(?) and a.deleted_at is null""")
+                .param(type.name()).param(fromIds.toArray(Long[]::new))
                 .query(rs -> {
                     out.get(rs.getLong("from_id")).put(rs.getLong("id"), rs.getString("status"));
                 });
         return out;
     }
 
-    /** The 현업 요구사항 that each BA 요구사항 refines, deleted or not; only the BA ids with one have an entry. */
-    Map<Long, List<Long>> refinesBizOf(Collection<Long> baIds) {
+    /** The items linking to each of {@code toIds} by {@code type} (a roll-up's parents), deleted or not; only the ids with one have an entry. */
+    Map<Long, List<Long>> fromOf(LinkType type, Collection<Long> toIds) {
         Map<Long, List<Long>> out = new HashMap<>();
-        if (baIds.isEmpty()) return out;
-        jdbc.sql("select l.to_id, l.from_id from link l where l.link_type = 'REFINES' and l.to_id = any(?) order by l.from_id")
-                .param(baIds.toArray(Long[]::new))
+        if (toIds.isEmpty()) return out;
+        jdbc.sql("select l.to_id, l.from_id from link l where l.link_type = ? and l.to_id = any(?) order by l.from_id")
+                .param(type.name()).param(toIds.toArray(Long[]::new))
                 .query(rs -> {
                     out.computeIfAbsent(rs.getLong("to_id"), k -> new ArrayList<>()).add(rs.getLong("from_id"));
                 });

@@ -9,9 +9,10 @@ import req.impact.ImpactView;
  * BA 요구사항 its latest confirmation round, and for any item its open 영향확인 flags. The client shows it as it comes; it
  * holds no copy of the rules. {@code progress}: for a 현업 요구사항, where it has got to and who has it; else null.
  * {@code origins}: for a BA 요구사항 whose latest round asks the user, the live 현업 요구사항 it refines, to read beside it.
+ * {@code build}: for a BA 요구사항 or IT 요건, its 구현 진행 ({@link BuildReader}); else null.
  */
 public record FlowView(long itemId, String status, List<ActionView> actions, RoundView round, ImpactView impact, Progress progress,
-        List<Origin> origins, Ask ask, List<String> changed) {
+        List<Origin> origins, Ask ask, List<String> changed, BuildReader.Build build) {
 
     /**
      * What 확인요청 would do when the user may take it: whom it asks unless the user chooses others. {@code changed} (on the

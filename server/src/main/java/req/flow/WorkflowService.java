@@ -63,6 +63,7 @@ public class WorkflowService {
 
     private final FlowRepository repo;
     private final ProgressReader progress;
+    private final BuildReader builds;
     private final ItemService items;
     private final CommentService comments;
     private final ImpactService impact;
@@ -73,11 +74,12 @@ public class WorkflowService {
     private final Clock clock;
     private final TransactionTemplate tx;
 
-    public WorkflowService(FlowRepository repo, ProgressReader progress, ItemService items, CommentService comments, ImpactService impact,
-            Permissions permissions, TemplateService templates, ChangeLog changes, ApplicationEventPublisher events, Clock clock,
-            PlatformTransactionManager txManager) {
+    public WorkflowService(FlowRepository repo, ProgressReader progress, BuildReader builds, ItemService items, CommentService comments,
+            ImpactService impact, Permissions permissions, TemplateService templates, ChangeLog changes, ApplicationEventPublisher events,
+            Clock clock, PlatformTransactionManager txManager) {
         this.repo = repo;
         this.progress = progress;
+        this.builds = builds;
         this.items = items;
         this.comments = comments;
         this.impact = impact;
@@ -257,19 +259,21 @@ public class WorkflowService {
 
     private FlowView viewOf(UserPrincipal u, Snapshot s) {
         long id = s.item().id();
-        return s.view(impact.view(u, id), s.item().type() == ItemType.BIZ_REQ ? progress.of(List.of(id)).get(id) : null);
+        ItemType type = s.item().type();
+        BuildReader.Build build = BuildReader.BUILT.contains(type) ? builds.of(List.of(id)).getOrDefault(id, new BuildReader.Build(0, 0)) : null;
+        return s.view(impact.view(u, id), type == ItemType.BIZ_REQ ? progress.of(List.of(id)).get(id) : null, build);
     }
 
     /** The item as one user sees it: the facts that decide each action, the latest round, and what it refines when asked. */
     private record Snapshot(FlowItem item, Facts facts, Optional<RoundRow> round, List<RecipientRow> recipients, FlowRepository repo,
             List<FlowView.Origin> origins, List<FlowView.UserRef> wouldAsk, List<String> changed) {
 
-        FlowView view(ImpactView impact, Progress progress) {
+        FlowView view(ImpactView impact, Progress progress, BuildReader.Build build) {
             boolean workflow = item.type().hasWorkflow();
             List<FlowView.ActionView> actions = workflow ? Flow.offered(facts) : List.of();
             FlowView.Ask ask = actions.stream().anyMatch(a -> a.action() == Action.REQUEST_CONFIRM) ? new FlowView.Ask(wouldAsk) : null;
             return new FlowView(item.id(), item.status(), actions, round.map(this::roundView).orElse(null), impact, progress, origins, ask,
-                    changed);
+                    changed, build);
         }
 
         private FlowView.RoundView roundView(RoundRow r) {
