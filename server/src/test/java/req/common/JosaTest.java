@@ -13,7 +13,7 @@ class JosaTest {
         assertThat(Josa.topic("REQ-B-0002")).isEqualTo("REQ-B-0002는");
         assertThat(Josa.topic("CUST_ID")).isEqualTo("CUST_ID는");
         assertThat(Josa.topic("TB_COL")).isEqualTo("TB_COL은");
-        assertThat(Josa.subject("원장 목표")).isEqualTo("원장 목표가");
+        assertThat(Josa.subject("추진 과제")).isEqualTo("추진 과제가");
         assertThat(Josa.topic("관련 요구사항")).isEqualTo("관련 요구사항은");
     }
 

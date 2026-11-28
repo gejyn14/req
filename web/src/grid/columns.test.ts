@@ -13,14 +13,14 @@ const CHILDREN = ['ENTITY_ATTR', 'SCREEN_IO', 'PROGRAM_IO', 'TABLE_COLUMN']
 /** The parts of GET /api/meta these tests touch, as req.meta.MetaController writes them. */
 const meta: Meta = {
   itemTypes: [
-    { code: 'GOAL', label: '원장 목표', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['진행중', '완료'], workflow: false, body: 'FIELDS' },
+    { code: 'GOAL', label: '추진 과제', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['진행중', '완료'], workflow: false, body: 'FIELDS' },
     { code: 'BA_REQ', label: 'BA 요구사항', autoPrefix: 'REQ-B-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'], workflow: true, body: 'FIELDS' },
     { code: 'SCREEN', label: '화면', autoPrefix: 'TMP-SCR-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중', '검토중', '작성완료'], workflow: false, body: 'FIELDS' },
     { code: 'SCREEN_IO', label: '화면 IO 항목', autoPrefix: 'SIO-', parent: 'SCREEN', kind: 'CHILD', defaultStatuses: [], workflow: false, body: 'FIELDS' },
     { code: 'ENTITY', label: '엔터티', autoPrefix: 'ENT-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'], workflow: false, body: 'FIELDS' },
   ],
   linkTypes: [
-    { code: 'GOAL_REQ', pairs: [['GOAL', 'BIZ_REQ']], forwardLabel: '현업 요구사항', reverseLabel: '원장 목표', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
+    { code: 'GOAL_REQ', pairs: [['GOAL', 'BIZ_REQ']], forwardLabel: '현업 요구사항', reverseLabel: '추진 과제', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
     { code: 'REFINES', pairs: [['BIZ_REQ', 'BA_REQ']], forwardLabel: 'BA 요구사항', reverseLabel: '현업 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
     { code: 'REQ_ITEM', pairs: [...DELIVERABLES, ...CHILDREN].map((t) => ['BA_REQ', t] as [string, string]), forwardLabel: '산출물', reverseLabel: '관련 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
     { code: 'USES', pairs: [['SCREEN', 'PROGRAM'], ['PROGRAM', 'PROGRAM'], ['PROGRAM', 'TABLE'], ['PROGRAM', 'INTERFACE']], forwardLabel: '사용', reverseLabel: '사용처', lateral: false, maxIncomingPerTarget: null, attrKeys: ['crud'] },
@@ -147,14 +147,14 @@ describe('buildColumns', () => {
     expect(keys(cols)).toContain('link:MAPS:out')
   })
 
-  it('an IT 요건 list: 요건ID and 요건명, its fixed statuses editable, its links to 산출물, one 원장 목표 and BA 요구사항', () => {
+  it('an IT 요건 list: 요건ID and 요건명, its fixed statuses editable, its links to 산출물, one 추진 과제 and BA 요구사항', () => {
     const cols = buildColumns(TEST_META, { type: 'IT_REQ', version: 1, statuses: ['작성중', '검토중', '확정'], fields: [] }, 'IT_REQ', null)
     expect(cols.slice(1, 3).map((c) => c.label)).toEqual(['요건ID', '요건명'])
     expect(cols.find((c) => c.key === 'status')).toMatchObject({ readOnly: false, choices: ['작성중', '검토중', '확정'] })
     expect(keys(cols)).not.toContain('originLabel')
     expect(cols.filter((c) => c.kind === 'link').map((c) => [c.key, c.label])).toEqual([
       ['link:REQ_ITEM:out', '산출물'],
-      ['link:GOAL_IT:in', '원장 목표'],
+      ['link:GOAL_IT:in', '추진 과제'],
       ['link:IT_BA:out', '관련 BA 요구사항'],
     ])
   })

@@ -70,7 +70,7 @@ interface Column {
   shows: 'code' | 'name' | 'status'
 }
 
-/** 원장 목표 and the 현업 요구사항 and BA 요구사항 · IT 요건 columns: they stay in view while the 산출물 scroll under them. */
+/** 추진 과제 and the 현업 요구사항 and BA 요구사항 · IT 요건 columns: they stay in view while the 산출물 scroll under them. */
 const STICKY = 7
 
 function columnsOf(view: TraceMatrixView): Column[] {
@@ -156,7 +156,7 @@ export function MatrixTable({ view, rows, onDrawn, keptKey }: { view: TraceMatri
       <table className="tbl matrix" aria-label="요구사항추적표" aria-rowcount={rows.length + 2}>
         <thead>
           <tr>
-            <th rowSpan={2} {...stick(0)}>원장 목표</th>
+            <th rowSpan={2} {...stick(0)}>추진 과제</th>
             <th colSpan={3} {...stick(1)}>현업 요구사항</th>
             <th colSpan={3} {...stick(4, true)}>BA 요구사항 · IT 요건</th>
             {view.columns.map((c) => <th key={c.type} rowSpan={2}>{c.label}</th>)}

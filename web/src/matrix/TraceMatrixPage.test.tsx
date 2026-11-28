@@ -319,7 +319,7 @@ describe('TraceMatrixPage', () => {
       })
     }
 
-    it('gets a row of its own after the 현업 and BA rows, under its 원장 목표, in the column it shares with BA 요구사항', async () => {
+    it('gets a row of its own after the 현업 and BA rows, under its 추진 과제, in the column it shares with BA 요구사항', async () => {
       matrix = withIt()
       open()
       const table = await screen.findByRole('table', { name: '요구사항추적표' })

@@ -24,7 +24,7 @@ import req.meta.ItemType;
  *
  * <p>Rows: per 현업 요구사항 in code order, one row per BA 요구사항 it is refined by (in code order), or one row with the BA
  * side blank when there is none; then each BA 요구사항 no 현업 요구사항 refines, with the 현업 side blank; then each IT 요건
- * (I1) in code order under its 원장 목표, with the 현업 side blank. A row holds the requirement's REQ_ITEM targets and
+ * (I1) in code order under its 추진 과제, with the 현업 side blank. A row holds the requirement's REQ_ITEM targets and
  * the 프로그램 its 프로세스명세서 describe (DESCRIBES), so the chain reads requirement, 프로세스명세서, 프로그램.
  *
  * <p>Gaps:

@@ -50,7 +50,7 @@ import tools.jackson.databind.JsonNode;
  * 개발 명세 of a BA 요구사항, a 프로그램 and a 테이블 in a project of their own:
  *
  * <pre>
- * 원장 목표 → 현업 요구사항 → BA 요구사항 → 화면, 프로그램, 컬럼 1 of the 테이블
+ * 추진 과제 → 현업 요구사항 → BA 요구사항 → 화면, 프로그램, 컬럼 1 of the 테이블
  * 화면 uses 프로그램; 호출 프로그램 uses 프로그램; 프로그램 uses 하위 프로그램, 테이블 (CR), 인터페이스; 프로그램 tests 단위테스트;
  * 엔터티 maps to 테이블
  * </pre>

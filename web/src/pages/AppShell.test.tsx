@@ -35,7 +35,7 @@ describe('SideNav', () => {
       const link = await within(nav).findByRole('link', { name: 'IT 요건' })
       expect(link.getAttribute('href')).toBe('/lists/IT_REQ')
       const reqs = within(nav).getByRole('heading', { name: '요구사항' }).closest('section')!
-      expect(within(reqs).getAllByRole('link').map((l) => l.textContent).slice(0, 4)).toEqual(['원장 목표', '현업 요구사항', 'BA 요구사항', 'IT 요건'])
+      expect(within(reqs).getAllByRole('link').map((l) => l.textContent).slice(0, 4)).toEqual(['추진 과제', '현업 요구사항', 'BA 요구사항', 'IT 요건'])
       cleanup()
     }
     render(<MemoryRouter><SideNav role="BUSINESS" /></MemoryRouter>)

@@ -22,7 +22,7 @@ public record TraceMatrixView(Instant at, List<Column> columns, Map<Long, Item> 
 
     /**
      * One (현업, BA) pair, either side null when the other has no partner; or an IT 요건 in {@code req} with {@code biz}
-     * null. req: the BA 요구사항 or IT 요건. goal: the 현업's or the IT 요건's 원장 목표. cells: req's REQ_ITEM targets and the
+     * null. req: the BA 요구사항 or IT 요건. goal: the 현업's or the IT 요건's 추진 과제. cells: req's REQ_ITEM targets and the
      * 프로그램 its 프로세스명세서 describe, by column type, a child under its parent's type. tests: the 단위테스트, which are
      * req's UNIT_TEST targets and the TESTS of the other items of the row (a child's through its parent).
      */

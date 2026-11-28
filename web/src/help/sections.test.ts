@@ -25,7 +25,7 @@ describe('help sections', () => {
 
   it('목록 → IT 요건 says who writes one, its statuses, and who sets 확정', () => {
     const it = HELP.find((s) => s.id === 'list')!.items.find((i) => i.term === 'IT 요건')!.text
-    for (const w of ['BA와 개발자', '산출물 칸', '원장 목표 하나', '작성중, 검토중, 확정', '그 업무의 BA나 관리자', '읽기만']) expect(it).toContain(w)
+    for (const w of ['BA와 개발자', '산출물 칸', '추진 과제 하나', '작성중, 검토중, 확정', '그 업무의 BA나 관리자', '읽기만']) expect(it).toContain(w)
   })
 
   it('현황 says how to set it beside 지난주, a day or a 기준선, and 기준선 says what one of some 업무 keeps and shows (K4)', () => {

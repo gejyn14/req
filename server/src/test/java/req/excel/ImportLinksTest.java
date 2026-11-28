@@ -61,6 +61,14 @@ class ImportLinksTest extends ImportFixture {
     }
 
     @Test
+    void aWorkbookExportedWhileTheGoalWas원장목표StillMaps() {
+        ImportUpload goals = imports.upload(admin, project, ItemType.GOAL, file(xlsx(row("목표ID", "목표명"), row("GOAL-1", "한도 개선"))));
+        assertThat(goals.suggested().mapping()).contains(map(0, "code"), map(1, "name"));
+        ImportUpload reqs = imports.upload(admin, project, ItemType.BIZ_REQ, file(xlsx(row("요구사항명", "원장 목표"), row("한도 조회", "GOAL-1"))));
+        assertThat(reqs.suggested().mapping()).contains(map(1, "link:GOAL_REQ:in"));
+    }
+
+    @Test
     void thePreviewCountsAddsAndRemovesByRowAndTheCommitMakesThem() {
         UUID id = upload(admin, ItemType.SCREEN, xlsx(row("화면ID", "화면명", "관련 요구사항"),
                 row("KL0110", "한도 화면", code(b2) + "\n" + code(b3)),

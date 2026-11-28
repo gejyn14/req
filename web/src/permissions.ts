@@ -53,7 +53,7 @@ export function canRewrite(user: SessionUser, type: string, bizId: number | null
 
 /**
  * Adding an item of the type in the 업무 (Permissions.canCreate). Null: none named, and the server gives the create the
- * user's first 업무 (원장 목표 takes none).
+ * user's first 업무 (추진 과제 takes none).
  */
 export function canCreate(user: SessionUser, type: string, bizId: number | null): boolean {
   if (user.role === 'BUSINESS') return type === 'BIZ_REQ'

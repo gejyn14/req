@@ -133,12 +133,12 @@ public class GapActions {
     }
 
     /**
-     * {@link Permissions#canSetAside} for each. A 원장 목표, 현업 or BA 요구사항 is never 해당 없음: it is what the others need. An IT
+     * {@link Permissions#canSetAside} for each. A 추진 과제, 현업 or BA 요구사항 is never 해당 없음: it is what the others need. An IT
      * 요건 is, off 산출물 없는 IT 요건 ({@link Gap#setAsideFrom}).
      */
     private void allowed(UserPrincipal u, Collection<Target> targets) {
         for (Target t : targets) {
-            if (Gap.setAsideFrom(t.type()) == null) throw invalid("원장 목표와 현업·BA 요구사항은 해당 없음으로 둘 수 없습니다.");
+            if (Gap.setAsideFrom(t.type()) == null) throw invalid("추진 과제와 현업·BA 요구사항은 해당 없음으로 둘 수 없습니다.");
             if (!permissions.canSetAside(u, t.bizId())) throw Permissions.forbidden();
         }
     }

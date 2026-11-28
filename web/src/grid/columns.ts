@@ -42,7 +42,7 @@ const FIELD_WIDTH: Record<FieldType, number> = {
 
 /** Code and name headers where "<type label>ID / <type label>명" would read badly. */
 const CODE_NAME_LABELS: Record<string, [string, string]> = {
-  GOAL: ['목표ID', '목표명'],
+  GOAL: ['과제ID', '과제명'],
   BIZ_REQ: ['요구사항ID', '요구사항명'],
   BA_REQ: ['요구사항ID', '요구사항명'],
   IT_REQ: ['요건ID', '요건명'],

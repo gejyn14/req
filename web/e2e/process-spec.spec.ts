@@ -118,7 +118,7 @@ test('the 추적표 shows BA 요구사항, 프로세스명세서 and 프로그�
   const rows = matrix.locator('tbody tr:not(.spacer)')
   await expect(rows).toHaveCount(1)
   const cells = rows.first().locator('td')
-  // 원장 목표, 현업 (코드, 이름, 상태), BA (코드, 이름, 상태), then 엔터티, 화면, 프로세스명세서, 프로그램
+  // 추진 과제, 현업 (코드, 이름, 상태), BA (코드, 이름, 상태), then 엔터티, 화면, 프로세스명세서, 프로그램
   await expect(cells.nth(4)).toHaveText(new RegExp(codes.ba))
   await expect(cells.nth(9)).toHaveText(new RegExp(processCode))
   await expect(cells.nth(10)).toHaveText(new RegExp(codes.program))

@@ -25,7 +25,7 @@ import req.meta.LinkType;
 /** The 요구사항추적표 workbook, read back: what the page showed, in its order, from a fresh build. */
 class TraceMatrixExporterTest extends ExportFixture {
 
-    private static final List<String> MATRIX_GROUPS = List.of("원장 목표", "현업 요구사항", "", "", "BA 요구사항 · IT 요건", "", "", "엔터티", "화면", "프로세스명세서",
+    private static final List<String> MATRIX_GROUPS = List.of("추진 과제", "현업 요구사항", "", "", "BA 요구사항 · IT 요건", "", "", "엔터티", "화면", "프로세스명세서",
             "프로그램", "인터페이스", "테이블", "단위테스트");
     private static final List<String> MATRIX_LABELS = List.of("", "코드", "이름", "상태", "코드", "이름", "상태", "", "", "", "", "", "", "");
 
@@ -95,7 +95,7 @@ class TraceMatrixExporterTest extends ExportFixture {
         assertThat(texts(matrix, 2)).isEqualTo(MATRIX_LABELS);
         assertThat(matrix).hasSize(3);
         String sheet = part(x, "xl/worksheets/sheet1.xml");
-        assertThat(sheet).as("원장 목표 and both requirements stay in view, under the header").contains("xSplit=\"7\"", "ySplit=\"3\"");
+        assertThat(sheet).as("추진 과제 and both requirements stay in view, under the header").contains("xSplit=\"7\"", "ySplit=\"3\"");
         assertThat(sheet).contains("<mergeCell ref=\"A2:A3\"/>", "<mergeCell ref=\"B2:D2\"/>", "<mergeCell ref=\"E2:G2\"/>");
         assertThat(ExportFixture.texts(read(x, 8).get(1))).containsExactly("유형", "코드", "이름", "구분", "업무", "상태");
     }

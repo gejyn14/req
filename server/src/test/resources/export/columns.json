@@ -2,7 +2,7 @@
   "bizSelected" : 7,
   "itemTypes" : [ {
     "code" : "GOAL",
-    "label" : "원장 목표",
+    "label" : "추진 과제",
     "kind" : "REQUIREMENT",
     "parent" : null
   }, {
@@ -79,7 +79,7 @@
   "linkTypes" : [ {
     "code" : "GOAL_REQ",
     "forwardLabel" : "현업 요구사항",
-    "reverseLabel" : "원장 목표",
+    "reverseLabel" : "추진 과제",
     "lateral" : false,
     "pairs" : [ [ "GOAL", "BIZ_REQ" ] ]
   }, {
@@ -97,7 +97,7 @@
   }, {
     "code" : "GOAL_IT",
     "forwardLabel" : "IT 요건",
-    "reverseLabel" : "원장 목표",
+    "reverseLabel" : "추진 과제",
     "lateral" : false,
     "pairs" : [ [ "GOAL", "IT_REQ" ] ]
   }, {
@@ -672,10 +672,10 @@
       "label" : "#"
     }, {
       "key" : "code",
-      "label" : "목표ID"
+      "label" : "과제ID"
     }, {
       "key" : "name",
-      "label" : "목표명"
+      "label" : "과제명"
     }, {
       "key" : "biz",
       "label" : "업무"
@@ -731,7 +731,7 @@
       "label" : "상태"
     }, {
       "key" : "link:GOAL_REQ:in",
-      "label" : "원장 목표"
+      "label" : "추진 과제"
     }, {
       "key" : "link:REFINES:out",
       "label" : "BA 요구사항"
@@ -843,7 +843,7 @@
       "label" : "산출물"
     }, {
       "key" : "link:GOAL_IT:in",
-      "label" : "원장 목표"
+      "label" : "추진 과제"
     }, {
       "key" : "link:IT_BA:out",
       "label" : "관련 BA 요구사항"

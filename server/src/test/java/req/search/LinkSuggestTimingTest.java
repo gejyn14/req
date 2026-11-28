@@ -27,7 +27,7 @@ import req.template.TemplateService;
 
 /**
  * 연결 추천 on U1's 50,050-item project (about 150,000 links, hub tables used by 2,000 to 6,000 programs, every item's
- * search text filled): GET /link-suggestions as a BA opens 연결 추가, for each pair of types the 추적표 traces (원장 목표,
+ * search text filled): GET /link-suggestions as a BA opens 연결 추가, for each pair of types the 추적표 traces (추진 과제,
  * 현업 and BA 요구사항, 반영 항목, 단위테스트), each way, p95 under 150 ms over 20 reads of 10 items. Prints
  * LINK_TIMING lines with the load average and the slowest pair's plan. Only with IMPORT_TIMING_50K=1.
  */

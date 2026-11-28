@@ -113,7 +113,7 @@ test('a BA writes an IT 요건 in its list, links it to two 프로그램, and fi
   await grid.evaluate((el) => { el.scrollLeft = 0 })
   await shot(page, 'i1-it-list')
 
-  // 3. the 추적표: a row of its own, under its 원장 목표, with both 프로그램
+  // 3. the 추적표: a row of its own, under its 추진 과제, with both 프로그램
   await page.goto(`/trace-matrix?biz=${bizId}`)
   const matrix = page.getByRole('table', { name: '요구사항추적표' })
   await expect(matrix.getByRole('columnheader', { name: 'BA 요구사항 · IT 요건' })).toBeVisible()

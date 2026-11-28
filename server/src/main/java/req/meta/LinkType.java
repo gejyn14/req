@@ -6,10 +6,10 @@ import java.util.Set;
 
 /** Typed relations between items, with the item-type pairs each one may join. */
 public enum LinkType {
-    GOAL_REQ(pairs(ItemType.GOAL, ItemType.BIZ_REQ), "현업 요구사항", "원장 목표", false, 1, Impact.DOWNSTREAM),
+    GOAL_REQ(pairs(ItemType.GOAL, ItemType.BIZ_REQ), "현업 요구사항", "추진 과제", false, 1, Impact.DOWNSTREAM),
     REFINES(pairs(ItemType.BIZ_REQ, ItemType.BA_REQ), "BA 요구사항", "현업 요구사항", false, null, Impact.DOWNSTREAM),
     REQ_ITEM(reqItemPairs(), "산출물", "관련 요구사항", false, null, Impact.DOWNSTREAM),
-    GOAL_IT(pairs(ItemType.GOAL, ItemType.IT_REQ), "IT 요건", "원장 목표", false, 1, Impact.DOWNSTREAM),
+    GOAL_IT(pairs(ItemType.GOAL, ItemType.IT_REQ), "IT 요건", "추진 과제", false, 1, Impact.DOWNSTREAM),
     IT_BA(pairs(ItemType.IT_REQ, ItemType.BA_REQ), "관련 BA 요구사항", "관련 IT 요건", false, null, Impact.NONE),
     USES(usesPairs(), "사용", "사용처", false, null, Impact.UPSTREAM, "crud"),
     MAPS(pairs(ItemType.ENTITY, ItemType.TABLE), "물리 테이블", "논리 엔터티", false, null, Impact.DOWNSTREAM),

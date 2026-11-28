@@ -7,7 +7,7 @@ import java.util.List;
  * lists in the menu and of the 산출물 columns of the 추적표.
  */
 public enum ItemType {
-    GOAL("원장 목표", "GOAL-", null, Kind.REQUIREMENT, "진행중", "완료"),
+    GOAL("추진 과제", "GOAL-", null, Kind.REQUIREMENT, "진행중", "완료"),
     BIZ_REQ("현업 요구사항", "REQ-H-", null, Kind.REQUIREMENT, BizReqStatus.labels()),
     BA_REQ("BA 요구사항", "REQ-B-", null, Kind.REQUIREMENT, BaReqStatus.labels()),
     IT_REQ("IT 요건", "REQ-IT-", null, Kind.REQUIREMENT, ItReqStatus.labels()),

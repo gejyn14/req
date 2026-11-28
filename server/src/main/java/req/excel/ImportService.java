@@ -31,7 +31,6 @@ import req.item.Rejection;
 import req.link.LinkCells;
 import req.link.LinkColumn;
 import req.meta.ItemType;
-import req.meta.LinkType;
 import req.project.Permissions;
 import req.project.ProjectService;
 import req.template.CoreContext;
@@ -152,9 +151,12 @@ public class ImportService {
      * first {@value #HEADER_SEARCH} that matches the most (a title above the header is common), the data from the row
      * after it; null when none matches.
      */
-    private static final String REQ_ITEM_OUT = LinkColumn.PREFIX + LinkType.REQ_ITEM.name() + ":out";
-    /** The 산출물 column's header in workbooks exported before it was renamed (F49), so they still map. */
-    private static final String FORMER_REQ_ITEM_LABEL = "반영 항목";
+    /** Headers that workbooks exported before a rename carry, by today's header, so they still map. */
+    private static final Map<String, String> FORMER_LABELS = Map.of(
+            "반영 항목", "산출물",
+            "원장 목표", "추진 과제",
+            "목표ID", "과제ID",
+            "목표명", "과제명");
 
     private ImportRequest byLabels(UserPrincipal u, long projectId, ItemType type, List<List<String>> sample) {
         ResolvedTemplate t = templates.resolve(projectId, type, items.defaultBiz(u, projectId));
@@ -166,7 +168,10 @@ public class ImportService {
                     || (target.equals("biz") && type.kind() != ItemType.Kind.CHILD);
             if (importable) targets.putIfAbsent(CellText.headerKey(col.label()), target);
         });
-        if (targets.containsValue(REQ_ITEM_OUT)) targets.putIfAbsent(CellText.headerKey(FORMER_REQ_ITEM_LABEL), REQ_ITEM_OUT);
+        FORMER_LABELS.forEach((former, now) -> {
+            String target = targets.get(CellText.headerKey(now));
+            if (target != null) targets.putIfAbsent(CellText.headerKey(former), target);
+        });
         List<ColumnMap> best = List.of();
         int headerRow = 0;
         for (int at = 1; at <= Math.min(HEADER_SEARCH, sample.size()); at++) {
