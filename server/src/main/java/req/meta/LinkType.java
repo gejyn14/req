@@ -8,7 +8,7 @@ import java.util.Set;
 public enum LinkType {
     GOAL_REQ(pairs(ItemType.GOAL, ItemType.BIZ_REQ), "현업 요구사항", "추진 과제", false, 1, Impact.DOWNSTREAM),
     REFINES(pairs(ItemType.BIZ_REQ, ItemType.BA_REQ), "BA 요구사항", "현업 요구사항", false, null, Impact.DOWNSTREAM),
-    REQ_ITEM(reqItemPairs(), "산출물", "관련 요구사항", false, null, Impact.DOWNSTREAM),
+    REQ_ITEM(reqItemPairs(), "산출물", "관련 요구사항", false, null, Impact.DOWNSTREAM, "note"),
     GOAL_IT(pairs(ItemType.GOAL, ItemType.IT_REQ), "IT 요건", "추진 과제", false, 1, Impact.DOWNSTREAM),
     IT_BA(pairs(ItemType.IT_REQ, ItemType.BA_REQ), "관련 BA 요구사항", "관련 IT 요건", false, null, Impact.NONE),
     USES(usesPairs(), "사용", "사용처", false, null, Impact.UPSTREAM, "crud"),

@@ -131,6 +131,19 @@ public class ProjectService implements BizAssigner {
         return out;
     }
 
+    /** The most days {@link #setRemindDays} takes. */
+    public static final int MAX_REMIND_DAYS = 90;
+
+    /** 다시 알림: after how many days a waiting 확인요청 or 영향확인 is told again; 0 turns it off. 400 outside 0 to 90. */
+    public int setRemindDays(long projectId, int days) {
+        requireProject(projectId);
+        if (days < 0 || days > MAX_REMIND_DAYS) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "다시 알림 일수는 0일에서 " + MAX_REMIND_DAYS + "일까지 정할 수 있습니다.");
+        }
+        repo.setRemindDays(projectId, days);
+        return days;
+    }
+
     private void requireProject(long projectId) {
         if (!repo.exists(projectId)) throw notFound("프로젝트를 찾을 수 없습니다.");
     }

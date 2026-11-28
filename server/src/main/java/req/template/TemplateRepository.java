@@ -24,9 +24,9 @@ public class TemplateRepository {
 
     /** {@code copiedFrom}: on a field a template copy added, the key of the first field it copies (V47). */
     public record FieldRow(long id, Long bizId, String key, String label, FieldType type, Map<String, Object> options,
-            boolean required, String sortKey, boolean deleted, String copiedFrom) {
+            boolean required, String sortKey, boolean deleted, String copiedFrom, String help) {
         FieldDef def() {
-            return new FieldDef(key, label, type, options, required, bizId);
+            return new FieldDef(key, label, type, options, required, bizId, help);
         }
 
         /** The field a copy chain started from: matched across 업무 whatever either side renamed it since. */
@@ -36,7 +36,7 @@ public class TemplateRepository {
     }
 
     private static final String FIELD_COLS =
-            "id, biz_id, key, label, field_type, options::text, required, sort_key, deleted_at is not null, copied_from";
+            "id, biz_id, key, label, field_type, options::text, required, sort_key, deleted_at is not null, copied_from, help";
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -55,7 +55,7 @@ public class TemplateRepository {
         return new FieldRow(rs.getLong("id"), biz, rs.getString("key"), rs.getString("label"),
                 FieldType.valueOf(rs.getString("field_type")),
                 json.readValue(rs.getString(6), new TypeReference<Map<String, Object>>() {}), rs.getBoolean("required"),
-                rs.getString("sort_key"), rs.getBoolean(9), rs.getString("copied_from"));
+                rs.getString("sort_key"), rs.getBoolean(9), rs.getString("copied_from"), rs.getString("help"));
     }
 
     public Optional<TemplateRow> template(long projectId, ItemType type, boolean lock) {
@@ -75,12 +75,12 @@ public class TemplateRepository {
     }
 
     public long insertField(long templateId, Long bizId, String key, String label, FieldType type, Map<String, Object> options,
-            boolean required, String sortKey) {
+            boolean required, String sortKey, String help) {
         return jdbc.sql("""
-                insert into template_field (template_id, biz_id, key, label, field_type, options, required, sort_key)
-                values (?, ?, ?, ?, ?, ?::jsonb, ?, ?) returning id""")
+                insert into template_field (template_id, biz_id, key, label, field_type, options, required, sort_key, help)
+                values (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?) returning id""")
                 .param(templateId).param(bizId).param(key).param(label).param(type.name()).param(toJson(options))
-                .param(required).param(sortKey).query(Long.class).single();
+                .param(required).param(sortKey).param(help).query(Long.class).single();
     }
 
     public void setKey(long fieldId, String key) {
@@ -89,8 +89,8 @@ public class TemplateRepository {
 
     /** A field added after the project's seeding: its key is f and its id. */
     public String insertNewField(long templateId, Long bizId, String label, FieldType type, Map<String, Object> options,
-            boolean required, String sortKey) {
-        long id = insertField(templateId, bizId, UUID.randomUUID().toString(), label, type, options, required, sortKey);
+            boolean required, String sortKey, String help) {
+        long id = insertField(templateId, bizId, UUID.randomUUID().toString(), label, type, options, required, sortKey, help);
         String key = "f" + id;
         setKey(id, key);
         return key;
@@ -137,9 +137,9 @@ public class TemplateRepository {
                 .param(templateId).query(Integer.class).single();
     }
 
-    public void updateField(long fieldId, String label, Map<String, Object> options, boolean required) {
-        jdbc.sql("update template_field set label = ?, options = ?::jsonb, required = ? where id = ?")
-                .param(label).param(toJson(options)).param(required).param(fieldId).update();
+    public void updateField(long fieldId, String label, Map<String, Object> options, boolean required, String help) {
+        jdbc.sql("update template_field set label = ?, options = ?::jsonb, required = ?, help = ? where id = ?")
+                .param(label).param(toJson(options)).param(required).param(help).param(fieldId).update();
     }
 
     public void setFieldType(long fieldId, FieldType type, Map<String, Object> options) {

@@ -24,7 +24,14 @@ public enum NoteKind {
      * A link added, removed or changed on an item the user is told of ({@link Ask#linked}): one unread row per person who
      * linked, its lines naming each item, so a link setup made one link at a time is one note per person, not one per item.
      */
-    LINKED(Repeat.ADD_COUNT, Per.ACTOR, Opens.LINKS, Opens.LINKS);
+    LINKED(Repeat.ADD_COUNT, Per.ACTOR, Opens.LINKS, Opens.LINKS),
+    /**
+     * A 확인요청 left unanswered (Reminders): one unread row per item, its count the days it has waited; the next reminder
+     * replaces it. The nightly job writes it, not a change, so a NOTIFY pass's precedence never meets it.
+     */
+    CONFIRM_REMINDER(Repeat.REPLACE_COUNT, Opens.ITEM),
+    /** An 영향확인 left unconfirmed on the user's item (Reminders): as {@link #CONFIRM_REMINDER}. */
+    IMPACT_REMINDER(Repeat.REPLACE_COUNT, Opens.ITEM);
 
     /**
      * NEW_ROW: every note is its own row. ADD_COUNT: one unread row counts the repeats. REPLACE_COUNT: one unread row

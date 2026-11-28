@@ -61,7 +61,10 @@ class NotifyReactor implements LaneHandler {
                 }
             }
         }
-        answered.forEach((projectId, byUser) -> inbox.done(projectId, NoteKind.CONFIRM_REQUEST, byUser));
+        answered.forEach((projectId, byUser) -> {
+            inbox.done(projectId, NoteKind.CONFIRM_REQUEST, byUser);
+            inbox.done(projectId, NoteKind.CONFIRM_REMINDER, byUser);
+        });
         if (asks.isEmpty()) return;
         List<Pending> pending = List.copyOf(asks.values());
 

@@ -24,12 +24,14 @@ import req.meta.ItemType;
 @RestController
 public class TemplateController {
 
-    public record NewField(String label, FieldType type, Map<String, Object> options, boolean required, Long bizId) {}
-    public record PatchField(String label, Map<String, Object> options, boolean required) {}
+    /** {@code help}: the 칸 설명, absent = none. */
+    public record NewField(String label, FieldType type, Map<String, Object> options, boolean required, Long bizId, String help) {}
+    /** {@code help} absent = kept, blank = cleared. */
+    public record PatchField(String label, Map<String, Object> options, boolean required, String help) {}
     /** {@code required} absent = false. */
-    public record NewBizField(String label, FieldType type, Map<String, Object> options, Boolean required) {}
+    public record NewBizField(String label, FieldType type, Map<String, Object> options, Boolean required, String help) {}
     /** Only these three: a 업무's column never changes type. {@code options} or {@code required} absent = kept. */
-    public record PatchBizField(String label, Map<String, Object> options, Boolean required) {}
+    public record PatchBizField(String label, Map<String, Object> options, Boolean required, String help) {}
     /** {@code options} may be left out to keep the current ones. */
     public record ChangeType(FieldType fieldType, Map<String, Object> options) {}
     public record Hidden(long bizId, Set<String> keys) {}
@@ -63,12 +65,12 @@ public class TemplateController {
 
     @PostMapping(ADMIN + "/fields")
     FieldDef add(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @RequestBody NewField b) {
-        return service.addField(u, p, type, b.label(), b.type(), b.options(), b.required(), b.bizId());
+        return service.addField(u, p, type, b.label(), b.type(), b.options(), b.required(), b.bizId(), b.help());
     }
 
     @PatchMapping(ADMIN + "/fields/{key}")
     FieldDef patch(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @PathVariable String key, @RequestBody PatchField b) {
-        return service.updateField(u, p, type, key, b.label(), b.options(), b.required());
+        return service.updateField(u, p, type, key, b.label(), b.options(), b.required(), b.help());
     }
 
     @PostMapping(ADMIN + "/fields/{key}/type")
@@ -85,14 +87,14 @@ public class TemplateController {
 
     @PostMapping(BIZ)
     FieldDef addBiz(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @RequestParam long biz, @RequestBody NewBizField b) {
-        return service.addBizField(u, p, type, biz, b.label(), b.type(), b.options(), Boolean.TRUE.equals(b.required()));
+        return service.addBizField(u, p, type, biz, b.label(), b.type(), b.options(), Boolean.TRUE.equals(b.required()), b.help());
     }
 
     /** {@code biz}, when given, must be the field's 업무. The type cannot change here. */
     @PatchMapping(BIZ + "/{key}")
     FieldDef patchBiz(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @PathVariable String key,
             @RequestParam(required = false) Long biz, @RequestBody PatchBizField b) {
-        return service.updateBizField(u, p, type, biz, key, b.label(), b.options(), b.required());
+        return service.updateBizField(u, p, type, biz, key, b.label(), b.options(), b.required(), b.help());
     }
 
     @DeleteMapping(BIZ + "/{key}")

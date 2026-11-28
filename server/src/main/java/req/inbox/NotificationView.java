@@ -74,6 +74,8 @@ public record NotificationView(long id, NoteKind kind, ItemLabel item, String su
                     : !(d.get("childCode") instanceof String child) ? actor + "님이 " + code + " 내용을 바꿨습니다" + times
                     : count > 1 ? actor + "님이 " + code + " 내용을 바꿨습니다 (" + count + "건, 마지막 " + child + ")"
                     : actor + "님이 " + code + " · " + child + " 내용을 바꿨습니다";
+            case CONFIRM_REMINDER -> "확인요청 " + count + "일째 (" + code + ")";
+            case IMPACT_REMINDER -> "영향확인 " + count + "일째 (" + code + ")";
             case LINKED -> count > 1 ? actor + "님이 연결 " + count + "건을 바꿨습니다" : actor + "님이 " + code + " 연결을 바꿨습니다";
         };
     }

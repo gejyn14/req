@@ -50,6 +50,7 @@ public class LinkService {
     private static final Set<String> CRUD_CHARS = Set.of("C", "R", "U", "D");
     private static final Set<String> CARDINALITIES = Set.of("1:1", "1:N", "N:M");
     private static final int MAX_LABEL = 100;
+    private static final int MAX_NOTE = 500;
 
     private static final Logger log = LoggerFactory.getLogger(LinkService.class);
 
@@ -361,6 +362,12 @@ public class LinkService {
                 case "label" -> {
                     if (!(v instanceof String s) || s.length() > MAX_LABEL) throw invalidAttr("관계 이름은 " + MAX_LABEL + "자까지 쓸 수 있습니다.");
                     out.put(key, s);
+                }
+                case "note" -> {
+                    if (!(v instanceof String s)) throw invalidAttr("연결 메모는 글이어야 합니다.");
+                    String note = s.strip();
+                    if (note.length() > MAX_NOTE) throw invalidAttr("연결 메모는 " + MAX_NOTE + "자까지 쓸 수 있습니다.");
+                    if (!note.isEmpty()) out.put(key, note);
                 }
                 default -> throw invalidAttr("알 수 없는 속성입니다: " + key);
             }
