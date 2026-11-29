@@ -249,7 +249,11 @@ export function Grid({
   // ---- focus, scrolling, moving
 
   const focusSink = () => sinkRef.current?.focus({ preventScroll: true })
-  useEffect(() => sinkRef.current?.focus({ preventScroll: true }), []) // the grid is active once it opens
+  // The grid is active once it opens, unless a menu (보기, 파일) was opened while the list loaded: the focus stays in it.
+  useEffect(() => {
+    if (document.activeElement?.closest('.popup')) return
+    sinkRef.current?.focus({ preventScroll: true })
+  }, [])
 
   const ensureVisible = (cell: Cell) => {
     const el = scrollRef.current
