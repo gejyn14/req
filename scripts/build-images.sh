@@ -15,7 +15,11 @@
 #   - 고칠 수 있는 CVE(고친 버전이 나온 것). 심각도는 가리지 않습니다.
 #   - HIGH, CRITICAL CVE. 고친 버전이 아직 없어도 실패합니다.
 #
-# 사용법: scripts/build-images.sh [--tag <tag>]
+# 사용법: scripts/build-images.sh [--tag <tag>] [--local <registry>]
+#   --local <registry>  같은 Containerfile 로 podman 이 도는 기계(Mac 의 podman machine 등)의 아키텍처(linux/arm64 등) 이미지를
+#                       만들어 <registry>/req:<tag>, <registry>/req-db:<tag> 로만 태그합니다(예: localhost/dev8080). 개발 서버용입니다.
+#                       검사와 build/dist/images 는 건너뛰고, Harbor 로 옮길 localhost/req:*, localhost/req-db:* 는 건드리지 않습니다.
+#                       설치: sudo podman run --rm --network none <registry>/req:<tag> install | sudo bash -s -- --registry <registry> --no-pull
 # 환경 변수: REQ_JAR (서버 jar. 없으면 ./gradlew :server:bootJar 로 만듭니다), TRIVY_CACHE (기본 ~/.cache/req-trivy)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -25,17 +29,27 @@ TRIVY_IMAGE=docker.io/aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7
 TRIVY_CACHE="${TRIVY_CACHE:-$HOME/.cache/req-trivy}"
 PART_SIZE=140m
 
-tag=""
+tag="" local_registry=""
 while (($#)); do
   case "$1" in
     --tag) tag=${2:?--tag 다음에 태그를 적으세요}; shift 2 ;;
-    -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
+    --local) local_registry=${2:?--local 다음에 이미지 이름의 앞부분을 적으세요 (예: localhost/dev8080)}; shift 2 ;;
+    -h | --help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "모르는 옵션: $1" >&2; exit 2 ;;
   esac
 done
 version="$(sed -n 's/^ *version = "\(.*\)"$/\1/p' build.gradle.kts | head -n 1)"
 tag=${tag:-$version}
 [[ $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "태그가 올바르지 않습니다: $tag" >&2; exit 2; }
+# 이미지 이름의 앞부분과 아키텍처. --local 은 경로가 하나 이상 있어야 합니다(localhost 만 적으면 Harbor 로 옮길 이미지와 겹칩니다).
+prefix=localhost platform=linux/amd64 ctx=build/container/req
+if [[ -n $local_registry ]]; then
+  prefix=${local_registry%/}
+  [[ $prefix =~ ^[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]+)+$ ]] \
+    || { echo "--local 은 localhost/dev8080 처럼 경로가 있는 이름입니다: $local_registry" >&2; exit 2; }
+  platform="linux/$(podman info --format '{{.Host.Arch}}')"
+  ctx=build/container-local/req
+fi
 
 jar=${REQ_JAR:-}
 if [[ -z $jar ]]; then
@@ -46,17 +60,25 @@ fi
 
 work=build/images
 out=build/dist/images
-ctx=build/container/req
-rm -rf "$work" "$out" "$ctx"
-mkdir -p "$work" "$out" "$ctx" "$TRIVY_CACHE"
+rm -rf "$ctx"
+mkdir -p "$ctx"
 cp "$jar" "$ctx/req.jar"
 cp container/req/{Containerfile,application.yml,entrypoint.sh,install.sh,backup.sh,watch.sh} "$ctx/"
 
-echo "== 빌드 req:$tag (linux/amd64, 다른 아키텍처의 Mac 에서는 에뮬레이션이라 몇 분 걸립니다)"
-podman build --platform linux/amd64 --no-cache --layers=false --build-arg "REQ_VERSION=$tag" -t "localhost/req:$tag" -f "$ctx/Containerfile" "$ctx"
-echo "== 빌드 req-db:$tag"
-podman build --platform linux/amd64 --no-cache --layers=false --build-arg "REQ_VERSION=$tag" -t "localhost/req-db:$tag" \
+echo "== 빌드 $prefix/req:$tag ($platform, 다른 아키텍처의 Mac 에서는 에뮬레이션이라 몇 분 걸립니다)"
+podman build --platform "$platform" --no-cache --layers=false --build-arg "REQ_VERSION=$tag" -t "$prefix/req:$tag" -f "$ctx/Containerfile" "$ctx"
+echo "== 빌드 $prefix/req-db:$tag"
+podman build --platform "$platform" --no-cache --layers=false --build-arg "REQ_VERSION=$tag" -t "$prefix/req-db:$tag" \
   -f container/db/Containerfile container/db
+if [[ -n $local_registry ]]; then
+  for img in req req-db; do
+    printf '%-8s %s/%s:%s  %s\n' "$img" "$prefix" "$img" "$tag" "$(podman image inspect --format '{{.Id}}' "$prefix/$img:$tag")"
+  done
+  exit 0
+fi
+
+rm -rf "$work" "$out"
+mkdir -p "$work" "$out" "$TRIVY_CACHE"
 
 trivy() {
   podman run --rm --security-opt label=disable -v "$TRIVY_CACHE:/root/.cache/trivy" -v "$PWD/$work:/work" \
