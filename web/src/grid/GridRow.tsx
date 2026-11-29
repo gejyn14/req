@@ -38,8 +38,8 @@ export interface RowProps {
   ctx: CellContext
   /** What the user may change: a cell they may not looks like a read-only column's. Without it, everything. */
   rights?: ListRights
-  /** The code is a link to the item: in every row, or where the user may not change it (Grid's codeLinks). */
-  codeLink?: 'all' | 'locked'
+  /** The code is a link to the item (Grid's codeLinks). */
+  codeLink?: boolean
   /**
    * The row's open comment threads by field (ctx's counts are not read here): its own prop, so new counts redraw only
    * the rows whose entry changed.
@@ -106,7 +106,7 @@ export const Row = memo(function Row(p: RowProps) {
       : col.key === ATTACHMENT_COUNT ? (p.attachments || '')
         : col.key === IMPACT_COUNT ? (p.impact || '')
           : col.kind === 'link' && p.pending.has(k) ? String(p.pending.get(k)) // the codes typed, until the answer
-            : col.key === 'code' && p.item.id > 0 && (p.codeLink === 'all' || (p.codeLink === 'locked' && readOnly))
+            : col.key === 'code' && p.item.id > 0 && p.codeLink
               ? <a className="gcode" href={`/items/${p.item.id}`} tabIndex={-1}>{p.item.code}</a>
               : <CellContent col={col} item={p.item} ctx={p.ctx} fit={p.lines === 1 ? col.width - 16 : undefined} />
     return (

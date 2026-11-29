@@ -71,10 +71,7 @@ export interface GridProps {
   onCursor?: (cell: GridCursor | null, focused: boolean) => void
   /** keymap.openDetail / openDetailWindow on the active row. */
   onOpenDetail?: (itemId: number, inWindow: boolean) => void
-  /**
-   * The code opens the row's 상세 (a link: a click opens it here, Ctrl+click in a new tab) in every row. Without it, only
-   * where the user may not change the code, so an editor's click still picks the cell.
-   */
+  /** The code opens the row's 상세 (a link: a click opens it here, Ctrl+click in a new tab): a 현업's list, where they read. */
   codeLinks?: boolean
   /**
    * Open comment threads (ListSnapshot.commentCounts; ctx's own when not given). Kept apart from ctx: new counts redraw
@@ -853,7 +850,7 @@ export function Grid({
                 columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead}
                 selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1} rowSel={inRows}
                 curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} found={find.found} lines={rowLines} ctx={ctx} rights={rights}
-                codeLink={onOpenDetail ? (codeLinks ? 'all' : 'locked') : undefined}
+                codeLink={!!onOpenDetail && codeLinks}
                 comments={counts.get(rows[r].id)} attachments={files.get(rows[r].id)} impact={flags.get(rows[r].id)} ai={marks.get(rows[r].id)} />
             )
           })}

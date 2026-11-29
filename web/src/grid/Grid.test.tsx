@@ -816,13 +816,14 @@ describe('Grid', () => {
     expect(onOpenDetail.mock.calls).toEqual([[2, false], [1, false]])
   })
 
-  it('a code the user may not change is a link to the item: a click opens its detail, Ctrl+click is the browser\'s', () => {
+  it('with codeLinks the code is a link to the item: a click opens its detail, Ctrl+click is the browser\'s; without, a click picks the cell', () => {
     sizeGrids(1200, 400)
     const onOpenDetail = vi.fn()
-    const mine: ListRights = { cell: (item) => item.id === 1, create: () => false, remove: () => false, restore: () => false }
-    const { grid } = renderWith([gridItem(1), gridItem(2)], { onOpenDetail, rights: mine })
+    const plain = renderWith([gridItem(1)], { onOpenDetail })
+    expect(within(plain.grid).queryAllByRole('link')).toHaveLength(0)
+    cleanup()
+    const { grid } = renderWith([gridItem(1), gridItem(2)], { onOpenDetail, codeLinks: true })
     const code = (r: number) => grid.querySelector(`[role=gridcell][data-r="${r}"][data-col=code]`)!
-    expect(code(0).querySelector('a')).toBeNull() // the editor's: a click picks the cell
     const link = within(code(1) as HTMLElement).getByRole('link', { name: 'C2' })
     expect(link.getAttribute('href')).toBe('/items/2')
     expect(fireEvent.click(link)).toBe(false)
