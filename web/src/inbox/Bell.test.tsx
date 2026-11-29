@@ -167,7 +167,7 @@ describe('Bell', () => {
     await vi.waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/items/7'))
   })
 
-  it('영향확인 대기 groups my items by the change, and its 확인 clears the group; an IMPACT note leads there', async () => {
+  it('영향확인 대기 groups my items by the change, and its 영향확인 완료 clears the group; an IMPACT note leads there', async () => {
     const impact = note(5, { kind: 'IMPACT', opens: 'recheck', item: TODO.recheck[0].source, summary: 'TBL-0012가 바뀌었습니다. 내 항목 37개를 다시 보세요', count: 37 })
     const { post, get } = mount({ [FIRST]: { items: [impact], next: null, unread: 1 } })
     const panel = await openPanel()
@@ -181,7 +181,7 @@ describe('Bell', () => {
     expect(within(group).getByText(/외 35개/)).toBeTruthy()
 
     get.mockClear()
-    fireEvent.click(within(group).getByRole('button', { name: '확인' }))
+    fireEvent.click(within(group).getByRole('button', { name: '37개 다 봤음 · 영향확인 완료' }))
     await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/api/impact/sources/12/ack'))
     await vi.waitFor(() => expect(get).toHaveBeenCalledWith(`/api/projects/${P}/todo`))
   })

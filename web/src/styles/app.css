@@ -2565,6 +2565,10 @@ dialog.dlg.full img {
   color: var(--fg);
   overflow-wrap: anywhere;
 }
+/* a 연결 note says one end a line */
+.nchanges {
+  white-space: pre-line;
+}
 .rchanges {
   margin: 2px 0 0;
 }

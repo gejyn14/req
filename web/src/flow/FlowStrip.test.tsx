@@ -294,7 +294,7 @@ describe('FlowStrip', () => {
     }
     const program = gridItem(5, { type: 'PROGRAM', status: '작성중' })
 
-    it('shows why the item is flagged and what the change did, for any type, and 확인 clears every reason', async () => {
+    it('shows why the item is flagged and what the change did, for any type, and 영향확인 완료 clears every reason', async () => {
       vi.spyOn(api, 'get').mockResolvedValue(flagged)
       const post = vi.spyOn(api, 'post').mockResolvedValue({ reasons: [], canAck: true })
       render(<FlowStrip item={program} workflow={false} again="" />)
@@ -304,7 +304,7 @@ describe('FlowStrip', () => {
       ])
       expect(within(box).getByRole('link', { name: /TBL-0012/ }).getAttribute('href'), 'the cause, on its 변경 이력').toBe(`/items/${table.id}?tab=history`)
       expect(screen.queryByLabelText('상태')).toBeNull() // a type without a workflow shows its status in the header
-      fireEvent.click(within(box).getByRole('button', { name: '확인' }))
+      fireEvent.click(within(box).getByRole('button', { name: '영향확인 완료' }))
       await vi.waitFor(() => expect(screen.queryByRole('group', { name: '영향확인 필요' })).toBeNull())
       expect(post).toHaveBeenCalledWith('/api/items/5/impact/ack', {})
     })
@@ -332,18 +332,18 @@ describe('FlowStrip', () => {
       await vi.waitFor(() => expect(within(screen.getByRole('group', { name: '영향확인 필요' })).getAllByRole('listitem')).toHaveLength(1))
     })
 
-    it('a user who may not clear them sees the reasons without 확인; a refused 확인 says why', async () => {
+    it('a user who may not clear them sees the reasons without 영향확인 완료; a refused one says why', async () => {
       vi.spyOn(api, 'get').mockResolvedValue({ ...flagged, impact: { ...flagged.impact, canAck: false } })
       render(<FlowStrip item={program} workflow={false} again="" />)
       const box = await screen.findByRole('group', { name: '영향확인 필요' })
       expect(within(box).getAllByRole('listitem')).toHaveLength(2)
-      expect(within(box).queryByRole('button', { name: '확인' })).toBeNull()
+      expect(within(box).queryByRole('button', { name: '영향확인 완료' })).toBeNull()
       cleanup()
 
       vi.spyOn(api, 'get').mockResolvedValue(flagged)
       vi.spyOn(api, 'post').mockRejectedValue(new ApiError(403, 'FORBIDDEN', '권한이 없습니다.'))
       render(<FlowStrip item={program} workflow={false} again="" />)
-      fireEvent.click(within(await screen.findByRole('group', { name: '영향확인 필요' })).getByRole('button', { name: '확인' }))
+      fireEvent.click(within(await screen.findByRole('group', { name: '영향확인 필요' })).getByRole('button', { name: '영향확인 완료' }))
       expect((await screen.findByRole('alert')).textContent).toBe('권한이 없습니다.')
       expect(screen.getByRole('group', { name: '영향확인 필요' })).toBeTruthy()
     })

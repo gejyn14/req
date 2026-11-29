@@ -114,7 +114,7 @@ class ChangeSummaryTest extends IntegrationTest {
         assertThat(flags()).isEqualTo(flags);
         JsonNode note = unread(dev, "LINKED");
         assertThat(note.path("item").path("id").asLong()).isEqualTo(program);
-        assertThat(note.path("changes").asString()).isEqualTo(code(program) + " 사용 추가: " + code(other));
+        assertThat(note.path("changes").asString()).isEqualTo(code(other) + " ← 주문 등록");
     }
 
     /**
@@ -130,7 +130,7 @@ class ChangeSummaryTest extends IntegrationTest {
         links.add(ba, LinkType.REQ_ITEM, it, program, Map.of());
         drain();
         assertThat(flags()).isEqualTo(flags);
-        assertThat(unread(dev, "LINKED").path("changes").asString()).isEqualTo(code(program) + " 관련 요구사항 추가: " + code(it));
+        assertThat(unread(dev, "LINKED").path("changes").asString()).isEqualTo(code(it) + " ← 주문 등록");
 
         edit(ba, new FieldEdit(it, "name", "조회 응답 1초 이내"));
         drain();
@@ -175,18 +175,19 @@ class ChangeSummaryTest extends IntegrationTest {
         assertThat(notes).as("one per person who linked, not one per item").hasSize(1);
         String name = jdbc.sql("select display_name from app_user where id = ?").param(ba.id()).query(String.class).single();
         assertThat(notes.getFirst().path("kind").asString()).isEqualTo("LINKED");
-        assertThat(notes.getFirst().path("summary").asString()).isEqualTo(name + "님이 연결 3건을 바꿨습니다");
-        assertThat(notes.getFirst().path("changes").asString()).isEqualTo(code(program) + " 관련 요구사항 추가: " + code(req) + ", "
-                + code(second) + " 관련 요구사항 추가: " + code(req) + ", " + code(program) + " 사용 추가: " + code(other));
+        // 10: links added say so, by the end they were added to, with the items of mine at each
+        assertThat(notes.getFirst().path("summary").asString()).isEqualTo(name + "님이 내 항목 2개를 BA 요구사항 1건, 테이블 1건에 연결했습니다");
+        assertThat(notes.getFirst().path("changes").asString()).isEqualTo(code(req) + " ← 주문 등록, 주문 취소\n" + code(other) + " ← 주문 등록");
 
         links.add(admin, LinkType.USES, second, other, Map.of());
         drain();
         assertThat(unreadOf(dev)).as("another person's links are their own note").hasSize(2);
         readAll(dev);
-        links.add(ba, LinkType.USES, second, create(admin, new NewItem(ItemType.TABLE, null, null, Map.of("name", "상품", "biz", biz, "origin", "NEW"))), Map.of());
+        long newest = create(admin, new NewItem(ItemType.TABLE, null, null, Map.of("name", "상품", "biz", biz, "origin", "NEW")));
+        links.add(ba, LinkType.USES, second, newest, Map.of());
         drain();
         assertThat(unread(dev, "LINKED").path("summary").asString()).as("read, the next link starts a new note")
-                .isEqualTo(name + "님이 " + code(second) + " 연결을 바꿨습니다");
+                .isEqualTo(name + "님이 주문 취소를 " + code(newest) + "에 연결했습니다");
     }
 
     /**
@@ -253,9 +254,8 @@ class ChangeSummaryTest extends IntegrationTest {
 
         JsonNode note = unread(dev, "LINKED");
         String name = jdbc.sql("select display_name from app_user where id = ?").param(ba.id()).query(String.class).single();
-        assertThat(note.path("summary").asString()).isEqualTo(name + "님이 연결 3건을 바꿨습니다");
-        assertThat(note.path("changes").asString()).isEqualTo(code(program) + " 관련 요구사항 추가: " + code(req) + ", " + code(second)
-                + " 관련 요구사항 추가: " + code(req) + ", " + code(third) + " 관련 요구사항 추가: " + code(req));
+        assertThat(note.path("summary").asString()).isEqualTo(name + "님이 내 항목 3개를 " + code(req) + "에 연결했습니다");
+        assertThat(note.path("changes").asString()).isEqualTo(code(req) + " ← 주문 등록" + ", 주문 취소, 주문 변경");
     }
 
     @Test

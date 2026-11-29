@@ -225,7 +225,7 @@ describe('HomeView', () => {
     expect(region('할 일 없는 칸').textContent).toBe('없음: 영향확인 대기 · 최근 본 항목')
   })
 
-  it('a developer reads 영향확인 대기 by source first, clears a source with 확인, and sees a new assignment marked', async () => {
+  it('a developer reads 영향확인 대기 by source first, clears a source with 영향확인 완료, and sees a new assignment marked', async () => {
     const { get } = mount(DEV)
     const recheck = await screen.findByRole('region', { name: '영향확인 대기' })
     expect(regions()).toEqual(['영향확인 대기', '내 담당 항목', '할 일 없는 칸'])
@@ -235,7 +235,7 @@ describe('HomeView', () => {
 
     const post = vi.spyOn(api, 'post').mockResolvedValue(undefined)
     get.mockResolvedValue({ ...DEV, sections: [section('RECHECK'), ...DEV.sections.slice(1)] })
-    fireEvent.click(within(group).getByRole('button', { name: '확인' }))
+    fireEvent.click(within(group).getByRole('button', { name: '37개 다 봤음 · 영향확인 완료' }))
     expect(post).toHaveBeenCalledWith('/api/impact/sources/12/ack')
     expect(await screen.findByText(/^없음: 영향확인 대기 · /)).toBeTruthy()
 

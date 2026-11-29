@@ -180,7 +180,7 @@ function RoundLine({ round, changed }: { round: FlowRound; changed: string[] }) 
 
 /**
  * 영향확인 필요: each change that flagged the item (its code, to its 변경 이력; who made it; when in MM-DD HH:mm), newest
- * first, with 같은 내용 모두 확인 where the user has other rows of its kind.
+ * first, with 같은 내용 모두 확인 where the user has other rows of its kind, and 영향확인 완료 (not 확인: that is the 현업's answer).
  */
 function ImpactLine({ itemId, impact, busy, onAck, onSame }: {
   itemId: number
@@ -200,7 +200,7 @@ function ImpactLine({ itemId, impact, busy, onAck, onSame }: {
           </li>
         ))}
       </ul>
-      {impact.canAck && <button type="button" className="btn sm" disabled={busy} onClick={onAck}>확인</button>}
+      {impact.canAck && <button type="button" className="btn sm" disabled={busy} onClick={onAck}>영향확인 완료</button>}
     </div>
   )
 }

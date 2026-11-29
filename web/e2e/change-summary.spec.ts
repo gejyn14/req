@@ -70,7 +70,7 @@ test('a BA changes a 컬럼\'s 길이 and links a requirement to the 테이블; 
   // the 영향확인 note says what the 컬럼 change did; the 프로그램's own note, from beforeAll's link, says what the link did
   await expect(panel.getByRole('listitem').filter({ hasText: `${tableCode}의 C0 길이가 바뀌었습니다. 내 항목 1개를 다시 보세요` })
     .filter({ hasText: said }).first()).toBeVisible()
-  await expect(panel.getByRole('listitem').filter({ hasText: `${programCode} 사용 추가: ${tableCode}` })).toHaveCount(1)
+  await expect(panel.getByRole('listitem').filter({ hasText: `${tableCode} ← ${programName}` })).toHaveCount(1)
   // 내 할 일 below the bell read again when the bell's count changed, with no reload of the page (D1)
   await expect(d.getByRole('group', { name: `${tableCode} 변경` }).locator('.rchanges')).toHaveText(said, { timeout: 1500 })
   await d.screenshot({ path: shot('l1-bell-home-1440.png') })
@@ -113,7 +113,7 @@ test('a BA changes a 컬럼\'s 길이 and links a requirement to the 테이블; 
 
   // confirms on the banner
   await d.goto(`/items/${programId}`)
-  await why.getByRole('button', { name: '확인', exact: true }).click()
+  await why.getByRole('button', { name: '영향확인 완료', exact: true }).click()
   await expect(d.getByRole('region', { name: '진행' })).toHaveCount(0)
   expect(((await admin.get(`/api/items/${programId}/impact-count`)) as { count: number }).count).toBe(0)
   await d.context().close()
@@ -157,7 +157,7 @@ test('같은 내용 모두 확인 clears dev1\'s 영향확인 of one change at o
   const dev1 = await apiAs('dev1')
   type Note = { kind: string; item: { code: string } | null; changes: string | null }
   const note = async () => ((await dev1.get(`/api/projects/${projectId}/notifications`)) as { items: Note[] }).items.find((x) => x.item?.code === `TL${t}`)
-  await expect.poll(async () => (await note())?.changes ?? null, { timeout: 10_000 }).toContain(`TL${t} 관련 요구사항 추가: ${baReq.code}`)
+  await expect.poll(async () => (await note())?.changes ?? null, { timeout: 10_000 }).toContain(`${baReq.code} ← 연결 받는 테이블 ${t}`)
   expect((await note())!.kind).toBe('LINKED')
   expect(await flags(owned)).toBe(0)
   await d.context().close()

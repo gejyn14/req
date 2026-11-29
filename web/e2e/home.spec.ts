@@ -93,7 +93,7 @@ test("dev1 sees a 신규 table's change under 영향확인 대기 without a relo
   await expect(group).toContainText('내 항목 2개')
   await expect(group.getByRole('listitem')).toHaveText([new RegExp(`PHM${t}1`), new RegExp(`PHM${t}2`)])
   await d.screenshot({ path: test.info().outputPath('home-dev1.png'), fullPage: true })
-  await group.getByRole('button', { name: '확인', exact: true }).click()
+  await group.getByRole('button', { name: '2개 다 봤음 · 영향확인 완료', exact: true }).click()
   await expect(group).toHaveCount(0)
   await d.context().close()
 })
