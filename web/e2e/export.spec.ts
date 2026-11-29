@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { apiAs, loginAs } from './support'
+import { apiAs, fileMenu, loginAs } from './support'
 
 test('엑셀 내보내기 downloads the list as {프로젝트명}_{라벨}_{yyyyMMdd}.xlsx', async ({ page }) => {
   const ba1 = await apiAs('ba1')
@@ -19,7 +19,7 @@ test('엑셀 내보내기 downloads the list as {프로젝트명}_{라벨}_{yyyy
   await expect(page.getByLabel('건수')).not.toContainText('업무')
 
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '엑셀 내보내기' }).click()
+  await (await fileMenu(page, '엑셀 내보내기')).click()
   const file = await download
 
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })

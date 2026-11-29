@@ -1,4 +1,4 @@
-import { expect, request, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, request, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 
 export const BASE_URL = `http://127.0.0.1:${process.env.E2E_PORT ?? '18080'}`
 /** Password of every user DevSeed creates. */
@@ -70,4 +70,10 @@ export async function showColumn(page: Page, from: string, label: string): Promi
 export function listTotal(count: string | null): number {
   const text = count ?? ''
   return Number((text.match(/전체 ([\d,]+)건/)?.[1] ?? text.match(/([\d,]+)건/)?.[1] ?? '').replace(/,/g, ''))
+}
+
+/** A list's 파일 menu item (엑셀 내보내기, 문서 내보내기, 문서로 보기, 엑셀 가져오기, 현행 분석 가져오기), the menu opened. */
+export async function fileMenu(page: Page, item: string): Promise<Locator> {
+  await page.locator('header.listhead').getByRole('button', { name: '파일', exact: true }).click()
+  return page.getByRole('menu', { name: '파일' }).getByRole('menuitem', { name: item, exact: true })
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { apiAs, BASE_URL, loginAs } from './support'
+import { apiAs, BASE_URL, fileMenu, loginAs } from './support'
 
 async function cell(page: Page, row: number, label: string) {
   const key = await page.getByRole('columnheader', { name: label, exact: true }).getAttribute('data-col')
@@ -53,11 +53,11 @@ test('the app makes no request outside its own origin', async ({ page }) => {
 
   // an export
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '엑셀 내보내기' }).click()
+  await (await fileMenu(page, '엑셀 내보내기')).click()
   expect((await download).suggestedFilename()).toMatch(/\.xlsx$/)
 
   // the import page (its code loads on demand)
-  await page.getByRole('link', { name: '엑셀 가져오기' }).click()
+  await (await fileMenu(page, '엑셀 가져오기')).click()
   await expect(page.getByRole('heading', { name: '화면 엑셀 가져오기' })).toBeVisible()
 
   expect(outside).toEqual([])

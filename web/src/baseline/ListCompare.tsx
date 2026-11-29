@@ -1,4 +1,3 @@
-import { GitCompare } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError } from '../api/http'
 import type { ItemDto } from '../api/types'
@@ -136,7 +135,7 @@ export function useCompared(compare: ListCompare, o: {
 export function CompareToggle({ compare }: { compare: ListCompare }) {
   return (
     <button type="button" className="btn" aria-pressed={compare.on} title="기준선과 비교해 추가, 삭제, 변경된 행을 표시합니다"
-      onClick={compare.on ? compare.stop : compare.start}><GitCompare />기준선 비교</button>
+      onClick={compare.on ? compare.stop : compare.start}>기준선 비교</button>
   )
 }
 

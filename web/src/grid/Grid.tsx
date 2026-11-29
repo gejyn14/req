@@ -72,6 +72,11 @@ export interface GridProps {
   /** keymap.openDetail / openDetailWindow on the active row. */
   onOpenDetail?: (itemId: number, inWindow: boolean) => void
   /**
+   * The code opens the row's 상세 (a link: a click opens it here, Ctrl+click in a new tab) in every row. Without it, only
+   * where the user may not change the code, so an editor's click still picks the cell.
+   */
+  codeLinks?: boolean
+  /**
    * Open comment threads (ListSnapshot.commentCounts; ctx's own when not given). Kept apart from ctx: new counts redraw
    * only the rows whose counts changed, and ctx (with its link index) stays as it was.
    */
@@ -144,7 +149,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  */
 export function Grid({
   columns: given, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, rights, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
-  onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts, analysis,
+  onCursor, onOpenDetail, codeLinks = false, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts, analysis,
 }: GridProps) {
   const counts = commentCounts ?? ctx.commentCounts
   const files = attachmentCounts ?? ctx.attachmentCounts
@@ -822,6 +827,13 @@ export function Grid({
         onClickCapture={(e) => {
           if (quietChip.current && (e.target as HTMLElement).closest('.chip')) e.stopPropagation()
           quietChip.current = false
+        }}
+        onClick={(e) => {
+          // A code link: the click opens 상세 beside the list; Ctrl+click and a middle click are the browser's (a new tab).
+          if (!(e.target as HTMLElement).closest?.('a.gcode') || e.ctrlKey || e.metaKey) return
+          e.preventDefault()
+          const cell = cellAt(e.target)
+          if (cell && !e.shiftKey) openRow(cell.r)
         }}>
         <div className="ginner" style={{ width: contentWidth, height: HEADER_HEIGHT + rowV.getTotalSize() }}>
           <HeaderRow columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead} width={totalWidth}
@@ -841,6 +853,7 @@ export function Grid({
                 columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead}
                 selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1} rowSel={inRows}
                 curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} found={find.found} lines={rowLines} ctx={ctx} rights={rights}
+                codeLink={onOpenDetail ? (codeLinks ? 'all' : 'locked') : undefined}
                 comments={counts.get(rows[r].id)} attachments={files.get(rows[r].id)} impact={flags.get(rows[r].id)} ai={marks.get(rows[r].id)} />
             )
           })}

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { apiAs, BASE_URL, loginAs } from './support'
+import { apiAs, BASE_URL, fileMenu, loginAs } from './support'
 
 /** server/src/test/java/req/excel/ImportE2eFixtureTest.java writes this file and keeps it current. */
 const FIXTURE = 'e2e/fixtures/wings-screen-list.xlsx'
@@ -28,7 +28,7 @@ test('WINGS 전체화면목록: upload, preset, preview 3 CREATE rows, apply, an
   await loginAs(page, 'ba1')
   await page.goto('/lists/SCREEN')
   await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
-  await page.getByRole('link', { name: '엑셀 가져오기' }).click()
+  await (await fileMenu(page, '엑셀 가져오기')).click()
   await expect(page).toHaveURL(/\/import\?type=SCREEN$/)
   await expect(page.getByRole('heading', { name: '화면 엑셀 가져오기' })).toBeVisible()
 
@@ -117,6 +117,6 @@ test('엑셀 가져오기 is offered only to those who may add to the list', asy
   await loginAs(page, 'viewer1')
   await page.goto('/lists/SCREEN')
   await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
-  await expect(page.getByRole('button', { name: '엑셀 내보내기' })).toBeVisible()
-  await expect(page.getByRole('link', { name: '엑셀 가져오기' })).toHaveCount(0)
+  await expect(await fileMenu(page, '엑셀 내보내기')).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '엑셀 가져오기' })).toHaveCount(0)
 })

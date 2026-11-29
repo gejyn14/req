@@ -161,7 +161,7 @@ test('ba1 adds 결재 단계 with 증거금 selected; dev1 in 증거금 sees it 
   await b.context().close()
 })
 
-test('줄 높이 shows up to three lines a row, and the list keeps it', async ({ page }) => {
+test('세 줄 shows up to three lines a row, and the list keeps it', async ({ page }) => {
   const tag = `줄${Date.now()}`
   const long = `${tag} ${'아주 긴 화면 이름 '.repeat(12).trim()}`
   await createTop([{ name: long }])
@@ -171,7 +171,7 @@ test('줄 높이 shows up to three lines a row, and the list keeps it', async ({
   const name = await cell(page, 0, '화면명')
   await expect(name).toHaveText(long)
   expect(Math.round((await name.boundingBox())!.height)).toBe(32)
-  const toggle = page.getByRole('button', { name: '줄 높이' })
+  const toggle = page.getByRole('button', { name: '세 줄', exact: true })
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
@@ -182,6 +182,6 @@ test('줄 높이 shows up to three lines a row, and the list keeps it', async ({
   expect(await text.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true) // the rest is cut
 
   await page.reload()
-  await expect(page.getByRole('button', { name: '줄 높이' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: '세 줄', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(async () => Math.round((await (await cell(page, 0, '화면명')).boundingBox())!.height)).toBe(72)
 })

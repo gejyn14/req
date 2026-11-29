@@ -13,7 +13,7 @@ describe('help sections', () => {
 
   it('say what the screen is for, then the things people do there: 2 to 4, or the parts of 목록 and 상세', () => {
     const terms = (id: string) => HELP.find((s) => s.id === id)!.items.map((i) => i.term)
-    expect(terms('list')).toEqual(['편집', '붙여넣기', '연결 칸', '구분', '채우기', '찾기·바꾸기', '열', '저장된 보기', '내 것만', '링크 복사', '문서로 보기', '휴지통',
+    expect(terms('list')).toEqual(['편집', '붙여넣기', '연결 칸', '구분', '채우기', '찾기·바꾸기', '열', '저장된 보기', '내 것만', '링크 복사', '문서로 보기', '휴지통', '파일',
       '프로세스명세서', 'IT 요건'])
     expect(terms('detail')).toEqual(['너비', '정보', '문서', '진행', '연결', '언급', '서식', '댓글', '첨부', '이력', '기준선 비교'])
     for (const s of HELP) {
@@ -84,9 +84,10 @@ describe('help sections', () => {
     }
   })
 
-  it('요구사항 쓰기 says how to write on its page, and keeps the list as the other way', () => {
+  it('요구사항 쓰기 says how to write on its page, that it is the one way to a new 현업 요구사항, and how the list opens one', () => {
     const write = HELP.find((s) => s.id === 'write')!.items.map((i) => i.text).join(' ')
-    for (const w of ['비슷한 요구사항', '제출', '작성 계속', '행 추가', '#', '@']) expect(write).toContain(w)
+    for (const w of ['비슷한 요구사항', '제출', '작성 계속', '요구사항 쓰기로만', '요구사항ID를 누르면', '#', '@']) expect(write).toContain(w)
+    expect(write).not.toContain('행 추가')
   })
 
   it('상세 → 너비 says the drawer is sized by dragging its left edge, a double-click resets it, and the keys do the same', () => {

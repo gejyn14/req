@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, type ApiClient, fileMenu, loginAs } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -69,7 +69,7 @@ test('ba1 opens 문서로 보기 from a list: its rows under the list\'s view, t
   })), `문서 ${t}`)
   await page.goto('/lists/BA_REQ')
   await expect(page.getByLabel('건수')).toContainText('2')
-  await page.getByRole('link', { name: '문서로 보기' }).click()
+  await (await fileMenu(page, '문서로 보기')).click()
   await expect(page).toHaveURL(/\/lists\/BA_REQ\/document/)
 
   const toc = page.getByRole('navigation', { name: '목차' })

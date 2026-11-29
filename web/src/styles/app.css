@@ -211,7 +211,11 @@ main {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 10px;
+  gap: 6px 8px;
+}
+/* Board 05: the toolbar's words fit one row at 1280 px, side menu open. */
+.listhead .btn {
+  padding-inline: 9px;
 }
 /*
  * F16: the title and its .meta (a list's 건수, 현황's 기준 시각 and 기록 시작) never break; the buttons go on to the next
@@ -428,9 +432,6 @@ svg.lucide {
   width: 14px;
   height: 14px;
 }
-.btn.icon {
-  padding: 5px 7px;
-}
 .btn[aria-pressed='true'] {
   background: var(--accent-weak);
   border-color: var(--accent);
@@ -443,10 +444,32 @@ svg.lucide {
   align-items: center;
   gap: 4px;
 }
-.tgroup.icons {
-  gap: 2px;
+/* 보기 (댓글, 세 줄, 삭제된 항목): toggles of how the list shows, joined into one control, set apart by a line. */
+.tgroup.seg {
+  flex-wrap: nowrap;
+  gap: 0;
   padding-left: 8px;
   border-left: 1px solid var(--line);
+}
+.tgroup.seg .btn {
+  border-radius: 0;
+}
+.tgroup.seg .btn + .btn {
+  margin-left: -1px;
+}
+.tgroup.seg .btn:first-child {
+  border-radius: var(--r) 0 0 var(--r);
+}
+.tgroup.seg .btn:last-child {
+  border-radius: 0 var(--r) var(--r) 0;
+}
+.tgroup.seg .btn:hover,
+.tgroup.seg .btn:focus-visible,
+.tgroup.seg .btn[aria-pressed='true'] {
+  position: relative;
+}
+a.mitem {
+  text-decoration: none;
 }
 .inp,
 .sel {

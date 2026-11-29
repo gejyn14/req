@@ -816,6 +816,30 @@ describe('Grid', () => {
     expect(onOpenDetail.mock.calls).toEqual([[2, false], [1, false]])
   })
 
+  it('a code the user may not change is a link to the item: a click opens its detail, Ctrl+click is the browser\'s', () => {
+    sizeGrids(1200, 400)
+    const onOpenDetail = vi.fn()
+    const mine: ListRights = { cell: (item) => item.id === 1, create: () => false, remove: () => false, restore: () => false }
+    const { grid } = renderWith([gridItem(1), gridItem(2)], { onOpenDetail, rights: mine })
+    const code = (r: number) => grid.querySelector(`[role=gridcell][data-r="${r}"][data-col=code]`)!
+    expect(code(0).querySelector('a')).toBeNull() // the editor's: a click picks the cell
+    const link = within(code(1) as HTMLElement).getByRole('link', { name: 'C2' })
+    expect(link.getAttribute('href')).toBe('/items/2')
+    expect(fireEvent.click(link)).toBe(false)
+    expect(onOpenDetail.mock.calls).toEqual([[2, false]])
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true)
+    expect(onOpenDetail.mock.calls).toHaveLength(1)
+  })
+
+  it('with codeLinks every row\'s code is a link; without onOpenDetail none is', () => {
+    sizeGrids(1200, 400)
+    const { grid } = renderWith([gridItem(1), gridItem(2)], { onOpenDetail: vi.fn(), codeLinks: true })
+    expect(within(grid).getAllByRole('link').map((a) => a.textContent)).toEqual(['C1', 'C2'])
+    cleanup()
+    const none = renderWith([gridItem(1)], { codeLinks: true })
+    expect(within(none.grid).queryAllByRole('link')).toHaveLength(0)
+  })
+
   it('tells where the cursor is, and when the grid has the keyboard', () => {
     const onCursor = vi.fn()
     const { key, sink } = renderWith([gridItem(1), gridItem(2)], { onCursor })
