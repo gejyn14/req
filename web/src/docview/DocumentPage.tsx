@@ -30,6 +30,7 @@ import { useNames, useRefs } from '../useLookups'
 import { DEFAULT_TEMPLATE, fillTemplate, logoSrc, printTemplatePath, type DocVars, type PrintTemplate } from './api'
 import { bodyColumn, fieldColumns, fieldRows, PAGE_SIZES, pageOf, pageSizeOf, shownText, wideField, type DocPage } from './model'
 import './docview.css'
+import { NotFound } from '../ui/NotFound'
 
 const NO_IDS: number[] = []
 /** The address params that are the document's own, not the list's: the list leaves them behind. */
@@ -180,7 +181,7 @@ function TypeDocument({ type }: { type: string }) {
 
   if (error) return <ErrorNote className="page">{error}</ErrorNote>
   if (!meta) return null
-  if (!typeMeta) return <p className="meta">알 수 없는 목록입니다: {type}</p>
+  if (!typeMeta) return <NotFound />
 
   const back = new URLSearchParams(params)
   for (const k of OWN) back.delete(k)

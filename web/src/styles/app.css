@@ -769,12 +769,37 @@ main:focus {
   gap: 6px;
   margin-left: auto;
 }
+.dhead h2,
 .dhead h3 {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
   font-size: 15px;
   overflow-wrap: anywhere;
+}
+/* An item in the 휴지통: what it was, and the ways back. */
+.gone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+.goneacts,
+.nfacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* 없는 화면 */
+.notfound {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 720px;
+}
+.nfacts .searchbox {
+  flex: 1 1 320px;
 }
 .dmeta {
   display: flex;

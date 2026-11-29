@@ -99,7 +99,7 @@ test('a USES link added in 연결 shows as a chip; the chip opens 연결 보기 
 
   // 열기 opens that item's own page, a 테이블.
   await trace.getByRole('button', { name: `${t1} 열기` }).click()
-  await expect(drawer.getByRole('heading', { level: 3 })).toContainText(t1)
+  await expect(drawer.getByRole('heading', { level: 2 })).toContainText(t1)
   await expect(drawer.getByLabel('테이블 논리명', { exact: true })).toHaveValue('연결 테이블')
 
   // 전체 화면: the same trace on its own page, with the trail.

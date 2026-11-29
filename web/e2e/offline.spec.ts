@@ -42,7 +42,7 @@ test('the app makes no request outside its own origin', async ({ page }) => {
   await (await cell(page, 0, '화면명')).click()
   await page.keyboard.press('ControlOrMeta+Enter')
   const drawer = page.getByRole('region', { name: '항목 상세' })
-  await expect(drawer.getByRole('heading', { level: 3 })).toContainText(code)
+  await expect(drawer.getByRole('heading', { level: 2 })).toContainText(code)
   for (const tab of [/^하위 항목/, /^댓글/, /^첨부/, /^이력/, /^연결/]) {
     await drawer.getByRole('tab', { name: tab }).click()
     await expect(drawer.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')

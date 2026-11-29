@@ -50,6 +50,7 @@ import { canImport } from './import/model'
 import { NewDocumentItem } from './NewDocumentItem'
 import { useListSpot, useOpenDetail, type DetailTarget } from './openDetail'
 import { TrashView } from './TrashView'
+import { NotFound } from '../ui/NotFound'
 
 const EMPTY: ListSnapshot = {
   items: [], byId: new Map(), links: [], pending: new Map(), rejected: new Map(), templateVersion: 0, loaded: false,
@@ -346,8 +347,9 @@ function TypeList({ type }: { type: string }) {
     }
   }
 
-  // 휴지통: the type's deleted items instead of the grid.
-  const [trash, setTrash] = useState(false)
+  // 휴지통: the type's deleted items instead of the grid; ?deleted=1 opens on it (an item page's 휴지통 보기).
+  const opened = useLocation()
+  const [trash, setTrash] = useState(() => new URLSearchParams(opened.search).get('deleted') === '1')
 
   // The drawer's store: this list's own for an item of its type, else one for the item alone (never a second store
   // on this list).
@@ -406,7 +408,7 @@ function TypeList({ type }: { type: string }) {
 
   if (metaFailed) return <ErrorNote>기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.</ErrorNote>
   if (!meta) return null
-  if (!typeMeta) return <p className="meta">알 수 없는 목록입니다: {type}</p>
+  if (!typeMeta) return <NotFound />
 
   return (
     <section className="listpage" aria-label={typeMeta.label} data-live={snap.live}>

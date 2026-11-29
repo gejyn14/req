@@ -8,6 +8,7 @@ import type { CommentCompose } from '../panels/CommentsTab'
 import { DetailPanel, type DetailTab } from '../panels/DetailPanel'
 import { ListStore } from '../sync/ListStore'
 import { useSync } from '../sync/SyncContext'
+import { NotFound } from '../ui/NotFound'
 import { ErrorNote, Loading } from '../ui/State'
 import { useDocumentTitle } from '../ui/title'
 import type { ItemPageState } from './openDetail'
@@ -27,6 +28,8 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const [title, setTitle] = useState<string | null>(null)
   useDocumentTitle(title)
   const [error, setError] = useState<string | null>(null)
+  /** No item by this id, live or deleted: 없는 화면. */
+  const [missing, setMissing] = useState(false)
   // Opened by keymap.comment in another item's 하위 항목: 댓글, with a composer for that cell. From a list (openDetail.ts):
   // what the drawer was asked to show.
   const location = useLocation()
@@ -54,7 +57,7 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   }, [])
   useEffect(() => {
     if (!Number.isInteger(itemId) || itemId <= 0) {
-      setError('없는 항목입니다.')
+      setMissing(true)
       return
     }
     let live = true
@@ -64,7 +67,11 @@ function ItemPageBody({ itemId }: { itemId: number }) {
         setType(it.type)
         setTitle([it.code, it.name].filter(Boolean).join(' '))
       },
-      (e) => live && setError(e instanceof ApiError ? e.message : '항목을 불러오지 못했습니다. 새로 고쳐 보세요.'),
+      (e) => {
+        if (!live) return
+        if (e instanceof ApiError && e.status === 404) setMissing(true)
+        else setError(e instanceof ApiError ? e.message : '항목을 불러오지 못했습니다. 새로 고쳐 보세요.')
+      },
     )
     return () => {
       live = false
@@ -83,6 +90,7 @@ function ItemPageBody({ itemId }: { itemId: number }) {
     }
   }, [socket, type, projectId, itemId])
 
+  if (missing) return <NotFound />
   if (error) return <ErrorNote className="page">{error}</ErrorNote>
   if (!store || !meta || projectId === undefined) return <Loading />
   return (

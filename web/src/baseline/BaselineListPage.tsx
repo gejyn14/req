@@ -22,6 +22,7 @@ import { BaselineCompare } from './BaselineCompare'
 import { FROZEN_RIGHTS, frozenColumns, frozenContext, frozenStore } from './FrozenStore'
 import { CompareBar, CompareToggle, useCompared, useListCompare } from './ListCompare'
 import './baseline.css'
+import { NotFound } from '../ui/NotFound'
 
 const NO_CELLS = new Map()
 const NOT_SAVING = () => Promise.resolve()
@@ -113,7 +114,7 @@ export function BaselineListPage() {
   const [exporting, setExporting] = useState<string | null>(null)
 
   if (!meta) return null
-  if (!typeMeta) return <p className="meta">알 수 없는 목록입니다: {type}</p>
+  if (!typeMeta) return <NotFound />
   const baseline = data?.baseline
   const menuCol = menu && columns?.find((c) => c.key === menu.key)
   const compared = comparing !== null ? cmp.rows?.find((i) => i.id === comparing) : undefined

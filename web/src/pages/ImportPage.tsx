@@ -19,6 +19,7 @@ import { bizChoices, canImport, importTargets, rowPlace, startRequest, usableDef
 import { PreviewStep } from './import/PreviewStep'
 import { ResultStep } from './import/ResultStep'
 import { SheetStep } from './import/SheetStep'
+import { NotFound } from '../ui/NotFound'
 
 type Step = 'file' | 'sheet' | 'mapping' | 'preview' | 'result'
 
@@ -93,7 +94,7 @@ export function ImportPage() {
 
   if (metaFailed) return <ErrorNote>기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.</ErrorNote>
   if (!meta || !user) return null
-  if (!typeMeta) return <p className="meta">알 수 없는 목록입니다: {type}</p>
+  if (!typeMeta) return <NotFound />
   if (!canImport(user, typeMeta)) return <p className="meta">{typeMeta.label} 목록에 가져올 권한이 없습니다.</p>
 
   const run = async (doing: string, work: () => Promise<void>, fallback: string) => {

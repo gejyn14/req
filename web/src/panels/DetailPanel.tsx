@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { AnalysisStrip } from '../analysis/AnalysisStrip'
 import type { ItemMark } from '../analysis/api'
 import { erdLink } from '../erd/erdLink'
-import type { AnalysisMark, ItemRef } from '../api/types'
+import type { AnalysisMark, ItemDto, ItemRef } from '../api/types'
 import { filesOf } from '../attachments/files'
 import { BaselineCompare } from '../baseline/BaselineCompare'
 import { useBaselines } from '../baseline/useBaselines'
@@ -23,6 +23,7 @@ import { lazyChunk, StaleChunkBoundary } from '../staleChunk'
 import type { ListStore } from '../sync/ListStore'
 import { ErrorNote, Loading } from '../ui/State'
 import { AttachmentsTab, type AttachmentsTabHandle } from './AttachmentsTab'
+import { GoneItem } from './GoneItem'
 import { ChildrenTab } from './ChildrenTab'
 import { CommentsTab, type CommentCompose } from './CommentsTab'
 import { HistoryTab } from './HistoryTab'
@@ -160,6 +161,11 @@ export function DetailPanel({
     onClose()
   }
 
+  // An item the store does not have (in the 휴지통, or gone): its name from the server, and the ways back instead of tabs.
+  const [goneItem, setGoneItem] = useState<ItemDto | null>(null)
+  const gone = snap.loaded && !item
+  const Heading = mode === 'page' ? 'h2' : 'h3'
+
   const body = () => {
     if (!snap.loaded) return <Loading />
     if (!item) return <ErrorNote>{snap.error ?? '삭제되었거나 없는 항목입니다.'}</ErrorNote>
@@ -211,14 +217,33 @@ export function DetailPanel({
   }
 
   const Root = mode === 'drawer' ? 'aside' : 'section'
+  if (gone) {
+    return (
+      <Root className={`detail ${mode}`} aria-label="항목 상세" tabIndex={-1} onKeyDown={onKeyDown}>
+        <header className="dhead">
+          <div className="dtitle">
+            <Heading>
+              <span className="tcode">{goneItem?.code ?? ''}</span>
+              {goneItem?.name && <span className="dname">{goneItem.name}</span>}
+            </Heading>
+          </div>
+          {onClose && <div className="dacts"><button type="button" className="btn sm" onClick={onClose}>닫기</button></div>}
+        </header>
+        <div className="dbody">
+          <GoneItem key={itemId} store={store} itemId={itemId} projectId={projectId} typeLabel={typeMeta?.label ?? '항목'} signOff={typeMeta?.signOff}
+            me={user ?? null} onFound={setGoneItem} />
+        </div>
+      </Root>
+    )
+  }
   return (
     <Root className={`detail ${mode}`} aria-label="항목 상세" tabIndex={-1} onKeyDown={onKeyDown} onPaste={onPaste}>
       <header className="dhead">
         <div className="dtitle">
-          <h3>
+          <Heading>
             <span className="tcode">{item?.code ?? ''}</span>
             {item?.name && <span className="dname">{item.name}</span>}
-          </h3>
+          </Heading>
           <div className="dmeta">
             <span className="meta">{typeMeta?.label ?? ''}</span>
             {item && typeMeta && <OriginPill label={originLabel(typeMeta.kind, item.origin, reqLinks)} />}

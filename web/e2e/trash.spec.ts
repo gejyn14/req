@@ -76,3 +76,28 @@ test('복원 of a row whose code someone reused shows the DUPLICATE_CODE message
   await expect(row.getByRole('alert')).toHaveText(`이미 있는 코드입니다: ${code}`)
   await expect(row).toHaveCount(1)
 })
+
+test('a deleted item’s page says it is in the 휴지통 and brings it back; a wrong address says there is nothing there', async ({ page }) => {
+  const t = Date.now()
+  const [id] = await topScreens([{ name: `지운 화면 ${t}` }])
+  await batch({ deletes: [id] })
+  await loginAs(page, 'ba1')
+  await page.goto(`/items/${id}`)
+  const detail = page.getByRole('region', { name: '항목 상세' })
+  await expect(detail.getByRole('heading', { level: 2 })).toContainText(`지운 화면 ${t}`)
+  await expect(detail.getByText('이 화면은 휴지통에 있습니다.', { exact: false })).toBeVisible()
+  await expect(detail.getByRole('tab')).toHaveCount(0)
+  await expect(detail.getByRole('link', { name: '화면 휴지통 보기' })).toHaveAttribute('href', '/lists/SCREEN?deleted=1')
+  await detail.getByRole('button', { name: '되살리기' }).click()
+  await expect(detail.getByRole('tab', { name: '정보' })).toBeVisible()
+  await expect.poll(async () => ((await ba1.get(`/api/projects/${projectId}/items?type=SCREEN`)) as { items: { id: number }[] }).items.some((i) => i.id === id)).toBe(true)
+
+  for (const wrong of ['/no-such-page', '/items/99999999', '/lists/NOPE']) {
+    await page.goto(wrong)
+    await expect(page.getByRole('heading', { level: 2, name: '이 주소에는 화면이 없습니다' })).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`${wrong}$`))
+    await expect(page).toHaveTitle('없는 화면 · req')
+  }
+  await page.getByRole('link', { name: '내 할 일로' }).click()
+  await expect(page).toHaveURL(/\/$/)
+})
