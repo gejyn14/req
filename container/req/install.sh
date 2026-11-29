@@ -34,6 +34,8 @@ req 설치 (RHEL 8/9, podman, systemd). root 로 실행합니다.
                                  프록시 없이 이 서버가 HTTPS 를 직접 받습니다 (회사 인증서, PKCS12).
                                  --cert-password 를 빼면 터미널에서 묻습니다
   --no-firewall                  firewalld 에 포트를 열지 않습니다. 다시 실행해도 그대로입니다(install.env 의 REQ_FIREWALL)
+  --no-pull                      이미지를 받지 않고 이 VM 에 이미 있는 것을 씁니다(podman load 로 불러온 이미지 등).
+                                 없으면 아무것도 바꾸지 않고 멈춥니다. 이번 실행에만 쓰므로 다시 실행할 때도 적습니다
   --name <이름>                  한 VM 에 둘 이상 둘 때 서로 다른 이름 (기본 req). 유닛, 컨테이너, /etc/<이름> 에 씁니다.
                                  --port, --db-port 도 서로 다르게 적습니다
 알림 (모두 고를 수 있습니다. 문제는 늘 journald 에 남습니다. 빈 값('')을 적으면 지웁니다)
@@ -91,7 +93,7 @@ host_ip() {
 
 main() {
   local name=req registry="" tag="" port="" db_port="" data_dir="" proxy_ip="" proxy_given=no cert="" cert_password=""
-  local cert_password_given=no firewall=""
+  local cert_password_given=no firewall="" pull=yes
   # 알림 설정 (/etc/<이름>/alert.env). *_given: 이번에 적었는지 (빈 값을 적으면 지웁니다)
   local alert_email="" alert_email_given=no smtp="" smtp_given=no alert_from="" alert_from_given=no
   local alert_webhook="" alert_webhook_given=no
@@ -105,6 +107,7 @@ main() {
     case "$opt" in
       -h | --help) usage; exit 0 ;;
       --no-firewall) firewall=no; shift; continue ;;
+      --no-pull) pull=no; shift; continue ;;
       --registry | --tag | --port | --db-port | --data-dir | --proxy-ip | --cert | --cert-password | --name | \
         --alert-email | --smtp | --alert-from | --alert-webhook)
         (($# >= 2)) || die "$opt 다음에 값을 적으세요."
@@ -267,6 +270,12 @@ main() {
   local app_image="$registry/req:$tag" db_image="$registry/req-db:$tag"
   local image
   for image in "$app_image" "$db_image"; do
+    if [[ $pull == no ]]; then
+      say "이미지 (받지 않음, --no-pull): $image"
+      "$podman" image exists "$image" \
+        || die "$image 가 이 VM 에 없습니다(--no-pull 은 받지 않습니다). 불러왔는지(sudo podman load), 주소와 태그가 맞는지 sudo podman images 로 확인하세요."
+      continue
+    fi
     say "이미지 받기: $image"
     "$podman" pull -q "$image" </dev/null >/dev/null \
       || die "$image 를 받지 못했습니다. Harbor 에 로그인했는지(sudo podman login ${registry%%/*}), 주소와 태그가 맞는지 확인하세요."
@@ -292,8 +301,8 @@ main() {
     [[ $upgrade == yes ]] || die "$etc/install.env 가 없는데 $data_dir/pg 에 PostgreSQL $pg_cur 데이터가 있습니다. 판을 올릴 수 없어 아무것도 바꾸지 않았습니다."
     # 이전 판의 데이터는 그 판의 이미지로 덤프합니다: 지금 DB 가 쓰는 이미지 (install.env 의 이미지 주소와 태그)
     pg_old_image="$(get_env "$etc/install.env" REQ_REGISTRY)/req-db:$(get_env "$etc/install.env" REQ_TAG)"
-    "$podman" image exists "$pg_old_image" || "$podman" pull -q "$pg_old_image" </dev/null >/dev/null \
-      || die "지금 DB 이미지($pg_old_image)가 이 VM 에도 Harbor 에도 없어 PostgreSQL $pg_cur 데이터를 덤프할 수 없습니다. 아무것도 바꾸지 않았습니다."
+    "$podman" image exists "$pg_old_image" || { [[ $pull == yes ]] && "$podman" pull -q "$pg_old_image" </dev/null >/dev/null; } \
+      || die "지금 DB 이미지($pg_old_image)가 이 VM 에도 Harbor 에도 없어(--no-pull 이면 이 VM 만 봅니다) PostgreSQL $pg_cur 데이터를 덤프할 수 없습니다. 아무것도 바꾸지 않았습니다."
     [[ "$(pg_major "$pg_old_image" || true)" == "$pg_cur" ]] \
       || die "지금 DB 이미지($pg_old_image)의 판이 데이터 폴더(PostgreSQL $pg_cur)와 다릅니다. 아무것도 바꾸지 않았습니다."
     [[ ! -e $data_dir/pg-$pg_cur.old ]] \
@@ -679,6 +688,7 @@ EOF
   local addr name_opt=""
   addr="$(host_ip)"
   [[ $name == req ]] || name_opt=" --name $name"
+  [[ $pull == yes ]] || name_opt+=" --no-pull"
   step "설치 완료"
   cat <<EOF
 주소        $scheme://${addr:-<이 VM 의 IP>}:$port/

@@ -74,6 +74,7 @@ sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo 
 | `--proxy-ip <IP>[,<IP>]` | 없음 | 사내 TLS 프록시의 IP. 이 주소에서 온 X-Forwarded-* 만 믿습니다 (6장, 아래 "프록시와 HTTPS") |
 | `--cert <p12> --cert-password <비밀번호>` | 없음 | 프록시 없이 이 서버가 HTTPS 를 직접 받습니다. `--cert-password` 를 빼면 터미널에서 묻습니다 |
 | `--no-firewall` | | firewalld 에 포트를 열지 않습니다. 다시 실행해도(업그레이드) 열지 않습니다 |
+| `--no-pull` | | 이미지를 받지 않고 VM 에 이미 있는 이미지를 씁니다(아래 "Harbor 없이"). 없으면 아무것도 바꾸지 않고 멈춥니다. 이번 실행에만 쓰므로 다시 실행할 때(업그레이드)도 적습니다 |
 | `--name <이름>` | `req` | 한 VM 에 둘 이상 둘 때. 유닛, 컨테이너, `/etc/<이름>`, 기본 데이터 폴더 `/var/lib/<이름>` 에 씁니다. `--port`, `--db-port` 도 서로 다르게 적습니다 |
 | `--alert-email <주소>[,<주소>]` | 없음 | 문제와 복구를 메일로 받을 주소. `--smtp` 도 적습니다 (아래 "감시와 알림") |
 | `--smtp <호스트>[:<포트>]` | 없음 | 메일을 넘길 사내 SMTP 릴레이. 포트를 빼면 25 |
@@ -82,6 +83,19 @@ sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo 
 | `-h` | | 도움말 |
 
 `--cert-password` 처럼 명령줄에 쓴 비밀번호는 셸 기록에 남습니다. 빼고 실행해 묻게 하거나, 끝난 뒤 기록에서 지웁니다.
+
+**Harbor 없이 (이미지 파일로)**
+
+Harbor 에 닿지 않는 VM 이면 1)의 나눈 파일을 VM 에 옮겨 직접 불러오고, `--no-pull` 로 설치합니다. 불러온 이미지의 이름은 `localhost/req:0.1.0`, `localhost/req-db:0.1.0` 이므로 `--registry localhost` 입니다.
+
+```bash
+sha256sum -c SHA256SUMS
+cat req-0.1.0.tar.gz.part-* | gunzip | sudo podman load
+cat req-db-0.1.0.tar.gz.part-* | gunzip | sudo podman load
+sudo podman run --rm --network none localhost/req:0.1.0 install | sudo bash -s -- --registry localhost --no-pull
+```
+
+업그레이드도 새 태그의 파일을 같은 방법으로 불러온 뒤 같은 줄(`--no-pull`)을 새 태그로 실행합니다. PostgreSQL 판을 올릴 때는 지금 DB 이미지도 VM 에 남아 있어야 합니다(지우지 않습니다).
 
 **만들어지는 것**
 
