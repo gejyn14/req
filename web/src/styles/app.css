@@ -2576,6 +2576,20 @@ dialog.dlg.full img {
   gap: 4px 10px;
   font-size: 13px;
 }
+/* 브라우저 알림 꺼짐 · 켜는 방법: a setting, muted, not a warning. */
+.osnotify .linkbtn {
+  margin-left: -10px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: underline;
+}
+.osnotify .linkbtn:hover {
+  color: var(--fg);
+}
+.osnotify [role='note'] {
+  flex-basis: 100%;
+  text-align: right;
+}
 .hsections {
   display: flex;
   flex-direction: column;

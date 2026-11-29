@@ -79,21 +79,33 @@ export function OsNotifyToggle() {
   const [permission, setPermission] = useState(() => platform.notifyPermission())
   const [on, setOn] = useState(() => osNotifyOn() && permission === 'granted')
   const cannot = permission === 'insecure' || permission === 'unsupported'
+  const [told, setTold] = useState(false)
 
   const change = async (want: boolean) => {
     const p = want ? await platform.requestNotifyPermission() : permission
     setPermission(p)
     const now = want && p === 'granted'
+    if (want && p !== 'granted') setTold(true) // refused just now: say why at once
     setOsNotifyOn(now)
     setOn(now)
   }
 
+  // Blocked, or not to be had here: a setting, not an error, so a short line that opens the why rather than a warning.
+  const why = WHY_NOT[permission]
+  if (why) {
+    return (
+      <div className="osnotify">
+        <span className="meta">브라우저 알림 꺼짐 ·</span>
+        <button type="button" className="linkbtn" aria-expanded={told} onClick={() => setTold(!told)}>켜는 방법</button>
+        {told && <span className="meta" role="note">{why}</span>}
+      </div>
+    )
+  }
   return (
     <div className="osnotify">
       <label>
         <input type="checkbox" checked={on} disabled={cannot} onChange={(e) => void change(e.target.checked)} /> 브라우저 알림 받기
       </label>
-      {WHY_NOT[permission] && <span className="meta">{WHY_NOT[permission]}</span>}
     </div>
   )
 }

@@ -47,7 +47,8 @@ test("biz1 lands on 내 할 일 and finds ba1's 확인요청 under 확인 대기
   const confirm = section(b, '확인 대기')
   const row = confirm.getByRole('listitem').filter({ hasText: `홈 확인해 주세요 ${t}` })
   await expect(row).toContainText('김민준 요청')
-  await expect(b.getByRole('main').getByRole('region')).toHaveText([/^확인 대기/, /^답할 댓글/, /반려/, /요구사항/, /최근 본 항목/]) // no 영향확인 대기 for a 현업 (F18)
+  // no 영향확인 대기 for a 현업 (F18), not even in the line of empty ones
+  expect(await sectionsHold(b, ['확인 대기', '답할 댓글', '반려된 내 요구사항', '내 요구사항 진행', '최근 본 항목'])).not.toContain('영향확인 대기')
   await b.screenshot({ path: test.info().outputPath('home-biz1.png'), fullPage: true })
 
   await confirm.getByRole('link', { name: '더 보기' }).click()
@@ -137,21 +138,33 @@ test('opening an item puts it first under 최근 본 항목; a pinned one leads 
   await d.context().close()
 })
 
+/**
+ * The home's sections are `order`'s, in its order; those with nothing to do are named in one line at the end instead.
+ * Gives every section name the page shows, the folded line's included.
+ */
+async function sectionsHold(page: Page, order: string[]): Promise<string> {
+  const regions = page.getByRole('main').getByRole('region')
+  await expect(regions.first()).toBeVisible()
+  const names = await regions.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))
+  const folded = names.at(-1) === '할 일 없는 칸' ? (await regions.last().textContent())! : ''
+  const shown = names.filter((n) => n !== '할 일 없는 칸')
+  expect(shown).toEqual(order.filter((n) => shown.includes(n)))
+  for (const n of order.filter((x) => !shown.includes(x))) expect(folded).toContain(n)
+  return `${shown.join(' ')} ${folded}`
+}
+
 test('admin reads the new 의견 count with its links, then the BA sections', async ({ browser }) => {
   const a = await signedIn(browser, 'admin')
   const line = section(a, '새 의견')
   await expect(line).toContainText(/새 의견 \d+건/)
   await expect(line.getByRole('link', { name: '사용 현황' })).toHaveAttribute('href', '/admin/usage')
   // the sections in their order; those with nothing to do are named in one line at the end instead (F18)
-  const order = ['새 의견', '분석 대기', '보완요청 받음', '답할 댓글', '내 확인요청', '영향확인 대기', '내 담당 항목', '필수 칸 빈 항목', '최근 본 항목']
-  const regions = a.getByRole('main').getByRole('region')
-  await expect(regions.first()).toHaveAttribute('aria-label', '새 의견')
-  const names = await regions.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))
-  const folded = names.at(-1) === '할 일 없는 칸' ? (await regions.last().textContent())! : ''
-  const shown = names.filter((n) => n !== '할 일 없는 칸')
-  expect(shown).toEqual(order.filter((n) => shown.includes(n)))
-  for (const n of order.filter((x) => !shown.includes(x))) expect(folded).toContain(n)
-  await expect(a.getByRole('checkbox', { name: '브라우저 알림 받기' })).toBeEnabled()
+  await expect(a.getByRole('main').getByRole('region').first()).toHaveAttribute('aria-label', '새 의견')
+  await sectionsHold(a, ['새 의견', '분석 대기', '보완요청 받음', '답할 댓글', '내 확인요청', '영향확인 대기', '내 담당 항목', '필수 칸 빈 항목', '최근 본 항목'])
+  // The browser here blocks notifications: a short line, whose 켜는 방법 says where to allow them.
+  await expect(a.getByRole('checkbox', { name: '브라우저 알림 받기' })).toHaveCount(0)
+  await a.getByRole('button', { name: '켜는 방법' }).click()
+  await expect(a.getByRole('note')).toHaveText('이 사이트의 알림이 차단되어 있습니다. 브라우저 설정에서 허용하세요.')
   await a.screenshot({ path: test.info().outputPath('home-admin.png'), fullPage: true })
   await a.context().close()
 })

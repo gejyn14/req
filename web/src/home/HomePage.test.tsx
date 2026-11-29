@@ -120,18 +120,18 @@ describe('HomeView', () => {
     vi.restoreAllMocks()
   })
 
-  it('a 현업 reads 확인 대기, 답할 댓글, 반려, 내 요구사항 진행 and 최근 본 항목 in order, an empty one as one line', async () => {
+  it('a 현업 reads 확인 대기, 답할 댓글, 반려, 내 요구사항 진행 and 최근 본 항목 in order, the empty ones folded into one line', async () => {
     mount(BUSINESS)
     await screen.findByRole('region', { name: '확인 대기' })
-    expect(regions()).toEqual(['확인 대기', '답할 댓글', '반려된 내 요구사항', '내 요구사항 진행', '최근 본 항목'])
+    expect(regions()).toEqual(['확인 대기', '답할 댓글', '내 요구사항 진행', '최근 본 항목', '할 일 없는 칸'])
 
     const answer = region('답할 댓글')
     expect(within(answer).getByRole('link', { name: /REQ-H-41/ }).getAttribute('href')).toBe('/items/41?tab=comments')
     expect(answer.textContent).toContain('김민준')
     expect(answer.textContent).toContain('조회 기간은 몇 개월인가요?')
 
-    expect(region('반려된 내 요구사항').textContent).toBe('반려된 요구사항 없음')
-    expect(within(region('반려된 내 요구사항')).queryByRole('heading')).toBeNull()
+    expect(region('할 일 없는 칸').textContent).toBe('없음: 반려된 내 요구사항')
+    expect(within(region('할 일 없는 칸')).queryByRole('heading')).toBeNull()
 
     const confirm = region('확인 대기')
     expect(within(confirm).getByRole('heading', { name: /확인 대기/ }).textContent).toContain('12')
@@ -144,6 +144,7 @@ describe('HomeView', () => {
     expect(within(mine).getByRole('link', { name: '반려 1' })).toBeTruthy()
     expect(within(mine).getByRole('link', { name: '작성 계속' }).getAttribute('href')).toBe('/write/40')
     expect(within(mine).getByRole('link', { name: /REQ-H-40/ }).getAttribute('href')).toBe('/items/40')
+    expect(within(mine).getByLabelText('상태').textContent, 'the status is the chip it is everywhere else').toBe('작성중')
 
     const recent = within(region('최근 본 항목')).getAllByRole('listitem')
     expect(recent.map((r) => r.textContent)).toEqual([expect.stringContaining('SCR-9'), expect.stringContaining('SCR-10')])
@@ -211,7 +212,7 @@ describe('HomeView', () => {
   it('a BA reads 분석 대기, 보완요청 with its reason, 내 확인요청 with who still waits, and 문서화 미완료 by type', async () => {
     mount(BA)
     await screen.findByRole('region', { name: '분석 대기' })
-    expect(regions()).toEqual(['분석 대기', '보완요청 받음', '내 확인요청', '영향확인 대기', '필수 칸 빈 항목', '최근 본 항목'])
+    expect(regions()).toEqual(['분석 대기', '보완요청 받음', '내 확인요청', '필수 칸 빈 항목', '할 일 없는 칸'])
     expect(region('분석 대기').textContent).toContain('최현업 제출')
     expect(region('분석 대기').querySelector('.nmeta')?.textContent).toMatch(/^최현업 제출 · /)
     expect(region('보완요청 받음').textContent).toContain('금액 단위를 원으로')
@@ -221,13 +222,13 @@ describe('HomeView', () => {
     expect(within(undocumented).getByRole('link', { name: '프로그램 1' }).getAttribute('href')).toBe('/lists/PROGRAM?mine=1')
     expect(within(region('보완요청 받음')).getByRole('link', { name: '더 보기' }).getAttribute('href')).toBe('/lists/BA_REQ?mine=1&status=%EB%B3%B4%EC%99%84%EC%9A%94%EC%B2%AD')
     expect(within(region('분석 대기')).getByRole('link', { name: '더 보기' }).getAttribute('href')).toBe('/lists/BIZ_REQ?status=%EC%A0%9C%EC%B6%9C')
-    expect(region('최근 본 항목').textContent).toBe('최근 본 항목 없음')
+    expect(region('할 일 없는 칸').textContent).toBe('없음: 영향확인 대기 · 최근 본 항목')
   })
 
   it('a developer reads 영향확인 대기 by source first, clears a source with 확인, and sees a new assignment marked', async () => {
     const { get } = mount(DEV)
     const recheck = await screen.findByRole('region', { name: '영향확인 대기' })
-    expect(regions()).toEqual(['영향확인 대기', '내 담당 항목', '필수 칸 빈 항목', '최근 본 항목'])
+    expect(regions()).toEqual(['영향확인 대기', '내 담당 항목', '할 일 없는 칸'])
     const group = within(recheck).getByRole('group', { name: 'TBL-0012 변경' })
     expect(group.textContent).toContain('내 항목 37개')
     expect(within(group).getByText('C0 길이: 없음 → 20'), 'what the change did, as the bell says it').toBeTruthy()
@@ -236,7 +237,7 @@ describe('HomeView', () => {
     get.mockResolvedValue({ ...DEV, sections: [section('RECHECK'), ...DEV.sections.slice(1)] })
     fireEvent.click(within(group).getByRole('button', { name: '확인' }))
     expect(post).toHaveBeenCalledWith('/api/impact/sources/12/ack')
-    expect(await screen.findByText('영향확인 대기 없음')).toBeTruthy()
+    expect(await screen.findByText(/^없음: 영향확인 대기 · /)).toBeTruthy()
 
     const mine = region('내 담당 항목')
     expect(within(mine).getByRole('link', { name: '프로그램 3' }).getAttribute('href')).toBe('/lists/PROGRAM?mine=1')
@@ -257,7 +258,7 @@ describe('HomeView', () => {
     get.mockResolvedValue({ ...DEV, sections: [section('RECHECK'), ...DEV.sections.slice(1)] })
     fireEvent.click(within(dialog).getByRole('button', { name: '모두 확인' }))
     expect(post).toHaveBeenCalledWith('/api/items/12/impact/same/ack', { kind })
-    expect(await screen.findByText('영향확인 대기 없음')).toBeTruthy()
+    expect(await screen.findByText(/^없음: 영향확인 대기 · /)).toBeTruthy()
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
@@ -305,13 +306,13 @@ describe('HomeView', () => {
     expect(within(line).getByRole('link', { name: '의견' }).getAttribute('href')).toBe('/admin/feedback')
     expect(within(line).getByRole('link', { name: '사용 현황' }).getAttribute('href')).toBe('/admin/usage')
     expect(regions().slice(1)).toEqual(['분석 대기', '보완요청 받음', '내 확인요청', '필수 칸 빈 항목', '할 일 없는 칸'])
-    expect(region('할 일 없는 칸').textContent).toBe('지금 할 일 없음: 영향확인 대기, 최근 본 항목')
+    expect(region('할 일 없는 칸').textContent).toBe('없음: 영향확인 대기 · 최근 본 항목')
   })
 
   it('a viewer reads 최근 본 항목 and the requirements by type and status', async () => {
     mount(VIEWER)
     const totals = await screen.findByRole('region', { name: '요구사항 현황' })
-    expect(regions()).toEqual(['최근 본 항목', '요구사항 현황'])
+    expect(regions()).toEqual(['요구사항 현황', '할 일 없는 칸'])
     expect(within(totals).getByRole('link', { name: '현업 요구사항 작성중 3' }).getAttribute('href')).toBe('/lists/BIZ_REQ?status=%EC%9E%91%EC%84%B1%EC%A4%91')
     expect(within(totals).getByRole('link', { name: 'BA 요구사항 작성중 1' })).toBeTruthy()
   })
