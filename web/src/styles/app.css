@@ -1483,7 +1483,8 @@ a.mchip[href]:hover {
   flex-direction: column;
   gap: 3px;
 }
-.ifield.wide {
+.ifield.wide,
+.infoform > .meta.wide {
   grid-column: 1 / -1;
 }
 .ifield .inp,
