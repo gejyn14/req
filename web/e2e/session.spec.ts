@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { apiAs, SEED_PASSWORD } from './support'
+import { apiAs, loginAs, SEED_PASSWORD } from './support'
 
 test('a link opened with no session comes back to its page after login, not to 내 할 일', async ({ page }) => {
   const biz1 = await apiAs('biz1')
@@ -17,10 +17,7 @@ test('a link opened with no session comes back to its page after login, not to �
 })
 
 test('a session that ends while writing asks to log in over the page, and what was typed after is saved', async ({ page }) => {
-  await page.goto('/login')
-  await page.getByLabel('아이디', { exact: true }).fill('biz1')
-  await page.getByLabel('비밀번호', { exact: true }).fill(SEED_PASSWORD)
-  await page.getByRole('button', { name: '로그인' }).click()
+  await loginAs(page, 'biz1')
   await page.goto('/write')
   const main = page.getByRole('main')
   const name = `세션 만료 시험 ${Date.now()}`
