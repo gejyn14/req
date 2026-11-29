@@ -234,8 +234,8 @@ main() {
 
   step "설정과 데이터 폴더"
   install -d -m 0700 -o root -g root "$etc" "$data_dir" "$data_dir/backups" "$libexec"
-  # 컨테이너 사용자: PostgreSQL 은 uid 26, req 서버는 uid 185 (gid 0)
-  install -d -m 0700 -o 26 -g 26 "$data_dir/pg"
+  # 컨테이너 사용자: PostgreSQL 은 uid 70, req 서버는 uid 185 (gid 0)
+  install -d -m 0700 -o 70 -g 70 "$data_dir/pg"
   install -d -m 0770 -o 185 -g 0 "$data_dir/app"
   umask 077
 
@@ -377,7 +377,7 @@ RestartSec=10
 TimeoutStartSec=600
 TimeoutStopSec=90
 ExecStartPre=/bin/rm -f %t/%n.ctr-id
-ExecStart=$podman run --cidfile=%t/%n.ctr-id --cgroups=no-conmon --rm --pod-id-file %t/$name-pod.pod-id --sdnotify=conmon --replace -d --name $name-db --log-driver journald --env-file $etc/db.env -v $data_dir/pg:/var/lib/pgsql/data:Z $db_image
+ExecStart=$podman run --cidfile=%t/%n.ctr-id --cgroups=no-conmon --rm --pod-id-file %t/$name-pod.pod-id --sdnotify=conmon --replace -d --name $name-db --log-driver journald --env-file $etc/db.env -v $data_dir/pg:/var/lib/postgresql/data:Z $db_image
 ExecStop=$podman stop --ignore -t 60 --cidfile=%t/%n.ctr-id
 ExecStopPost=$podman rm -f --ignore -t 10 --cidfile=%t/%n.ctr-id
 Type=notify
@@ -406,7 +406,7 @@ TimeoutStopSec=90
 SuccessExitStatus=143
 ExecStartPre=/bin/rm -f %t/%n.ctr-id
 # DB 가 접속을 받을 때까지 기다립니다 (처음 시작은 initdb 로 더 걸립니다)
-ExecStartPre=$podman exec $name-db bash -c 'for i in \$\$(seq 600); do pg_isready -q -h 127.0.0.1 && exit 0; sleep 1; done; exit 1'
+ExecStartPre=$podman exec $name-db sh -c 'for i in \$\$(seq 600); do pg_isready -q -h 127.0.0.1 && exit 0; sleep 1; done; exit 1'
 ExecStart=$podman run --cidfile=%t/%n.ctr-id --cgroups=no-conmon --rm --pod-id-file %t/$name-pod.pod-id --sdnotify=conmon --replace -d --name $name-app --log-driver journald --env-file $etc/app.env -v $data_dir/app:/var/lib/req:Z -v $etc/application.yml:/etc/req/application.yml:ro,Z $cert_volume $app_image
 ExecStop=$podman stop --ignore -t 60 --cidfile=%t/%n.ctr-id
 ExecStopPost=$podman rm -f --ignore -t 10 --cidfile=%t/%n.ctr-id

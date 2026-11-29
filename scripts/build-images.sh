@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # req 컨테이너 이미지 두 개를 linux/amd64 로 빌드하고, Trivy(Harbor 의 기본 검사기)로 검사하고, Harbor 로 옮길 파일을
 # build/dist/images 에 씁니다. ./gradlew images 도 이 스크립트를 부릅니다.
-#   req:<tag>     서버. 바탕 ubi9/openjdk-25-runtime, VM 설치 스크립트(install)가 들어 있습니다
-#   req-db:<tag>  PostgreSQL 16. 바탕 rhel9/postgresql-16 (받으려면 podman login registry.redhat.io)
+#   req:<tag>     서버. 바탕 alpine:3.24 + OpenJDK 25 (apk), VM 설치 스크립트(install)가 들어 있습니다
+#   req-db:<tag>  PostgreSQL 16. 바탕 alpine:3.24 + PostgreSQL 16 (apk)
 # 두 이미지 모두 빌드할 때 OS 패키지를 최신 보안 수정으로 올립니다(--no-cache 로 매번 새로, --layers=false 로 중간 이미지 없이).
 #
 # 결과 (build/dist/images)
@@ -11,7 +11,9 @@
 #   SHA256SUMS                        나눈 파일의 SHA-256
 #   push-images.sh                    Harbor 에 올리는 스크립트 (scripts/push-images.sh)
 #   trivy-req-<tag>.json, trivy-req-db-<tag>.json, trivy-version.txt   검사 결과 전체와 Trivy·DB 버전
-# 고칠 수 있는 CVE(고친 버전이 나온 것)가 하나라도 있으면 그 목록을 보이고 실패합니다. 심각도는 가리지 않습니다.
+# 다음 중 하나라도 있으면 그 목록을 보이고 실패합니다.
+#   - 고칠 수 있는 CVE(고친 버전이 나온 것). 심각도는 가리지 않습니다.
+#   - HIGH, CRITICAL CVE. 고친 버전이 아직 없어도 실패합니다.
 #
 # 사용법: scripts/build-images.sh [--tag <tag>]
 # 환경 변수: REQ_JAR (서버 jar. 없으면 ./gradlew :server:bootJar 로 만듭니다), TRIVY_CACHE (기본 ~/.cache/req-trivy)
@@ -34,9 +36,6 @@ done
 version="$(sed -n 's/^ *version = "\(.*\)"$/\1/p' build.gradle.kts | head -n 1)"
 tag=${tag:-$version}
 [[ $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "태그가 올바르지 않습니다: $tag" >&2; exit 2; }
-
-podman login --get-login registry.redhat.io >/dev/null 2>&1 \
-  || { echo "registry.redhat.io 에 로그인하세요: podman login registry.redhat.io (DB 바탕 이미지)" >&2; exit 1; }
 
 jar=${REQ_JAR:-}
 if [[ -z $jar ]]; then
@@ -64,6 +63,7 @@ trivy() {
     "$TRIVY_IMAGE" "$@"
 }
 fixable=0
+high=0
 for img in req req-db; do
   echo "== 검사 $img:$tag"
   podman save --format docker-archive -o "$work/$img-$tag.tar" "localhost/$img:$tag"
@@ -72,14 +72,21 @@ for img in req req-db; do
   if ! trivy image --quiet --input "/work/$img-$tag.tar" --scanners vuln --ignore-unfixed --exit-code 3 --format table; then
     fixable=1
   fi
+  # HIGH, CRITICAL 은 고친 버전이 없어도 봅니다. 있으면 종료 코드 4.
+  if ! trivy image --quiet --input "/work/$img-$tag.tar" --scanners vuln --severity HIGH,CRITICAL --exit-code 4 --format table; then
+    high=1
+  fi
   cp "$work/trivy-$img-$tag.json" "$out/"
 done
 trivy version >"$out/trivy-version.txt"
 cat "$out/trivy-version.txt"
 if ((fixable)); then
   echo "고칠 수 있는 CVE 가 있습니다 (위 표). 의존성이나 바탕 이미지를 올린 뒤 다시 빌드하세요." >&2
-  exit 1
 fi
+if ((high)); then
+  echo "HIGH 또는 CRITICAL CVE 가 있습니다 (위 표). 고친 버전이 없으면 그 패키지를 빼거나 바탕 이미지를 바꾸세요." >&2
+fi
+((fixable || high)) && exit 1
 
 echo "== Harbor 로 옮길 파일 ($out)"
 for img in req req-db; do
