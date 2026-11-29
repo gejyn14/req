@@ -323,18 +323,31 @@ describe('Grid', () => {
     expect(notify).toHaveBeenCalledWith('다른 사람이 바꾼 1칸은 되돌리지 않았습니다.')
   })
 
-  it('Mod+D fills down and Mod+Shift+= inserts a row, Mod+- deletes the selected rows', () => {
+  it('Mod+D fills down and Mod+Shift+= inserts a row; Mod+- on cells is left to the browser', () => {
     const { store, key } = renderGrid([gridItem(1, { name: 'a' }), gridItem(2)])
     key('ArrowRight')
     key('ArrowDown', { shiftKey: true })
     key('d', { ctrlKey: true })
-    key('-', { ctrlKey: true })
+    expect(key('-', { ctrlKey: true })).toBe(true) // not prevented: the page zooms out
     key('+', { ctrlKey: true, shiftKey: true })
     expect(store.applied).toEqual([
       { edits: [{ itemId: 2, field: 'name', value: 'a' }] },
-      { deletes: [1, 2] },
       { creates: [{ type: 'SCREEN', afterId: 2, values: { biz: 3 } }] },
     ])
+  })
+
+  it('Mod+- on whole rows asks first, and 휴지통으로 sends them; 취소 sends nothing', async () => {
+    const { store, key } = renderGrid([gridItem(1, { name: 'a' }), gridItem(2)])
+    key('a', { ctrlKey: true })
+    expect(key('-', { ctrlKey: true })).toBe(false)
+    const ask = await screen.findByRole('alertdialog', { name: '2건을 휴지통으로 옮길까요?' })
+    fireEvent.click(within(ask).getByRole('button', { name: '취소' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(store.applied).toEqual([])
+
+    key('-', { ctrlKey: true })
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '휴지통으로' }))
+    await waitFor(() => expect(store.applied).toEqual([{ deletes: [1, 2] }]))
   })
 
   it('a column with a 칸 설명 has a small ? in its header, whose accessible description is the text', () => {
