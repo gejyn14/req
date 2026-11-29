@@ -1,15 +1,18 @@
-# req 의 DB 이미지 (linux/amd64): Alpine Linux 3.24 에 Alpine 의 PostgreSQL 16 패키지만 더합니다.
+# req 의 DB 이미지 (linux/amd64): Alpine Linux 3.24 에 Alpine 의 PostgreSQL 18 패키지만 더합니다.
 # 바탕 이미지는 다이제스트로 고정합니다 (alpine:3.24.4, 2026-11-08, 여러 아키텍처 목록).
 # PostgreSQL 을 Alpine 패키지(apk)로 넣으므로 Trivy 와 Harbor 가 그 버전을 보고 검사합니다.
 # 사용법: POSTGRESQL_USER, POSTGRESQL_PASSWORD, POSTGRESQL_DATABASE, 데이터는 /var/lib/postgresql/data (entrypoint.sh).
+# 18 인 까닭: PostgreSQL 16 의 지원은 2028-11 에 끝나 3년 사업 안에 들고, 18 은 2030-11 까지입니다. Alpine 3.24 에서
+# postgresql18 은 main 저장소라(2년 보안 수정) community 저장소인 postgresql16 보다 오래 고쳐집니다.
+# 메이저 판을 바꾸면 설치 스크립트가 다시 실행될 때 데이터 폴더를 새 판으로 옮깁니다(install.sh 의 upgrade_pg, INSTALL.md).
 FROM docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 ARG REQ_VERSION=dev
 
-# 바탕 이미지가 나온 뒤의 보안 수정을 넣고(apk upgrade), PostgreSQL 16 과 contrib(pg_trgm), 시간대 자료만 더합니다.
+# 바탕 이미지가 나온 뒤의 보안 수정을 넣고(apk upgrade), PostgreSQL 18 과 contrib(pg_trgm), 시간대 자료만 더합니다.
 # tzdata: 서버의 JDBC 연결이 세션 시간대를 Asia/Seoul 로 정하는데, Alpine 의 PostgreSQL 은 시스템 시간대 자료를 씁니다.
 RUN apk upgrade --no-cache \
- && apk add --no-cache postgresql16 postgresql16-contrib tzdata \
+ && apk add --no-cache postgresql18 postgresql18-contrib tzdata \
  && mkdir -p /run/postgresql /var/lib/postgresql/data \
  && chown postgres:postgres /run/postgresql /var/lib/postgresql/data \
  && chmod 0775 /run/postgresql \
@@ -17,13 +20,13 @@ RUN apk upgrade --no-cache \
 
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/req-db-entrypoint.sh
 
-ENV PATH=/usr/libexec/postgresql16:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+ENV PATH=/usr/libexec/postgresql18:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     PGDATA=/var/lib/postgresql/data \
     LANG=C.UTF-8
 
 LABEL name="req-db" \
       version="${REQ_VERSION}" \
-      summary="PostgreSQL 16 for req (Alpine Linux 3.24)" \
+      summary="PostgreSQL 18 for req (Alpine Linux 3.24)" \
       org.opencontainers.image.title="req-db" \
       org.opencontainers.image.version="${REQ_VERSION}"
 

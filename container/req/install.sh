@@ -1,10 +1,11 @@
 #!/bin/bash
-# req 설치 스크립트: RHEL 8/9 VM 에 req 서버와 PostgreSQL 16 을 podman 컨테이너 둘(한 pod)로 올리고 systemd 로 돌립니다.
+# req 설치 스크립트: RHEL 8/9 VM 에 req 서버와 PostgreSQL 을 podman 컨테이너 둘(한 pod)로 올리고 systemd 로 돌립니다.
 # pod 는 VM 의 네트워크를 그대로 씁니다(호스트 네트워크). 서버는 VM 의 --port 를 듣고, DB 는 VM 의 127.0.0.1 에서만 듣습니다.
 # req 이미지 안에 들어 있고, 이렇게 씁니다 (dist/docs/INSTALL.md 의 "RHEL 8 VM: Harbor 이미지로 한 줄 설치"):
 #   sudo podman run --rm --network none <harbor>/<project>/req:<tag> install | sudo bash -s -- --registry <harbor>/<project>
 # 새 태그의 이미지로 같은 줄을 다시 돌리면 업그레이드입니다: 먼저 백업하고, 새 이미지를 받고, 다시 시작합니다.
 # 설정과 비밀번호는 그대로 둡니다. 데이터베이스는 서버가 시작할 때 저절로 마이그레이션합니다(Flyway).
+# 새 DB 이미지의 PostgreSQL 메이저 판이 데이터 폴더보다 높으면 데이터를 새 판으로 옮기고(upgrade_pg), 낮으면 멈춥니다.
 set -euo pipefail
 
 IMAGE_TAG='@REQ_VERSION@' # 이 스크립트가 들어 있던 req 이미지의 태그 (--tag 의 기본값)
@@ -37,6 +38,7 @@ req 설치 (RHEL 8/9, podman, systemd). root 로 실행합니다.
   -h, --help                     이 도움말
 
 다시 실행하면(업그레이드) 적지 않은 옵션은 처음 설치 때의 값을 씁니다. 설정과 비밀번호는 바꾸지 않습니다.
+DB 이미지의 PostgreSQL 메이저 판이 올라가면 데이터를 새 판으로 옮깁니다. 이전 판의 데이터 폴더는 그대로 남깁니다(되돌리기).
 EOF
 }
 
@@ -244,6 +246,36 @@ main() {
       || die "인증서를 열지 못했습니다. PKCS12(.p12) 파일과 비밀번호를 확인하세요."
   fi
 
+  # PostgreSQL 메이저 판: DB 이미지의 판과 데이터 폴더(pg/PG_VERSION)의 판. 같으면 그대로 쓰고, 이미지가 높으면 아래
+  # "PostgreSQL 판 올리기" 단계에서 데이터를 옮기고(upgrade_pg), 낮으면 아무것도 바꾸지 않고 멈춥니다.
+  local pg_new pg_cur="" pg_old_image=""
+  pg_new="$(pg_major "$db_image")" || die "DB 이미지($db_image)의 PostgreSQL 판을 읽지 못했습니다."
+  finish_pg_switch "$data_dir"
+  [[ ! -s $data_dir/pg/PG_VERSION ]] || pg_cur="$(tr -dc 0-9 <"$data_dir/pg/PG_VERSION")"
+  if [[ -n $pg_cur ]] && ((pg_cur > pg_new)); then
+    die "데이터 폴더($data_dir/pg)는 PostgreSQL $pg_cur 인데 DB 이미지($db_image)는 $pg_new 입니다. 낮은 판으로는 옮길 수 없어 아무것도 바꾸지 않았습니다. 이전 판으로 되돌리려면 INSTALL.md 의 \"PostgreSQL 판 올리기\"를 보세요."
+  elif [[ -n $pg_cur ]] && ((pg_cur < pg_new)); then
+    [[ $upgrade == yes ]] || die "$etc/install.env 가 없는데 $data_dir/pg 에 PostgreSQL $pg_cur 데이터가 있습니다. 판을 올릴 수 없어 아무것도 바꾸지 않았습니다."
+    # 이전 판의 데이터는 그 판의 이미지로 덤프합니다: 지금 DB 가 쓰는 이미지 (install.env 의 이미지 주소와 태그)
+    pg_old_image="$(get_env "$etc/install.env" REQ_REGISTRY)/req-db:$(get_env "$etc/install.env" REQ_TAG)"
+    "$podman" image exists "$pg_old_image" || "$podman" pull -q "$pg_old_image" </dev/null >/dev/null \
+      || die "지금 DB 이미지($pg_old_image)가 이 VM 에도 Harbor 에도 없어 PostgreSQL $pg_cur 데이터를 덤프할 수 없습니다. 아무것도 바꾸지 않았습니다."
+    [[ "$(pg_major "$pg_old_image" || true)" == "$pg_cur" ]] \
+      || die "지금 DB 이미지($pg_old_image)의 판이 데이터 폴더(PostgreSQL $pg_cur)와 다릅니다. 아무것도 바꾸지 않았습니다."
+    [[ ! -e $data_dir/pg-$pg_cur.old ]] \
+      || die "$data_dir/pg-$pg_cur.old 가 이미 있습니다(전에 판을 올리고 남긴 이전 판). 되돌릴 일이 없으면 지우거나 다른 곳으로 옮긴 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다."
+    # 덤프와 새 데이터 폴더를 둘 자리: 지금 데이터 폴더의 두 배와 1GB
+    local pg_kb pg_free_kb pg_need_kb
+    pg_kb="$(du -sk "$data_dir/pg" | awk '{ print $1 }')"
+    pg_free_kb="$(df -Pk "$data_dir" | awk 'NR == 2 { print $4 }')"
+    pg_need_kb=$((2 * pg_kb + 1024 * 1024))
+    ((pg_free_kb >= pg_need_kb)) \
+      || die "PostgreSQL 판을 올리려면 $data_dir 에 $((pg_need_kb / 1024 / 1024 + 1))GB 가 비어 있어야 합니다(지금 $((pg_free_kb / 1024 / 1024))GB). 아무것도 바꾸지 않았습니다."
+    say "PostgreSQL: $pg_cur -> $pg_new (데이터를 새 판으로 옮기고, 이전 판은 $data_dir/pg-$pg_cur.old 로 남깁니다)"
+  else
+    say "PostgreSQL: $pg_new"
+  fi
+
   # 다시 실행할 때 같은 포트는 이 설치가 쓰고 있으므로 보지 않습니다. 브리지에서 옮길 때 DB 포트는 처음으로 VM 에 엽니다.
   if ! [[ $upgrade == yes && $port == "$prev_port" ]] && port_in_use "$port"; then
     die "포트 $port 를 이미 다른 프로그램이 쓰고 있습니다. --port 로 다른 포트를 고르세요."
@@ -263,6 +295,18 @@ main() {
   if command -v getenforce >/dev/null && [[ "$(getenforce)" == Enforcing ]]; then selinux=on; fi
   say "SELinux: $(command -v getenforce >/dev/null && getenforce || echo 없음)"
 
+  local selinux_level
+  selinux_level="$(get_env "$etc/install.env" REQ_SELINUX_LEVEL)"
+  if [[ -z $selinux_level ]]; then
+    # :Z 로 붙인 볼륨의 라벨. 시작할 때마다 새로 뽑으면 그때마다 모든 파일의 라벨을 다시 붙이므로 하나로 고정합니다.
+    local c1=$((RANDOM % 1024)) c2=$((RANDOM % 1024))
+    while ((c1 == c2)); do c2=$((RANDOM % 1024)); done
+    ((c1 < c2)) || { local t=$c1; c1=$c2; c2=$t; }
+    selinux_level="s0:c$c1,c$c2"
+  fi
+
+  ON_EXIT_PODMAN=$podman ON_EXIT_NAME=$name
+  trap on_exit EXIT
   if [[ $upgrade == yes ]]; then
     step "업그레이드 전 백업"
     if systemctl is-active --quiet "$name-app.service" && systemctl is-active --quiet "$name-db.service"; then
@@ -274,22 +318,24 @@ main() {
     fi
   fi
 
+  if [[ -n $pg_old_image ]]; then
+    step "PostgreSQL 판 올리기: $pg_cur -> $pg_new"
+    upgrade_pg "$pg_cur" "$pg_new" "$pg_old_image"
+  else
+    # 끝내지 못한 판 올리기의 남은 것 (지금 데이터 폴더가 쓰는 판과 이미지의 판이 같으니 쓰지 않습니다)
+    rm -rf -- "$data_dir/pg-upgrade"
+    local leftover
+    for leftover in "$data_dir"/pg-*.new; do
+      if [[ -d $leftover ]]; then rm -rf -- "$leftover"; fi
+    done
+  fi
+
   step "설정과 데이터 폴더"
   install -d -m 0700 -o root -g root "$etc" "$data_dir" "$data_dir/backups" "$libexec"
   # 컨테이너 사용자: PostgreSQL 은 uid 70, req 서버는 uid 185 (gid 0)
   install -d -m 0700 -o 70 -g 70 "$data_dir/pg"
   install -d -m 0770 -o 185 -g 0 "$data_dir/app"
   umask 077
-
-  local selinux_level
-  selinux_level="$(get_env "$etc/install.env" REQ_SELINUX_LEVEL)"
-  if [[ -z $selinux_level ]]; then
-    # :Z 로 붙인 볼륨의 라벨. 시작할 때마다 새로 뽑으면 그때마다 모든 파일의 라벨을 다시 붙이므로 하나로 고정합니다.
-    local c1=$((RANDOM % 1024)) c2=$((RANDOM % 1024))
-    while ((c1 == c2)); do c2=$((RANDOM % 1024)); done
-    ((c1 < c2)) || { local t=$c1; c1=$c2; c2=$t; }
-    selinux_level="s0:c$c1,c$c2"
-  fi
 
   local admin_password="" first_secrets=no
   if [[ ! -f $etc/app.env ]]; then
@@ -412,9 +458,9 @@ WantedBy=multi-user.target
 EOF
 
   cat >"$units/$name-db.service" <<EOF
-# req ($name) PostgreSQL 16. 설치 스크립트가 만든 파일입니다(다시 실행하면 새로 씁니다).
+# req ($name) PostgreSQL $pg_new. 설치 스크립트가 만든 파일입니다(다시 실행하면 새로 씁니다).
 [Unit]
-Description=req ($name) PostgreSQL 16
+Description=req ($name) PostgreSQL $pg_new
 BindsTo=$name-pod.service
 After=$name-pod.service
 RequiresMountsFor=$data_dir
@@ -547,7 +593,7 @@ EOF
   fi
   cat <<EOF
 설정        $etc/application.yml (사이트 설정), $etc/app.env, $etc/db.env (비밀번호, root 만 읽음)
-DB          127.0.0.1:$db_port (이 VM 안에서만 받고, 비밀번호가 있어야 붙습니다)
+DB          PostgreSQL $pg_new, 127.0.0.1:$db_port (이 VM 안에서만 받고, 비밀번호가 있어야 붙습니다)
 데이터      $data_dir/pg (DB), $data_dir/app/files (첨부 파일)
 백업        $data_dir/backups, 매일 02:00 (한국 시간). 지금 한 번: sudo systemctl start $name-backup
 로그        journalctl -u $name-app -f    (DB: -u $name-db, 백업: -u $name-backup)
@@ -556,9 +602,16 @@ DB          127.0.0.1:$db_port (이 VM 안에서만 받고, 비밀번호가 있�
             sudo podman run --rm --network none $registry/req:<새 태그> install | sudo bash -s -- --registry $registry$name_opt
 중지        sudo systemctl stop $name-app $name-db $name-pod     (시작: sudo systemctl start $name-pod $name-db $name-app)
 EOF
+  local old_pg
+  for old_pg in "$data_dir"/pg-*.old; do
+    [[ -d $old_pg ]] || continue
+    say "이전 DB    $old_pg (판을 올리기 전의 데이터 폴더. 되돌릴 때 씁니다. 새 판으로 며칠 써 보고 되돌릴 일이 없으면 지웁니다: INSTALL.md)"
+  done
   if [[ $selinux == off ]]; then
     warn "SELinux 가 Enforcing 이 아닙니다. 볼륨의 :Z 라벨은 SELinux 가 켜진 VM 에서만 뜻이 있습니다."
   fi
+  trap - EXIT
+  on_exit
 }
 
 # port_in_use <포트>: 이 VM 에서 그 TCP 포트를 누군가 듣고 있으면 참
@@ -568,6 +621,158 @@ port_in_use() {
   else
     (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
   fi
+}
+
+# ---------- PostgreSQL 판 올리기 ----------
+# 아래 함수들은 main 의 변수(podman, name, etc, data_dir, selinux_level, db_image)를 씁니다.
+#
+# 방법: 덤프와 복원 (pg_dumpall --globals-only 와 pg_dump -Fc 를 이전 판의 이미지로, pg_restore 를 새 판의 이미지로).
+# pg_upgrade 를 쓰지 않는 까닭: pg_upgrade 는 이전 판과 새 판의 프로그램이 한 컨테이너에 함께 있어야 합니다. 그러려면 DB
+# 이미지마다 이전 판의 PostgreSQL 을 하나 더 넣어야 하고(이미지가 커지고, 지원이 끝나 가는 판까지 CVE 검사를 받습니다), 다음 판
+# 올리기에는 또 다른 판이 필요합니다. 덤프와 복원은 각 이미지가 제 판만 가지면 되고, 매일 백업(pg_dump -Fc)과 INSTALL.md 의
+# 복원 순서와 같은 길이라 날마다 쓰이는 길입니다. req 의 데이터베이스는 작아서(첨부 파일은 DB 밖) 몇 분 안에 끝납니다.
+# 이전 판의 데이터 폴더는 건드리지 않고 그대로 pg-<이전 판>.old 로 남깁니다(되돌리기). 새 데이터 폴더(pg-<새 판>.new)를
+# 다 만들고 표마다 행 수를 맞춰 본 뒤에야(pg-upgrade/ready) 두 폴더의 이름을 바꾸므로, 어디서 끊겨도 다시 실행하면 됩니다.
+
+# pg_major <이미지>: 그 DB 이미지의 PostgreSQL 메이저 판 (예: 18)
+pg_major() {
+  local v
+  v="$("$podman" run --rm --network none --entrypoint postgres "$1" --version </dev/null 2>/dev/null)" || return 1
+  v=${v##* }   # "postgres (PostgreSQL) 18.7" -> "18.7"
+  v=${v%%.*}
+  [[ $v =~ ^[0-9]+$ ]] || return 1
+  printf '%s' "$v"
+}
+
+# finish_pg_switch <데이터 폴더>: 판 올리기가 새 데이터 폴더를 다 만들고 확인한 뒤 이름을 바꾸다 끊겼으면 마칩니다.
+finish_pg_switch() {
+  local d=$1 n
+  [[ ! -s $d/pg/PG_VERSION ]] || return 0
+  if [[ -f $d/pg-upgrade/ready ]]; then
+    for n in "$d"/pg-*.new; do
+      [[ -s $n/PG_VERSION ]] || continue
+      if [[ -e $d/pg ]]; then rmdir "$d/pg" || die "$d/pg 가 비어 있지 않은데 PG_VERSION 이 없습니다. 아무것도 바꾸지 않았습니다."; fi
+      mv -T -- "$n" "$d/pg"
+      rm -rf -- "$d/pg-upgrade"
+      say "PostgreSQL: 끊겼던 판 올리기를 마쳤습니다 ($n -> $d/pg)"
+      return 0
+    done
+  fi
+  if compgen -G "$d/pg-*.old" >/dev/null; then
+    die "$d/pg 에 DB 데이터가 없는데 판을 올리기 전의 데이터 폴더($(compgen -G "$d/pg-*.old" | paste -sd ' '))가 있습니다. 아무것도 바꾸지 않았습니다. 되돌리는 중이면 INSTALL.md 의 \"PostgreSQL 판 올리기\"를 마저 따르세요."
+  fi
+  return 0
+}
+
+pgup_cleanup() {
+  "$podman" rm -f --ignore -t 10 "$name-pgup-old" "$name-pgup-new" >/dev/null 2>&1 || true
+}
+
+# 끝날 때(멈춰도): 판 올리기가 남긴 임시 DB 컨테이너를 지웁니다. main 이 바꾸기 시작할 때 ON_EXIT_* 를 정하고 걸며, 다
+# 마치면 직접 부릅니다. EXIT 트랩에서는 bash 판에 따라 main 의 지역 변수가 보이지 않아 따로 둡니다.
+ON_EXIT_PODMAN="" ON_EXIT_NAME=""
+on_exit() {
+  [[ -n $ON_EXIT_PODMAN && -n $ON_EXIT_NAME ]] || return 0
+  "$ON_EXIT_PODMAN" rm -f --ignore -t 10 "$ON_EXIT_NAME-pgup-old" "$ON_EXIT_NAME-pgup-new" >/dev/null 2>&1 || true
+}
+
+# pg_temp <컨테이너> <이미지> <데이터 폴더> [podman run 옵션...]: 판 올리기에 쓰는 임시 DB. 네트워크 없이 컨테이너 안의 유닉스
+# 소켓만 듣습니다. 빈 데이터 폴더면 entrypoint 가 만들기를 마치고 postgres 가 PID 1 이 된 뒤 접속을 받을 때까지 기다립니다.
+pg_temp() {
+  local c=$1 image=$2 dir=$3 i
+  shift 3
+  "$podman" rm -f --ignore "$c" >/dev/null 2>&1 || true
+  "$podman" run -d --name "$c" --network none --security-opt "label=level:$selinux_level" "$@" \
+    -v "$dir:/var/lib/postgresql/data:Z" "$image" -c listen_addresses= </dev/null >/dev/null || return 1
+  for i in $(seq 300); do
+    if "$podman" exec "$c" sh -c '[ "$(cat /proc/1/comm)" = postgres ] && pg_isready -q' </dev/null >/dev/null 2>&1; then
+      return 0
+    fi
+    [[ "$("$podman" inspect --format '{{.State.Running}}' "$c" 2>/dev/null)" == true ]] || break
+    sleep 1
+  done
+  "$podman" logs --tail 30 "$c" >&2 2>/dev/null || true
+  return 1
+}
+
+pg_stop() {
+  "$podman" stop -t 60 "$1" >/dev/null && "$podman" rm -f --ignore "$1" >/dev/null
+}
+
+# 표마다 행 수와 확장. 덤프 전과 복원 뒤가 같아야 합니다.
+PG_COUNTS_SQL="select format('%I.%I', table_schema, table_name) || ' ' ||
+  (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text
+from information_schema.tables
+where table_type = 'BASE TABLE' and table_schema not in ('pg_catalog', 'information_schema')
+union all
+select 'extension ' || extname from pg_extension
+order by 1;"
+
+# upgrade_pg <이전 판> <새 판> <이전 판의 DB 이미지>
+upgrade_pg() {
+  local from=$1 to=$2 old_image=$3
+  local pg=$data_dir/pg work=$data_dir/pg-upgrade new_dir=$data_dir/pg-$to.new old_dir=$data_dir/pg-$from.old
+  local old_c=$name-pgup-old new_c=$name-pgup-new db_user db_name
+  db_user="$(get_env "$etc/db.env" POSTGRESQL_USER)"
+  db_name="$(get_env "$etc/db.env" POSTGRESQL_DATABASE)"
+  [[ -n $db_user && -n $db_name ]] || die "$etc/db.env 에서 DB 계정을 읽지 못했습니다. 아무것도 바꾸지 않았습니다."
+  pg_fail() {
+    die "$1. 이전 판의 데이터는 그대로입니다($pg). 이전 판으로 다시 띄우려면: sudo systemctl start $name-pod $name-db $name-app. 원인을 고친 뒤 같은 줄을 다시 실행하면 처음부터 다시 옮깁니다."
+  }
+
+  say "서버와 DB 를 멈춥니다."
+  systemctl stop "$name-app.service" "$name-db.service" "$name-pod.service" 2>/dev/null || true
+  pgup_cleanup
+  rm -rf -- "$work" "$new_dir"
+  install -d -m 0700 -o root -g root "$work"
+  install -d -m 0700 -o 70 -g 70 "$new_dir"
+
+  say "PostgreSQL $from 에서 덤프합니다 ($old_image)."
+  pg_temp "$old_c" "$old_image" "$pg" || pg_fail "PostgreSQL $from 의 임시 DB 를 띄우지 못했습니다"
+  "$podman" exec "$old_c" pg_dumpall --globals-only </dev/null >"$work/globals.sql" || pg_fail "계정을 덤프하지 못했습니다"
+  "$podman" exec "$old_c" pg_dump -Fc -d "$db_name" </dev/null >"$work/db.dump" || pg_fail "데이터베이스를 덤프하지 못했습니다"
+  "$podman" exec -i "$old_c" psql -XAtq -v ON_ERROR_STOP=1 -d "$db_name" <<<"$PG_COUNTS_SQL" >"$work/counts-old" \
+    || pg_fail "행 수를 세지 못했습니다"
+  pg_stop "$old_c" || pg_fail "PostgreSQL $from 의 임시 DB 를 멈추지 못했습니다"
+  # ALTER SYSTEM 으로 바꾼 설정(postgresql.auto.conf)은 옮깁니다. 손으로 고친 postgresql.conf, pg_hba.conf 는 옮기지 않습니다.
+  if grep -q -v -E '^[[:space:]]*(#|$)' "$pg/postgresql.auto.conf" 2>/dev/null; then cp "$pg/postgresql.auto.conf" "$work/"; fi
+  say "덤프: 데이터베이스 $(du -h "$work/db.dump" | awk '{ print $1 }'), 표 $(grep -vc '^extension ' "$work/counts-old")개"
+
+  say "PostgreSQL $to 에 복원합니다."
+  pg_temp "$new_c" "$db_image" "$new_dir" --env-file "$etc/db.env" || pg_fail "PostgreSQL $to 의 임시 DB 를 띄우지 못했습니다"
+  # 계정: entrypoint 가 이미 만든 두 계정의 CREATE ROLE 만 빼고 그대로 (비밀번호 해시, 손으로 더한 계정)
+  grep -v -x -F -e 'CREATE ROLE postgres;' -e "CREATE ROLE $db_user;" "$work/globals.sql" \
+    | "$podman" exec -i "$new_c" psql -X -q -v ON_ERROR_STOP=1 -d postgres >/dev/null \
+    || pg_fail "계정을 복원하지 못했습니다"
+  "$podman" exec -i "$new_c" pg_restore -d "$db_name" --no-owner --role="$db_user" --exit-on-error --single-transaction \
+    <"$work/db.dump" || pg_fail "데이터베이스를 복원하지 못했습니다"
+  "$podman" exec "$new_c" vacuumdb -q --analyze-only -d "$db_name" </dev/null || pg_fail "통계를 만들지 못했습니다(ANALYZE)"
+  "$podman" exec -i "$new_c" psql -XAtq -v ON_ERROR_STOP=1 -d "$db_name" <<<"$PG_COUNTS_SQL" >"$work/counts-new" \
+    || pg_fail "복원한 행 수를 세지 못했습니다"
+  if ! cmp -s "$work/counts-old" "$work/counts-new"; then
+    diff "$work/counts-old" "$work/counts-new" >&2 || true
+    pg_fail "복원한 표의 행 수가 덤프 전과 다릅니다 (위 diff)"
+  fi
+  local trgm
+  trgm="$("$podman" exec -i "$new_c" psql -XAtq -d "$db_name" <<<"select coalesce(array_length(show_trgm('증거금'), 1), 0)" || true)"
+  [[ $trgm =~ ^[1-9][0-9]*$ ]] || pg_fail "새 판에서 한글 trigram 검색이 되지 않습니다 (show_trgm: ${trgm:-없음})"
+  pg_stop "$new_c" || pg_fail "PostgreSQL $to 의 임시 DB 를 멈추지 못했습니다"
+  if [[ -f $work/postgresql.auto.conf ]]; then
+    install -m 0600 -o 70 -g 70 "$work/postgresql.auto.conf" "$new_dir/postgresql.auto.conf"
+    pg_temp "$new_c" "$db_image" "$new_dir" \
+      || pg_fail "옮긴 ALTER SYSTEM 설정($pg/postgresql.auto.conf)으로는 PostgreSQL $to 의 DB 가 시작하지 않습니다. 이전 판에서 그 설정을 ALTER SYSTEM RESET 으로 지우세요"
+    pg_stop "$new_c" || pg_fail "PostgreSQL $to 의 임시 DB 를 멈추지 못했습니다"
+  fi
+  say "복원: 표 $(grep -vc '^extension ' "$work/counts-new")개의 행 수가 같고, 한글 검색(show_trgm)이 됩니다."
+
+  # 다 만든 새 데이터 폴더로 바꿉니다. ready 뒤에 끊기면 다음 실행이 finish_pg_switch 로 마칩니다.
+  : >"$work/ready"
+  sync
+  mv -T -- "$pg" "$old_dir"
+  mv -T -- "$new_dir" "$pg"
+  sync
+  rm -rf -- "$work"
+  say "PostgreSQL $to 판으로 옮겼습니다. 이전 판의 데이터 폴더: $old_dir (되돌릴 때 씁니다)"
 }
 
 # 파이프로 받은 스크립트를 다 읽은 뒤에 실행합니다 (중간의 명령이 표준 입력을 먹지 않도록).

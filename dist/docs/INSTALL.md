@@ -6,7 +6,7 @@
 
 ## RHEL 8 VM: Harbor 이미지로 한 줄 설치
 
-할당받은 RHEL VM 에서 명령 한 줄로 req 서버와 PostgreSQL 16 을 올립니다. 둘 다 컨테이너이고 systemd 가 돌립니다. VM 이 밖에서 받는 것은 Harbor 의 이미지 둘뿐입니다. 컨테이너는 VM 의 네트워크를 그대로 씁니다(아래 "네트워크와 IP").
+할당받은 RHEL VM 에서 명령 한 줄로 req 서버와 PostgreSQL 18 을 올립니다. 둘 다 컨테이너이고 systemd 가 돌립니다. VM 이 밖에서 받는 것은 Harbor 의 이미지 둘뿐입니다. 컨테이너는 VM 의 네트워크를 그대로 씁니다(아래 "네트워크와 IP").
 
 **준비물**
 - VM: RHEL 8.8 이상 또는 RHEL 9. Rocky Linux, AlmaLinux 도 같습니다. SELinux(enforcing)와 firewalld 는 켠 그대로 둡니다.
@@ -20,7 +20,7 @@
 
 ### 1) 이미지를 Harbor 에 올리기
 
-인터넷이 되는 빌드 PC 에서 `./gradlew images` 를 실행합니다. 이미지 둘을 linux/amd64 로 만들고, Harbor 와 같은 검사기(Trivy)로 검사한 뒤 `build/dist/images/` 에 씁니다. 고칠 수 있는 CVE 가 하나라도 있거나, 고칠 수 없더라도 HIGH, CRITICAL 이 하나라도 있으면 실패합니다. 두 이미지 모두 Alpine Linux 3.24 바탕이고, Java(OpenJDK 25)와 PostgreSQL 16 은 Alpine 패키지라 Trivy 와 Harbor 가 그 버전을 보고 검사합니다.
+인터넷이 되는 빌드 PC 에서 `./gradlew images` 를 실행합니다. 이미지 둘을 linux/amd64 로 만들고, Harbor 와 같은 검사기(Trivy)로 검사한 뒤 `build/dist/images/` 에 씁니다. 고칠 수 있는 CVE 가 하나라도 있거나, 고칠 수 없더라도 HIGH, CRITICAL 이 하나라도 있으면 실패합니다. 두 이미지 모두 Alpine Linux 3.24 바탕이고, Java(OpenJDK 25)와 PostgreSQL 18 은 Alpine 패키지라 Trivy 와 Harbor 가 그 버전을 보고 검사합니다.
 
 ```
 build/dist/images/
@@ -91,6 +91,7 @@ sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo 
   company.p12                   --cert 를 쓴 때만 (0640)
 /var/lib/req/                   root 만 들어감 (0700)
   pg/                           PostgreSQL 데이터
+  pg-16.old/                    PostgreSQL 판을 올리고 남긴 이전 판의 데이터 (판을 올린 때만, 아래 "PostgreSQL 판 올리기")
   app/files/                    첨부 파일
   app/sessions/, app/tmp/       로그인 세션, 업로드 임시 파일
   backups/                      백업 (0600 파일)
@@ -170,8 +171,9 @@ sudo podman run --rm --network none harbor.example/req/req:0.2.0 install | sudo 
 
 1. 새 이미지 둘을 받을 수 있는지 먼저 봅니다. 못 받으면 아무것도 바꾸지 않고 멈춥니다.
 2. 돌고 있는 서버를 백업합니다(`req-backup`). 백업이 실패하면 멈춥니다.
-3. 유닛을 새 태그로 다시 쓰고, 서버와 DB 를 다시 시작합니다. 데이터베이스 마이그레이션은 서버가 시작할 때 저절로 돕니다 (9장의 주의도 같습니다).
-4. `/etc/req` 의 설정과 비밀번호, 데이터 폴더는 그대로 둡니다. 적지 않은 옵션은 처음 설치 때의 값을 씁니다.
+3. 새 DB 이미지의 PostgreSQL 판이 더 높으면 데이터를 새 판으로 옮깁니다(아래 "PostgreSQL 판 올리기").
+4. 유닛을 새 태그로 다시 쓰고, 서버와 DB 를 다시 시작합니다. 데이터베이스 마이그레이션은 서버가 시작할 때 저절로 돕니다 (9장의 주의도 같습니다).
+5. `/etc/req` 의 설정과 비밀번호, 데이터 폴더는 그대로 둡니다. 적지 않은 옵션은 처음 설치 때의 값을 씁니다.
 
 podman 브리지 네트워크로 설치한 예전 판(pod 를 `-p 8080:8080` 으로 연 설치)도 같은 줄로 올립니다.
 - 위와 같이 먼저 백업하고, 유닛과 pod 를 호스트 네트워크로 다시 만듭니다. 설정, 비밀번호, 데이터는 그대로입니다.
@@ -180,6 +182,37 @@ podman 브리지 네트워크로 설치한 예전 판(pod 를 `-p 8080:8080` 으
 - 사내망이 10.88.0.0/16 과 겹치면, 옮긴 뒤 남은 podman 브리지(`ip -br link` 의 `cni-podman0` 또는 `podman0`)를 지웁니다. 이 VM 의 다른 컨테이너가 그 브리지를 쓰지 않을 때만 `sudo ip link delete cni-podman0` 처럼 지우고, 재부팅해도 사라집니다. 위의 한 줄 설치는 `--network none` 이라 브리지를 다시 만들지 않습니다.
 
 같은 태그로 다시 실행해도 됩니다. 설정을 다시 맞추거나(`--proxy-ip`, `--cert`, `--port`) 망가진 유닛을 고칠 때 씁니다.
+
+**PostgreSQL 판 올리기**
+
+DB 이미지는 PostgreSQL 18 입니다(지원 2030-11 까지). 16 의 지원은 2028-11 에 끝납니다. 16 이미지로 설치한 VM 도, 다음 판이 나와 DB 이미지의 판이 올라갈 때도, 위의 업그레이드 줄 하나로 데이터를 새 판으로 옮깁니다. 따로 할 것은 없습니다.
+
+1. 먼저 봅니다. 하나라도 맞지 않으면 아무것도 바꾸지 않고 멈춥니다.
+   - 지금 DB 이미지(`/etc/req/install.env` 의 태그)를 이 VM 이나 Harbor 에서 찾을 수 있는지. 이전 판의 데이터는 그 이미지로 덤프합니다.
+   - 데이터 폴더에 지금 DB 의 두 배와 1GB 가 비어 있는지 (덤프와 새 판의 데이터).
+   - 전에 남긴 같은 판의 사본(`pg-16.old`)이 없는지.
+2. 서버를 백업합니다(위 2번과 같습니다).
+3. 서버와 DB 를 멈추고, 이전 판의 이미지로 계정과 데이터베이스를 덤프합니다(`pg_dumpall --globals-only`, `pg_dump -Fc`).
+4. 새 판의 이미지로 `pg-18.new` 에 새 데이터 폴더를 만들어 복원합니다. 표마다 행 수가 덤프 전과 같은지, 한글 검색(`show_trgm('증거금')`)이 되는지 봅니다. `ALTER SYSTEM` 으로 바꾼 설정도 옮깁니다. 손으로 고친 `postgresql.conf`, `pg_hba.conf` 는 옮기지 않습니다.
+5. 다 맞으면 그때서야 폴더 이름을 바꿉니다: 이전 판은 `/var/lib/req/pg-16.old`, 새 판은 `/var/lib/req/pg`. 이전 판의 데이터는 손대지 않고 그대로 둡니다.
+
+- 방법은 덤프와 복원입니다. `pg_upgrade` 는 두 판의 프로그램이 한 이미지에 함께 있어야 해서 쓰지 않습니다. 덤프와 복원은 매일 백업과 아래 복원과 같은 길입니다. req 의 데이터베이스는 첨부 파일이 DB 밖에 있어 작으므로 몇 분 안에 끝납니다.
+- 3~5 가운데 실패하면 멈추고, 이전 판의 데이터(`/var/lib/req/pg`)는 그대로입니다. `sudo systemctl start req-pod req-db req-app` 으로 이전 판을 다시 띄울 수 있습니다. 원인을 고친 뒤 같은 줄을 다시 실행하면 처음부터 다시 옮깁니다.
+- 중간에 끊겨도(창을 닫음, 정전) 같은 줄을 다시 실행하면 됩니다. 폴더 이름을 바꾸다 끊겼으면 다음 실행이 마저 바꿉니다.
+- 낮은 판으로는 내리지 않습니다. 데이터 폴더보다 낮은 판의 이미지로 실행하면 아무것도 바꾸지 않고 멈춥니다. 되돌리려면 아래처럼 합니다.
+
+되돌리기 (판을 올린 직후, 새 판에서 문제가 났을 때). 판을 올린 뒤에 들어온 데이터는 없어지고, 판을 올리기 직전의 데이터로 돌아갑니다. 새 판에서 만든 백업은 이전 판에 복원할 수 없습니다.
+
+```bash
+sudo systemctl stop req-app req-db req-pod
+sudo mv /var/lib/req/pg /var/lib/req/pg-18.failed
+sudo mv /var/lib/req/pg-16.old /var/lib/req/pg
+sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo bash -s -- --registry harbor.example/req --tag 0.1.0
+sudo rm -rf /var/lib/req/pg-18.failed     # 다시 잘 도는 것을 본 뒤
+```
+
+- 셋째 줄의 `0.1.0` 은 판을 올리기 전에 쓰던 태그입니다(`sudo podman images` 에서 찾습니다).
+- 이전 판의 사본(`pg-16.old`)은 새 판으로 며칠 써 보고 되돌릴 일이 없으면 지웁니다: `sudo rm -rf /var/lib/req/pg-16.old`. 그동안 DB 만큼 디스크를 씁니다. 새 판의 매일 백업이 몇 번 잘 돈 뒤(`journalctl -u req-backup`)가 좋습니다.
 
 **중지, 시작, 제거**
 
