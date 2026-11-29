@@ -32,6 +32,10 @@ window.render = (state) => {
     }),
   )
   for (const id of ['new', 'side', 'back', 'forward']) document.getElementById(id).disabled = !state.server
+  document.body.classList.toggle('maximized', !!state.max)
+  const max = document.getElementById('maximize')
+  max.title = state.max ? '이전 크기로' : '최대화'
+  max.setAttribute('aria-label', max.title)
   box.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 
@@ -45,8 +49,16 @@ window.notice = (text, reveal) => {
   noticeTimer = setTimeout(() => (el.hidden = true), 10000)
 }
 
-// On macOS the window buttons sit at the strip's left end (main.rs TRAFFIC_X).
+// On macOS the system's window buttons sit at the strip's left end (main.rs TRAFFIC_X). Elsewhere the window has no
+// frame and the strip draws them at its right end, as Windows does.
 if (/Mac/.test(navigator.platform)) document.body.classList.add('mac')
+else {
+  document.body.classList.add('win')
+  document.getElementById('winctl').hidden = false
+}
+document.getElementById('minimize').onclick = () => call('minimize')
+document.getElementById('maximize').onclick = () => call('maximize')
+document.getElementById('quit').onclick = () => call('quit')
 document.getElementById('side').onclick = () => call('side')
 document.getElementById('back').onclick = () => call('back')
 document.getElementById('forward').onclick = () => call('forward')

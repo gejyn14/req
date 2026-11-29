@@ -12,7 +12,10 @@ use std::{
     fs, io,
     net::TcpStream,
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, MutexGuard,
+    },
     thread,
     time::Duration,
 };
@@ -21,7 +24,8 @@ use tauri::{
     ipc::CapabilityBuilder,
     webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder},
     window::WindowBuilder,
-    AppHandle, LogicalPosition, LogicalSize, Manager, Rect, RunEvent, Url, WebviewUrl, Window, WindowEvent, Wry,
+    AppHandle, LogicalPosition, LogicalSize, Manager, Rect, RunEvent, Url, Webview, WebviewUrl, Window, WindowEvent,
+    Wry,
 };
 
 const WINDOW: &str = "main";
@@ -115,8 +119,9 @@ fn start(app: &AppHandle) -> tauri::Result<()> {
             ..Default::default()
         },
     )?;
+    // On Windows too: no system frame, and the strip draws the minimize, maximize and close buttons at its right end.
     #[cfg(not(target_os = "macos"))]
-    let win = WindowBuilder::new(app, WINDOW);
+    let win = WindowBuilder::new(app, WINDOW).decorations(false).shadow(true);
     let win = win.title("req");
     let win = match window_place(app) {
         Some((at, size, max)) => win.inner_size(size.width, size.height).position(at.x, at.y).maximized(max),
@@ -129,15 +134,28 @@ fn start(app: &AppHandle) -> tauri::Result<()> {
         // The strip's colour (ui/app.css --surface-2), shown before the strip has drawn.
         .background_color(tauri::window::Color(238, 242, 246, 255));
     let win = win.build()?;
+    // Tauri gives a frameless window its resize edges only when the window is made resizable after it is built.
+    #[cfg(windows)]
+    win.set_resizable(true)?;
     let (_, size) = content_bounds(&win)?;
-    win.add_child(
+    add_view(
+        &win,
         page(STRIP, WebviewUrl::App("strip.html".into())),
         LogicalPosition::new(0.0, 0.0),
         LogicalSize::new(size.width, STRIP_HEIGHT),
     )?;
     let handle = app.clone();
+    let was_max = AtomicBool::new(false);
     win.on_window_event(move |e| match e {
-        WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => layout(&handle),
+        WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+            layout(&handle);
+            // The strip's maximize button becomes restore while the window fills the screen.
+            if let Ok(max) = window(&handle).and_then(|w| w.is_maximized()) {
+                if was_max.swap(max, Ordering::Relaxed) != max {
+                    render(&handle);
+                }
+            }
+        }
         WindowEvent::CloseRequested { .. } => {
             save_window(&handle);
             save_tabs(&handle);
@@ -212,6 +230,42 @@ fn window(app: &AppHandle) -> tauri::Result<Window> {
     app.get_window(WINDOW).ok_or(tauri::Error::WindowNotFound)
 }
 
+fn add_view(
+    win: &Window,
+    view: WebviewBuilder<Wry>,
+    pos: LogicalPosition<f64>,
+    size: LogicalSize<f64>,
+) -> tauri::Result<Webview> {
+    let view = win.add_child(view, pos, size)?;
+    #[cfg(windows)]
+    raise_resize_edges(win);
+    Ok(view)
+}
+
+/// A frameless window on Windows is resized through a thin child window over its edges that Tauri puts above the
+/// webviews (tauri-runtime-wry undecorated_resizing.rs). A webview added later covers it, so it goes back on top.
+#[cfg(windows)]
+fn raise_resize_edges(win: &Window) {
+    use std::ffi::c_void;
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowExW(parent: *mut c_void, after: *mut c_void, class: *const u16, name: *const u16) -> *mut c_void;
+        fn SetWindowPos(hwnd: *mut c_void, after: *mut c_void, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    }
+    const SWP_NOSIZE: u32 = 0x1;
+    const SWP_NOMOVE: u32 = 0x2;
+    const SWP_NOACTIVATE: u32 = 0x10;
+    let Ok(parent) = win.hwnd() else { return };
+    let class: Vec<u16> = "TAURI_DRAG_RESIZE_BORDERS\0".encode_utf16().collect();
+    // SAFETY: plain Win32 calls on this window's own handles; a null `after` for SetWindowPos is HWND_TOP.
+    unsafe {
+        let edges = FindWindowExW(parent.0, std::ptr::null_mut(), class.as_ptr(), std::ptr::null());
+        if !edges.is_null() {
+            SetWindowPos(edges, std::ptr::null_mut(), 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+        }
+    }
+}
+
 fn content_bounds(win: &Window) -> tauri::Result<(LogicalPosition<f64>, LogicalSize<f64>)> {
     let size = win.inner_size()?.to_logical::<f64>(win.scale_factor()?);
     Ok((LogicalPosition::new(0.0, STRIP_HEIGHT), LogicalSize::new(size.width, (size.height - STRIP_HEIGHT).max(0.0))))
@@ -258,7 +312,7 @@ fn select(app: &AppHandle, id: u32) -> tauri::Result<()> {
         Some(v) => v,
         None => {
             let (pos, size) = content_bounds(&win)?;
-            win.add_child(tab_view(app, id, url), pos, size)?
+            add_view(&win, tab_view(app, id, url), pos, size)?
         }
     };
     view.show()?;
@@ -310,7 +364,7 @@ fn show_setup(app: &AppHandle) -> tauri::Result<()> {
         Some(v) => v,
         None => {
             let (pos, size) = content_bounds(&win)?;
-            win.add_child(page(SETUP, WebviewUrl::App("setup.html".into())), pos, size)?
+            add_view(&win, page(SETUP, WebviewUrl::App("setup.html".into())), pos, size)?
         }
     };
     for v in win.webviews() {
@@ -326,6 +380,7 @@ fn show_setup(app: &AppHandle) -> tauri::Result<()> {
 
 /// Tells the strip what to draw, and the window title the active tab's.
 fn render(app: &AppHandle) {
+    let max = window(app).and_then(|w| w.is_maximized()).unwrap_or(false);
     let (state, title) = {
         let t = tabs(app);
         let list: Vec<String> = t
@@ -336,10 +391,11 @@ fn render(app: &AppHandle) {
         let active = t.active.filter(|_| !t.setup);
         let title = active.and_then(|a| t.list.iter().find(|x| x.id == a)).map(|x| x.title.clone()).unwrap_or_default();
         let state = format!(
-            "{{\"tabs\":[{}],\"active\":{},\"server\":{}}}",
+            "{{\"tabs\":[{}],\"active\":{},\"server\":{},\"max\":{}}}",
             list.join(","),
             active.map_or("null".into(), |a| a.to_string()),
-            t.server.is_some()
+            t.server.is_some(),
+            max
         );
         (state, title)
     };
@@ -463,6 +519,10 @@ async fn strip(app: AppHandle, action: String, id: Option<u32>) -> Result<(), St
         ("side", _) => on_active(&app, "window.dispatchEvent(new Event('req:toggle-side'))"),
         ("back", _) => on_active(&app, "history.back()"),
         ("forward", _) => on_active(&app, "history.forward()"),
+        // The window buttons the strip draws where the system has no frame (Windows).
+        ("minimize", _) => window(&app).and_then(|w| w.minimize()),
+        ("maximize", _) => window(&app).and_then(|w| if w.is_maximized()? { w.unmaximize() } else { w.maximize() }),
+        ("quit", _) => window(&app).and_then(|w| w.close()),
         ("server", _) => show_setup(&app),
         ("reveal", _) => {
             if let Some(p) = tabs(&app).saved.clone() {

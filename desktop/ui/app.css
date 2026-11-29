@@ -158,6 +158,51 @@ button.icon svg {
   margin-left: auto;
 }
 
+/* Windows: the window buttons at the right end, full height and flush with the edge, as the system draws them. */
+body.strip.win {
+  padding-right: 0;
+}
+#winctl {
+  display: flex;
+  align-self: stretch;
+  margin-left: 6px;
+}
+#winctl button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--fg);
+}
+#winctl button:hover {
+  background: rgb(0 0 0 / 0.07);
+}
+#winctl button:active {
+  background: rgb(0 0 0 / 0.12);
+}
+#winctl #quit:hover,
+#winctl #quit:active {
+  background: #c42b1c;
+  color: #ffffff;
+}
+#winctl svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+#maximize .shrink,
+body.maximized #maximize .grow {
+  display: none;
+}
+body.maximized #maximize .shrink {
+  display: block;
+}
+
 #notice {
   display: flex;
   align-items: center;
