@@ -35,7 +35,6 @@
   font-size: 12px;
   padding: 1px 6px;
   border: 1px solid var(--line);
-  border-left-width: 4px;
   border-radius: var(--r);
   background: var(--surface);
 }
