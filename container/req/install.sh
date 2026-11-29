@@ -6,6 +6,7 @@
 # 새 태그의 이미지로 같은 줄을 다시 돌리면 업그레이드입니다: 먼저 백업하고, 새 이미지를 받고, 다시 시작합니다.
 # 설정과 비밀번호는 그대로 둡니다. 데이터베이스는 서버가 시작할 때 저절로 마이그레이션합니다(Flyway).
 # 새 DB 이미지의 PostgreSQL 메이저 판이 데이터 폴더보다 높으면 데이터를 새 판으로 옮기고(upgrade_pg), 낮으면 멈춥니다.
+# 감시(watch.sh)가 5분마다 돌며 문제를 journald 와, 정했으면 메일과 웹훅으로 알립니다. 상태 보기: <이름>-status (req-status).
 set -euo pipefail
 
 IMAGE_TAG='@REQ_VERSION@' # 이 스크립트가 들어 있던 req 이미지의 태그 (--tag 의 기본값)
@@ -35,10 +36,16 @@ req 설치 (RHEL 8/9, podman, systemd). root 로 실행합니다.
   --no-firewall                  firewalld 에 포트를 열지 않습니다. 다시 실행해도 그대로입니다(install.env 의 REQ_FIREWALL)
   --name <이름>                  한 VM 에 둘 이상 둘 때 서로 다른 이름 (기본 req). 유닛, 컨테이너, /etc/<이름> 에 씁니다.
                                  --port, --db-port 도 서로 다르게 적습니다
+알림 (모두 고를 수 있습니다. 문제는 늘 journald 에 남습니다. 빈 값('')을 적으면 지웁니다)
+  --alert-email <주소>[,<주소>]  문제와 복구를 메일로 받을 주소. --smtp 도 적습니다
+  --smtp <호스트>[:<포트>]       메일을 넘길 사내 SMTP 릴레이 (기본 포트 25, 인증 없이). smtps://<호스트>:465 도 됩니다
+  --alert-from <주소>            보내는 이 (기본 <이름>@<이 VM 의 호스트 이름>). 릴레이가 정한 도메인이 있으면 적습니다
+  --alert-webhook <URL>          문제와 복구를 JSON 으로 POST 할 주소 (사내 메신저의 웹훅 등)
   -h, --help                     이 도움말
 
 다시 실행하면(업그레이드) 적지 않은 옵션은 처음 설치 때의 값을 씁니다. 설정과 비밀번호는 바꾸지 않습니다.
 DB 이미지의 PostgreSQL 메이저 판이 올라가면 데이터를 새 판으로 옮깁니다. 이전 판의 데이터 폴더는 그대로 남깁니다(되돌리기).
+상태 보기와 시험 알림: req-status, req-status --test-alert (--name 을 쓰면 <이름>-status)
 EOF
 }
 
@@ -85,6 +92,9 @@ host_ip() {
 main() {
   local name=req registry="" tag="" port="" db_port="" data_dir="" proxy_ip="" proxy_given=no cert="" cert_password=""
   local cert_password_given=no firewall=""
+  # 알림 설정 (/etc/<이름>/alert.env). *_given: 이번에 적었는지 (빈 값을 적으면 지웁니다)
+  local alert_email="" alert_email_given=no smtp="" smtp_given=no alert_from="" alert_from_given=no
+  local alert_webhook="" alert_webhook_given=no
   while (($#)); do
     local opt=$1 val=""
     if [[ $opt == --*=* ]]; then
@@ -95,7 +105,8 @@ main() {
     case "$opt" in
       -h | --help) usage; exit 0 ;;
       --no-firewall) firewall=no; shift; continue ;;
-      --registry | --tag | --port | --db-port | --data-dir | --proxy-ip | --cert | --cert-password | --name)
+      --registry | --tag | --port | --db-port | --data-dir | --proxy-ip | --cert | --cert-password | --name | \
+        --alert-email | --smtp | --alert-from | --alert-webhook)
         (($# >= 2)) || die "$opt 다음에 값을 적으세요."
         val=$2
         shift 2
@@ -112,6 +123,10 @@ main() {
       --cert) cert=$val ;;
       --cert-password) cert_password=$val; cert_password_given=yes ;;
       --name) name=$val ;;
+      --alert-email) alert_email=${val// /}; alert_email_given=yes ;;
+      --smtp) smtp=$val; smtp_given=yes ;;
+      --alert-from) alert_from=$val; alert_from_given=yes ;;
+      --alert-webhook) alert_webhook=$val; alert_webhook_given=yes ;;
     esac
   done
 
@@ -139,6 +154,12 @@ main() {
     fi
     data_dir=$saved_data_dir
   fi
+  if [[ -f $etc/alert.env ]]; then
+    [[ $alert_email_given == yes ]] || alert_email="$(get_env "$etc/alert.env" REQ_ALERT_EMAIL)"
+    [[ $smtp_given == yes ]] || smtp="$(get_env "$etc/alert.env" REQ_ALERT_SMTP)"
+    [[ $alert_from_given == yes ]] || alert_from="$(get_env "$etc/alert.env" REQ_ALERT_FROM)"
+    [[ $alert_webhook_given == yes ]] || alert_webhook="$(get_env "$etc/alert.env" REQ_ALERT_WEBHOOK)"
+  fi
   tag=${tag:-$IMAGE_TAG}
   port=${port:-8080}
   db_port=${db_port:-$DEFAULT_DB_PORT}
@@ -158,6 +179,18 @@ main() {
   for ip in "${ips[@]}"; do
     [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "--proxy-ip 는 IPv4 주소를 쉼표로 나눠 적습니다: $proxy_ip"
   done
+  local addr_re='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$' one
+  local -a emails=()
+  [[ -z $alert_email ]] || IFS=, read -r -a emails <<<"$alert_email"
+  for one in "${emails[@]}"; do
+    [[ $one =~ $addr_re ]] || die "--alert-email 은 메일 주소를 쉼표로 나눠 적습니다: $alert_email"
+  done
+  [[ -z $alert_from || $alert_from =~ $addr_re ]] || die "--alert-from 이 메일 주소가 아닙니다: $alert_from"
+  [[ -z $smtp || $smtp =~ ^(smtps?://)?[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] \
+    || die "--smtp 는 <호스트>[:<포트>] 입니다 (예: smtp.example:25, smtps://smtp.example:465): $smtp"
+  [[ -z $alert_email || -n $smtp ]] || die "메일로 알리려면 --smtp <사내 SMTP 릴레이> 도 적으세요."
+  [[ -z $alert_webhook || $alert_webhook =~ ^https?://[^[:space:]]+$ ]] || die "--alert-webhook 은 http(s):// 로 시작하는 주소입니다."
+  [[ -z $smtp || -n $alert_email ]] || warn "--smtp 를 적었지만 받을 주소(--alert-email)가 없어 메일은 보내지 않습니다."
   if [[ -n $cert ]]; then
     [[ -f $cert ]] || die "인증서 파일이 없습니다: $cert"
     if [[ $cert_password_given == no ]]; then
@@ -203,7 +236,7 @@ main() {
   say "podman: $pv"
   [[ -d /run/systemd/system ]] || die "systemd 로 부팅한 시스템이 아닙니다."
   local tool
-  for tool in curl gzip flock ip; do
+  for tool in curl gzip flock ip logger; do
     command -v "$tool" >/dev/null || die "$tool 이 없습니다. 사내 저장소에서 설치하세요."
   done
 
@@ -307,6 +340,10 @@ main() {
 
   ON_EXIT_PODMAN=$podman ON_EXIT_NAME=$name
   trap on_exit EXIT
+  # 설치하는 동안(서버와 DB 를 멈췄다 다시 시작합니다) 감시가 서버와 DB 를 알리지 않게 합니다. 끝나거나 멈추면 on_exit 가 지웁니다.
+  # 이 스크립트의 PID 를 적어 둡니다. 스크립트가 끊겨(kill, 창을 닫음) 표시만 남으면 감시는 그 표시를 무시합니다.
+  install -d -m 0700 "/run/$name-watch"
+  printf '%s\n' "$$" >"/run/$name-watch/maintenance"
   if [[ $upgrade == yes ]]; then
     step "업그레이드 전 백업"
     if systemctl is-active --quiet "$name-app.service" && systemctl is-active --quiet "$name-db.service"; then
@@ -411,10 +448,34 @@ REQ_SELINUX_LEVEL=$selinux_level
 EOF
   chmod 0600 "$etc/install.env"
 
-  "$podman" run --rm --network none --entrypoint cat "$app_image" /opt/req/install/backup.sh </dev/null >"$libexec/backup.sh.new"
-  chmod 0755 "$libexec/backup.sh.new"
-  mv -f "$libexec/backup.sh.new" "$libexec/backup.sh"
+  cat >"$etc/alert.env" <<EOF
+# req 알림 설정. 감시(<이름>-watch)가 읽고, 설치 스크립트가 다시 실행될 때 읽습니다. 바꿀 때는 설치 스크립트를 옵션과 함께
+# 다시 실행합니다(--alert-email, --smtp, --alert-from, --alert-webhook). 웹훅 주소에 토큰이 있을 수 있어 root 만 읽습니다.
+REQ_ALERT_EMAIL=$alert_email
+REQ_ALERT_SMTP=$smtp
+REQ_ALERT_FROM=$alert_from
+REQ_ALERT_WEBHOOK=$alert_webhook
+EOF
+  chmod 0600 "$etc/alert.env"
+
+  local script
+  for script in backup.sh watch.sh; do
+    "$podman" run --rm --network none --entrypoint cat "$app_image" "/opt/req/install/$script" </dev/null >"$libexec/$script.new"
+    chmod 0755 "$libexec/$script.new"
+    mv -f "$libexec/$script.new" "$libexec/$script"
+  done
   umask 022
+  # 운영자가 VM 에서 쓰는 상태 보기. sudo 의 PATH(secure_path)에 /usr/local/bin 이 없어도 되도록 스스로 sudo 로 다시 돕니다.
+  cat >"/usr/local/bin/$name-status.new" <<EOF
+#!/bin/bash
+# req ($name) 상태 보기와 시험 알림. 설치 스크립트가 만든 파일입니다(다시 실행하면 새로 씁니다).
+#   $name-status                지금 상태 (서버, DB, 디스크, 백업, 인증서, 열린 문제, 알림 설정)
+#   $name-status --test-alert   시험 알림을 journald, 메일, 웹훅으로 보냅니다
+if ((EUID != 0)); then exec sudo "\$0" "\$@"; fi
+REQ_NAME=$name exec $libexec/watch.sh status "\$@"
+EOF
+  chmod 0755 "/usr/local/bin/$name-status.new"
+  mv -f "/usr/local/bin/$name-status.new" "/usr/local/bin/$name-status"
   say "설정: $etc (application.yml, app.env, db.env)"
   say "데이터: $data_dir (pg, app, backups)"
 
@@ -526,6 +587,38 @@ EnvironmentFile=$etc/install.env
 ExecStart=$libexec/backup.sh
 EOF
 
+  cat >"$units/$name-watch.service" <<EOF
+# req ($name) 감시: 서버, DB, 디스크, 백업, 인증서, 유닛을 보고 상태가 바뀌면 알립니다. 설치 스크립트가 만든 파일입니다.
+# 알림은 journald(태그 $name-watch, 문제는 err/warning)와 $etc/alert.env 의 메일, 웹훅입니다. 상태 보기: $name-status
+[Unit]
+Description=req ($name) watch
+# 손으로 여러 번 이어 돌려도(systemctl start $name-watch) 막지 않습니다
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+Environment=REQ_NAME=$name
+ExecStart=$libexec/watch.sh check
+TimeoutStartSec=4min
+# 5분마다 도는 동안의 Started/Finished 같은 info 줄은 남기지 않습니다. 알림(notice, warning, err)은 남기고, 스크립트의
+# 오류 출력도 warning 으로 남깁니다.
+LogLevelMax=notice
+SyslogLevel=warning
+EOF
+
+  cat >"$units/$name-watch.timer" <<EOF
+# req ($name) 감시를 5분마다. 설치 스크립트가 만든 파일입니다.
+[Unit]
+Description=req ($name) watch every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
+EOF
+
   cat >"$units/$name-backup.timer" <<EOF
 # req ($name) 매일 백업: 02:00 한국 시간 (이 VM 의 시간대로 $backup_at). 설치 스크립트가 만든 파일입니다.
 [Unit]
@@ -537,10 +630,10 @@ OnCalendar=*-*-* $backup_at:00
 [Install]
 WantedBy=timers.target
 EOF
-  chmod 0644 "$units/$name-"{pod,db,app,backup}.service "$units/$name-backup.timer"
+  chmod 0644 "$units/$name-"{pod,db,app,backup,watch}.service "$units/$name-backup.timer" "$units/$name-watch.timer"
   systemctl daemon-reload
-  systemctl enable -q "$name-pod.service" "$name-db.service" "$name-app.service" "$name-backup.timer"
-  say "유닛: $name-pod, $name-db, $name-app, $name-backup.timer"
+  systemctl enable -q "$name-pod.service" "$name-db.service" "$name-app.service" "$name-backup.timer" "$name-watch.timer"
+  say "유닛: $name-pod, $name-db, $name-app, $name-backup.timer, $name-watch.timer"
 
   # 서버가 VM 의 포트를 직접 들으므로 firewalld 의 규칙(zone, rich rule)이 그 포트에 그대로 걸립니다.
   if [[ $firewall == no ]] && systemctl is-active --quiet firewalld 2>/dev/null; then
@@ -577,6 +670,10 @@ EOF
     sleep 5
     waited=$((waited + 5))
   done
+  # 서버가 떴으니 감시를 다시 켜고 한 번 돌립니다 (지금 상태가 ops-status.json 과 $name-status 에 바로 보이도록)
+  rm -f "/run/$name-watch/maintenance"
+  systemctl start "$name-watch.timer"
+  systemctl start "$name-watch.service" || warn "감시를 한 번 돌리지 못했습니다. journalctl -u $name-watch 를 보세요."
 
   local addr name_opt=""
   addr="$(host_ip)"
@@ -601,7 +698,12 @@ DB          PostgreSQL $pg_new, 127.0.0.1:$db_port (이 VM 안에서만 받고, 
 업그레이드  새 태그 이미지로 같은 줄을 다시 실행합니다:
             sudo podman run --rm --network none $registry/req:<새 태그> install | sudo bash -s -- --registry $registry$name_opt
 중지        sudo systemctl stop $name-app $name-db $name-pod     (시작: sudo systemctl start $name-pod $name-db $name-app)
+상태        $name-status    (시험 알림: $name-status --test-alert)
 EOF
+  local chans="journald (journalctl -t $name-watch)"
+  [[ -z $alert_email ]] || chans+=", 메일 $alert_email (SMTP $smtp)"
+  [[ -z $alert_webhook ]] || chans+=", 웹훅 ${alert_webhook%%://*}://$(printf '%s' "${alert_webhook#*://}" | cut -d/ -f1)/..."
+  say "알림        5분마다 점검하고, 상태가 바뀌면 알립니다: $chans"
   local old_pg
   for old_pg in "$data_dir"/pg-*.old; do
     [[ -d $old_pg ]] || continue
@@ -674,6 +776,7 @@ ON_EXIT_PODMAN="" ON_EXIT_NAME=""
 on_exit() {
   [[ -n $ON_EXIT_PODMAN && -n $ON_EXIT_NAME ]] || return 0
   "$ON_EXIT_PODMAN" rm -f --ignore -t 10 "$ON_EXIT_NAME-pgup-old" "$ON_EXIT_NAME-pgup-new" >/dev/null 2>&1 || true
+  rm -f "/run/$ON_EXIT_NAME-watch/maintenance"
 }
 
 # pg_temp <컨테이너> <이미지> <데이터 폴더> [podman run 옵션...]: 판 올리기에 쓰는 임시 DB. 네트워크 없이 컨테이너 안의 유닉스

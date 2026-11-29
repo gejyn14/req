@@ -50,7 +50,7 @@ ctx=build/container/req
 rm -rf "$work" "$out" "$ctx"
 mkdir -p "$work" "$out" "$ctx" "$TRIVY_CACHE"
 cp "$jar" "$ctx/req.jar"
-cp container/req/{Containerfile,application.yml,entrypoint.sh,install.sh,backup.sh} "$ctx/"
+cp container/req/{Containerfile,application.yml,entrypoint.sh,install.sh,backup.sh,watch.sh} "$ctx/"
 
 echo "== 빌드 req:$tag (linux/amd64, 다른 아키텍처의 Mac 에서는 에뮬레이션이라 몇 분 걸립니다)"
 podman build --platform linux/amd64 --no-cache --layers=false --build-arg "REQ_VERSION=$tag" -t "localhost/req:$tag" -f "$ctx/Containerfile" "$ctx"

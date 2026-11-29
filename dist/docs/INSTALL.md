@@ -56,7 +56,7 @@ sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo 
 설치 스크립트가 하는 일:
 1. 점검: root 인지, OS(RHEL 8/9 계열이 아니면 경고), podman 버전, 이미지 둘을 받을 수 있는지, 서버 포트와 DB 포트가 비었는지, 데이터 폴더의 여유 공간.
 2. `/etc/req` 에 설정과 비밀번호를 만듭니다. DB 비밀번호와 첫 관리자 비밀번호는 무작위로 만들고 root 만 읽습니다.
-3. 데이터 폴더를 만들고, systemd 유닛 다섯을 만들어 켭니다. 부팅하면 DB, 서버 순으로 시작하고, 죽으면 10초 뒤 다시 시작합니다.
+3. 데이터 폴더를 만들고, systemd 유닛 일곱을 만들어 켭니다. 부팅하면 DB, 서버 순으로 시작하고, 죽으면 10초 뒤 다시 시작합니다. 매일 백업하고, 5분마다 감시합니다(아래 "감시와 알림").
 4. firewalld 가 켜져 있으면 서버 포트를 엽니다.
 5. 서버가 `/actuator/health` 에 200 으로 답할 때까지 기다린 뒤, 접속 주소, 관리자 `admin` 과 처음 비밀번호, 설정·데이터·백업 위치, 업그레이드와 중지 방법을 보여 줍니다.
 
@@ -75,6 +75,10 @@ sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo 
 | `--cert <p12> --cert-password <비밀번호>` | 없음 | 프록시 없이 이 서버가 HTTPS 를 직접 받습니다. `--cert-password` 를 빼면 터미널에서 묻습니다 |
 | `--no-firewall` | | firewalld 에 포트를 열지 않습니다. 다시 실행해도(업그레이드) 열지 않습니다 |
 | `--name <이름>` | `req` | 한 VM 에 둘 이상 둘 때. 유닛, 컨테이너, `/etc/<이름>`, 기본 데이터 폴더 `/var/lib/<이름>` 에 씁니다. `--port`, `--db-port` 도 서로 다르게 적습니다 |
+| `--alert-email <주소>[,<주소>]` | 없음 | 문제와 복구를 메일로 받을 주소. `--smtp` 도 적습니다 (아래 "감시와 알림") |
+| `--smtp <호스트>[:<포트>]` | 없음 | 메일을 넘길 사내 SMTP 릴레이. 포트를 빼면 25 |
+| `--alert-from <주소>` | `req@<호스트 이름>` | 알림 메일의 보내는 이 |
+| `--alert-webhook <URL>` | 없음 | 문제와 복구를 JSON 으로 POST 할 주소 |
 | `-h` | | 도움말 |
 
 `--cert-password` 처럼 명령줄에 쓴 비밀번호는 셸 기록에 남습니다. 빼고 실행해 묻게 하거나, 끝난 뒤 기록에서 지웁니다.
@@ -88,6 +92,7 @@ sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo 
   db.env                        DB 비밀번호 (0600)
   admin-initial-password        첫 관리자 비밀번호 (0600)
   install.env                   설치 옵션. 다시 실행할 때와 백업이 읽습니다 (0600)
+  alert.env                     알림 설정(--alert-email, --smtp, --alert-from, --alert-webhook). 감시가 읽습니다 (0600)
   company.p12                   --cert 를 쓴 때만 (0640)
 /var/lib/req/                   root 만 들어감 (0700)
   pg/                           PostgreSQL 데이터
@@ -95,8 +100,11 @@ sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo 
   app/files/                    첨부 파일
   app/sessions/, app/tmp/       로그인 세션, 업로드 임시 파일
   backups/                      백업 (0600 파일)
-/etc/systemd/system/            req-pod, req-db, req-app (.service), req-backup (.service, .timer)
-/usr/local/libexec/req/backup.sh
+  app/ops-status.json           감시가 본 지금 문제 (관리자 화면의 "서버 점검" 띠가 읽습니다)
+/etc/systemd/system/            req-pod, req-db, req-app (.service), req-backup, req-watch (.service, .timer)
+/usr/local/libexec/req/         backup.sh, watch.sh
+/usr/local/bin/req-status       상태 보기 (아래 "상태 보기")
+/var/lib/req-watch/             감시가 알린 상태 (재부팅 뒤에도 복구 알림을 보내도록)
 ```
 
 - 서버와 DB 는 한 pod 안의 컨테이너 `req-app`, `req-db` 입니다. 서버는 VM 의 `8080`(`--port`)을, DB 는 VM 의 `127.0.0.1:25432`(`--db-port`)를 듣습니다. 밖에서 붙을 수 있는 포트는 서버의 포트 하나입니다.
@@ -161,6 +169,63 @@ sudo systemctl start req-app
 - `IMG` 줄은 서버가 돌고 있을 때 먼저 실행합니다. 첨부 파일은 서버 이미지 안의 tar 로 풉니다. RHEL 8 의 최소 설치에는 tar 가 없기 때문입니다.
 - `--role=req`: 되살린 표의 주인을 `req` 로 둡니다. `--exit-on-error --single-transaction` 은 8장과 같습니다.
 
+**감시와 알림**
+
+`req-watch.timer` 가 5분마다 서버를 점검합니다. 문제가 생기거나 풀릴 때만 알리고, 문제가 이어지면 하루에 한 번 다시 알립니다.
+
+| 점검 | 문제로 보는 때 | 수준 |
+| --- | --- | --- |
+| 서버 | `/actuator/health` 가 200 이 아닌 것이 2번 이어질 때 (5~10분) | 심각 |
+| DB | `pg_isready` 가 2번 이어서 실패할 때 | 심각 |
+| 디스크 | 데이터 폴더와 `/var` 의 여유 공간이 15% 또는 5GB 보다 적을 때 / 5% 보다 적을 때 | 경고 / 심각 |
+| 백업 | 마지막 백업이 26시간보다 오래됐거나, 마지막 백업이 실패했을 때 | 심각 |
+| 인증서 | `--cert` 로 직접 받는 HTTPS 의 인증서가 30일 안에 끝날 때 / 끝났을 때 | 경고 / 심각 |
+| 유닛 | `req-pod`, `req-db`, `req-app` 이 멈췄을 때(failed), 5분 사이에 3번 이상 저절로 다시 시작했을 때, 백업 타이머가 꺼졌을 때 | 심각 |
+
+설치 스크립트가 도는 동안은 서버, DB, 유닛, 인증서를 알리지 않습니다(멈췄다 다시 시작하므로). 스크립트가 끊기면 다음 점검부터 다시 봅니다. 손으로 서버를 멈추면 10분 안에 알립니다. 바로 한 번 점검하려면 `sudo systemctl start req-watch` 입니다.
+
+알림은 세 곳으로 갑니다. 메일과 웹훅은 고를 수 있고, 설치 때의 옵션으로 정합니다. 다시 실행해도(업그레이드) 그대로이고, 빈 값을 적으면 지웁니다(`--alert-webhook ''`).
+
+```bash
+sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo bash -s -- --registry harbor.example/req \
+  --alert-email ops@example.com,dev@example.com --smtp smtp.example:25 --alert-from req@example.com \
+  --alert-webhook https://chat.example/hooks/abc
+```
+
+- **journald**: 늘 남깁니다. 태그는 `req-watch` 이고, 심각은 `err`, 경고는 `warning`, 풀림은 `notice` 입니다. `journalctl -t req-watch` 로 봅니다.
+- **메일** (`--alert-email`, `--smtp`): 사내 SMTP 릴레이(인증 없이 받는 것)로 보냅니다. 포트를 빼면 25 입니다. `smtps://smtp.example:465` 처럼 적으면 TLS 로 붙습니다. 릴레이가 보내는 이의 도메인을 따지면 `--alert-from` 을 적습니다(기본 `req@<VM 의 호스트 이름>`). 제목은 `[req 심각] <호스트>: 서버가 응답하지 않습니다` 처럼 이번에 바뀐 것의 수준이 앞에 옵니다(풀리기만 했으면 `[req 복구]`). 본문에는 바뀐 것과 지금 열린 문제가 모두 있습니다.
+- **웹훅** (`--alert-webhook`): 사내 메신저 등의 주소로 JSON 을 POST 합니다. `text` 에 사람이 읽을 글이 있어 Slack, Mattermost, Teams 같은 수신 웹훅에 그대로 보입니다. 다른 항목: `name`, `host`, `level`(지금 가장 높은 수준: `crit`, `warn`, `ok`), `time`, `problems`(지금 열린 문제: `check`, `level`, `message`, `since`).
+- 메일이나 웹훅이 실패하면 journald 에 `warning` 으로 한 번 남기고, 5분마다 지금 상태를 다시 보냅니다.
+- 관리자가 로그인하면 화면 위에 "서버 점검" 띠로도 보입니다(디스크, 백업, 인증서 같은 문제. 서버가 멈추면 화면도 없으므로 메일과 journald 로 압니다).
+
+**상태 보기: `req-status`**
+
+VM 에서 `req-status` 를 실행합니다(스스로 sudo 로 돕니다). 서버와 DB 의 상태와 판, 디스크, 마지막 백업, 인증서 만료, 열린 문제, 알림 설정을 짧게 보입니다.
+
+```
+$ req-status
+req 상태 (vm1, 2026-11-29 10:05)
+서버     정상  http://vm1:8080/  이미지 harbor.example/req/req:0.1.0
+DB       정상  PostgreSQL 18.7, 127.0.0.1:25432
+디스크   /var/lib/req 41.2GB 남음 (62%)
+백업     마지막 2026-11-29 02:00 (8시간 전), 14개, /var/lib/req/backups
+         다음 백업 2026-11-30 02:00
+인증서   직접 받는 HTTPS 아님 (프록시 또는 HTTP)
+유닛     req-pod active, req-db active, req-app active
+감시     5분마다, 마지막 점검 2026-11-29 10:05 (0분 전)
+문제     없음
+알림     journald (req-watch), 메일 ops@example.com (smtp.example:25, 보내는 이 req@example.com)
+```
+
+설치하거나 알림을 바꾼 뒤에는 `req-status --test-alert` 로 시험 알림을 보내 메일과 웹훅이 닿는지 봅니다. 경로마다 보냈는지, 실패했으면 그 까닭을 보입니다.
+
+**회사의 로그 수집기로 보낼 것**
+
+회사가 syslog 수집기(rsyslog 등)로 VM 의 로그를 모으면, 다음을 보내도록 맞춥니다. RHEL 의 rsyslog 는 journald 를 읽으므로(`imjournal`) 따로 설치할 것은 없습니다.
+- 꼭: 태그(SYSLOG_IDENTIFIER, 프로그램 이름) `req-watch` 의 `warning` 이상. 감시의 알림입니다. 메일과 웹훅이 없어도 수집기가 받아 알릴 수 있습니다.
+- 권함: 유닛 `req-app`, `req-db`, `req-backup` 의 `err` 이상 (서버, DB, 백업의 오류).
+- 예 (`/etc/rsyslog.d/req.conf`): `if $programname == 'req-watch' and $syslogseverity <= 4 then @@10.1.2.3:514` 뒤 `sudo systemctl restart rsyslog`.
+
 **업그레이드**
 
 새 태그의 이미지를 1)처럼 Harbor 에 올리고, 그 태그로 같은 줄을 실행합니다.
@@ -224,12 +289,12 @@ sudo systemctl start req-pod req-db req-app     # 시작
 제거 (마지막 줄은 데이터까지 지웁니다. 되돌릴 수 없으니 백업을 먼저 다른 곳에 옮깁니다):
 
 ```bash
-sudo systemctl disable --now req-backup.timer req-app req-db req-pod
-sudo rm -f /etc/systemd/system/req-{pod,db,app,backup}.service /etc/systemd/system/req-backup.timer
+sudo systemctl disable --now req-watch.timer req-backup.timer req-app req-db req-pod
+sudo rm -f /etc/systemd/system/req-{pod,db,app,backup,watch}.service /etc/systemd/system/req-{backup,watch}.timer
 sudo systemctl daemon-reload
 sudo firewall-cmd --remove-port=8080/tcp; sudo firewall-cmd --permanent --remove-port=8080/tcp
 sudo podman rmi harbor.example/req/req:0.1.0 harbor.example/req/req-db:0.1.0
-sudo rm -rf /usr/local/libexec/req /etc/req /var/lib/req
+sudo rm -rf /usr/local/libexec/req /usr/local/bin/req-status /var/lib/req-watch /etc/req /var/lib/req
 ```
 
 ## 1. 묶음 구성

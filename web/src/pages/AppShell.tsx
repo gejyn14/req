@@ -13,6 +13,7 @@ import { HelpLink } from '../help/HelpLink'
 import { Bell } from '../inbox/Bell'
 import { loadMeta, type ItemKind, type Meta } from '../meta'
 import { useOsNotify } from '../notify/osNotify'
+import { OpsBanner } from '../ops/OpsBanner'
 import { SearchBox } from '../search/SearchBox'
 import { SyncProvider, useSync } from '../sync/SyncContext'
 import { peekSide, setSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, toggleSide, useSide } from '../ui/sideState'
@@ -249,6 +250,7 @@ function Shell() {
           <button className="btn sm" type="button" onClick={() => void logout()}><LogOut />로그아웃</button>
         </div>
       </header>
+      {user.role === 'ADMIN' && <OpsBanner />}
       <div className="appbody">
         <SideNav role={user.role} capabilities={user.capabilities} hidden={project?.hiddenTypes} />
         <main id="main" tabIndex={-1}>
