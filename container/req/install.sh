@@ -1,0 +1,518 @@
+#!/bin/bash
+# req 설치 스크립트: RHEL 8/9 VM 에 req 서버와 PostgreSQL 16 을 podman 컨테이너 둘(한 pod)로 올리고 systemd 로 돌립니다.
+# req 이미지 안에 들어 있고, 이렇게 씁니다 (dist/docs/INSTALL.md 의 "RHEL 8 VM: Harbor 이미지로 한 줄 설치"):
+#   sudo podman run --rm <harbor>/<project>/req:<tag> install | sudo bash -s -- --registry <harbor>/<project>
+# 새 태그의 이미지로 같은 줄을 다시 돌리면 업그레이드입니다: 먼저 백업하고, 새 이미지를 받고, 다시 시작합니다.
+# 설정과 비밀번호는 그대로 둡니다. 데이터베이스는 서버가 시작할 때 저절로 마이그레이션합니다(Flyway).
+set -euo pipefail
+
+IMAGE_TAG='@REQ_VERSION@' # 이 스크립트가 들어 있던 req 이미지의 태그 (--tag 의 기본값)
+MIN_FREE_GB=10            # 데이터 폴더의 여유 공간이 이보다 적으면 경고합니다
+HEALTH_TIMEOUT="${REQ_HEALTH_TIMEOUT:-900}" # 초. 서버가 응답할 때까지 기다리는 가장 긴 시간
+
+usage() {
+  cat <<EOF
+req 설치 (RHEL 8/9, podman, systemd). root 로 실행합니다.
+
+  sudo podman run --rm <harbor>/<project>/req:<tag> install | sudo bash -s -- --registry <harbor>/<project> [옵션]
+
+옵션
+  --registry <harbor>/<project>  이미지를 받을 곳. 처음 설치 때는 꼭 적습니다. <registry>/req, <registry>/req-db 를 받습니다
+  --tag <태그>                   이미지 태그 (기본: 이 스크립트가 들어 있던 이미지의 태그, $IMAGE_TAG)
+  --port <포트>                  브라우저가 붙는 포트 (기본 8080)
+  --data-dir <폴더>              DB, 첨부 파일, 백업을 둘 폴더 (기본 /var/lib/req). 처음 설치 뒤에는 바꿀 수 없습니다
+  --proxy-ip <IP>[,<IP>...]      사내 TLS 프록시의 IP. 이 주소의 X-Forwarded-* 만 믿습니다 (INSTALL.md 6장)
+  --cert <p12 파일> --cert-password <비밀번호>
+                                 프록시 없이 이 서버가 HTTPS 를 직접 받습니다 (회사 인증서, PKCS12).
+                                 --cert-password 를 빼면 터미널에서 묻습니다
+  --no-firewall                  firewalld 에 포트를 열지 않습니다
+  --name <이름>                  한 VM 에 둘 이상 둘 때 서로 다른 이름 (기본 req). 유닛, 컨테이너, /etc/<이름> 에 씁니다
+  -h, --help                     이 도움말
+
+다시 실행하면(업그레이드) 적지 않은 옵션은 처음 설치 때의 값을 씁니다. 설정과 비밀번호는 바꾸지 않습니다.
+EOF
+}
+
+say() { printf '%s\n' "$*"; }
+step() { printf '\n== %s\n' "$*"; }
+warn() { printf '경고: %s\n' "$*" >&2; }
+die() {
+  printf '설치 중단: %s\n' "$*" >&2
+  exit 1
+}
+
+# random <길이>: 영문 대소문자와 숫자로 된 비밀번호. 영문과 숫자가 모두 들어갈 때까지 다시 만듭니다.
+random() {
+  local s=""
+  while [[ ${#s} -lt $1 || ! $s =~ [A-Za-z] || ! $s =~ [0-9] ]]; do
+    s="$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9')"
+    s="${s:0:$1}"
+  done
+  printf '%s' "$s"
+}
+
+# set_env <파일> <키> [값]: 환경 변수 파일에서 그 키의 줄만 바꿉니다(값이 없으면 지웁니다). 다른 줄은 그대로 둡니다.
+set_env() {
+  local file=$1 key=$2 tmp
+  tmp="$(mktemp "$file.XXXXXX")"
+  grep -v -E "^${key}=" "$file" >"$tmp" || true
+  if (($# > 2)); then printf '%s=%s\n' "$key" "$3" >>"$tmp"; fi
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "$file"
+}
+
+# get_env <파일> <키>: 환경 변수 파일에서 그 키의 값 (없으면 빈 값)
+get_env() {
+  [[ -f $1 ]] || return 0
+  sed -n "s/^$2=//p" "$1" | tail -n 1
+}
+
+# 이 VM 에 브라우저가 붙을 주소: 루프백과 podman, 가상 인터페이스를 뺀 첫 IPv4
+host_ip() {
+  ip -4 -o addr show scope global 2>/dev/null \
+    | awk '$2 !~ /^(cni|podman|veth|docker|virbr|br-)/ { sub(/\/.*/, "", $4); print $4; exit }'
+}
+
+main() {
+  local name=req registry="" tag="" port="" data_dir="" proxy_ip="" proxy_given=no cert="" cert_password=""
+  local cert_password_given=no firewall=yes
+  while (($#)); do
+    local opt=$1 val=""
+    if [[ $opt == --*=* ]]; then
+      val=${opt#*=}
+      opt=${opt%%=*}
+      set -- "$opt" "$val" "${@:2}"
+    fi
+    case "$opt" in
+      -h | --help) usage; exit 0 ;;
+      --no-firewall) firewall=no; shift; continue ;;
+      --registry | --tag | --port | --data-dir | --proxy-ip | --cert | --cert-password | --name)
+        (($# >= 2)) || die "$opt 다음에 값을 적으세요."
+        val=$2
+        shift 2
+        ;;
+      *) usage >&2; die "모르는 옵션: $opt" ;;
+    esac
+    case "$opt" in
+      --registry) registry=${val%/} ;;
+      --tag) tag=$val ;;
+      --port) port=$val ;;
+      --data-dir) data_dir=${val%/} ;;
+      --proxy-ip) proxy_ip=$val; proxy_given=yes ;;
+      --cert) cert=$val ;;
+      --cert-password) cert_password=$val; cert_password_given=yes ;;
+      --name) name=$val ;;
+    esac
+  done
+
+  step "사전 점검"
+  ((EUID == 0)) || die "root 로 실행하세요: ... install | sudo bash -s -- --registry <harbor>/<project>"
+  [[ $name =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "--name 은 영문 소문자로 시작하는 소문자, 숫자, - 입니다: $name"
+
+  local etc="/etc/$name" libexec="/usr/local/libexec/$name" units=/etc/systemd/system
+  local upgrade=no
+  if [[ -f $etc/install.env ]]; then
+    upgrade=yes
+    local saved_data_dir
+    saved_data_dir="$(get_env "$etc/install.env" REQ_DATA_DIR)"
+    [[ -n $registry ]] || registry="$(get_env "$etc/install.env" REQ_REGISTRY)"
+    [[ -n $port ]] || port="$(get_env "$etc/install.env" REQ_PORT)"
+    [[ $proxy_given == yes ]] || proxy_ip="$(get_env "$etc/install.env" REQ_PROXY_IP)"
+    if [[ -n $data_dir && $data_dir != "$saved_data_dir" ]]; then
+      die "데이터 폴더는 처음 설치 때의 $saved_data_dir 입니다. 옮기려면 INSTALL.md 를 보고 손으로 옮기세요."
+    fi
+    data_dir=$saved_data_dir
+  fi
+  tag=${tag:-$IMAGE_TAG}
+  port=${port:-8080}
+  data_dir=${data_dir:-/var/lib/$name}
+
+  [[ -n $registry ]] || die "--registry <harbor>/<project> 를 적으세요 (예: --registry harbor.example/req)."
+  [[ $registry =~ ^[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]+)*$ ]] || die "--registry 가 올바르지 않습니다: $registry"
+  [[ $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || die "--tag 가 올바르지 않습니다: $tag"
+  [[ $port =~ ^[0-9]{1,5}$ ]] && ((port >= 1 && port <= 65535)) || die "--port 는 1~65535 입니다: $port"
+  [[ $data_dir =~ ^/[A-Za-z0-9._/-]+$ && $data_dir != / ]] || die "--data-dir 은 / 가 아닌 절대 경로입니다(영문, 숫자, . _ - /): $data_dir"
+  local proxy_regex="" ip
+  if [[ -n $proxy_ip ]]; then
+    local -a ips
+    IFS=, read -r -a ips <<<"$proxy_ip"
+    for ip in "${ips[@]}"; do
+      [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "--proxy-ip 는 IPv4 주소를 쉼표로 나눠 적습니다: $proxy_ip"
+      proxy_regex+="${proxy_regex:+|}${ip//./\\.}"
+    done
+  fi
+  if [[ -n $cert ]]; then
+    [[ -f $cert ]] || die "인증서 파일이 없습니다: $cert"
+    if [[ $cert_password_given == no ]]; then
+      [[ -r /dev/tty ]] || die "--cert-password 를 적으세요."
+      read -r -s -p "인증서($cert) 비밀번호: " cert_password </dev/tty
+      echo
+    fi
+    [[ $cert_password != *$'\n'* ]] || die "인증서 비밀번호에 줄바꿈은 쓸 수 없습니다."
+  fi
+
+  # OS: RHEL 8/9 과 같은 계열(Rocky, AlmaLinux 등)에서 시험한 구성입니다. 다른 OS 는 경고만 하고 진행합니다.
+  local os_id="" os_ver="" os_name=""
+  if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    os_id="$(. /etc/os-release && echo "${ID:-}")"
+    os_ver="$(. /etc/os-release && echo "${VERSION_ID:-}")"
+    os_name="$(. /etc/os-release && echo "${PRETTY_NAME:-}")"
+  fi
+  local os_major=${os_ver%%.*}
+  case "$os_id" in
+    rhel | rocky | almalinux | centos | ol)
+      [[ $os_major == 8 || $os_major == 9 ]] || warn "RHEL 8/9 이 아닙니다($os_name). 그대로 진행합니다."
+      ;;
+    *) warn "RHEL 8/9 계열이 아닙니다($os_name). 그대로 진행합니다." ;;
+  esac
+  say "OS: ${os_name:-알 수 없음}"
+
+  local podman
+  podman="$(command -v podman || true)"
+  if [[ -z $podman ]]; then
+    if [[ $os_major == 8 ]]; then
+      die "podman 이 없습니다. 사내 저장소(RHEL AppStream)에서 설치하세요: sudo dnf module install -y container-tools"
+    fi
+    die "podman 이 없습니다. 사내 저장소(RHEL AppStream)에서 설치하세요: sudo dnf install -y container-tools"
+  fi
+  local pv
+  pv="$("$podman" version --format '{{.Client.Version}}' 2>/dev/null || "$podman" --version | awk '{print $NF}')"
+  local pmaj=${pv%%.*} pmin=${pv#*.}
+  pmin=${pmin%%.*}
+  [[ $pmaj =~ ^[0-9]+$ && $pmin =~ ^[0-9]+$ ]] || die "podman 버전을 읽지 못했습니다: $pv"
+  ((pmaj >= 4)) || die "podman $pv 은 너무 오래되었습니다. 4.4 이상으로 올리세요 (RHEL 8.8 이상의 container-tools)."
+  ((pmaj > 4 || pmin >= 4)) || warn "podman $pv: 4.4 이상(RHEL 8.8 이상)에서 시험한 구성입니다."
+  say "podman: $pv"
+  [[ -d /run/systemd/system ]] || die "systemd 로 부팅한 시스템이 아닙니다."
+  local tool
+  for tool in curl gzip flock ip; do
+    command -v "$tool" >/dev/null || die "$tool 이 없습니다. 사내 저장소에서 설치하세요."
+  done
+
+  local app_image="$registry/req:$tag" db_image="$registry/req-db:$tag"
+  local image
+  for image in "$app_image" "$db_image"; do
+    say "이미지 받기: $image"
+    "$podman" pull -q "$image" </dev/null >/dev/null \
+      || die "$image 를 받지 못했습니다. Harbor 에 로그인했는지(sudo podman login ${registry%%/*}), 주소와 태그가 맞는지 확인하세요."
+  done
+  if [[ -n $cert ]]; then
+    say "인증서 확인: $cert"
+    # 서버 이미지의 keytool 로 열어 봅니다. 비밀번호는 명령줄(ps)에 남지 않게 환경 변수로 넘깁니다.
+    P="$cert_password" "$podman" run --rm --network none --security-opt label=disable -e P -v "$(readlink -f "$cert"):/tmp/c.p12:ro" \
+      --entrypoint keytool "$app_image" -list -keystore /tmp/c.p12 -storetype PKCS12 -storepass:env P </dev/null >/dev/null \
+      || die "인증서를 열지 못했습니다. PKCS12(.p12) 파일과 비밀번호를 확인하세요."
+  fi
+
+  local prev_port=""
+  [[ $upgrade == yes ]] && prev_port="$(get_env "$etc/install.env" REQ_PORT)"
+  if ! [[ $upgrade == yes && $port == "$prev_port" ]] && port_in_use "$port"; then
+    die "포트 $port 를 이미 다른 프로그램이 쓰고 있습니다. --port 로 다른 포트를 고르세요."
+  fi
+  local probe=$data_dir
+  while [[ ! -d $probe ]]; do probe="$(dirname "$probe")"; done
+  local free_kb
+  free_kb="$(df -Pk "$probe" | awk 'NR == 2 { print $4 }')"
+  say "데이터 폴더 $data_dir 의 여유 공간: $((free_kb / 1024 / 1024))GB"
+  ((free_kb >= MIN_FREE_GB * 1024 * 1024)) \
+    || warn "여유 공간이 ${MIN_FREE_GB}GB 보다 적습니다. 첨부 파일과 백업(최근 14개)이 쌓일 만큼 디스크를 늘리세요."
+  local selinux=off
+  if command -v getenforce >/dev/null && [[ "$(getenforce)" == Enforcing ]]; then selinux=on; fi
+  say "SELinux: $(command -v getenforce >/dev/null && getenforce || echo 없음)"
+
+  if [[ $upgrade == yes ]]; then
+    step "업그레이드 전 백업"
+    if systemctl is-active --quiet "$name-app.service" && systemctl is-active --quiet "$name-db.service"; then
+      systemctl start "$name-backup.service" \
+        || die "백업이 실패해 업그레이드를 멈췄습니다. 아무것도 바꾸지 않았습니다. journalctl -u $name-backup 을 보세요."
+      journalctl -u "$name-backup.service" -n 20 -o cat --no-pager 2>/dev/null | grep '^백업 완료' | tail -n 1 || true
+    else
+      warn "서버가 돌고 있지 않아 백업을 건너뜁니다."
+    fi
+  fi
+
+  step "설정과 데이터 폴더"
+  install -d -m 0700 -o root -g root "$etc" "$data_dir" "$data_dir/backups" "$libexec"
+  # 컨테이너 사용자: PostgreSQL 은 uid 26, req 서버는 uid 185 (gid 0)
+  install -d -m 0700 -o 26 -g 26 "$data_dir/pg"
+  install -d -m 0770 -o 185 -g 0 "$data_dir/app"
+  umask 077
+
+  local selinux_level
+  selinux_level="$(get_env "$etc/install.env" REQ_SELINUX_LEVEL)"
+  if [[ -z $selinux_level ]]; then
+    # :Z 로 붙인 볼륨의 라벨. 시작할 때마다 새로 뽑으면 그때마다 모든 파일의 라벨을 다시 붙이므로 하나로 고정합니다.
+    local c1=$((RANDOM % 1024)) c2=$((RANDOM % 1024))
+    while ((c1 == c2)); do c2=$((RANDOM % 1024)); done
+    ((c1 < c2)) || { local t=$c1; c1=$c2; c2=$t; }
+    selinux_level="s0:c$c1,c$c2"
+  fi
+
+  local admin_password="" first_secrets=no
+  if [[ ! -f $etc/app.env ]]; then
+    first_secrets=yes
+    local db_password
+    db_password="$(random 32)"
+    admin_password="$(random 16)"
+    cat >"$etc/db.env" <<EOF
+# req 의 PostgreSQL 컨테이너 환경 변수 (root 만 읽음). 비밀번호를 바꾸면 app.env 의 REQ_DB_PASSWORD 도 같게 바꿉니다.
+POSTGRESQL_USER=req
+POSTGRESQL_DATABASE=req
+POSTGRESQL_PASSWORD=$db_password
+EOF
+    cat >"$etc/app.env" <<EOF
+# req 서버 컨테이너의 환경 변수 (root 만 읽음). 바꾼 뒤: sudo systemctl restart $name-app
+# 설치 스크립트는 다시 실행될 때 자기가 정하는 줄(프록시 IP, 인증서)만 바꾸고 나머지는 그대로 둡니다.
+REQ_DB_PASSWORD=$db_password
+# 빈 데이터베이스로 처음 시작할 때 만드는 관리자 admin 의 비밀번호. 첫 로그인 때 바꿉니다. 그 뒤에는 쓰이지 않습니다.
+REQ_BOOTSTRAP_ADMINPASSWORD=$admin_password
+# JVM 옵션. 힙은 기본으로 VM 메모리의 절반입니다. 예: REQ_JAVA_OPTS=-Xmx6g
+EOF
+    printf '%s\n' "$admin_password" >"$etc/admin-initial-password"
+  fi
+  [[ -f $etc/admin-initial-password ]] && admin_password="$(cat "$etc/admin-initial-password")"
+  chmod 0600 "$etc/db.env" "$etc/app.env"
+  [[ -f $etc/admin-initial-password ]] && chmod 0600 "$etc/admin-initial-password"
+
+  # 설치 스크립트가 정하는 값: 프록시 IP, 인증서. 나머지 줄은 건드리지 않습니다.
+  if [[ -n $proxy_regex ]]; then
+    set_env "$etc/app.env" SERVER_TOMCAT_REMOTEIP_INTERNALPROXIES "$proxy_regex"
+  else
+    set_env "$etc/app.env" SERVER_TOMCAT_REMOTEIP_INTERNALPROXIES
+  fi
+  local https
+  https="$(get_env "$etc/install.env" REQ_HTTPS)"
+  https=${https:-no}
+  if [[ -n $cert ]]; then
+    install -m 0640 -o root -g root "$cert" "$etc/company.p12"
+    set_env "$etc/app.env" SERVER_SSL_BUNDLE company
+    set_env "$etc/app.env" SPRING_SSL_BUNDLE_JKS_COMPANY_KEYSTORE_LOCATION file:/etc/req/company.p12
+    set_env "$etc/app.env" SPRING_SSL_BUNDLE_JKS_COMPANY_KEYSTORE_TYPE PKCS12
+    set_env "$etc/app.env" SPRING_SSL_BUNDLE_JKS_COMPANY_KEYSTORE_PASSWORD "$cert_password"
+    https=yes
+  fi
+  if [[ ! -f $etc/application.yml ]]; then
+    cat >"$etc/application.yml" <<EOF
+# req 사이트 설정. 이미지의 기본 설정(/opt/req/config/application.yml)보다 우선합니다. 바꾼 뒤: sudo systemctl restart $name-app
+# 키와 뜻은 INSTALL.md 4장과 같습니다. 경로는 컨테이너 안의 경로이고, 비밀번호는 여기가 아니라 $etc/app.env 에 있습니다.
+# 프록시 IP 와 인증서는 설치 스크립트의 --proxy-ip, --cert 로 정합니다(app.env 에 들어가 이 파일보다 우선합니다).
+# 예:
+# req:
+#   attachments:
+#     max-size: 200MB     # 사내 프록시의 요청 본문 한도도 이 값 이상으로 (INSTALL.md 6장)
+#   mcp:
+#     enabled: false      # AI 연결 (MCP) 을 서버 전체에서 끕니다
+EOF
+  fi
+  chmod 0640 "$etc/application.yml"
+  [[ -f $etc/company.p12 ]] && chmod 0640 "$etc/company.p12"
+
+  cat >"$etc/install.env" <<EOF
+# req 설치 설정. 설치 스크립트가 다시 실행될 때(업그레이드) 읽고, 백업 서비스도 읽습니다. 손으로 고치지 않습니다.
+REQ_NAME=$name
+REQ_REGISTRY=$registry
+REQ_TAG=$tag
+REQ_PORT=$port
+REQ_DATA_DIR=$data_dir
+REQ_PROXY_IP=$proxy_ip
+REQ_HTTPS=$https
+REQ_SELINUX_LEVEL=$selinux_level
+EOF
+  chmod 0600 "$etc/install.env"
+
+  "$podman" run --rm --network none --entrypoint cat "$app_image" /opt/req/install/backup.sh </dev/null >"$libexec/backup.sh.new"
+  chmod 0755 "$libexec/backup.sh.new"
+  mv -f "$libexec/backup.sh.new" "$libexec/backup.sh"
+  umask 022
+  say "설정: $etc (application.yml, app.env, db.env)"
+  say "데이터: $data_dir (pg, app, backups)"
+
+  step "systemd 유닛"
+  local cert_volume=""
+  [[ -f $etc/company.p12 && $https == yes ]] && cert_volume="-v $etc/company.p12:/etc/req/company.p12:ro,Z"
+  # 백업 시각: 매일 02:00 한국 시간을 이 VM 의 시간대로 바꿔 적습니다. 03:00 에는 서버가 쓰지 않는 첨부 파일을 지웁니다.
+  local backup_at
+  backup_at="$(date -d 'TZ="Asia/Seoul" 02:00' +%H:%M)"
+
+  cat >"$units/$name-pod.service" <<EOF
+# req ($name) pod. 설치 스크립트가 만든 파일입니다(다시 실행하면 새로 씁니다).
+# 앱과 DB 컨테이너가 한 네트워크를 쓰고, 밖으로는 앱 포트 $port 만 엽니다. DB 포트는 열지 않습니다.
+[Unit]
+Description=req ($name) pod
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=%t/containers
+Wants=$name-db.service $name-app.service
+Before=$name-db.service $name-app.service
+
+[Service]
+Environment=PODMAN_SYSTEMD_UNIT=%n
+Restart=on-failure
+TimeoutStopSec=70
+ExecStartPre=/bin/rm -f %t/$name-pod.pid %t/$name-pod.pod-id
+ExecStartPre=$podman pod create --infra-conmon-pidfile %t/$name-pod.pid --pod-id-file %t/$name-pod.pod-id --replace --name $name --infra-name $name-infra --security-opt label=level:$selinux_level -p $port:8080
+ExecStart=$podman pod start --pod-id-file %t/$name-pod.pod-id
+ExecStop=$podman pod stop --ignore --pod-id-file %t/$name-pod.pod-id -t 10
+ExecStopPost=$podman pod rm --ignore -f --pod-id-file %t/$name-pod.pod-id
+PIDFile=%t/$name-pod.pid
+Type=forking
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  cat >"$units/$name-db.service" <<EOF
+# req ($name) PostgreSQL 16. 설치 스크립트가 만든 파일입니다(다시 실행하면 새로 씁니다).
+[Unit]
+Description=req ($name) PostgreSQL 16
+BindsTo=$name-pod.service
+After=$name-pod.service
+RequiresMountsFor=$data_dir
+
+[Service]
+Environment=PODMAN_SYSTEMD_UNIT=%n
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=600
+TimeoutStopSec=90
+ExecStartPre=/bin/rm -f %t/%n.ctr-id
+ExecStart=$podman run --cidfile=%t/%n.ctr-id --cgroups=no-conmon --rm --pod-id-file %t/$name-pod.pod-id --sdnotify=conmon --replace -d --name $name-db --log-driver journald --env-file $etc/db.env -v $data_dir/pg:/var/lib/pgsql/data:Z $db_image
+ExecStop=$podman stop --ignore -t 60 --cidfile=%t/%n.ctr-id
+ExecStopPost=$podman rm -f --ignore -t 10 --cidfile=%t/%n.ctr-id
+Type=notify
+NotifyAccess=all
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  cat >"$units/$name-app.service" <<EOF
+# req ($name) 서버. 설치 스크립트가 만든 파일입니다(다시 실행하면 새로 씁니다). 로그: journalctl -u $name-app
+[Unit]
+Description=req ($name) server
+BindsTo=$name-pod.service
+Requires=$name-db.service
+After=$name-pod.service $name-db.service
+RequiresMountsFor=$data_dir
+
+[Service]
+Environment=PODMAN_SYSTEMD_UNIT=%n
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=900
+TimeoutStopSec=90
+# 중지(SIGTERM) 때 Java 는 143 으로 끝납니다
+SuccessExitStatus=143
+ExecStartPre=/bin/rm -f %t/%n.ctr-id
+# DB 가 접속을 받을 때까지 기다립니다 (처음 시작은 initdb 로 더 걸립니다)
+ExecStartPre=$podman exec $name-db bash -c 'for i in \$\$(seq 600); do pg_isready -q -h 127.0.0.1 && exit 0; sleep 1; done; exit 1'
+ExecStart=$podman run --cidfile=%t/%n.ctr-id --cgroups=no-conmon --rm --pod-id-file %t/$name-pod.pod-id --sdnotify=conmon --replace -d --name $name-app --log-driver journald --env-file $etc/app.env -v $data_dir/app:/var/lib/req:Z -v $etc/application.yml:/etc/req/application.yml:ro,Z $cert_volume $app_image
+ExecStop=$podman stop --ignore -t 60 --cidfile=%t/%n.ctr-id
+ExecStopPost=$podman rm -f --ignore -t 10 --cidfile=%t/%n.ctr-id
+Type=notify
+NotifyAccess=all
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  cat >"$units/$name-backup.service" <<EOF
+# req ($name) 백업: DB 와 첨부 파일을 $data_dir/backups 에 (각각 최근 14개). 설치 스크립트가 만든 파일입니다.
+[Unit]
+Description=req ($name) backup
+After=$name-app.service $name-db.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=$etc/install.env
+ExecStart=$libexec/backup.sh
+EOF
+
+  cat >"$units/$name-backup.timer" <<EOF
+# req ($name) 매일 백업: 02:00 한국 시간 (이 VM 의 시간대로 $backup_at). 설치 스크립트가 만든 파일입니다.
+[Unit]
+Description=req ($name) daily backup
+
+[Timer]
+OnCalendar=*-*-* $backup_at:00
+
+[Install]
+WantedBy=timers.target
+EOF
+  chmod 0644 "$units/$name-"{pod,db,app,backup}.service "$units/$name-backup.timer"
+  systemctl daemon-reload
+  systemctl enable -q "$name-pod.service" "$name-db.service" "$name-app.service" "$name-backup.timer"
+  say "유닛: $name-pod, $name-db, $name-app, $name-backup.timer"
+
+  if [[ $firewall == yes ]] && systemctl is-active --quiet firewalld 2>/dev/null; then
+    step "firewalld"
+    if [[ -n $prev_port && $prev_port != "$port" ]]; then
+      firewall-cmd -q --remove-port="$prev_port/tcp" || true
+      firewall-cmd -q --permanent --remove-port="$prev_port/tcp" || true
+    fi
+    firewall-cmd -q --add-port="$port/tcp"
+    firewall-cmd -q --permanent --add-port="$port/tcp"
+    say "포트 $port/tcp 를 열었습니다 (지금과 재부팅 뒤 모두)."
+  fi
+
+  step "시작"
+  systemctl stop "$name-app.service" "$name-db.service" "$name-pod.service" 2>/dev/null || true
+  systemctl start "$name-pod.service" "$name-db.service"
+  systemctl start --no-block "$name-app.service"
+  systemctl start "$name-backup.timer"
+
+  local scheme=http
+  [[ $https == yes ]] && scheme=https
+  local url="$scheme://127.0.0.1:$port/actuator/health" waited=0 code=""
+  say "서버가 응답하기를 기다립니다 ($url, 처음 시작은 1~2분, 길면 ${HEALTH_TIMEOUT}초)"
+  while :; do
+    code="$(curl -ks -o /dev/null -w '%{http_code}' --max-time 5 "$url" || true)"
+    [[ $code == 200 ]] && break
+    if ((waited >= HEALTH_TIMEOUT)) || systemctl is-failed --quiet "$name-app.service"; then
+      journalctl -u "$name-app.service" -n 60 --no-pager -o cat >&2 || true
+      die "서버가 ${waited}초 안에 응답하지 않았습니다(마지막 응답: ${code:-없음}). 위 로그와 journalctl -u $name-app, -u $name-db 를 보세요."
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+
+  local addr name_opt=""
+  addr="$(host_ip)"
+  [[ $name == req ]] || name_opt=" --name $name"
+  step "설치 완료"
+  cat <<EOF
+주소        $scheme://${addr:-<이 VM 의 IP>}:$port/
+관리자      admin
+EOF
+  if [[ $first_secrets == yes ]]; then
+    say "비밀번호    $admin_password   (처음 비밀번호. 첫 로그인 때 바꿉니다. $etc/admin-initial-password 에도 있습니다, root 만 읽음)"
+  else
+    say "비밀번호    그대로입니다. 첫 로그인 전이면 처음 비밀번호: sudo cat $etc/admin-initial-password"
+  fi
+  cat <<EOF
+설정        $etc/application.yml (사이트 설정), $etc/app.env, $etc/db.env (비밀번호, root 만 읽음)
+데이터      $data_dir/pg (DB), $data_dir/app/files (첨부 파일)
+백업        $data_dir/backups, 매일 02:00 (한국 시간). 지금 한 번: sudo systemctl start $name-backup
+로그        journalctl -u $name-app -f    (DB: -u $name-db, 백업: -u $name-backup)
+이미지      $app_image, $db_image
+업그레이드  새 태그 이미지로 같은 줄을 다시 실행합니다:
+            sudo podman run --rm $registry/req:<새 태그> install | sudo bash -s -- --registry $registry$name_opt
+중지        sudo systemctl stop $name-app $name-db $name-pod     (시작: sudo systemctl start $name-pod $name-db $name-app)
+EOF
+  if [[ $selinux == off ]]; then
+    warn "SELinux 가 Enforcing 이 아닙니다. 볼륨의 :Z 라벨은 SELinux 가 켜진 VM 에서만 뜻이 있습니다."
+  fi
+}
+
+# port_in_use <포트>: 이 VM 에서 그 TCP 포트를 누군가 듣고 있으면 참
+port_in_use() {
+  if command -v ss >/dev/null; then
+    [[ -n "$(ss -Htln "sport = :$1" 2>/dev/null)" ]]
+  else
+    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+  fi
+}
+
+# 파이프로 받은 스크립트를 다 읽은 뒤에 실행합니다 (중간의 명령이 표준 입력을 먹지 않도록).
+main "$@"

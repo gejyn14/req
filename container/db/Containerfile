@@ -1,0 +1,34 @@
+# req 의 DB 이미지 (linux/amd64): Red Hat 공식 rhel9/postgresql-16 에 그 뒤에 나온 OS 보안 수정만 더합니다.
+# 바탕 이미지는 다이제스트로 고정합니다 (태그 1794513903, 2026-11-12, 여러 아키텍처 목록). 받으려면 registry.redhat.io 로그인이 필요합니다.
+# 사용법은 바탕 이미지와 같습니다: POSTGRESQL_USER, POSTGRESQL_PASSWORD, POSTGRESQL_DATABASE, 데이터는 /var/lib/pgsql/data.
+FROM registry.redhat.io/rhel9/postgresql-16@sha256:cf20f6229c5c1cc4cd65be6636b5b06620ba9adb844dfbe080fa7a50605ecd52
+
+ARG REQ_VERSION=dev
+
+USER 0
+RUN dnf -y update --nodocs --setopt=install_weak_deps=0 \
+ && dnf clean all \
+ && rm -rf /var/cache/dnf /var/cache/yum /var/lib/dnf/repos
+
+# 한글 검색(pg_trgm)은 데이터베이스의 LC_CTYPE 이 한글을 글자로 다룰 때만 동작합니다(INSTALL.md 3장). 바탕 이미지의 initdb 도
+# LANG 이 없으면 en_US.utf8 을 쓰지만, 바뀌지 않도록 못 박습니다. 이 이미지에는 ko_KR 로캘이 없습니다.
+# shared_buffers, effective_cache_size 는 PostgreSQL 의 기본값(128MB, 4GB)으로 둡니다. 출시 리허설(docs/perf/phase4.md)이
+# 이 기본값으로 통과했고, 바탕 이미지는 메모리 제한이 없으면 32MB, 128MB 로 낮춥니다. db.env 에 적으면 그 값이 우선합니다.
+# 로그는 데이터 폴더의 파일 대신 표준 에러로 냅니다(호스트의 journald, journalctl -u <이름>-db).
+ENV LANG=en_US.utf8 \
+    POSTGRESQL_SHARED_BUFFERS=128MB \
+    POSTGRESQL_EFFECTIVE_CACHE_SIZE=4GB \
+    POSTGRESQL_LOG_DESTINATION=/dev/stderr
+
+# pod 안에서도 127.0.0.1 접속은 비밀번호를 묻게 합니다(req-hba.sh).
+COPY --chmod=0644 req-hba.sh /opt/app-root/src/postgresql-start/10-req-hba.sh
+
+LABEL name="req-db" \
+      version="${REQ_VERSION}" \
+      summary="PostgreSQL 16 for req (rhel9/postgresql-16 with current OS fixes)" \
+      org.opencontainers.image.title="req-db" \
+      org.opencontainers.image.version="${REQ_VERSION}"
+
+# 빠른 종료(SIGINT): 붙어 있는 연결을 끊고 체크포인트한 뒤 끝냅니다. SIGTERM(smart)은 연결이 끊길 때까지 기다립니다.
+STOPSIGNAL SIGINT
+USER 26

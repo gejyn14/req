@@ -302,3 +302,15 @@ tasks.register("bundle") {
     description = "Builds the Linux and Windows offline bundles, then checks their size."
     dependsOn(bundleLinux, bundleWindows, checkBundleSize)
 }
+
+// ---- Container images for an RHEL VM, carried in through Harbor (docs: the first chapter of dist/docs/INSTALL.md).
+
+tasks.register<Exec>("images") {
+    group = "distribution"
+    description = "Builds the req and req-db images (linux/amd64), scans them with Trivy and writes build/dist/images for Harbor."
+    dependsOn(checkNoExternalUrls)
+    inputs.file(serverJar)
+    val jar = serverJar
+    doFirst { environment("REQ_JAR", jar.get().asFile.absolutePath) }
+    commandLine("scripts/build-images.sh", "--tag", project.version.toString())
+}
