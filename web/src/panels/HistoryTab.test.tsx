@@ -141,4 +141,18 @@ describe('HistoryTab', () => {
     ])
     expect(within(table).queryByRole('button', { name: '되돌리기' })).toBeNull()
   })
+
+  it('a change made through AI 연결 keeps its 작업 with AI beside it, and can be undone like any edit', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue([
+      entry(1, { field: 'name', oldValue: 'a', newValue: 'b', cause: 'MCP' }),
+      entry(2, { field: 'name', oldValue: 'b', newValue: 'c' }),
+    ])
+    render(<HistoryTab item={gridItem(1)} columns={GRID_COLS} ctx={gridContext()} meta={TEST_META} me={ADMIN} />)
+    const table = await screen.findByRole('table', { name: '변경 이력' })
+    const rows = within(table).getAllByRole('row').slice(1) // newest first
+    const op = (r: HTMLElement) => within(r).getAllByRole('cell')[2].textContent
+    expect(op(rows[0])).toBe('수정')
+    expect(op(rows[1])).toBe('수정 · AI')
+    expect(within(rows[1]).getByRole('button', { name: '되돌리기' })).toBeTruthy()
+  })
 })

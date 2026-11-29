@@ -125,6 +125,7 @@ SELECT datname, pg_encoding_to_char(encoding), datcollate, datctype FROM pg_data
 | `req.storage.dir` | `./data/files` | 첨부 파일 폴더. 백업 대상입니다 |
 | `spring.servlet.multipart.location` | `./data/tmp` | 업로드를 받는 동안의 임시 폴더. 첨부 파일과 같은 디스크에 둡니다. 없으면 시작할 때 만듭니다 |
 | `req.attachments.max-size` | `200MB` | 첨부 파일 하나의 최대 크기 |
+| `req.mcp.enabled` | `true` | AI 연결 (MCP). 사용자가 내 계정에서 만든 토큰으로 AI 도구가 `/mcp` 에서 req 를 읽고 씁니다. `false` 이면 서버 전체에서 끕니다 |
 | `server.forward-headers-strategy` | `native` | TLS 프록시가 붙이는 X-Forwarded-* 머리글을 읽습니다 (6장). 지우지 마세요 |
 | `logging.file.name` | `logs/req.log` | 로그 파일 |
 

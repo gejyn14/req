@@ -7,7 +7,7 @@ import type { Meta } from '../meta'
 import { RichBody } from '../richtext/RichBody'
 import { docOf, isRichValue } from '../richtext/value'
 import { canEditCell } from '../permissions'
-import { causeLabel, eventNote } from '../flow/notes'
+import { causeLabel, eventNote, MCP_CAUSE } from '../flow/notes'
 import { fieldValue, withField } from '../sync/ListStore'
 import { fromSeoulLocal, seoulText, toSeoulLocal } from '../time'
 import { ErrorNote, Loading } from '../ui/State'
@@ -164,7 +164,7 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
                 <tr key={h.id}>
                   <td className="nowrap">{seoulText(h.changedAt)}</td>
                   <td>{h.changedByName}</td>
-                  <td>{note?.op ?? causeLabel(h.cause) ?? fileOps.get(h.id) ?? opLabel(h)}</td>
+                  <td>{note?.op ?? causeLabel(h.cause) ?? fileOps.get(h.id) ?? opLabel(h)}{h.cause === MCP_CAUSE && <span className="meta" title="AI 연결(MCP)로 바꿨습니다"> · AI</span>}</td>
                   <td>{note ? (note.address ? fieldLabel({ ...h, field: note.address }) : note.field) : fieldLabel(h)}</td>
                   <td className="hval">{note ? '' : valueText(h, h.oldValue)}</td>
                   <td className="hval">{note ? note.text : valueText(h, h.newValue)}</td>

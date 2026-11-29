@@ -17,15 +17,18 @@ const AUTO: Record<string, string> = {
 }
 
 const REASONS: Record<string, string> = { REQUEST: '확인요청', CONTENT_CHANGED: '내용 변경' }
+/** The cause of a change an AI tool made through AI 연결 (req.mcp.McpTools.CAUSE). */
+export const MCP_CAUSE = 'MCP'
+
 const ANSWERS: Record<string, string> = { CONFIRMED: '확인', REVISION: '보완요청', WAITING: '확인 취소' }
 
 /**
  * What moved a workflow status or wrote an event: the action a person took, or 자동 · its rule; a 현행 분석 run's label for
  * what it wrote (`ANALYSIS:<run>:<label>`), 제안 적용 for a proposal a person applied (`PROPOSAL:<run>:<label>`); null for
- * any other row.
+ * any other row, and for a change made through AI 연결 (`MCP`), which keeps its own 작업 with an AI mark beside it.
  */
 export function causeLabel(cause: string | null | undefined): string | null {
-  if (!cause) return null
+  if (!cause || cause === MCP_CAUSE) return null
   const analysis = /^(ANALYSIS|PROPOSAL):\d+:(.*)$/s.exec(cause)
   if (analysis) return analysis[1] === 'ANALYSIS' ? analysis[2] : `제안 적용 · ${analysis[2]}`
   if (cause.startsWith('AUTO:')) {
