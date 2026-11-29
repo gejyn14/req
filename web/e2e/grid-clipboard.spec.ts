@@ -142,14 +142,23 @@ test('dragging the fill handle continues AC0110 to AC0113 and one Ctrl+Z undoes 
   await expect.poll(async () => Promise.all(ids.map(async (id) => (await item(id)).code))).toEqual(before)
 })
 
-test('Ctrl+- deletes the two selected rows and Ctrl+Z brings them back', async ({ page }) => {
+test('Ctrl+- from a cell deletes nothing; on two rows picked by their numbers it asks, deletes them, and Ctrl+Z brings them back', async ({ page }) => {
   const tag = `삭제${Date.now()}`
   const ids = await create('SCREEN', [{ name: `${tag} 하나` }, { name: `${tag} 둘` }, { name: `${tag} 남음` }], true)
   await loginAs(page, 'ba1')
   await openList(page, 'SCREEN', '화면')
   await (await cell(page, 0, '화면명')).click()
-  await (await cell(page, 1, '화면명')).click({ modifiers: ['Shift'] })
   await page.keyboard.press('ControlOrMeta+-')
+  await expect(await cell(page, 0, '화면명')).toHaveText(`${tag} 하나`)
+
+  await page.locator('[role=rowheader][data-rh="0"]').click()
+  await page.locator('[role=rowheader][data-rh="1"]').click({ modifiers: ['Shift'] })
+  await page.keyboard.press('ControlOrMeta+-')
+  const ask = page.getByRole('alertdialog', { name: '2건을 휴지통으로 옮길까요?' })
+  await expect(ask).toBeVisible()
+  await expect(await cell(page, 0, '화면명')).toHaveText(`${tag} 하나`)
+  await ask.getByRole('button', { name: '휴지통으로' }).click()
+  await expect(page.getByText('2건을 휴지통으로 옮겼습니다.')).toBeVisible()
   await expect(await cell(page, 0, '화면명')).toHaveText(`${tag} 남음`)
   await expect.poll(async () => (await live('SCREEN')).filter((i) => ids.includes(i.id)).map((i) => i.id)).toEqual([ids[2]])
 

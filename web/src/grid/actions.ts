@@ -1,4 +1,5 @@
 import type { ItemDto, ItemLabel, LinkCellEdit, LinkCellRestore, LinkCellsAnswer } from '../api/types'
+import { josa } from '../josa'
 import { keymap, matches } from '../keymap'
 import { SIGN_OFF, type ListRights } from '../permissions'
 import { fieldValue, isBlank, sameValue } from '../sync/fields'
@@ -64,6 +65,8 @@ export interface GridActionsDeps {
   setAnchor: (s: SelAnchor) => void
   /** Rows this grid just created (행 추가, a paste past the end), by temp id: the list pins them (see pins.ts). */
   created?: (rows: CreatedRow[]) => void
+  /** Asks before several rows go to the 휴지통: true to go on. Without it they go at once. */
+  confirmDelete?: (rows: number) => Promise<boolean>
 }
 
 const TOO_MANY = '한 번에 10,000칸까지 바꿀 수 있습니다.'
@@ -76,6 +79,12 @@ const NO_RIGHT_CELLS = (n: number) => `권한이 없는 ${count(n)}칸은 건너
 const NO_RIGHT_ROWS = (n: number) => `행을 추가할 권한이 없어 ${count(n)}행은 붙여 넣지 않았습니다.`
 const NO_RIGHT_ROW = '이 목록에 행을 추가할 권한이 없습니다.'
 const NO_RIGHT_DELETE = (n: number) => `삭제할 권한이 없는 ${count(n)}행은 건너뛰었습니다.`
+/** "SUU2RT704 예금 잔액 조회를 휴지통으로 옮겼습니다": one row by its code and name, several by their number. */
+function trashedText(picked: ItemDto[]): string {
+  if (picked.length !== 1) return `${count(picked.length)}건을 휴지통으로 옮겼습니다.`
+  const words = [picked[0].code, picked[0].name].filter((w): w is string => !!w).join(' ')
+  return words ? `${words}${josa(words, '을/를')} 휴지통으로 옮겼습니다.` : '1행을 휴지통으로 옮겼습니다.'
+}
 /** Server refusal codes a notice can name the reason of, and what to do then. */
 const REFUSED_WHY: Record<string, string> = {
   INVALID_CHOICE: '선택지에 없어 ',
@@ -477,14 +486,42 @@ export class GridActions {
     this.d.setAnchor({ anchor: at, focus: { ...at } })
   }
 
-  /** Mod+-: the selected rows the user may delete go to the 휴지통 (children with their parents); the rest are counted. */
+  /**
+   * Mod+-: the selected rows the user may delete go to the 휴지통 (children with their parents); the rest are counted.
+   * One row goes at once and says so, with 되돌리기; several are asked about first. A list is shared, so a slip shows.
+   */
   deleteRows(): void {
     const { rows, sel, rights } = this.d.view()
     const g = range(sel)
     const picked = rows.slice(g.r1, g.r2 + 1)
-    const ids = picked.filter((r) => !rights || rights.remove(r)).map((r) => r.id)
-    if (ids.length < picked.length) this.d.notify(NO_RIGHT_DELETE(picked.length - ids.length))
-    this.apply({ deletes: ids }, { edits: [], deletedIds: ids })
+    const going = picked.filter((r) => !rights || rights.remove(r))
+    if (going.length < picked.length) this.d.notify(NO_RIGHT_DELETE(picked.length - going.length))
+    if (!going.length) return
+    if (going.length > 1 && this.d.confirmDelete) {
+      void this.d.confirmDelete(going.length).then((yes) => yes && this.trash(going))
+      return
+    }
+    this.trash(going)
+  }
+
+  private trash(going: ItemDto[]): void {
+    const ids = going.map((r) => r.id)
+    const op = this.apply({ deletes: ids }, { edits: [], deletedIds: ids })
+    if (op === null) return
+    this.d.notify(trashedText(going), { label: '되돌리기', run: () => this.untrash(op, ids) })
+  }
+
+  /** 되돌리기 of a delete: the undo of it while it is the last thing done, else the rows back by id. */
+  private untrash(op: string, ids: number[]): void {
+    if (this.undoStack.lastOp === op) return this.undo()
+    this.d.store.applyBatch({ restores: ids.map((id) => this.d.store.realIdOf(id) ?? id) })
+  }
+
+  /** Whole rows are selected (by their row numbers, or all): Mod+- deletes only then, and is the browser's zoom else. */
+  private wholeRows(): boolean {
+    const { cols, sel } = this.d.view()
+    const g = range(sel)
+    return g.c1 === 0 && g.c2 >= cols.length - 1
   }
 
   /**
@@ -513,15 +550,16 @@ export class GridActions {
 
   /** The grid's action shortcuts (copy and paste come as clipboard events); true when `e` was one. */
   runKey(e: KeyboardEvent): boolean {
-    const bindings: [string | string[], () => void][] = [
+    const bindings: [string | string[], () => void, (() => boolean)?][] = [
       [keymap.undo, () => this.undo()],
       [keymap.redo, () => this.redo()],
       [keymap.fillDown, () => this.fillDown()],
       [keymap.insertRow, () => this.insertRow()],
-      [keymap.deleteRow, () => this.deleteRows()],
+      // Ctrl+- is also how a page is zoomed out: from a cell it stays that, as Excel only deletes whole rows at once.
+      [keymap.deleteRow, () => this.deleteRows(), () => this.wholeRows()],
       [keymap.clearCells, () => this.clear()],
     ]
-    const hit = bindings.find(([keys]) => matches(e, keys))
+    const hit = bindings.find(([keys, , when]) => matches(e, keys) && (!when || when()))
     hit?.[1]()
     return hit !== undefined
   }

@@ -5,6 +5,7 @@ import { LeaveDoneDialog, leavesDone } from '../flow/LeaveDoneDialog'
 import { isImeKey, keymap, matches } from '../keymap'
 import type { ListRights } from '../permissions'
 import { platform } from '../platform'
+import { ConfirmDialog } from '../ui/Dialog'
 import { projectText, richValue, type RichNode } from '../richtext/value'
 import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
 import type { Notify } from '../sync/SyncContext'
@@ -177,6 +178,8 @@ export function Grid({
   const [rich, setRichState] = useState<{ item: ItemDto; col: ColumnDef; typed?: () => string } | null>(null)
   /** A 산출물's 상태 cell moved out of 작성완료: the edit waits for its reason (LeaveDoneDialog). */
   const [leaving, setLeaving] = useState<{ edit: CellEdit; done: string } | null>(null)
+  /** Several rows on their way to the 휴지통 (Mod+-): the question, and who waits for its answer. */
+  const [trashing, setTrashing] = useState<{ rows: number; answer: (yes: boolean) => void } | null>(null)
   const richRef = useRef(rich)
   const setRich = useCallback((r: typeof rich) => {
     richRef.current = r
@@ -286,6 +289,7 @@ export function Grid({
       reveal.current = id !== null && !latest.current.ix.rowOf.has(id) ? id : null // not drawn yet: once it is
     },
     created: (rows) => latest.current.onCreated?.(rows),
+    confirmDelete: (rows) => new Promise((answer) => setTrashing({ rows, answer })),
   }), [store]) // getSel, setPos and ensureVisible go through refs
   useEffect(() => actions.attach(), [actions])
   useLayoutEffect(() => {
@@ -789,6 +793,19 @@ export function Grid({
           setLeaving(null)
           focusSink()
         }} />
+      )}
+      {trashing && (
+        <ConfirmDialog title={`${trashing.rows.toLocaleString('ko-KR')}건을 휴지통으로 옮길까요?`} submitLabel="휴지통으로"
+          note="걸린 연결도 함께 보이지 않게 됩니다. 휴지통에서 되살리면 연결도 돌아옵니다."
+          onConfirm={async () => {
+            trashing.answer(true)
+            return null
+          }}
+          onClose={() => {
+            trashing.answer(false) // after 휴지통으로 the answer is already given
+            setTrashing(null)
+            focusSink()
+          }} />
       )}
       {lost && (
         <LostEdit text={lost.text} onClose={() => {

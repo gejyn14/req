@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ItemDto } from '../api/types'
 import { listRights, type ListRights } from '../permissions'
 import { forgetCopy, GridActions, type GridList } from './actions'
@@ -10,7 +10,7 @@ import { makeCellContext } from './cells'
 import { baLabel, FakeGridStore, GRID_COLS, gridContext, gridItem, testUser } from './testing'
 import type { NoticeAction } from '../sync/SyncContext'
 
-function setup(items: ItemDto[], o: { sel?: Sel; sorted?: boolean; list?: Partial<GridList>; rights?: ListRights } = {}) {
+function setup(items: ItemDto[], o: { sel?: Sel; sorted?: boolean; list?: Partial<GridList>; rights?: ListRights; confirmDelete?: (n: number) => Promise<boolean> } = {}) {
   const store = new FakeGridStore(items)
   const notices: string[] = []
   const noticeActions: NoticeAction[] = []
@@ -27,6 +27,7 @@ function setup(items: ItemDto[], o: { sel?: Sel; sorted?: boolean; list?: Partia
     },
     setAnchor: (s) => anchors.push(s),
     created: (rows) => created.push(rows),
+    confirmDelete: o.confirmDelete,
   })
   actions.attach()
   return { store, actions, notices, noticeActions, anchors, view, created }
@@ -131,7 +132,7 @@ describe('GridActions', () => {
       const { store, actions, notices } = setup(reqs(), { sel: rows(0, 2, 1, 1), rights: listRights(testUser(5, 'BA'), 'BIZ_REQ') })
       actions.deleteRows()
       expect(store.applied).toEqual([{ deletes: [2] }])
-      expect(notices).toEqual(['삭제할 권한이 없는 2행은 건너뛰었습니다.'])
+      expect(notices).toEqual(['삭제할 권한이 없는 2행은 건너뛰었습니다.', 'C2를 휴지통으로 옮겼습니다.'])
       actions.undo()
       expect(store.applied.at(-1)).toEqual({ restores: [2] })
     })
@@ -240,6 +241,58 @@ describe('GridActions', () => {
     const child = setup([gridItem(1, { type: 'SCREEN_IO', parentId: 7 })], { list: { type: 'SCREEN_IO', child: true } })
     child.actions.insertRow()
     expect(child.store.applied).toEqual([{ creates: [{ type: 'SCREEN_IO', parentId: 7, afterId: 1 }] }])
+  })
+
+  describe('Mod+- (행 삭제)', () => {
+    const key = (o: KeyboardEventInit) => new KeyboardEvent('keydown', { key: '-', ctrlKey: true, ...o })
+    const items = () => [gridItem(1, { code: 'SUU2RT704', name: '예금 잔액 조회' }), gridItem(2), gridItem(3)]
+
+    it('from a cell is left to the browser (its zoom-out key): nothing is deleted', () => {
+      const { store, actions } = setup(items(), { sel: rows(0, 0, 1, 1) })
+      expect(actions.runKey(key({}))).toBe(false)
+      expect(store.applied).toEqual([])
+    })
+
+    it('one whole row goes to the 휴지통 at once and says so, with 되돌리기 that brings it back', () => {
+      const { store, actions, notices, noticeActions } = setup(items(), { sel: rows(0, 0, 0, GRID_COLS.length - 1) })
+      expect(actions.runKey(key({}))).toBe(true)
+      expect(store.applied).toEqual([{ deletes: [1] }])
+      expect(notices).toEqual(['SUU2RT704 예금 잔액 조회를 휴지통으로 옮겼습니다.'])
+      expect(noticeActions.map((a) => a.label)).toEqual(['되돌리기'])
+      noticeActions[0].run()
+      expect(store.applied.at(-1)).toEqual({ restores: [1] })
+    })
+
+    it('되돌리기 after something else was done brings back the rows, not the last thing done', () => {
+      const { store, actions, noticeActions, view } = setup(items(), { sel: rows(0, 0, 0, GRID_COLS.length - 1) })
+      actions.deleteRows()
+      view.sel = rows(1, 1, 1, 1)
+      actions.paste('새 이름')
+      noticeActions[0].run()
+      expect(store.applied).toEqual([{ deletes: [1] }, { edits: [{ itemId: 2, field: 'name', value: '새 이름' }] }, { restores: [1] }])
+    })
+
+    it('several rows are asked about first, and go only on 휴지통으로', async () => {
+      let answer: (yes: boolean) => void = () => {}
+      const asked: number[] = []
+      const confirmDelete = (n: number) => {
+        asked.push(n)
+        return new Promise<boolean>((r) => (answer = r))
+      }
+      const all = rows(0, 2, 0, GRID_COLS.length - 1)
+      const { store, actions, notices } = setup(items(), { sel: all, confirmDelete })
+      actions.runKey(key({}))
+      expect(asked).toEqual([3])
+      expect(store.applied).toEqual([])
+      answer(false)
+      await Promise.resolve()
+      expect(store.applied).toEqual([])
+
+      actions.runKey(key({}))
+      answer(true)
+      await vi.waitFor(() => expect(store.applied).toEqual([{ deletes: [1, 2, 3] }]))
+      expect(notices).toEqual(['3건을 휴지통으로 옮겼습니다.'])
+    })
   })
 
   it('deleteRow deletes the selected rows and undo restores them', () => {

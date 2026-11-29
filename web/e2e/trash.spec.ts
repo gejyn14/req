@@ -40,9 +40,10 @@ test('Ctrl+- sends a row to 휴지통; 복원 brings it back at its old position
   await topScreens([{ name: `휴지 가 ${t}` }, { name: `휴지 나 ${t}` }, { name: `휴지 다 ${t}` }])
   await loginAs(page, 'ba1')
   await openScreens(page)
-  await (await cell(page, 1, '화면명')).click()
+  await page.locator('[role=rowheader][data-rh="1"]').click()
   await page.keyboard.press('ControlOrMeta+-')
   await expect(await cell(page, 1, '화면명')).toHaveText(`휴지 다 ${t}`)
+  await expect(page.getByText(new RegExp(`휴지 나 ${t}[을를] 휴지통으로 옮겼습니다`))).toBeVisible()
 
   const toggle = page.getByRole('button', { name: '휴지통' })
   await toggle.click()

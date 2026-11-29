@@ -61,6 +61,11 @@ export class UndoStack {
     return this.undone.length > 0
   }
 
+  /** The op of the group an undo would take back now, if it was sent. */
+  get lastOp(): string | null {
+    return this.done.at(-1)?.op ?? null
+  }
+
   /** A new action: it clears what could be redone. Empty groups are ignored. */
   push(group: UndoGroup): void {
     this.follow()
