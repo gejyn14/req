@@ -7,6 +7,7 @@ import {
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
 import type { Capability, Role } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
+import { loginPath } from '../auth/next'
 import { BizProvider, useBiz } from '../biz/BizContext'
 import { FeedbackButton } from '../feedback/FeedbackButton'
 import { HelpLink } from '../help/HelpLink'
@@ -25,7 +26,7 @@ export function AppShell() {
   const location = useLocation()
 
   if (user === undefined) return null
-  if (user === null) return <Navigate to="/login" replace />
+  if (user === null) return <Navigate to={loginPath(location.pathname + location.search + location.hash)} replace />
   if (user.mustChangePassword && location.pathname !== '/password') return <Navigate to="/password" replace />
   // Until the forced change is done every other API answers 403, so nothing else loads (or opens the socket) yet.
   if (user.mustChangePassword) return <Outlet />

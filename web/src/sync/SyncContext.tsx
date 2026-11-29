@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { onSignedInAgain } from '../api/http'
 import { platform } from '../platform'
 import { SyncSocket, type SocketStatus } from './SyncSocket'
 
@@ -29,8 +30,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     const s = new SyncSocket()
     s.connect()
     const offUnload = platform.onBeforeUnload(() => s.getStatus().unsaved > 0)
+    // The session ended and the person logged in again over the page: the socket closed for good then, so open it again.
+    const offAgain = onSignedInAgain(() => s.connect())
     setSocket(s)
     return () => {
+      offAgain()
       offUnload()
       s.close()
       setSocket(null)

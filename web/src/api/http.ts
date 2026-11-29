@@ -18,14 +18,53 @@ let redirect: Redirect = (path) => {
   window.location.assign(path)
 }
 
-/** The router installs its navigate function here, so a 401 or a forced password change moves the SPA. */
+/** The router installs its navigate function here, so a forced password change moves the SPA. */
 export function setRedirect(fn: Redirect): void {
   redirect = fn
 }
 
-/** The session ended outside a request (e.g. the sync socket was closed with 4401): back to the login page. */
-export function redirectToLogin(): void {
+/**
+ * What a 401 does: resolves true once the person has logged in again (the AuthProvider asks over the page, so what they
+ * were writing stays on screen), false when they did not. Without an AuthProvider: the login page.
+ */
+type SignInAgain = () => Promise<boolean>
+
+let signInAgainHandler: SignInAgain = async () => {
   redirect('/login')
+  return false
+}
+let asking: Promise<boolean> | null = null
+const signedInAgain = new Set<() => void>()
+
+export function setSignInAgain(fn: SignInAgain): void {
+  signInAgainHandler = fn
+}
+
+/** Runs fn each time the person logs in again over the page: the sync socket reconnects then. */
+export function onSignedInAgain(fn: () => void): () => void {
+  signedInAgain.add(fn)
+  return () => void signedInAgain.delete(fn)
+}
+
+/** One question however many requests find the session ended at once; each goes again once it is answered yes. */
+function signInAgain(): Promise<boolean> {
+  asking ??= signInAgainHandler().then(
+    (ok) => {
+      asking = null
+      if (ok) signedInAgain.forEach((fn) => fn())
+      return ok
+    },
+    () => {
+      asking = null
+      return false
+    },
+  )
+  return asking
+}
+
+/** The session ended outside a request (the sync socket was closed with 4401): ask to log in again. */
+export function sessionEnded(): void {
+  void signInAgain()
 }
 
 function xsrfToken(): string | undefined {
@@ -52,7 +91,10 @@ async function toError(res: Response, method: string): Promise<ApiError> {
   )
 }
 
-async function send(method: string, path: string, body?: unknown, form?: FormData | Blob): Promise<Response> {
+/** Paths whose 401 is an answer, not an ended session: logging out of a session that is already gone. */
+const NO_SIGN_IN_AGAIN = new Set(['/api/auth/logout'])
+
+async function send(method: string, path: string, body?: unknown, form?: FormData | Blob, ask = true): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   const token = xsrfToken()
   if (token) headers['X-XSRF-TOKEN'] = token
@@ -74,7 +116,10 @@ async function send(method: string, path: string, body?: unknown, form?: FormDat
   }
   if (!res.ok) {
     const err = await toError(res, method)
-    if (err.status === 401 && err.code !== 'BAD_CREDENTIALS') redirect('/login')
+    // The server turned the request away before running it, so it is safe to send again once the person is back.
+    if (err.status === 401 && err.code !== 'BAD_CREDENTIALS' && ask && !NO_SIGN_IN_AGAIN.has(path) && (await signInAgain())) {
+      return send(method, path, body, form)
+    }
     if (err.code === 'PASSWORD_CHANGE_REQUIRED') redirect('/password')
     throw err
   }
@@ -87,6 +132,11 @@ async function request<T>(method: string, path: string, body?: unknown, form?: F
   if (res.status === 204) return undefined as T
   if (type.includes('application/json')) return (await res.json()) as T
   return (await res.blob()) as T
+}
+
+/** GET /api/auth/me without asking anyone to log in: rejects with the ApiError 401 when the session has ended. */
+export async function checkSession(): Promise<void> {
+  await send('GET', '/api/auth/me', undefined, undefined, false)
 }
 
 export const api = {

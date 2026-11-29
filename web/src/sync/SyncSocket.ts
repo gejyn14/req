@@ -1,4 +1,4 @@
-import { api, ApiError, redirectToLogin } from '../api/http'
+import { ApiError, checkSession, sessionEnded } from '../api/http'
 import type { AnalysisMark, Batch, Diagram, DiagramNode, ItemDto, ItemLabel, LinkView, NotificationView, Rejection } from '../api/types'
 import { buildId } from '../buildId'
 
@@ -226,9 +226,9 @@ function defaultUrl(): string {
 
 /**
  * The app's one WebSocket (/ws). Says hello with the build id, dispatches server messages by type, and reconnects
- * with backoff 0.5s, 1s, 2s, 4s, then 10s. A close with 4401 or 1008 means the session ended: go to /login, no
- * reconnect. A connection that closes before opening may be a refused handshake (whose HTTP status a browser cannot
- * read), so the session is checked over REST first. While the user is active the HTTP session is kept alive with
+ * with backoff 0.5s, 1s, 2s, 4s, then 10s. A close with 4401 or 1008 means the session ended: no reconnect, the person
+ * is asked to log in again, and the SyncProvider connects again once they have. A connection that closes before opening
+ * may be a refused handshake (whose HTTP status a browser cannot read), so the session is checked over REST first. While the user is active the HTTP session is kept alive with
  * GET /api/auth/me every 5 minutes: socket traffic does not refresh it.
  *
  * <p>The outbox: a ListStore that goes away (the user navigates off the list) hands its unanswered batches over, and
@@ -269,8 +269,8 @@ export class SyncSocket implements SocketLike {
     this.url = opts.url ?? defaultUrl()
     this.build = opts.build ?? buildId
     this.createSocket = opts.createSocket ?? ((url) => new WebSocket(url))
-    this.checkSession = opts.checkSession ?? (async () => void (await api.get('/api/auth/me')))
-    this.onSessionEnd = opts.onSessionEnd ?? redirectToLogin
+    this.checkSession = opts.checkSession ?? checkSession
+    this.onSessionEnd = opts.onSessionEnd ?? sessionEnded
   }
 
   connect(): void {

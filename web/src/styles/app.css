@@ -490,6 +490,15 @@ svg.lucide {
   padding: 6px 10px;
   font-size: 13px;
 }
+/* The login page after a link opened with no session: it comes back to that page. */
+.lognext {
+  margin: 0;
+  color: var(--accent);
+  background: var(--accent-weak);
+  border-radius: var(--r);
+  padding: 6px 10px;
+  font-size: 13px;
+}
 .notice {
   color: var(--ok);
   background: var(--ok-weak);
