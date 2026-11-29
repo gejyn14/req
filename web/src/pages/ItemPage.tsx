@@ -5,7 +5,7 @@ import type { ItemDto } from '../api/types'
 import { useBiz } from '../biz/BizContext'
 import { loadMeta, type Meta } from '../meta'
 import type { CommentCompose } from '../panels/CommentsTab'
-import { DetailPanel, type DetailTab } from '../panels/DetailPanel'
+import { DetailPanel, isDetailTab, type DetailTab } from '../panels/DetailPanel'
 import { ListStore } from '../sync/ListStore'
 import { useSync } from '../sync/SyncContext'
 import { NotFound } from '../ui/NotFound'
@@ -36,10 +36,11 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const state = location.state as (Partial<ItemPageState> & { comment?: CommentCompose }) | null
   const opened = state?.comment
   // Or by a comment hit of the search, or a notification of the bell (?tab=comments, ?tab=document), the drawing in a
-  // 화면설계서 (?tab=drawing), a 기준선 document (?tab=baseline), or a change that flagged an item (?tab=history): that tab.
-  const [params] = useSearchParams()
+  // 화면설계서 (?tab=drawing), a 기준선 document (?tab=baseline), a change that flagged an item (?tab=history), or the tab the
+  // address kept (any tab: a tab picked writes itself there, so a reload or a copied address opens it again).
+  const [params, setParams] = useSearchParams()
   const asked = params.get('tab')
-  const askedTab = asked === 'comments' || asked === 'document' || asked === 'drawing' || asked === 'baseline' || asked === 'history' ? asked : null
+  const askedTab = isDetailTab(asked) ? asked : null
   // A document hit of the search: its 문서 tab.
   const [tab, setTab] = useState<DetailTab | null>(opened || state?.tab === 'comments' || askedTab === 'comments' ? 'comments'
     : state?.tab === 'document' || askedTab === 'document' ? 'document' : askedTab ?? state?.tab ?? null)
@@ -100,6 +101,16 @@ function ItemPageBody({ itemId }: { itemId: number }) {
         onTab={(t) => {
           setTab(t)
           setComment(undefined)
+          // what the address asked of the tab it leaves (a thread, the open questions of a field) is not asked again
+          setParams((p) => {
+            const next = new URLSearchParams(p)
+            if (next.get('tab') !== t) {
+              next.delete('thread')
+              next.delete('open')
+            }
+            next.set('tab', t)
+            return next
+          }, { replace: true, state: location.state })
         }}
         onOpen={(ref, c) => navigate(`/items/${ref.id}`, c ? { state: { comment: c } } : undefined)} />
     </div>

@@ -41,6 +41,11 @@ const TAB_LABELS: Record<DetailTab, string> = {
   baseline: '기준선 비교',
 }
 
+/** Whether a ?tab= names a tab of the detail. */
+export function isDetailTab(name: string | null): name is DetailTab {
+  return name !== null && Object.hasOwn(TAB_LABELS, name)
+}
+
 /** Yjs and the editor's collaboration come with the first 문서 opened. */
 /** The strip's mark once the list has none for the item: reviewed, nothing proposed. */
 const NO_MARK: AnalysisMark = { unreviewed: false, proposals: {} }
@@ -255,7 +260,7 @@ export function DetailPanel({
             title="고정한 항목은 내 할 일과 빈 검색창 맨 위에 보입니다">고정</button>
           {item && canResume(user, item) && <Link className="btn ghost sm" to={`/write/${itemId}`} title="요구사항 쓰기에서 이어서 씁니다">작성 계속</Link>}
           <Link className="btn ghost sm" to={`/items/${itemId}/spec`} title="개발 명세">명세</Link>
-          <CopyLink className="btn ghost sm" what="이 항목" path={() => `/items/${itemId}`} />
+          <CopyLink className="btn ghost sm" what="이 항목" path={() => `/items/${itemId}${current === tabs[0] ? '' : `?tab=${current}`}`} />
           {erd && <Link className="btn ghost sm" to={erd} title="ERD에서 이 항목의 상자를 가운데 둡니다">ERD에서 보기</Link>}
           {mode === 'drawer' && (
             <>
