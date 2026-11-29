@@ -30,8 +30,8 @@
   --r-sm: 4px;
   --r: 6px;
   --r-pill: 999px;
-  /* The text a document comment was made on. */
-  --comment-mark: var(--comment-mark);
+  /* The text a document comment was made on, and its quote in the thread: 3:1 on white and on --warn-weak. */
+  --comment-mark: #b07f1f;
 
   --font-ui: 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
   --font-code: Consolas, 'D2Coding', ui-monospace, monospace;
