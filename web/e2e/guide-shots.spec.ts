@@ -145,7 +145,11 @@ test('BA: 정리하고 산출물 잇기', async ({ browser }) => {
   await shot(page, 'ba-biz-list')
 
   await list(page, 'BA_REQ')
-  await shot(page, 'ba-list', page.getByRole('columnheader', { name: '산출물', exact: true }))
+  // the grid draws the columns in view: move right until 산출물 is drawn
+  const grid = page.getByRole('grid', { name: 'BA 요구사항' })
+  const outputs = page.getByRole('columnheader', { name: '산출물', exact: true })
+  for (let i = 0; i < 20 && (await outputs.count()) === 0; i++) await grid.evaluate((g) => g.scrollBy({ left: 240 }))
+  await shot(page, 'ba-list', outputs)
 
   await go(page, `/items/${ids.ba}`)
   await shot(page, 'ba-item')
