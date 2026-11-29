@@ -897,11 +897,46 @@ main:focus {
   align-items: center;
   gap: 6px;
 }
-.flowstrip .tstatus {
-  font-size: 12.5px;
+/* The status reads as words, not as one more button. */
+.flowstate {
+  font-size: 13px;
   font-weight: 600;
-  color: var(--accent);
+}
+.flowlabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.flowread .rtbody {
+  max-height: 240px;
+  overflow: auto;
+}
+/* 할 일: the actions under what they answer; the expected one primary. A 현업's answer is asked as a question, 40px high. */
+.flowacts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.flowbtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.flowacts.ask {
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r);
   background: var(--accent-weak);
+}
+.flowq {
+  font-size: 14px;
+  font-weight: 600;
+}
+.flowacts.ask .btn {
+  min-height: 40px;
+  padding: 0 18px;
+  font-size: 14px;
 }
 .floworigins details {
   border: 1px solid var(--line);

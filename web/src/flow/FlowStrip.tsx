@@ -21,6 +21,8 @@ type ActionView = FlowView['actions'][number]
  * whose recipients and 한마디 are chosen first.
  */
 const asks = (a: ActionView) => a.needsText || a.action === 'CONFIRM' || a.action === 'REQUEST_CONFIRM'
+/** The actions that move a requirement on: the first of them is the answer expected, the primary button. */
+const FORWARD: ReadonlySet<string> = new Set(['SUBMIT', 'RESUBMIT', 'START_ANALYSIS', 'REQUEST_CONFIRM', 'CONFIRM'])
 export const CONFIRM_NOTE = 'BA 요구사항을 이대로 받아들입니다. BA가 고치거나 다음 일을 하기 전에는 확인 취소로 되돌릴 수 있습니다.'
 
 export interface FlowStripProps {
@@ -46,17 +48,16 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
   const flow = useFlow(item.id, item.version, watch, again)
   const [asking, setAsking] = useState<ActionView | null>(null)
   const { view, error, busy } = flow
+  const actions = workflow ? view?.actions ?? [] : []
+  const lead = actions.findIndex((a) => FORWARD.has(a.action))
+  // A recipient answering a 확인요청: the BA's text to read, then the question, then the two answers under it.
+  const answering = actions.some((a) => a.action === 'CONFIRM')
   return (
     <section className="flowstrip" aria-label="진행">
       {workflow && (
         <div className="flowrow">
-          <span className="tstatus" aria-label="상태">{view?.status ?? item.status ?? ''}</span>
-          {view?.actions.map((a) => (
-            <button key={a.action} type="button" className="btn sm" disabled={a.refusal !== null || busy !== null}
-              title={a.refusal ?? undefined} onClick={() => (asks(a) ? setAsking(a) : void flow.act(a.action))}>
-              {a.label}
-            </button>
-          ))}
+          <span className="meta">상태</span>
+          <span className="flowstate" aria-label="상태">{view?.status ?? item.status ?? ''}</span>
           <HelpMark at="detail-flow" what="진행" />
         </div>
       )}
@@ -67,7 +68,27 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
             : p.name)} />
       )}
       {workflow && view?.origins && view.origins.length > 0 && <Origins origins={view.origins} />}
+      {answering && (
+        <section className="flowread" aria-label="BA가 정리한 내용">
+          <p className="flowlabel">BA가 정리한 내용</p>
+          <RichBody doc={docOf(item.fields.content)} text={textOf(item.fields.content)} label="BA가 정리한 내용" editable={false} />
+        </section>
+      )}
       {workflow && view?.round && <RoundLine round={view.round} changed={view.round.open ? view.changed ?? [] : []} />}
+      {actions.length > 0 && (
+        <div className={answering ? 'flowacts ask' : 'flowacts'} role="group" aria-label={answering ? '원하신 내용과 맞나요?' : '할 일'}>
+          {answering && <p className="flowq" aria-hidden>원하신 내용과 맞나요?</p>}
+          <div className="flowbtns">
+            {actions.map((a, i) => (
+              <button key={a.action} type="button" className={i === lead ? 'btn primary' : 'btn'} disabled={a.refusal !== null || busy !== null}
+                title={a.refusal ?? undefined} onClick={() => (asks(a) ? setAsking(a) : void flow.act(a.action))}>
+                {a.label}
+              </button>
+            ))}
+          </div>
+          {answering && actions.some((a) => a.action === 'ASK_REVISION') && <p className="meta">보완요청은 무엇이 다른지 적어 BA에게 돌려보냅니다.</p>}
+        </div>
+      )}
       {view?.build && <BuildLine build={view.build} />}
       {view && view.impact.reasons.length > 0 && (
         <ImpactLine itemId={item.id} impact={view.impact} busy={busy !== null} onAck={flow.acknowledge} onSame={flow.reload} />

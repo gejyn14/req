@@ -133,6 +133,8 @@ async function gridCell(page: Page, name: string, label: string) {
   await page.goto('/lists/BIZ_REQ')
   await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
   const row = await page.getByRole('gridcell', { name, exact: true }).getAttribute('data-r')
+  // The grid draws the columns in view: with two 현행 시스템 (another spec's) the link columns are past the right edge.
+  await page.getByRole('grid', { name: '현업 요구사항' }).evaluate((g) => g.scrollTo({ left: g.scrollWidth }))
   const col = await page.getByRole('columnheader', { name: label, exact: true }).getAttribute('data-col')
   return page.locator(`[role=gridcell][data-r="${row}"][data-col="${col}"]`)
 }

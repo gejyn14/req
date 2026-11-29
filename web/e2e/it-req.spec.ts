@@ -208,7 +208,8 @@ test('a 개발자 opens the 확정 IT 요건 and reads it with every field close
   const form = panel.getByRole('form', { name: '정보' })
   await expect(form.getByRole('note')).toHaveText(SIGNED_OFF)
   await expect(form.getByLabel('요건명', { exact: true })).toHaveJSProperty('readOnly', true)
-  await expect(form.getByLabel('근거', { exact: true })).toHaveJSProperty('readOnly', true)
+  // 근거 is empty, and no one here may fill it: named in the line of empty fields, not an empty box.
+  await expect(form.getByLabel('비어 있는 칸')).toContainText('근거')
   await expect(form.locator('select')).toHaveCount(0)
   await shot(page, 'l1-it-signed-off-1440')
 
