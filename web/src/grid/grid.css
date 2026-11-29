@@ -310,6 +310,12 @@
 .gcell.grn .grnopen:hover {
   background: var(--p1-weak);
 }
+.gcell.grn .grnopen svg.lucide {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 0 auto;
+}
 .gcell.grn .grncmt {
   flex: none;
   min-width: 16px;

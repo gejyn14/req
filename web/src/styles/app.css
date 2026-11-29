@@ -1556,7 +1556,7 @@ a.mchip[href]:hover {
   font-size: 12px;
   color: var(--fg);
   background: var(--surface-2);
-  border-left: 3px solid var(--violet);
+  border-radius: var(--r-sm);
   padding: 0 6px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2499,7 +2499,6 @@ dialog.dlg.full img {
   gap: 2px;
   width: 100%;
   border: 0;
-  border-left: 3px solid transparent;
   background: none;
   font: inherit;
   text-align: left;
@@ -2509,8 +2508,8 @@ dialog.dlg.full img {
 .inboxpanel .note:hover {
   background: var(--surface-2);
 }
+/* Unread: the tint and the bold summary say it. */
 .inboxpanel .unread .note {
-  border-left-color: var(--accent);
   background: var(--accent-weak);
 }
 .inboxpanel .unread .nsum {
