@@ -6,7 +6,7 @@
 
 ## RHEL 8 VM: Harbor 이미지로 한 줄 설치
 
-할당받은 RHEL VM 에서 명령 한 줄로 req 서버와 PostgreSQL 16 을 올립니다. 둘 다 컨테이너이고 systemd 가 돌립니다. VM 이 밖에서 받는 것은 Harbor 의 이미지 둘뿐입니다.
+할당받은 RHEL VM 에서 명령 한 줄로 req 서버와 PostgreSQL 16 을 올립니다. 둘 다 컨테이너이고 systemd 가 돌립니다. VM 이 밖에서 받는 것은 Harbor 의 이미지 둘뿐입니다. 컨테이너는 VM 의 네트워크를 그대로 씁니다(아래 "네트워크와 IP").
 
 **준비물**
 - VM: RHEL 8.8 이상 또는 RHEL 9. Rocky Linux, AlmaLinux 도 같습니다. SELinux(enforcing)와 firewalld 는 켠 그대로 둡니다.
@@ -49,14 +49,14 @@ VM 에서 Harbor 에 로그인하고, 서버 이미지 안의 설치 스크립�
 
 ```bash
 sudo podman login harbor.example
-sudo podman run --rm harbor.example/req/req:0.1.0 install | sudo bash -s -- --registry harbor.example/req
+sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo bash -s -- --registry harbor.example/req
 ```
 
 설치 스크립트가 하는 일:
-1. 점검: root 인지, OS(RHEL 8/9 계열이 아니면 경고), podman 버전, 이미지 둘을 받을 수 있는지, 포트가 비었는지, 데이터 폴더의 여유 공간.
+1. 점검: root 인지, OS(RHEL 8/9 계열이 아니면 경고), podman 버전, 이미지 둘을 받을 수 있는지, 서버 포트와 DB 포트가 비었는지, 데이터 폴더의 여유 공간.
 2. `/etc/req` 에 설정과 비밀번호를 만듭니다. DB 비밀번호와 첫 관리자 비밀번호는 무작위로 만들고 root 만 읽습니다.
 3. 데이터 폴더를 만들고, systemd 유닛 다섯을 만들어 켭니다. 부팅하면 DB, 서버 순으로 시작하고, 죽으면 10초 뒤 다시 시작합니다.
-4. firewalld 가 켜져 있으면 포트를 엽니다.
+4. firewalld 가 켜져 있으면 서버 포트를 엽니다.
 5. 서버가 `/actuator/health` 에 200 으로 답할 때까지 기다린 뒤, 접속 주소, 관리자 `admin` 과 처음 비밀번호, 설정·데이터·백업 위치, 업그레이드와 중지 방법을 보여 줍니다.
 
 브라우저로 보여 준 주소에 들어가 `admin` 과 처음 비밀번호로 로그인하고 새 비밀번호를 정합니다(10자 이상, 영문과 숫자). 처음 비밀번호는 `sudo cat /etc/req/admin-initial-password` 로 다시 볼 수 있습니다.
@@ -67,12 +67,13 @@ sudo podman run --rm harbor.example/req/req:0.1.0 install | sudo bash -s -- --re
 | --- | --- | --- |
 | `--registry <harbor>/<project>` | 없음 (처음엔 꼭) | 이미지를 받을 곳. `<registry>/req`, `<registry>/req-db` 를 받습니다 |
 | `--tag <태그>` | 실행한 이미지의 태그 | 이미지 태그 |
-| `--port <포트>` | `8080` | 브라우저(또는 사내 프록시)가 붙는 포트 |
+| `--port <포트>` | `8080` | 브라우저(또는 사내 프록시)가 붙는 포트. 서버가 VM 의 이 포트를 직접 듣습니다 |
+| `--db-port <포트>` | `25432` | DB 포트. VM 의 `127.0.0.1` 에서만 듣습니다 (아래 "네트워크와 IP") |
 | `--data-dir <폴더>` | `/var/lib/req` | DB, 첨부 파일, 백업을 둘 폴더. 처음 설치 뒤에는 바꿀 수 없습니다 |
 | `--proxy-ip <IP>[,<IP>]` | 없음 | 사내 TLS 프록시의 IP. 이 주소에서 온 X-Forwarded-* 만 믿습니다 (6장, 아래 "프록시와 HTTPS") |
 | `--cert <p12> --cert-password <비밀번호>` | 없음 | 프록시 없이 이 서버가 HTTPS 를 직접 받습니다. `--cert-password` 를 빼면 터미널에서 묻습니다 |
-| `--no-firewall` | | firewalld 에 포트를 열지 않습니다 |
-| `--name <이름>` | `req` | 한 VM 에 둘 이상 둘 때. 유닛, 컨테이너, `/etc/<이름>`, 기본 데이터 폴더 `/var/lib/<이름>` 에 씁니다 |
+| `--no-firewall` | | firewalld 에 포트를 열지 않습니다. 다시 실행해도(업그레이드) 열지 않습니다 |
+| `--name <이름>` | `req` | 한 VM 에 둘 이상 둘 때. 유닛, 컨테이너, `/etc/<이름>`, 기본 데이터 폴더 `/var/lib/<이름>` 에 씁니다. `--port`, `--db-port` 도 서로 다르게 적습니다 |
 | `-h` | | 도움말 |
 
 `--cert-password` 처럼 명령줄에 쓴 비밀번호는 셸 기록에 남습니다. 빼고 실행해 묻게 하거나, 끝난 뒤 기록에서 지웁니다.
@@ -96,7 +97,7 @@ sudo podman run --rm harbor.example/req/req:0.1.0 install | sudo bash -s -- --re
 /usr/local/libexec/req/backup.sh
 ```
 
-- 서버와 DB 는 한 pod 안의 컨테이너 `req-app`, `req-db` 입니다. DB 는 pod 안에서만 `127.0.0.1:5432` 로 받고, 밖으로 여는 포트는 서버의 포트 하나입니다.
+- 서버와 DB 는 한 pod 안의 컨테이너 `req-app`, `req-db` 입니다. 서버는 VM 의 `8080`(`--port`)을, DB 는 VM 의 `127.0.0.1:25432`(`--db-port`)를 듣습니다. 밖에서 붙을 수 있는 포트는 서버의 포트 하나입니다.
 - 볼륨은 SELinux `:Z` 라벨로 붙여 이 pod 만 읽게 합니다. 손으로 다른 컨테이너에 붙이지 않습니다.
 - 로그는 journald 에 남습니다: `journalctl -u req-app -f`, DB 는 `-u req-db`, 백업은 `-u req-backup`.
 - 설정을 바꾸면 `sudo systemctl restart req-app` 입니다. 다시 시작해도 사용자는 다시 로그인하지 않습니다 (5장).
@@ -104,10 +105,24 @@ sudo podman run --rm harbor.example/req/req:0.1.0 install | sudo bash -s -- --re
 - PostgreSQL 설정은 기본값(shared_buffers 128MB)입니다. 바꾸려면 `sudo podman exec req-db psql -c "ALTER SYSTEM SET shared_buffers = '2GB'"` 뒤 `sudo systemctl restart req-db` 입니다. 데이터 폴더에 남아 업그레이드해도 유지됩니다.
 - 데이터베이스는 UTF8, `C.UTF-8` 로캘로 만들어집니다. 한글 검색(pg_trgm)이 동작하는 로캘이고, 서버가 시작할 때 확인합니다. 정렬은 문자 코드 순서입니다(한글은 가나다 순, 영문은 대문자가 먼저).
 
+**네트워크와 IP**
+- pod 는 VM 의 네트워크를 그대로 씁니다(podman 의 호스트 네트워크). 컨테이너 IP 가 따로 없으므로 정할 IP 도 없습니다.
+- 서버는 VM 의 서버 포트를 모든 주소에서 듣습니다. 어느 IP 에도 묶여 있지 않아, VM 의 IP 가 바뀌거나 늘어도 고칠 것이 없습니다.
+- 설치 끝에 보여 주는 주소는 VM 의 첫 IP 입니다. 사용자가 NAT 를 거치거나 DNS 이름으로 VM 에 붙으면 그 주소나 이름을 씁니다.
+- 서버에는 사용자 PC 의 IP 가 그대로 보이고, 감사 로그의 접속 IP 도 그 IP 입니다. 프록시를 거치면 프록시가 붙인 X-Forwarded-For 의 IP 입니다.
+- DB 는 VM 의 `127.0.0.1` 에서만 받고, 그때도 비밀번호가 있어야 붙습니다.
+  - 기본 포트 25432 는 같은 VM 의 다른 PostgreSQL 이 흔히 쓰는 5432 와 겹치지 않게 고른 값입니다.
+  - 그 포트를 이미 누가 쓰고 있으면 설치 스크립트가 아무것도 바꾸지 않고 멈춥니다. 그때는 `--db-port` 로 다른 포트를 적습니다.
+- podman 의 브리지 대역(10.88.0.0/16)을 쓰지 않으므로 사내망 대역과 겹칠 일이 없습니다. podman 이 만드는 방화벽 규칙도 없어, `firewall-cmd --reload` 뒤에도 서버가 그대로 닿습니다.
+- firewalld 의 규칙(zone, rich rule)이 서버 포트에 그대로 걸립니다.
+- 1024 아래 포트(`--port 443` 등)를 쓰면 설치 스크립트가 서버 컨테이너에 `NET_BIND_SERVICE` 권한 하나를 더합니다. 서버가 root 가 아닌 사용자로 돌기 때문입니다. SELinux 는 enforcing 그대로 두고, 포트에 SELinux 라벨을 따로 붙이지 않습니다.
+
 **프록시와 HTTPS**
-- 사내 TLS 프록시를 쓰면 6장대로 프록시를 맞추고 `--proxy-ip 10.1.2.3` 으로 설치합니다. 프록시의 `proxy_pass` 는 `http://<VM 주소>:8080` 입니다.
-- 프록시가 이 VM 안에 있으면 컨테이너에는 프록시가 podman 네트워크의 게이트웨이 주소로 보입니다. `--proxy-ip` 에는 그 주소를 적습니다(`sudo podman network inspect podman` 의 gateway, 보통 `10.88.0.1`).
-- 프록시만 서버에 붙게 하려면 사내 네트워크 방화벽에서 막습니다. podman 이 연 포트로 오는 연결은 포워딩으로 들어가므로, 6장의 firewalld rich rule 로는 걸러지지 않을 수 있습니다.
+- 사내 TLS 프록시를 쓰면 6장대로 프록시를 맞춥니다.
+  - 프록시가 다른 서버에 있으면 `--proxy-ip 10.1.2.3` 으로 설치합니다. 프록시의 `proxy_pass` 는 `http://<VM 주소>:8080` 입니다.
+  - 프록시가 이 VM 안에 있으면 `proxy_pass http://127.0.0.1:8080` 으로 넘깁니다. 서버에는 프록시가 `127.0.0.1` 로 보이고 기본값으로 믿으므로, `--proxy-ip` 는 적지 않습니다. `localhost` 로 넘기면 IPv6(`::1`)로 붙을 수 있어 쓰지 않습니다(6장).
+  - 둘 다 있으면 `--proxy-ip 127.0.0.1,10.1.2.3` 처럼 함께 적습니다. `--proxy-ip` 를 적으면 기본값 `127.0.0.1` 대신 적은 주소만 믿습니다.
+- 프록시만 서버에 붙게 하려면 `--no-firewall` 로 설치하고 6장의 firewalld rich rule 을 더합니다. 이미 연 포트는 지웁니다: `sudo firewall-cmd --remove-port=8080/tcp; sudo firewall-cmd --permanent --remove-port=8080/tcp`.
 - 프록시 없이 직접 HTTPS 를 받으려면 `--cert /root/company.p12 --port 443` 처럼 설치합니다. 설치 스크립트는 먼저 그 파일을 비밀번호로 열어 보고, 열리지 않으면 아무것도 바꾸지 않고 멈춥니다. 인증서를 바꿀 때도 같은 옵션으로 다시 실행합니다.
 - HTTPS 를 다시 끄려면 `/etc/req/app.env` 에서 `SERVER_SSL_` 과 `SPRING_SSL_` 로 시작하는 줄을 지우고, `/etc/req/install.env` 의 `REQ_HTTPS=yes` 를 `REQ_HTTPS=no` 로 바꾼 뒤 같은 줄을 다시 실행합니다.
 
@@ -149,13 +164,19 @@ sudo systemctl start req-app
 새 태그의 이미지를 1)처럼 Harbor 에 올리고, 그 태그로 같은 줄을 실행합니다.
 
 ```bash
-sudo podman run --rm harbor.example/req/req:0.2.0 install | sudo bash -s -- --registry harbor.example/req
+sudo podman run --rm --network none harbor.example/req/req:0.2.0 install | sudo bash -s -- --registry harbor.example/req
 ```
 
 1. 새 이미지 둘을 받을 수 있는지 먼저 봅니다. 못 받으면 아무것도 바꾸지 않고 멈춥니다.
 2. 돌고 있는 서버를 백업합니다(`req-backup`). 백업이 실패하면 멈춥니다.
 3. 유닛을 새 태그로 다시 쓰고, 서버와 DB 를 다시 시작합니다. 데이터베이스 마이그레이션은 서버가 시작할 때 저절로 돕니다 (9장의 주의도 같습니다).
 4. `/etc/req` 의 설정과 비밀번호, 데이터 폴더는 그대로 둡니다. 적지 않은 옵션은 처음 설치 때의 값을 씁니다.
+
+podman 브리지 네트워크로 설치한 예전 판(pod 를 `-p 8080:8080` 으로 연 설치)도 같은 줄로 올립니다.
+- 위와 같이 먼저 백업하고, 유닛과 pod 를 호스트 네트워크로 다시 만듭니다. 설정, 비밀번호, 데이터는 그대로입니다.
+- DB 는 이때부터 VM 의 `127.0.0.1:25432` 에서 받습니다. 그 포트가 비었는지 먼저 보고, 쓰고 있으면 아무것도 바꾸지 않고 멈춥니다.
+- 이 VM 의 프록시를 예전 안내대로 `--proxy-ip 10.88.0.1`(podman 게이트웨이)로 적었으면 `127.0.0.1` 로 바꿉니다.
+- 사내망이 10.88.0.0/16 과 겹치면, 옮긴 뒤 남은 podman 브리지(`ip -br link` 의 `cni-podman0` 또는 `podman0`)를 지웁니다. 이 VM 의 다른 컨테이너가 그 브리지를 쓰지 않을 때만 `sudo ip link delete cni-podman0` 처럼 지우고, 재부팅해도 사라집니다. 위의 한 줄 설치는 `--network none` 이라 브리지를 다시 만들지 않습니다.
 
 같은 태그로 다시 실행해도 됩니다. 설정을 다시 맞추거나(`--proxy-ip`, `--cert`, `--port`) 망가진 유닛을 고칠 때 씁니다.
 

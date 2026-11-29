@@ -1,7 +1,8 @@
 #!/bin/bash
 # req 설치 스크립트: RHEL 8/9 VM 에 req 서버와 PostgreSQL 16 을 podman 컨테이너 둘(한 pod)로 올리고 systemd 로 돌립니다.
+# pod 는 VM 의 네트워크를 그대로 씁니다(호스트 네트워크). 서버는 VM 의 --port 를 듣고, DB 는 VM 의 127.0.0.1 에서만 듣습니다.
 # req 이미지 안에 들어 있고, 이렇게 씁니다 (dist/docs/INSTALL.md 의 "RHEL 8 VM: Harbor 이미지로 한 줄 설치"):
-#   sudo podman run --rm <harbor>/<project>/req:<tag> install | sudo bash -s -- --registry <harbor>/<project>
+#   sudo podman run --rm --network none <harbor>/<project>/req:<tag> install | sudo bash -s -- --registry <harbor>/<project>
 # 새 태그의 이미지로 같은 줄을 다시 돌리면 업그레이드입니다: 먼저 백업하고, 새 이미지를 받고, 다시 시작합니다.
 # 설정과 비밀번호는 그대로 둡니다. 데이터베이스는 서버가 시작할 때 저절로 마이그레이션합니다(Flyway).
 set -euo pipefail
@@ -9,24 +10,30 @@ set -euo pipefail
 IMAGE_TAG='@REQ_VERSION@' # 이 스크립트가 들어 있던 req 이미지의 태그 (--tag 의 기본값)
 MIN_FREE_GB=10            # 데이터 폴더의 여유 공간이 이보다 적으면 경고합니다
 HEALTH_TIMEOUT="${REQ_HEALTH_TIMEOUT:-900}" # 초. 서버가 응답할 때까지 기다리는 가장 긴 시간
+# DB 의 기본 포트 (VM 의 127.0.0.1 에서만 듣습니다). 5432 가 아닌 까닭: 같은 VM 의 다른 PostgreSQL(패키지나 다른 컨테이너)이
+# 흔히 5432 를 씁니다. 25432 는 IANA 에 등록되지 않았고, 흔히 쓰는 다른 PostgreSQL 포트(5433, 6432, 15432)와 겹치지 않고,
+# 리눅스가 나가는 연결에 쓰는 포트(32768~60999)보다 아래라 그 연결이 이 포트를 잡는 일도 없습니다.
+DEFAULT_DB_PORT=25432
 
 usage() {
   cat <<EOF
 req 설치 (RHEL 8/9, podman, systemd). root 로 실행합니다.
 
-  sudo podman run --rm <harbor>/<project>/req:<tag> install | sudo bash -s -- --registry <harbor>/<project> [옵션]
+  sudo podman run --rm --network none <harbor>/<project>/req:<tag> install | sudo bash -s -- --registry <harbor>/<project> [옵션]
 
 옵션
   --registry <harbor>/<project>  이미지를 받을 곳. 처음 설치 때는 꼭 적습니다. <registry>/req, <registry>/req-db 를 받습니다
   --tag <태그>                   이미지 태그 (기본: 이 스크립트가 들어 있던 이미지의 태그, $IMAGE_TAG)
-  --port <포트>                  브라우저가 붙는 포트 (기본 8080)
+  --port <포트>                  브라우저가 붙는 포트 (기본 8080). 서버가 VM 의 이 포트를 모든 주소에서 직접 듣습니다
+  --db-port <포트>               DB 포트 (기본 $DEFAULT_DB_PORT). VM 의 127.0.0.1 에서만 듣습니다. 한 VM 에 둘 이상 둘 때 서로 다르게
   --data-dir <폴더>              DB, 첨부 파일, 백업을 둘 폴더 (기본 /var/lib/req). 처음 설치 뒤에는 바꿀 수 없습니다
   --proxy-ip <IP>[,<IP>...]      사내 TLS 프록시의 IP. 이 주소의 X-Forwarded-* 만 믿습니다 (INSTALL.md 6장)
   --cert <p12 파일> --cert-password <비밀번호>
                                  프록시 없이 이 서버가 HTTPS 를 직접 받습니다 (회사 인증서, PKCS12).
                                  --cert-password 를 빼면 터미널에서 묻습니다
-  --no-firewall                  firewalld 에 포트를 열지 않습니다
-  --name <이름>                  한 VM 에 둘 이상 둘 때 서로 다른 이름 (기본 req). 유닛, 컨테이너, /etc/<이름> 에 씁니다
+  --no-firewall                  firewalld 에 포트를 열지 않습니다. 다시 실행해도 그대로입니다(install.env 의 REQ_FIREWALL)
+  --name <이름>                  한 VM 에 둘 이상 둘 때 서로 다른 이름 (기본 req). 유닛, 컨테이너, /etc/<이름> 에 씁니다.
+                                 --port, --db-port 도 서로 다르게 적습니다
   -h, --help                     이 도움말
 
 다시 실행하면(업그레이드) 적지 않은 옵션은 처음 설치 때의 값을 씁니다. 설정과 비밀번호는 바꾸지 않습니다.
@@ -74,8 +81,8 @@ host_ip() {
 }
 
 main() {
-  local name=req registry="" tag="" port="" data_dir="" proxy_ip="" proxy_given=no cert="" cert_password=""
-  local cert_password_given=no firewall=yes
+  local name=req registry="" tag="" port="" db_port="" data_dir="" proxy_ip="" proxy_given=no cert="" cert_password=""
+  local cert_password_given=no firewall=""
   while (($#)); do
     local opt=$1 val=""
     if [[ $opt == --*=* ]]; then
@@ -86,7 +93,7 @@ main() {
     case "$opt" in
       -h | --help) usage; exit 0 ;;
       --no-firewall) firewall=no; shift; continue ;;
-      --registry | --tag | --port | --data-dir | --proxy-ip | --cert | --cert-password | --name)
+      --registry | --tag | --port | --db-port | --data-dir | --proxy-ip | --cert | --cert-password | --name)
         (($# >= 2)) || die "$opt 다음에 값을 적으세요."
         val=$2
         shift 2
@@ -97,6 +104,7 @@ main() {
       --registry) registry=${val%/} ;;
       --tag) tag=$val ;;
       --port) port=$val ;;
+      --db-port) db_port=$val ;;
       --data-dir) data_dir=${val%/} ;;
       --proxy-ip) proxy_ip=$val; proxy_given=yes ;;
       --cert) cert=$val ;;
@@ -110,14 +118,20 @@ main() {
   [[ $name =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "--name 은 영문 소문자로 시작하는 소문자, 숫자, - 입니다: $name"
 
   local etc="/etc/$name" libexec="/usr/local/libexec/$name" units=/etc/systemd/system
-  local upgrade=no
+  # upgrade: 다시 실행. bridge: 그 설치가 예전 방식(podman 브리지 네트워크, -p 로 연 포트)이라 호스트 네트워크로 옮깁니다.
+  local upgrade=no bridge=no prev_port="" prev_db_port=""
   if [[ -f $etc/install.env ]]; then
     upgrade=yes
     local saved_data_dir
     saved_data_dir="$(get_env "$etc/install.env" REQ_DATA_DIR)"
+    prev_port="$(get_env "$etc/install.env" REQ_PORT)"
+    prev_db_port="$(get_env "$etc/install.env" REQ_DB_PORT)"
+    [[ -n $prev_db_port ]] || bridge=yes
     [[ -n $registry ]] || registry="$(get_env "$etc/install.env" REQ_REGISTRY)"
-    [[ -n $port ]] || port="$(get_env "$etc/install.env" REQ_PORT)"
+    [[ -n $port ]] || port=$prev_port
+    [[ -n $db_port ]] || db_port=$prev_db_port
     [[ $proxy_given == yes ]] || proxy_ip="$(get_env "$etc/install.env" REQ_PROXY_IP)"
+    [[ -n $firewall ]] || firewall="$(get_env "$etc/install.env" REQ_FIREWALL)"
     if [[ -n $data_dir && $data_dir != "$saved_data_dir" ]]; then
       die "데이터 폴더는 처음 설치 때의 $saved_data_dir 입니다. 옮기려면 INSTALL.md 를 보고 손으로 옮기세요."
     fi
@@ -125,22 +139,23 @@ main() {
   fi
   tag=${tag:-$IMAGE_TAG}
   port=${port:-8080}
+  db_port=${db_port:-$DEFAULT_DB_PORT}
+  firewall=${firewall:-yes}
   data_dir=${data_dir:-/var/lib/$name}
 
   [[ -n $registry ]] || die "--registry <harbor>/<project> 를 적으세요 (예: --registry harbor.example/req)."
   [[ $registry =~ ^[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]+)*$ ]] || die "--registry 가 올바르지 않습니다: $registry"
   [[ $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || die "--tag 가 올바르지 않습니다: $tag"
   [[ $port =~ ^[0-9]{1,5}$ ]] && ((port >= 1 && port <= 65535)) || die "--port 는 1~65535 입니다: $port"
+  [[ $db_port =~ ^[0-9]{1,5}$ ]] && ((db_port >= 1024 && db_port <= 65535)) || die "--db-port 는 1024~65535 입니다: $db_port"
+  ((db_port != port)) || die "--port 와 --db-port 가 같습니다($port). 다른 포트를 적으세요."
   [[ $data_dir =~ ^/[A-Za-z0-9._/-]+$ && $data_dir != / ]] || die "--data-dir 은 / 가 아닌 절대 경로입니다(영문, 숫자, . _ - /): $data_dir"
-  local proxy_regex="" ip
-  if [[ -n $proxy_ip ]]; then
-    local -a ips
-    IFS=, read -r -a ips <<<"$proxy_ip"
-    for ip in "${ips[@]}"; do
-      [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "--proxy-ip 는 IPv4 주소를 쉼표로 나눠 적습니다: $proxy_ip"
-      proxy_regex+="${proxy_regex:+|}${ip//./\\.}"
-    done
-  fi
+  local ip
+  local -a ips=()
+  [[ -z $proxy_ip ]] || IFS=, read -r -a ips <<<"$proxy_ip"
+  for ip in "${ips[@]}"; do
+    [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "--proxy-ip 는 IPv4 주소를 쉼표로 나눠 적습니다: $proxy_ip"
+  done
   if [[ -n $cert ]]; then
     [[ -f $cert ]] || die "인증서 파일이 없습니다: $cert"
     if [[ $cert_password_given == no ]]; then
@@ -190,6 +205,30 @@ main() {
     command -v "$tool" >/dev/null || die "$tool 이 없습니다. 사내 저장소에서 설치하세요."
   done
 
+  if [[ $bridge == yes ]]; then
+    say "네트워크: 지금 설치는 podman 브리지 네트워크입니다. pod 를 호스트 네트워크로 다시 만듭니다(설정, 비밀번호, 데이터는 그대로)."
+    # 예전 안내대로 이 VM 의 프록시를 podman 게이트웨이(보통 10.88.0.1)로 적었으면 127.0.0.1 로 바꿉니다.
+    # 호스트 네트워크에서는 이 VM 의 프록시가 127.0.0.1 로 보입니다.
+    if [[ $proxy_given == no && ${#ips[@]} -gt 0 ]]; then
+      local gateways
+      gateways=" $("$podman" network inspect podman --format '{{range .Subnets}}{{.Gateway}} {{end}}' 2>/dev/null || true) "
+      local -a kept=()
+      for ip in "${ips[@]}"; do
+        [[ $gateways == *" $ip "* ]] && ip=127.0.0.1
+        [[ " ${kept[*]} " == *" $ip "* ]] || kept+=("$ip")
+      done
+      local joined
+      joined="$(IFS=,; printf '%s' "${kept[*]}")"
+      if [[ $joined != "$proxy_ip" ]]; then
+        say "프록시 IP: $proxy_ip -> $joined (이 VM 의 프록시는 이제 127.0.0.1 로 보입니다)"
+        proxy_ip=$joined
+        ips=("${kept[@]}")
+      fi
+    fi
+  fi
+  local proxy_regex=""
+  for ip in "${ips[@]}"; do proxy_regex+="${proxy_regex:+|}${ip//./\\.}"; done
+
   local app_image="$registry/req:$tag" db_image="$registry/req-db:$tag"
   local image
   for image in "$app_image" "$db_image"; do
@@ -205,11 +244,14 @@ main() {
       || die "인증서를 열지 못했습니다. PKCS12(.p12) 파일과 비밀번호를 확인하세요."
   fi
 
-  local prev_port=""
-  [[ $upgrade == yes ]] && prev_port="$(get_env "$etc/install.env" REQ_PORT)"
+  # 다시 실행할 때 같은 포트는 이 설치가 쓰고 있으므로 보지 않습니다. 브리지에서 옮길 때 DB 포트는 처음으로 VM 에 엽니다.
   if ! [[ $upgrade == yes && $port == "$prev_port" ]] && port_in_use "$port"; then
     die "포트 $port 를 이미 다른 프로그램이 쓰고 있습니다. --port 로 다른 포트를 고르세요."
   fi
+  if ! [[ $db_port == "$prev_db_port" ]] && port_in_use "$db_port"; then
+    die "DB 포트 $db_port 를 이미 다른 프로그램이 쓰고 있습니다. --db-port 로 다른 포트를 고르세요."
+  fi
+  say "포트: 서버 $port (VM 의 모든 주소), DB 127.0.0.1:$db_port (VM 안에서만)"
   local probe=$data_dir
   while [[ ! -d $probe ]]; do probe="$(dirname "$probe")"; done
   local free_kb
@@ -314,8 +356,10 @@ REQ_NAME=$name
 REQ_REGISTRY=$registry
 REQ_TAG=$tag
 REQ_PORT=$port
+REQ_DB_PORT=$db_port
 REQ_DATA_DIR=$data_dir
 REQ_PROXY_IP=$proxy_ip
+REQ_FIREWALL=$firewall
 REQ_HTTPS=$https
 REQ_SELINUX_LEVEL=$selinux_level
 EOF
@@ -331,13 +375,18 @@ EOF
   step "systemd 유닛"
   local cert_volume=""
   [[ -f $etc/company.p12 && $https == yes ]] && cert_volume="-v $etc/company.p12:/etc/req/company.p12:ro,Z"
+  # 서버는 root 가 아니라(uid 185) 1024 아래 포트(443 등)를 열 권한이 없습니다. podman 의 기본 권한 목록에 NET_BIND_SERVICE 가
+  # 있어도 root 가 아닌 사용자에게는 주지 않으므로, 그때만 그 하나를 더합니다.
+  local bind_cap=""
+  ((port < 1024)) && bind_cap="--cap-add NET_BIND_SERVICE"
   # 백업 시각: 매일 02:00 한국 시간을 이 VM 의 시간대로 바꿔 적습니다. 03:00 에는 서버가 쓰지 않는 첨부 파일을 지웁니다.
   local backup_at
   backup_at="$(date -d 'TZ="Asia/Seoul" 02:00' +%H:%M)"
 
   cat >"$units/$name-pod.service" <<EOF
 # req ($name) pod. 설치 스크립트가 만든 파일입니다(다시 실행하면 새로 씁니다).
-# 앱과 DB 컨테이너가 한 네트워크를 쓰고, 밖으로는 앱 포트 $port 만 엽니다. DB 포트는 열지 않습니다.
+# pod 는 이 VM 의 네트워크를 그대로 씁니다(--network host). 컨테이너 IP 도, podman 이 만드는 방화벽 규칙도 없습니다.
+# 서버는 VM 의 포트 $port 를 모든 주소에서 듣고, DB 는 VM 의 127.0.0.1:$db_port 에서만 듣습니다.
 [Unit]
 Description=req ($name) pod
 Wants=network-online.target
@@ -351,7 +400,7 @@ Environment=PODMAN_SYSTEMD_UNIT=%n
 Restart=on-failure
 TimeoutStopSec=70
 ExecStartPre=/bin/rm -f %t/$name-pod.pid %t/$name-pod.pod-id
-ExecStartPre=$podman pod create --infra-conmon-pidfile %t/$name-pod.pid --pod-id-file %t/$name-pod.pod-id --replace --name $name --infra-name $name-infra --security-opt label=level:$selinux_level -p $port:8080
+ExecStartPre=$podman pod create --infra-conmon-pidfile %t/$name-pod.pid --pod-id-file %t/$name-pod.pod-id --replace --name $name --infra-name $name-infra --network host --security-opt label=level:$selinux_level
 ExecStart=$podman pod start --pod-id-file %t/$name-pod.pod-id
 ExecStop=$podman pod stop --ignore --pod-id-file %t/$name-pod.pod-id -t 10
 ExecStopPost=$podman pod rm --ignore -f --pod-id-file %t/$name-pod.pod-id
@@ -377,7 +426,8 @@ RestartSec=10
 TimeoutStartSec=600
 TimeoutStopSec=90
 ExecStartPre=/bin/rm -f %t/%n.ctr-id
-ExecStart=$podman run --cidfile=%t/%n.ctr-id --cgroups=no-conmon --rm --pod-id-file %t/$name-pod.pod-id --sdnotify=conmon --replace -d --name $name-db --log-driver journald --env-file $etc/db.env -v $data_dir/pg:/var/lib/postgresql/data:Z $db_image
+# VM 의 127.0.0.1:$db_port 에서만 듣습니다(비밀번호 SCRAM). PGPORT: podman exec 로 돌리는 psql, pg_dump 도 이 포트를 씁니다.
+ExecStart=$podman run --cidfile=%t/%n.ctr-id --cgroups=no-conmon --rm --pod-id-file %t/$name-pod.pod-id --sdnotify=conmon --replace -d --name $name-db --log-driver journald --env-file $etc/db.env -e PGPORT=$db_port -v $data_dir/pg:/var/lib/postgresql/data:Z $db_image -c listen_addresses=127.0.0.1 -c port=$db_port
 ExecStop=$podman stop --ignore -t 60 --cidfile=%t/%n.ctr-id
 ExecStopPost=$podman rm -f --ignore -t 10 --cidfile=%t/%n.ctr-id
 Type=notify
@@ -406,8 +456,9 @@ TimeoutStopSec=90
 SuccessExitStatus=143
 ExecStartPre=/bin/rm -f %t/%n.ctr-id
 # DB 가 접속을 받을 때까지 기다립니다 (처음 시작은 initdb 로 더 걸립니다)
-ExecStartPre=$podman exec $name-db sh -c 'for i in \$\$(seq 600); do pg_isready -q -h 127.0.0.1 && exit 0; sleep 1; done; exit 1'
-ExecStart=$podman run --cidfile=%t/%n.ctr-id --cgroups=no-conmon --rm --pod-id-file %t/$name-pod.pod-id --sdnotify=conmon --replace -d --name $name-app --log-driver journald --env-file $etc/app.env -v $data_dir/app:/var/lib/req:Z -v $etc/application.yml:/etc/req/application.yml:ro,Z $cert_volume $app_image
+ExecStartPre=$podman exec $name-db sh -c 'for i in \$\$(seq 600); do pg_isready -q -h 127.0.0.1 -p $db_port && exit 0; sleep 1; done; exit 1'
+# 서버는 VM 의 포트 $port 를 직접 듣고(SERVER_PORT), DB 에는 127.0.0.1:$db_port 로 붙습니다. 둘 다 설치 스크립트가 정합니다.
+ExecStart=$podman run --cidfile=%t/%n.ctr-id --cgroups=no-conmon --rm --pod-id-file %t/$name-pod.pod-id --sdnotify=conmon --replace -d --name $name-app --log-driver journald --env-file $etc/app.env -e SERVER_PORT=$port -e SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:$db_port/req $bind_cap -v $data_dir/app:/var/lib/req:Z -v $etc/application.yml:/etc/req/application.yml:ro,Z $cert_volume $app_image
 ExecStop=$podman stop --ignore -t 60 --cidfile=%t/%n.ctr-id
 ExecStopPost=$podman rm -f --ignore -t 10 --cidfile=%t/%n.ctr-id
 Type=notify
@@ -445,7 +496,11 @@ EOF
   systemctl enable -q "$name-pod.service" "$name-db.service" "$name-app.service" "$name-backup.timer"
   say "유닛: $name-pod, $name-db, $name-app, $name-backup.timer"
 
-  if [[ $firewall == yes ]] && systemctl is-active --quiet firewalld 2>/dev/null; then
+  # 서버가 VM 의 포트를 직접 들으므로 firewalld 의 규칙(zone, rich rule)이 그 포트에 그대로 걸립니다.
+  if [[ $firewall == no ]] && systemctl is-active --quiet firewalld 2>/dev/null; then
+    step "firewalld"
+    say "--no-firewall: 포트 $port/tcp 를 열지 않았습니다. 사용자나 프록시가 붙을 수 있게 직접 여세요 (INSTALL.md 6장)."
+  elif systemctl is-active --quiet firewalld 2>/dev/null; then
     step "firewalld"
     if [[ -n $prev_port && $prev_port != "$port" ]]; then
       firewall-cmd -q --remove-port="$prev_port/tcp" || true
@@ -492,12 +547,13 @@ EOF
   fi
   cat <<EOF
 설정        $etc/application.yml (사이트 설정), $etc/app.env, $etc/db.env (비밀번호, root 만 읽음)
+DB          127.0.0.1:$db_port (이 VM 안에서만 받고, 비밀번호가 있어야 붙습니다)
 데이터      $data_dir/pg (DB), $data_dir/app/files (첨부 파일)
 백업        $data_dir/backups, 매일 02:00 (한국 시간). 지금 한 번: sudo systemctl start $name-backup
 로그        journalctl -u $name-app -f    (DB: -u $name-db, 백업: -u $name-backup)
 이미지      $app_image, $db_image
 업그레이드  새 태그 이미지로 같은 줄을 다시 실행합니다:
-            sudo podman run --rm $registry/req:<새 태그> install | sudo bash -s -- --registry $registry$name_opt
+            sudo podman run --rm --network none $registry/req:<새 태그> install | sudo bash -s -- --registry $registry$name_opt
 중지        sudo systemctl stop $name-app $name-db $name-pod     (시작: sudo systemctl start $name-pod $name-db $name-app)
 EOF
   if [[ $selinux == off ]]; then

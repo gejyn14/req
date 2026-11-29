@@ -37,4 +37,4 @@ for img in req req-db; do
   podman push "$dest/$img:$tag"
 done
 echo "올렸습니다: $dest/req:$tag, $dest/req-db:$tag"
-echo "VM 에서: sudo podman run --rm $dest/req:$tag install | sudo bash -s -- --registry $dest"
+echo "VM 에서: sudo podman run --rm --network none $dest/req:$tag install | sudo bash -s -- --registry $dest"

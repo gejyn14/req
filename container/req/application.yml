@@ -4,12 +4,14 @@
 # 경로는 모두 데이터 볼륨 /var/lib/req 안입니다. 로그는 표준 출력으로만 냅니다(호스트의 journald).
 
 server:
+  # 설치 스크립트는 pod 를 VM 의 네트워크(호스트 네트워크)로 올리고 SERVER_PORT 로 --port 를 넘깁니다. 서버가 그 포트를 직접 듣습니다.
   port: 8080
   # 사내 TLS 프록시가 붙이는 X-Forwarded-* 를 읽습니다(INSTALL.md 6장). 믿을 프록시는 internal-proxies 입니다.
   forward-headers-strategy: native
   tomcat:
     remoteip:
-      # 기본값: 아무 프록시도 믿지 않습니다(이 컨테이너 안에서 오는 요청만). 설치 때 --proxy-ip 로 정합니다.
+      # 기본값: 127.0.0.1 에서 온 요청만 믿습니다. 설치 스크립트로 올리면 이 VM 안의 프록시입니다(호스트 네트워크).
+      # 다른 서버의 프록시는 설치 때 --proxy-ip 로 정합니다.
       internal-proxies: 127\.0\.0\.1
   servlet:
     session:
@@ -19,7 +21,8 @@ server:
 
 spring:
   datasource:
-    # DB 컨테이너는 같은 pod 안에 있어 127.0.0.1:5432 로 붙습니다. 비밀번호는 REQ_DB_PASSWORD 로 받습니다.
+    # DB 컨테이너는 같은 pod 안에 있어 127.0.0.1 로 붙습니다. 비밀번호는 REQ_DB_PASSWORD 로 받습니다.
+    # 설치 스크립트는 DB 포트(--db-port, 기본 25432)를 SPRING_DATASOURCE_URL 로 넘깁니다. 5432 는 pod 를 따로 띄울 때의 값입니다.
     url: jdbc:postgresql://127.0.0.1:5432/req
     username: req
   servlet:
