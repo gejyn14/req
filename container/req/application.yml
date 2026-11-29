@@ -34,3 +34,6 @@ req:
   storage:
     # 첨부 파일 폴더. 백업 대상입니다(호스트의 <데이터 폴더>/app/files).
     dir: /var/lib/req/files
+  ops:
+    # VM 의 감시(<이름>-watch, watch.sh)가 5분마다 쓰는 지금 문제. 관리자 화면 위의 "서버 점검" 띠가 읽습니다.
+    status-file: /var/lib/req/ops-status.json

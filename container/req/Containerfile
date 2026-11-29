@@ -25,7 +25,7 @@ ENV JAVA_HOME=/usr/lib/jvm/java-25-openjdk \
 COPY --chmod=0644 req.jar /opt/req/app/req.jar
 COPY --chmod=0644 application.yml /opt/req/config/application.yml
 COPY --chmod=0755 entrypoint.sh /opt/req/bin/entrypoint.sh
-COPY --chmod=0644 install.sh backup.sh /opt/req/install/
+COPY --chmod=0644 install.sh backup.sh watch.sh /opt/req/install/
 RUN sed -i "s/@REQ_VERSION@/${REQ_VERSION}/" /opt/req/install/install.sh
 
 LABEL name="req" \

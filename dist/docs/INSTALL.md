@@ -6,7 +6,7 @@
 
 ## RHEL 8 VM: Harbor 이미지로 한 줄 설치
 
-할당받은 RHEL VM 에서 명령 한 줄로 req 서버와 PostgreSQL 16 을 올립니다. 둘 다 컨테이너이고 systemd 가 돌립니다. VM 이 밖에서 받는 것은 Harbor 의 이미지 둘뿐입니다. 컨테이너는 VM 의 네트워크를 그대로 씁니다(아래 "네트워크와 IP").
+할당받은 RHEL VM 에서 명령 한 줄로 req 서버와 PostgreSQL 18 을 올립니다. 둘 다 컨테이너이고 systemd 가 돌립니다. VM 이 밖에서 받는 것은 Harbor 의 이미지 둘뿐입니다. 컨테이너는 VM 의 네트워크를 그대로 씁니다(아래 "네트워크와 IP").
 
 **준비물**
 - VM: RHEL 8.8 이상 또는 RHEL 9. Rocky Linux, AlmaLinux 도 같습니다. SELinux(enforcing)와 firewalld 는 켠 그대로 둡니다.
@@ -20,7 +20,7 @@
 
 ### 1) 이미지를 Harbor 에 올리기
 
-인터넷이 되는 빌드 PC 에서 `./gradlew images` 를 실행합니다. 이미지 둘을 linux/amd64 로 만들고, Harbor 와 같은 검사기(Trivy)로 검사한 뒤 `build/dist/images/` 에 씁니다. 고칠 수 있는 CVE 가 하나라도 있거나, 고칠 수 없더라도 HIGH, CRITICAL 이 하나라도 있으면 실패합니다. 두 이미지 모두 Alpine Linux 3.24 바탕이고, Java(OpenJDK 25)와 PostgreSQL 16 은 Alpine 패키지라 Trivy 와 Harbor 가 그 버전을 보고 검사합니다.
+인터넷이 되는 빌드 PC 에서 `./gradlew images` 를 실행합니다. 이미지 둘을 linux/amd64 로 만들고, Harbor 와 같은 검사기(Trivy)로 검사한 뒤 `build/dist/images/` 에 씁니다. 고칠 수 있는 CVE 가 하나라도 있거나, 고칠 수 없더라도 HIGH, CRITICAL 이 하나라도 있으면 실패합니다. 두 이미지 모두 Alpine Linux 3.24 바탕이고, Java(OpenJDK 25)와 PostgreSQL 18 은 Alpine 패키지라 Trivy 와 Harbor 가 그 버전을 보고 검사합니다.
 
 ```
 build/dist/images/
@@ -56,7 +56,7 @@ sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo 
 설치 스크립트가 하는 일:
 1. 점검: root 인지, OS(RHEL 8/9 계열이 아니면 경고), podman 버전, 이미지 둘을 받을 수 있는지, 서버 포트와 DB 포트가 비었는지, 데이터 폴더의 여유 공간.
 2. `/etc/req` 에 설정과 비밀번호를 만듭니다. DB 비밀번호와 첫 관리자 비밀번호는 무작위로 만들고 root 만 읽습니다.
-3. 데이터 폴더를 만들고, systemd 유닛 다섯을 만들어 켭니다. 부팅하면 DB, 서버 순으로 시작하고, 죽으면 10초 뒤 다시 시작합니다.
+3. 데이터 폴더를 만들고, systemd 유닛 일곱을 만들어 켭니다. 부팅하면 DB, 서버 순으로 시작하고, 죽으면 10초 뒤 다시 시작합니다. 매일 백업하고, 5분마다 감시합니다(아래 "감시와 알림").
 4. firewalld 가 켜져 있으면 서버 포트를 엽니다.
 5. 서버가 `/actuator/health` 에 200 으로 답할 때까지 기다린 뒤, 접속 주소, 관리자 `admin` 과 처음 비밀번호, 설정·데이터·백업 위치, 업그레이드와 중지 방법을 보여 줍니다.
 
@@ -75,6 +75,10 @@ sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo 
 | `--cert <p12> --cert-password <비밀번호>` | 없음 | 프록시 없이 이 서버가 HTTPS 를 직접 받습니다. `--cert-password` 를 빼면 터미널에서 묻습니다 |
 | `--no-firewall` | | firewalld 에 포트를 열지 않습니다. 다시 실행해도(업그레이드) 열지 않습니다 |
 | `--name <이름>` | `req` | 한 VM 에 둘 이상 둘 때. 유닛, 컨테이너, `/etc/<이름>`, 기본 데이터 폴더 `/var/lib/<이름>` 에 씁니다. `--port`, `--db-port` 도 서로 다르게 적습니다 |
+| `--alert-email <주소>[,<주소>]` | 없음 | 문제와 복구를 메일로 받을 주소. `--smtp` 도 적습니다 (아래 "감시와 알림") |
+| `--smtp <호스트>[:<포트>]` | 없음 | 메일을 넘길 사내 SMTP 릴레이. 포트를 빼면 25 |
+| `--alert-from <주소>` | `req@<호스트 이름>` | 알림 메일의 보내는 이 |
+| `--alert-webhook <URL>` | 없음 | 문제와 복구를 JSON 으로 POST 할 주소 |
 | `-h` | | 도움말 |
 
 `--cert-password` 처럼 명령줄에 쓴 비밀번호는 셸 기록에 남습니다. 빼고 실행해 묻게 하거나, 끝난 뒤 기록에서 지웁니다.
@@ -88,14 +92,19 @@ sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo 
   db.env                        DB 비밀번호 (0600)
   admin-initial-password        첫 관리자 비밀번호 (0600)
   install.env                   설치 옵션. 다시 실행할 때와 백업이 읽습니다 (0600)
+  alert.env                     알림 설정(--alert-email, --smtp, --alert-from, --alert-webhook). 감시가 읽습니다 (0600)
   company.p12                   --cert 를 쓴 때만 (0640)
 /var/lib/req/                   root 만 들어감 (0700)
   pg/                           PostgreSQL 데이터
+  pg-16.old/                    PostgreSQL 판을 올리고 남긴 이전 판의 데이터 (판을 올린 때만, 아래 "PostgreSQL 판 올리기")
   app/files/                    첨부 파일
   app/sessions/, app/tmp/       로그인 세션, 업로드 임시 파일
   backups/                      백업 (0600 파일)
-/etc/systemd/system/            req-pod, req-db, req-app (.service), req-backup (.service, .timer)
-/usr/local/libexec/req/backup.sh
+  app/ops-status.json           감시가 본 지금 문제 (관리자 화면의 "서버 점검" 띠가 읽습니다)
+/etc/systemd/system/            req-pod, req-db, req-app (.service), req-backup, req-watch (.service, .timer)
+/usr/local/libexec/req/         backup.sh, watch.sh
+/usr/local/bin/req-status       상태 보기 (아래 "상태 보기")
+/var/lib/req-watch/             감시가 알린 상태 (재부팅 뒤에도 복구 알림을 보내도록)
 ```
 
 - 서버와 DB 는 한 pod 안의 컨테이너 `req-app`, `req-db` 입니다. 서버는 VM 의 `8080`(`--port`)을, DB 는 VM 의 `127.0.0.1:25432`(`--db-port`)를 듣습니다. 밖에서 붙을 수 있는 포트는 서버의 포트 하나입니다.
@@ -160,6 +169,63 @@ sudo systemctl start req-app
 - `IMG` 줄은 서버가 돌고 있을 때 먼저 실행합니다. 첨부 파일은 서버 이미지 안의 tar 로 풉니다. RHEL 8 의 최소 설치에는 tar 가 없기 때문입니다.
 - `--role=req`: 되살린 표의 주인을 `req` 로 둡니다. `--exit-on-error --single-transaction` 은 8장과 같습니다.
 
+**감시와 알림**
+
+`req-watch.timer` 가 5분마다 서버를 점검합니다. 문제가 생기거나 풀릴 때만 알리고, 문제가 이어지면 하루에 한 번 다시 알립니다.
+
+| 점검 | 문제로 보는 때 | 수준 |
+| --- | --- | --- |
+| 서버 | `/actuator/health` 가 200 이 아닌 것이 2번 이어질 때 (5~10분) | 심각 |
+| DB | `pg_isready` 가 2번 이어서 실패할 때 | 심각 |
+| 디스크 | 데이터 폴더와 `/var` 의 여유 공간이 15% 또는 5GB 보다 적을 때 / 5% 보다 적을 때 | 경고 / 심각 |
+| 백업 | 마지막 백업이 26시간보다 오래됐거나, 마지막 백업이 실패했을 때 | 심각 |
+| 인증서 | `--cert` 로 직접 받는 HTTPS 의 인증서가 30일 안에 끝날 때 / 끝났을 때 | 경고 / 심각 |
+| 유닛 | `req-pod`, `req-db`, `req-app` 이 멈췄을 때(failed), 5분 사이에 3번 이상 저절로 다시 시작했을 때, 백업 타이머가 꺼졌을 때 | 심각 |
+
+설치 스크립트가 도는 동안은 서버, DB, 유닛, 인증서를 알리지 않습니다(멈췄다 다시 시작하므로). 스크립트가 끊기면 다음 점검부터 다시 봅니다. 손으로 서버를 멈추면 10분 안에 알립니다. 바로 한 번 점검하려면 `sudo systemctl start req-watch` 입니다.
+
+알림은 세 곳으로 갑니다. 메일과 웹훅은 고를 수 있고, 설치 때의 옵션으로 정합니다. 다시 실행해도(업그레이드) 그대로이고, 빈 값을 적으면 지웁니다(`--alert-webhook ''`).
+
+```bash
+sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo bash -s -- --registry harbor.example/req \
+  --alert-email ops@example.com,dev@example.com --smtp smtp.example:25 --alert-from req@example.com \
+  --alert-webhook https://chat.example/hooks/abc
+```
+
+- **journald**: 늘 남깁니다. 태그는 `req-watch` 이고, 심각은 `err`, 경고는 `warning`, 풀림은 `notice` 입니다. `journalctl -t req-watch` 로 봅니다.
+- **메일** (`--alert-email`, `--smtp`): 사내 SMTP 릴레이(인증 없이 받는 것)로 보냅니다. 포트를 빼면 25 입니다. `smtps://smtp.example:465` 처럼 적으면 TLS 로 붙습니다. 릴레이가 보내는 이의 도메인을 따지면 `--alert-from` 을 적습니다(기본 `req@<VM 의 호스트 이름>`). 제목은 `[req 심각] <호스트>: 서버가 응답하지 않습니다` 처럼 이번에 바뀐 것의 수준이 앞에 옵니다(풀리기만 했으면 `[req 복구]`). 본문에는 바뀐 것과 지금 열린 문제가 모두 있습니다.
+- **웹훅** (`--alert-webhook`): 사내 메신저 등의 주소로 JSON 을 POST 합니다. `text` 에 사람이 읽을 글이 있어 Slack, Mattermost, Teams 같은 수신 웹훅에 그대로 보입니다. 다른 항목: `name`, `host`, `level`(지금 가장 높은 수준: `crit`, `warn`, `ok`), `time`, `problems`(지금 열린 문제: `check`, `level`, `message`, `since`).
+- 메일이나 웹훅이 실패하면 journald 에 `warning` 으로 한 번 남기고, 5분마다 지금 상태를 다시 보냅니다.
+- 관리자가 로그인하면 화면 위에 "서버 점검" 띠로도 보입니다(디스크, 백업, 인증서 같은 문제. 서버가 멈추면 화면도 없으므로 메일과 journald 로 압니다).
+
+**상태 보기: `req-status`**
+
+VM 에서 `req-status` 를 실행합니다(스스로 sudo 로 돕니다). 서버와 DB 의 상태와 판, 디스크, 마지막 백업, 인증서 만료, 열린 문제, 알림 설정을 짧게 보입니다.
+
+```
+$ req-status
+req 상태 (vm1, 2026-11-29 10:05)
+서버     정상  http://vm1:8080/  이미지 harbor.example/req/req:0.1.0
+DB       정상  PostgreSQL 18.7, 127.0.0.1:25432
+디스크   /var/lib/req 41.2GB 남음 (62%)
+백업     마지막 2026-11-29 02:00 (8시간 전), 14개, /var/lib/req/backups
+         다음 백업 2026-11-30 02:00
+인증서   직접 받는 HTTPS 아님 (프록시 또는 HTTP)
+유닛     req-pod active, req-db active, req-app active
+감시     5분마다, 마지막 점검 2026-11-29 10:05 (0분 전)
+문제     없음
+알림     journald (req-watch), 메일 ops@example.com (smtp.example:25, 보내는 이 req@example.com)
+```
+
+설치하거나 알림을 바꾼 뒤에는 `req-status --test-alert` 로 시험 알림을 보내 메일과 웹훅이 닿는지 봅니다. 경로마다 보냈는지, 실패했으면 그 까닭을 보입니다.
+
+**회사의 로그 수집기로 보낼 것**
+
+회사가 syslog 수집기(rsyslog 등)로 VM 의 로그를 모으면, 다음을 보내도록 맞춥니다. RHEL 의 rsyslog 는 journald 를 읽으므로(`imjournal`) 따로 설치할 것은 없습니다.
+- 꼭: 태그(SYSLOG_IDENTIFIER, 프로그램 이름) `req-watch` 의 `warning` 이상. 감시의 알림입니다. 메일과 웹훅이 없어도 수집기가 받아 알릴 수 있습니다.
+- 권함: 유닛 `req-app`, `req-db`, `req-backup` 의 `err` 이상 (서버, DB, 백업의 오류).
+- 예 (`/etc/rsyslog.d/req.conf`): `if $programname == 'req-watch' and $syslogseverity <= 4 then @@10.1.2.3:514` 뒤 `sudo systemctl restart rsyslog`.
+
 **업그레이드**
 
 새 태그의 이미지를 1)처럼 Harbor 에 올리고, 그 태그로 같은 줄을 실행합니다.
@@ -170,8 +236,9 @@ sudo podman run --rm --network none harbor.example/req/req:0.2.0 install | sudo 
 
 1. 새 이미지 둘을 받을 수 있는지 먼저 봅니다. 못 받으면 아무것도 바꾸지 않고 멈춥니다.
 2. 돌고 있는 서버를 백업합니다(`req-backup`). 백업이 실패하면 멈춥니다.
-3. 유닛을 새 태그로 다시 쓰고, 서버와 DB 를 다시 시작합니다. 데이터베이스 마이그레이션은 서버가 시작할 때 저절로 돕니다 (9장의 주의도 같습니다).
-4. `/etc/req` 의 설정과 비밀번호, 데이터 폴더는 그대로 둡니다. 적지 않은 옵션은 처음 설치 때의 값을 씁니다.
+3. 새 DB 이미지의 PostgreSQL 판이 더 높으면 데이터를 새 판으로 옮깁니다(아래 "PostgreSQL 판 올리기").
+4. 유닛을 새 태그로 다시 쓰고, 서버와 DB 를 다시 시작합니다. 데이터베이스 마이그레이션은 서버가 시작할 때 저절로 돕니다 (9장의 주의도 같습니다).
+5. `/etc/req` 의 설정과 비밀번호, 데이터 폴더는 그대로 둡니다. 적지 않은 옵션은 처음 설치 때의 값을 씁니다.
 
 podman 브리지 네트워크로 설치한 예전 판(pod 를 `-p 8080:8080` 으로 연 설치)도 같은 줄로 올립니다.
 - 위와 같이 먼저 백업하고, 유닛과 pod 를 호스트 네트워크로 다시 만듭니다. 설정, 비밀번호, 데이터는 그대로입니다.
@@ -180,6 +247,37 @@ podman 브리지 네트워크로 설치한 예전 판(pod 를 `-p 8080:8080` 으
 - 사내망이 10.88.0.0/16 과 겹치면, 옮긴 뒤 남은 podman 브리지(`ip -br link` 의 `cni-podman0` 또는 `podman0`)를 지웁니다. 이 VM 의 다른 컨테이너가 그 브리지를 쓰지 않을 때만 `sudo ip link delete cni-podman0` 처럼 지우고, 재부팅해도 사라집니다. 위의 한 줄 설치는 `--network none` 이라 브리지를 다시 만들지 않습니다.
 
 같은 태그로 다시 실행해도 됩니다. 설정을 다시 맞추거나(`--proxy-ip`, `--cert`, `--port`) 망가진 유닛을 고칠 때 씁니다.
+
+**PostgreSQL 판 올리기**
+
+DB 이미지는 PostgreSQL 18 입니다(지원 2030-11 까지). 16 의 지원은 2028-11 에 끝납니다. 16 이미지로 설치한 VM 도, 다음 판이 나와 DB 이미지의 판이 올라갈 때도, 위의 업그레이드 줄 하나로 데이터를 새 판으로 옮깁니다. 따로 할 것은 없습니다.
+
+1. 먼저 봅니다. 하나라도 맞지 않으면 아무것도 바꾸지 않고 멈춥니다.
+   - 지금 DB 이미지(`/etc/req/install.env` 의 태그)를 이 VM 이나 Harbor 에서 찾을 수 있는지. 이전 판의 데이터는 그 이미지로 덤프합니다.
+   - 데이터 폴더에 지금 DB 의 두 배와 1GB 가 비어 있는지 (덤프와 새 판의 데이터).
+   - 전에 남긴 같은 판의 사본(`pg-16.old`)이 없는지.
+2. 서버를 백업합니다(위 2번과 같습니다).
+3. 서버와 DB 를 멈추고, 이전 판의 이미지로 계정과 데이터베이스를 덤프합니다(`pg_dumpall --globals-only`, `pg_dump -Fc`).
+4. 새 판의 이미지로 `pg-18.new` 에 새 데이터 폴더를 만들어 복원합니다. 표마다 행 수가 덤프 전과 같은지, 한글 검색(`show_trgm('증거금')`)이 되는지 봅니다. `ALTER SYSTEM` 으로 바꾼 설정도 옮깁니다. 손으로 고친 `postgresql.conf`, `pg_hba.conf` 는 옮기지 않습니다.
+5. 다 맞으면 그때서야 폴더 이름을 바꿉니다: 이전 판은 `/var/lib/req/pg-16.old`, 새 판은 `/var/lib/req/pg`. 이전 판의 데이터는 손대지 않고 그대로 둡니다.
+
+- 방법은 덤프와 복원입니다. `pg_upgrade` 는 두 판의 프로그램이 한 이미지에 함께 있어야 해서 쓰지 않습니다. 덤프와 복원은 매일 백업과 아래 복원과 같은 길입니다. req 의 데이터베이스는 첨부 파일이 DB 밖에 있어 작으므로 몇 분 안에 끝납니다.
+- 3~5 가운데 실패하면 멈추고, 이전 판의 데이터(`/var/lib/req/pg`)는 그대로입니다. `sudo systemctl start req-pod req-db req-app` 으로 이전 판을 다시 띄울 수 있습니다. 원인을 고친 뒤 같은 줄을 다시 실행하면 처음부터 다시 옮깁니다.
+- 중간에 끊겨도(창을 닫음, 정전) 같은 줄을 다시 실행하면 됩니다. 폴더 이름을 바꾸다 끊겼으면 다음 실행이 마저 바꿉니다.
+- 낮은 판으로는 내리지 않습니다. 데이터 폴더보다 낮은 판의 이미지로 실행하면 아무것도 바꾸지 않고 멈춥니다. 되돌리려면 아래처럼 합니다.
+
+되돌리기 (판을 올린 직후, 새 판에서 문제가 났을 때). 판을 올린 뒤에 들어온 데이터는 없어지고, 판을 올리기 직전의 데이터로 돌아갑니다. 새 판에서 만든 백업은 이전 판에 복원할 수 없습니다.
+
+```bash
+sudo systemctl stop req-app req-db req-pod
+sudo mv /var/lib/req/pg /var/lib/req/pg-18.failed
+sudo mv /var/lib/req/pg-16.old /var/lib/req/pg
+sudo podman run --rm --network none harbor.example/req/req:0.1.0 install | sudo bash -s -- --registry harbor.example/req --tag 0.1.0
+sudo rm -rf /var/lib/req/pg-18.failed     # 다시 잘 도는 것을 본 뒤
+```
+
+- 셋째 줄의 `0.1.0` 은 판을 올리기 전에 쓰던 태그입니다(`sudo podman images` 에서 찾습니다).
+- 이전 판의 사본(`pg-16.old`)은 새 판으로 며칠 써 보고 되돌릴 일이 없으면 지웁니다: `sudo rm -rf /var/lib/req/pg-16.old`. 그동안 DB 만큼 디스크를 씁니다. 새 판의 매일 백업이 몇 번 잘 돈 뒤(`journalctl -u req-backup`)가 좋습니다.
 
 **중지, 시작, 제거**
 
@@ -191,12 +289,12 @@ sudo systemctl start req-pod req-db req-app     # 시작
 제거 (마지막 줄은 데이터까지 지웁니다. 되돌릴 수 없으니 백업을 먼저 다른 곳에 옮깁니다):
 
 ```bash
-sudo systemctl disable --now req-backup.timer req-app req-db req-pod
-sudo rm -f /etc/systemd/system/req-{pod,db,app,backup}.service /etc/systemd/system/req-backup.timer
+sudo systemctl disable --now req-watch.timer req-backup.timer req-app req-db req-pod
+sudo rm -f /etc/systemd/system/req-{pod,db,app,backup,watch}.service /etc/systemd/system/req-{backup,watch}.timer
 sudo systemctl daemon-reload
 sudo firewall-cmd --remove-port=8080/tcp; sudo firewall-cmd --permanent --remove-port=8080/tcp
 sudo podman rmi harbor.example/req/req:0.1.0 harbor.example/req/req-db:0.1.0
-sudo rm -rf /usr/local/libexec/req /etc/req /var/lib/req
+sudo rm -rf /usr/local/libexec/req /usr/local/bin/req-status /var/lib/req-watch /etc/req /var/lib/req
 ```
 
 ## 1. 묶음 구성

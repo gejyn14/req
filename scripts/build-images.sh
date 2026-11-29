@@ -2,7 +2,7 @@
 # req 컨테이너 이미지 두 개를 linux/amd64 로 빌드하고, Trivy(Harbor 의 기본 검사기)로 검사하고, Harbor 로 옮길 파일을
 # build/dist/images 에 씁니다. ./gradlew images 도 이 스크립트를 부릅니다.
 #   req:<tag>     서버. 바탕 alpine:3.24 + OpenJDK 25 (apk), VM 설치 스크립트(install)가 들어 있습니다
-#   req-db:<tag>  PostgreSQL 16. 바탕 alpine:3.24 + PostgreSQL 16 (apk)
+#   req-db:<tag>  PostgreSQL 18. 바탕 alpine:3.24 + PostgreSQL 18 (apk)
 # 두 이미지 모두 빌드할 때 OS 패키지를 최신 보안 수정으로 올립니다(--no-cache 로 매번 새로, --layers=false 로 중간 이미지 없이).
 #
 # 결과 (build/dist/images)
@@ -50,7 +50,7 @@ ctx=build/container/req
 rm -rf "$work" "$out" "$ctx"
 mkdir -p "$work" "$out" "$ctx" "$TRIVY_CACHE"
 cp "$jar" "$ctx/req.jar"
-cp container/req/{Containerfile,application.yml,entrypoint.sh,install.sh,backup.sh} "$ctx/"
+cp container/req/{Containerfile,application.yml,entrypoint.sh,install.sh,backup.sh,watch.sh} "$ctx/"
 
 echo "== 빌드 req:$tag (linux/amd64, 다른 아키텍처의 Mac 에서는 에뮬레이션이라 몇 분 걸립니다)"
 podman build --platform linux/amd64 --no-cache --layers=false --build-arg "REQ_VERSION=$tag" -t "localhost/req:$tag" -f "$ctx/Containerfile" "$ctx"

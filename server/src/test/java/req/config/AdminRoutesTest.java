@@ -67,6 +67,7 @@ class AdminRoutesTest extends IntegrationTest {
                 new Probe("GET", "/api/admin/projects/{p}/usage", "/api/admin/projects/" + p + "/usage", null, true),
                 new Probe("GET", "/api/admin/feedback", "/api/admin/feedback", null, false),
                 new Probe("POST", "/api/admin/feedback/{id}/done", "/api/admin/feedback/0/done", Map.of(), false),
+                new Probe("GET", "/api/admin/ops-status", "/api/admin/ops-status", null, false),
                 new Probe("GET", tp + "/overrides", t + "/overrides?biz=0", null, true),
                 new Probe("PUT", tp + "/hidden", t + "/hidden", Map.of("bizId", 0, "keys", List.of()), true),
                 // a project-wide field: the project's setting (a 업무's own field is the PM's: PmRoleTest)

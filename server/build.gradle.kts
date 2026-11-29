@@ -37,6 +37,9 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // The PostgreSQL image of the integration tests (default postgres:16, TestcontainersConfig). To run the suite on
+    // another major: -PtestPostgresImage=<image>, pinned by digest to an image at least 14 days old.
+    (findProperty("testPostgresImage") as String?)?.let { systemProperty("req.test.postgres-image", it) }
 }
 
 val buildId: String = (findProperty("buildId") as String?) ?: "${project.version}-${System.currentTimeMillis()}"

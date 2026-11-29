@@ -295,6 +295,42 @@ main {
   padding-block: 6px 12px;
   border-bottom: 1px solid var(--line);
 }
+/* 서버 점검 (ops/OpsBanner): the VM watcher's problems, for admins, between the top bar and the page. */
+.opsbanner {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--warn);
+  background: var(--warn-weak);
+  border-radius: var(--r);
+}
+.opsbanner.crit {
+  color: var(--bad);
+  background: var(--bad-weak);
+}
+.opsbanner > svg.lucide {
+  flex: none;
+  margin-top: 2px;
+}
+.opsbody {
+  flex: 1;
+  min-width: 0;
+}
+.opsbody ul {
+  margin: 2px 0;
+  padding-left: 18px;
+}
+.opslevel {
+  font-weight: 600;
+}
+.opshint {
+  color: var(--muted);
+  font-size: 12.5px;
+}
 .brand {
   display: flex;
   align-items: center;
