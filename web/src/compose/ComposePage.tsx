@@ -345,13 +345,16 @@ function Composer({ openedId, entry, onCreated, onNew }: {
               <Caption id="whelp-body" text={caption('body')} />
             </div>
             <ComposeFiles ref={filesRef} projectId={projectId} itemId={itemId} me={user.id} ensure={() => saved('파일을')} onBusy={setFilesUp} />
-            {errors.length > 0 && <ErrorNote>{errors.join(' ')}</ErrorNote>}
-            <div className="wactions">
-              <span className="meta grow" role="status">{status}</span>
-              <button type="button" className="btn primary" disabled={busy !== null || uploading > 0 || filesUp > 0} onClick={() => void onSubmit()}>
-                {busy === 'submit' ? '제출 중…' : '제출'}
-              </button>
-            </div>
+          </div>
+        )}
+        {/* below the form that scrolls, so 제출 is on screen however long the text (13) */}
+        {phase !== 'submitted' && errors.length > 0 && <ErrorNote>{errors.join(' ')}</ErrorNote>}
+        {phase !== 'submitted' && (
+          <div className="wactions wfoot">
+            <span className="meta grow" role="status">{status}</span>
+            <button type="button" className="btn primary" disabled={busy !== null || uploading > 0 || filesUp > 0} onClick={() => void onSubmit()}>
+              {busy === 'submit' ? '제출 중…' : '제출'}
+            </button>
           </div>
         )}
       </section>
