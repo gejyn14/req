@@ -13,6 +13,7 @@
 - podman 4.4 이상 (RHEL 8.8~8.10 은 4.4~4.9). 없으면 사내 저장소에서 설치합니다.
   - RHEL 8: `sudo dnf module install -y container-tools`
   - RHEL 9: `sudo dnf install -y container-tools`
+  - 그 밖에 더 설치할 것은 없습니다. 설치 스크립트가 쓰는 curl, gzip, flock, ss, ip, firewall-cmd 는 RHEL 8 의 "최소 설치(Minimal Install)"에 모두 들어 있습니다.
 - 메모리 8GB 이상을 권합니다. 서버의 힙은 VM 메모리의 절반입니다.
 - 디스크: 데이터 폴더(기본 `/var/lib/req`)에 첨부 파일과 백업 14개가 쌓일 만큼 둡니다. 10GB 보다 적으면 설치 때 경고합니다.
 - Harbor 프로젝트 하나. 아래 예는 `harbor.example/req` 입니다.
@@ -156,7 +157,7 @@ gunzip -c $B-files.tar.gz | sudo podman run --rm -i --network none --user 185 --
 sudo systemctl start req-app
 ```
 
-- `IMG` 줄은 서버가 돌고 있을 때 먼저 실행합니다. 첨부 파일은 서버 이미지 안의 tar 로 풉니다. 최소 설치 RHEL 에는 tar 가 없을 수 있기 때문입니다.
+- `IMG` 줄은 서버가 돌고 있을 때 먼저 실행합니다. 첨부 파일은 서버 이미지 안의 tar 로 풉니다. RHEL 8 의 최소 설치에는 tar 가 없기 때문입니다.
 - `--role=req`: 되살린 표의 주인을 `req` 로 둡니다. `--exit-on-error --single-transaction` 은 8장과 같습니다.
 
 **업그레이드**
