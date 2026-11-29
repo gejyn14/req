@@ -127,6 +127,28 @@ describe('StatusPage', () => {
     expect(screen.getByText(/확인율 = 확인완료 ÷ \(확인요청 \+ 확인완료 \+ 보완요청\)\. 작성중은 빼고 셉니다\./)).toBeTruthy()
   })
 
+  it('leads with 확인율 and each requirement type\'s total, then names the 업무 with none of a type in one line, 펼치기 showing their rows', async () => {
+    open()
+    const tiles = await screen.findByRole('list', { name: '요약' })
+    expect(within(tiles).getAllByRole('listitem').map((t) => t.textContent)).toEqual([
+      '확인율50%확인요청 1 · 확인완료 2', '현업 요구사항6작성중 2 · 제출 4', 'BA 요구사항8작성중 4 · 확인요청 1 · 확인완료 2 · 보완요청 1', 'IT 요건0아직 없음',
+    ])
+    expect(within(tiles).getByRole('link', { name: '현업 요구사항 6' }).getAttribute('href')).toBe('/lists/BIZ_REQ?biz=all')
+
+    const ba = screen.getByRole('table', { name: 'BA 요구사항' })
+    const rows = () => within(ba).getAllByRole('row').slice(1).map((r) => within(r).getByRole('rowheader').textContent)
+    expect(rows()).toEqual(['현황 가', '합계'])
+    expect(screen.getAllByText(/^항목 없는 업무/).map((p) => p.textContent)).toEqual([
+      '항목 없는 업무 2: 현황 나 · 업무 없음 펼치기', '항목 없는 업무 3: 현황 가 · 현황 나 · 업무 없음 펼치기',
+    ])
+    const unfold = screen.getByRole('button', { name: 'BA 요구사항 항목 없는 업무 펼치기' })
+    expect(unfold.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(unfold)
+    expect(rows()).toEqual(['현황 가', '현황 나', '업무 없음', '합계'])
+    expect(screen.getByRole('button', { name: 'BA 요구사항 항목 없는 업무 접기' }).getAttribute('aria-expanded')).toBe('true')
+    expect(within(screen.getByRole('table', { name: '현업 요구사항' })).getAllByRole('row'), 'every 업무 has some').toHaveLength(5)
+  })
+
   it('shows 검토율 of what a 현행 분석 wrote per 업무 and type, only once one has', async () => {
     open()
     await screen.findByRole('table', { name: '화면 문서화' })
@@ -276,8 +298,9 @@ describe('StatusPage', () => {
     expect(within(it).getByRole('columnheader', { name: '구현 진행' }).getAttribute('title')).toContain('작성완료')
     const cells = (name: RegExp) => within(within(it).getByRole('row', { name })).getAllByRole('cell').map((c) => c.textContent)
     expect(cells(/현황 가/)).toEqual(['2', '0', '5', '7', '3/4'])
-    expect(cells(/업무 없음/)).toEqual(['0', '0', '0', '0', '–'])
     expect(cells(/^합계/)).toEqual(['2', '1', '5', '8', '3/5'])
+    fireEvent.click(screen.getByRole('button', { name: 'IT 요건 항목 없는 업무 펼치기' }))
+    expect(cells(/업무 없음/)).toEqual(['0', '0', '0', '0', '–'])
     expect(href('현황 가 IT 요건 확정 5')).toBe('/lists/IT_REQ?status=확정&biz=1')
     expect(href('합계 IT 요건 합계 8')).toBe('/lists/IT_REQ?biz=all')
   })
