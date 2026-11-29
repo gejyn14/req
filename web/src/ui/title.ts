@@ -24,6 +24,7 @@ const FIXED: [RegExp, string][] = [
   [/^\/status\/weekly$/, '주간 보고'],
   [/^\/help$/, '도움말'],
   [/^\/password$/, '비밀번호 변경'],
+  [/^\/account$/, '내 계정'],
   [/^\/admin\/project$/, '프로젝트 관리'],
   [/^\/admin\/templates$/, '템플릿 관리'],
   [/^\/admin\/users$/, '사용자 관리'],

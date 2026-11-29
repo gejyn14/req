@@ -237,6 +237,16 @@ export const HELP: HelpSection[] = [
     ],
   },
   {
+    id: 'mcp',
+    title: 'AI 연결 (MCP)',
+    about: 'Claude Code 같은 AI 도구가 내 권한으로 req를 읽고 씁니다. 위쪽의 내 계정에서 연결합니다.',
+    items: [
+      { text: '내 계정의 AI 연결 (MCP)에서 토큰 이름을 적고 토큰 만들기를 누릅니다. 토큰과 Claude Code 연결 명령은 이때 한 번만 보입니다. 명령 복사를 눌러 터미널에 붙여 넣습니다. 다른 AI 도구에는 주소와 토큰을 넣습니다.' },
+      { text: 'AI는 나와 같은 권한으로 항목을 찾고 읽고 만들고 고칩니다. 연결, 연결 보기, 개발 명세, 댓글도 다룹니다. 화면과 같은 규칙을 따릅니다. 필수 칸이 비어 있으면 작성완료로 바꾸지 못하고 작성완료에서 바꿀 때는 사유가 필요합니다. 그 사이에 다른 사람이 고친 항목은 다시 읽은 뒤에 고칩니다. AI가 바꾼 내용은 내 이름으로 이력에 남고 작업 옆에 AI가 붙습니다.' },
+      { text: '토큰은 비밀번호처럼 다룹니다. 쓰지 않는 토큰은 폐기를 누르면 바로 멈춥니다. 마지막 사용에서 언제 썼는지 봅니다. 계정이 비활성이 되어도 멈춥니다. 관리자는 서버 설정에서 AI 연결을 끌 수 있습니다.' },
+    ],
+  },
+  {
     id: 'admin',
     title: '관리',
     about: '관리자와 PM이 봅니다. 사용자, 업무, 템플릿을 정합니다.',
@@ -264,6 +274,7 @@ const AT: [RegExp, string][] = [
   [/^\/import$/, 'excel'],
   [/^\/analysis$/, 'analysis'],
   [/^\/admin\//, 'admin'],
+  [/^\/account$/, 'mcp'],
 ]
 
 /** Where the ? of the page at `pathname` leads: its section of 도움말, or the top for a page without one. */

@@ -6,7 +6,7 @@ describe('help sections', () => {
   it('cover every screen, each with an anchor of its own', () => {
     expect(HELP.map((s) => s.title)).toEqual([
       '내 할 일', '요구사항 쓰기', '목록', '상세', '연결 보기', '요구사항추적표', '개발 명세', 'ERD', '화면 그림', '현황과 주간 보고', '기준선', '엑셀 가져오기·내보내기', '현행 분석 가져오기', '현행 분석 파일 형식', '알림',
-      '의견 보내기', '관리',
+      '의견 보내기', 'AI 연결 (MCP)', '관리',
     ])
     expect(new Set(HELP.map((s) => s.id)).size).toBe(HELP.length)
   })
@@ -181,6 +181,14 @@ describe('help sections', () => {
     expect(helpLink('/import')).toBe('/help#excel')
     expect(helpLink('/analysis')).toBe('/help#analysis')
     expect(helpLink('/admin/project')).toBe('/help#admin')
+    expect(helpLink('/account')).toBe('/help#mcp')
     expect(helpLink('/help')).toBe('/help')
+  })
+
+  it('AI 연결 says where a token is made, that it is shown once, that the screens\' rules hold, and how it stops', () => {
+    const text = HELP.find((s) => s.id === 'mcp')!.items.map((i) => i.text).join(' ')
+    for (const w of ['내 계정', '토큰 만들기', '한 번만', 'Claude Code', '같은 권한', '필수 칸', '사유', '이력', 'AI가 붙습니다', '폐기', '비활성', '관리자']) {
+      expect(text, w).toContain(w)
+    }
   })
 })

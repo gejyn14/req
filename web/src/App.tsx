@@ -1,5 +1,6 @@
 import { Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
+import { AccountPage } from './account/AccountPage'
 import { AuthProvider } from './auth/AuthContext'
 import { HomePage } from './home/HomePage'
 import { AppShell } from './pages/AppShell'
@@ -43,6 +44,7 @@ export function App() {
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
           <Route path="/password" element={<PasswordPage />} />
+          <Route path="/account" element={<AccountPage />} />
           <Route path="/lists/:type" element={<ListPage />} />
           <Route path="/lists/:type/document" element={<StaleChunkBoundary><Suspense fallback={null}><DocumentPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/write" element={<StaleChunkBoundary><Suspense fallback={null}><ComposePage /></Suspense></StaleChunkBoundary>} />

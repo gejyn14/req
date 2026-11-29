@@ -1,8 +1,8 @@
 import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
   Activity, AppWindow, Box, ChartColumn, ClipboardList, Ellipsis, FileCode, Flag,
-  FlaskConical, FolderCog, KeyRound, LayoutTemplate, ListTodo, LogOut, MessageCircle, MessageSquareText, Milestone, MonitorCog,
-  Network, PanelLeftClose, PanelLeftOpen, Plug, Table, Users, Waypoints, Workflow, type LucideIcon,
+  FlaskConical, FolderCog, LayoutTemplate, ListTodo, LogOut, MessageCircle, MessageSquareText, Milestone, MonitorCog,
+  Network, PanelLeftClose, PanelLeftOpen, Plug, Table, UserCog, Users, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
 import type { Capability, Role } from '../api/types'
@@ -245,7 +245,7 @@ function Shell() {
           <Bell projectId={project?.id} />
           <HelpLink />
           <FeedbackButton projectId={project?.id} />
-          <Link className="btn ghost sm" to="/password"><KeyRound />비밀번호 변경</Link>
+          <Link className="btn ghost sm" to="/account" title="비밀번호 변경, AI 연결"><UserCog />내 계정</Link>
           <button className="btn sm" type="button" onClick={() => void logout()}><LogOut />로그아웃</button>
         </div>
       </header>
