@@ -125,6 +125,29 @@ describe('FlowStrip', () => {
     expect(onMention).toHaveBeenCalledWith({ id: 3, name: 'd1ba006' })
   })
 
+  it('with nothing to press it is one line, 펼치기 for the rest; with a button it is open', async () => {
+    const waiting: FlowView = { ...requested, actions: [], round: { ...requested.round!, recipients: [requested.round!.recipients[2]] },
+      build: { done: 0, total: 3 } }
+    vi.spyOn(api, 'get').mockResolvedValue(waiting)
+    render(<FlowStrip item={item} workflow again="" />)
+    const toggle = await screen.findByRole('button', { name: '펼치기' })
+    const strip = screen.getByRole('region', { name: '진행' })
+    expect(strip.querySelector('.flowrow')!.textContent).toBe('상태확인요청· 2차 최현업 대기 · 구현 0/3?펼치기')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByLabelText('확인 회차')).toBeNull()
+    fireEvent.click(toggle)
+    expect(screen.getByLabelText('확인 회차')).toBeTruthy()
+    expect(screen.getByRole('group', { name: '구현 진행' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '접기' }))
+    expect(screen.queryByLabelText('확인 회차')).toBeNull()
+    cleanup()
+
+    vi.spyOn(api, 'get').mockResolvedValue(requested)
+    render(<FlowStrip item={item} workflow again="" />)
+    expect(await screen.findByLabelText('확인 회차')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '펼치기' })).toBeNull()
+  })
+
   it('a BA 요구사항 has no 진행 줄', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(requested)
     render(<FlowStrip item={item} workflow again="" />)

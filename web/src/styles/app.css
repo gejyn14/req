@@ -340,6 +340,10 @@ main {
   align-items: center;
   gap: 10px;
 }
+/* a long 업무 name does not push the top bar to two rows: the select is as wide as its longest option */
+.brand .sel {
+  max-width: 200px;
+}
 .logo {
   font-family: var(--font-code);
   font-weight: 500;
@@ -364,6 +368,15 @@ main {
 }
 .who {
   font-weight: 600;
+}
+/* under 1200px the name is a menu of 의견 보내기, 내 계정 and 로그아웃 (pages/UserMenu.tsx) */
+.whobtn {
+  white-space: nowrap;
+}
+.umenu .mitem {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
 }
 .rolechip {
   font-size: 12px;
@@ -765,9 +778,12 @@ main:focus {
 .drawer-edge:focus-visible {
   outline: none;
 }
+/* the item page's card starts under the top bar, not 28px down (14) */
 .detail.page {
   flex: 1;
-  margin-top: 12px;
+}
+main > .page.itempage {
+  margin-top: 8px;
 }
 .dhead {
   display: flex;
@@ -901,6 +917,17 @@ main:focus {
 .flowstate {
   font-size: 13px;
   font-weight: 600;
+}
+/* 진행 with nothing for the user to press: one line; 펼치기 at its end opens the rest. */
+.flowfold {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12.5px;
+}
+.flowsum {
+  font-size: 12.5px;
 }
 .flowlabel {
   font-size: 12px;
@@ -2012,7 +2039,9 @@ a.mchip[href]:hover {
 /* The top bar's search box and its result list. */
 .searchbox {
   position: relative;
-  flex: 0 1 380px;
+  /* it gives way before the top bar wraps: a row is decided on 240px, then it grows to 380 */
+  flex: 1 1 240px;
+  max-width: 380px;
   min-width: 200px;
 }
 .searchbox .inp {

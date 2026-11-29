@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import type { FlowOrigin, FlowRound, FlowView, ImpactView, ItemDto } from '../api/types'
@@ -7,7 +8,7 @@ import { docOf, textOf } from '../richtext/value'
 import type { Person as LinePerson } from './progress'
 import { ReasonSentence } from './ImpactReason'
 import { ASK_TITLE, ProgressLine } from './ProgressLine'
-import { BuildLine } from './BuildLine'
+import { BuildLine, buildFigure } from './BuildLine'
 import { Recipients, type Person } from './Recipients'
 import { SameKindAck } from '../inbox/SameKindAck'
 import { ErrorNote } from '../ui/State'
@@ -52,6 +53,42 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
   const lead = actions.findIndex((a) => FORWARD.has(a.action))
   // A recipient answering a 확인요청: the BA's text to read, then the question, then the two answers under it.
   const answering = actions.some((a) => a.action === 'CONFIRM')
+  // Nothing here for this user to press when the item is first shown: one line, 펼치기 for the rest (14). It stays as it
+  // was when the view changes after (an answer just given, another's), and opens when a button comes.
+  const mine = actions.length > 0 || (view?.impact.reasons.length ?? 0) > 0
+  const [fold, setFold] = useState<{ id: number; folded: boolean } | null>(null)
+  if (workflow && view && view.itemId === item.id && fold?.id !== item.id) setFold({ id: item.id, folded: !mine })
+  // folding a strip with nothing more than its status line would hide nothing
+  const more = !!view && (!!view.round || !!view.build || (view.origins?.length ?? 0) > 0)
+  const foldable = workflow && view !== null && !mine && more
+  const folded = foldable && fold?.id === item.id && fold.folded
+  const toggle = foldable && (
+    <button type="button" className="linkbtn flowfold" aria-expanded={!folded} onClick={() => setFold({ id: item.id, folded: !folded })}>
+      {folded ? '펼치기' : '접기'}{folded ? <ChevronDown /> : <ChevronUp />}
+    </button>
+  )
+  const progress = workflow && view?.progress && (
+    <ProgressLine progress={view.progress} className={`flowprogress${view.progress.status === '반려' ? ' rejected' : ''}`}
+      person={(p) => (onMention
+        ? <button type="button" className="linkbtn" title={ASK_TITLE(p)} onClick={() => onMention(p)}>{p.name}</button>
+        : p.name)} />
+  )
+  if (folded && view) {
+    return (
+      <section className="flowstrip folded" aria-label="진행">
+        <div className="flowrow">
+          <span className="meta">상태</span>
+          <span className="flowstate" aria-label="상태">{view.status ?? item.status ?? ''}</span>
+          {foldedLine(view) && <span className="meta flowsum">· {foldedLine(view)}</span>}
+          <HelpMark at="detail-flow" what="진행" />
+          {toggle}
+        </div>
+        {/* a 현업 요구사항's 진행 줄 is one sentence, and where it is and who has it is what its writer comes for */}
+        {progress}
+        {error && <ErrorNote>{error}</ErrorNote>}
+      </section>
+    )
+  }
   return (
     <section className="flowstrip" aria-label="진행">
       {workflow && (
@@ -59,14 +96,10 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
           <span className="meta">상태</span>
           <span className="flowstate" aria-label="상태">{view?.status ?? item.status ?? ''}</span>
           <HelpMark at="detail-flow" what="진행" />
+          {toggle}
         </div>
       )}
-      {workflow && view?.progress && (
-        <ProgressLine progress={view.progress} className={`flowprogress${view.progress.status === '반려' ? ' rejected' : ''}`}
-          person={(p) => (onMention
-            ? <button type="button" className="linkbtn" title={ASK_TITLE(p)} onClick={() => onMention(p)}>{p.name}</button>
-            : p.name)} />
-      )}
+      {progress}
       {workflow && view?.origins && view.origins.length > 0 && <Origins origins={view.origins} />}
       {answering && (
         <section className="flowread" aria-label="BA가 정리한 내용">
@@ -113,6 +146,14 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
       )}
     </section>
   )
+}
+
+/** 진행 folded to a line: the latest round and who it waits on, and the 구현 진행 ("1차 · 최현업 대기 · 구현 0/3"). */
+function foldedLine(view: FlowView): string {
+  const parts: string[] = []
+  if (view.round) parts.push(`${view.round.seq}차 ${view.round.recipients.map((r) => `${r.user.name} ${r.answerLabel}`).join(', ')}`.trim())
+  if (view.build && view.build.total > 0) parts.push(`구현 ${buildFigure(view.build)}`)
+  return parts.join(' · ')
 }
 
 /** The 현업 요구사항 a BA 요구사항 refines, as written, for the one asked to confirm it to read beside the BA's text. */
