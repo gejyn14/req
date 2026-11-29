@@ -1,6 +1,6 @@
 [package]
 name = "req-desktop"
-version = "0.1.1"
+version = "0.1.2"
 description = "req desktop: the server's pages in tabs, one window"
 edition = "2021"
 rust-version = "1.85"
