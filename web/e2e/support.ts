@@ -74,6 +74,8 @@ export function listTotal(count: string | null): number {
 
 /** A list's 파일 menu item (엑셀 내보내기, 문서 내보내기, 문서로 보기, 엑셀 가져오기, 현행 분석 가져오기), the menu opened. */
 export async function fileMenu(page: Page, item: string): Promise<Locator> {
+  // the menu is opened on the list as loaded: its items are the ones the loaded list offers
+  await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
   await page.locator('header.listhead').getByRole('button', { name: '파일', exact: true }).click()
   return page.getByRole('menu', { name: '파일' }).getByRole('menuitem', { name: item, exact: true })
 }
