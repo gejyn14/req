@@ -6,7 +6,7 @@ export const SEED_PASSWORD = 'Passw0rd!e2e'
 
 export async function loginAs(page: Page, login: string, password = SEED_PASSWORD): Promise<void> {
   await page.goto('/login')
-  await page.getByLabel('아이디').fill(login)
+  await page.getByLabel('아이디', { exact: true }).fill(login)
   await page.getByLabel('비밀번호').fill(password)
   await page.getByRole('button', { name: '로그인' }).click()
   await expect(page).not.toHaveURL(/\/login$/)

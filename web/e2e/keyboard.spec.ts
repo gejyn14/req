@@ -55,7 +55,7 @@ async function windows(browser: Browser): Promise<Page> {
 /** Signs in by keyboard: the 아이디 field has the focus, Tab to 비밀번호, Enter. */
 async function signIn(page: Page, login: string) {
   await page.goto('/login')
-  await expect(page.getByLabel('아이디')).toBeFocused()
+  await expect(page.getByLabel('아이디', { exact: true })).toBeFocused()
   await page.keyboard.type(login)
   await page.keyboard.press('Tab')
   await page.keyboard.type(SEED_PASSWORD)

@@ -57,7 +57,7 @@ test('a PM lands on 현황, registers a team with two people, copies 업무 3\'s
   const add = page.getByRole('form', { name: '사용자 추가' })
   await expect(add.getByLabel('역할').locator('option')).toHaveText(['BA', '개발자', '현업', '조회'])
   for (const [login, name, role] of [[`k5a${tag}`, '신규 현업', '현업'], [`k5b${tag}`, '신규 BA', 'BA']]) {
-    await add.getByLabel('아이디').fill(login)
+    await add.getByLabel('아이디', { exact: true }).fill(login)
     await add.getByLabel('이름').fill(name)
     await add.getByLabel('역할').selectOption({ label: role })
     await add.getByLabel('업무').selectOption({ label: TEAM })

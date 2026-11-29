@@ -79,7 +79,7 @@ test('현업 day: first login, a screenshot then more text, leave and come back,
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE_URL })
   const page = await context.newPage()
   await page.goto('/')
-  await page.getByLabel('아이디').fill(login)
+  await page.getByLabel('아이디', { exact: true }).fill(login)
   await page.getByLabel('비밀번호').fill(made.tempPassword)
   await page.getByRole('button', { name: '로그인' }).click()
   await expect(page).toHaveURL(/\/password$/)
