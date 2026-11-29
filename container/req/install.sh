@@ -274,7 +274,8 @@ main() {
   if [[ -n $cert ]]; then
     say "인증서 확인: $cert"
     # 서버 이미지의 keytool 로 열어 봅니다. 비밀번호는 명령줄(ps)에 남지 않게 환경 변수로 넘깁니다.
-    P="$cert_password" "$podman" run --rm --network none --security-opt label=disable -e P -v "$(readlink -f "$cert"):/tmp/c.p12:ro" \
+    # root 로 엽니다: 원본이 root 만 읽는 0600 이어도 됩니다. 서버는 설치가 0640 으로 복사한 것을 gid 0 으로 읽습니다.
+    P="$cert_password" "$podman" run --rm --network none --security-opt label=disable --user 0 -e P -v "$(readlink -f "$cert"):/tmp/c.p12:ro" \
       --entrypoint keytool "$app_image" -list -keystore /tmp/c.p12 -storetype PKCS12 -storepass:env P </dev/null >/dev/null \
       || die "인증서를 열지 못했습니다. PKCS12(.p12) 파일과 비밀번호를 확인하세요."
   fi
