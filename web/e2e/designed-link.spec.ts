@@ -65,7 +65,7 @@ test('a link to a 테이블 past 설계 확정 raises one 영향확인 for the �
 
   // before 설계 확정: a 연결 note, no 영향확인
   await ba1.post('/api/links', { type: 'REQ_ITEM', fromId: before, toId: tableId })
-  await expect.poll(async () => (await notes()).filter((n) => n.kind === 'LINKED' && n.changes?.includes(`${table} 관련 요구사항 추가: ${beforeCode}`)).length)
+  await expect.poll(async () => (await notes()).filter((n) => n.kind === 'LINKED' && n.changes?.includes(`${beforeCode} ← 설계 테이블 ${t}`)).length)
     .toBe(1)
   expect(((await admin.get(`/api/items/${programId}/impact-count`)) as { count: number }).count).toBe(0)
 
