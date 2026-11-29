@@ -78,6 +78,10 @@ req:
     # 빈 데이터베이스로 처음 시작할 때 만드는 관리자 admin 의 비밀번호. 첫 로그인 때 새 비밀번호로 바꿉니다.
     # CHANGE_ME 를 그대로 두면 서버가 시작하지 않습니다. 관리자가 생긴 뒤에는 이 값을 쓰지 않습니다.
     admin-password: CHANGE_ME
+  mcp:
+    # AI 연결 (MCP): 사용자가 내 계정에서 만든 토큰으로 AI 도구(Claude Code 등)가 /mcp 에서 그 사용자의 권한으로
+    # req 를 읽고 씁니다. false 로 두면 서버 전체에서 꺼집니다. 만든 토큰은 남아 있다가 true 로 되돌리면 다시 동작합니다.
+    enabled: true
 
 logging:
   file:
