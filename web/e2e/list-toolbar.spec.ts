@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { apiAs, fileMenu, loginAs } from './support'
+import { apiAs, fileMenu, loginAs, viewMenu } from './support'
 
 async function openList(page: Page, type: string): Promise<void> {
   await page.goto(`/lists/${type}`)
@@ -16,7 +16,7 @@ async function headHeight(page: Page): Promise<number> {
 test.describe('at 1440×900', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
-  test('a BA\'s list toolbar is one row of named controls; files are under 파일', async ({ page }) => {
+  test('a BA\'s list toolbar is one row of named controls; files are under 파일, 기준선 비교 and 영향확인 필요 under 보기', async ({ page }) => {
     await loginAs(page, 'ba1')
     for (const type of ['BA_REQ', 'BIZ_REQ', 'SCREEN']) {
       await openList(page, type)
@@ -35,6 +35,14 @@ test.describe('at 1440×900', () => {
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
     await expect(page.getByRole('button', { name: '파일', exact: true })).toBeFocused()
+
+    await viewMenu(page, '기준선 비교')
+    const view = page.getByRole('menu', { name: '보기' })
+    await expect(view.getByRole('menuitemcheckbox')).toHaveText(['기준선 비교 · 추가, 삭제, 변경 표시', '영향확인 필요 · 다시 볼 행만'])
+    await expect(view.getByRole('menuitemcheckbox', { name: '기준선 비교' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(view).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '보기', exact: true })).toBeFocused()
   })
 })
 
@@ -52,7 +60,7 @@ test('a 현업\'s list has their tools only, and the ID opens the row', async ({
     await openList(page, type)
     expect(await headHeight(page), `${type}: one row`).toBeLessThan(40)
     const head = page.locator('header.listhead')
-    for (const gone of ['기준선 비교', '영향확인 필요', '행 추가']) await expect(head.getByRole('button', { name: gone })).toHaveCount(0)
+    for (const gone of ['보기', '기준선 비교', '영향확인 필요', '행 추가']) await expect(head.getByRole('button', { name: gone, exact: true })).toHaveCount(0)
     await expect(await fileMenu(page, '엑셀 내보내기')).toBeVisible()
     await expect(page.getByRole('menuitem', { name: '엑셀 가져오기' })).toHaveCount(0)
     await page.keyboard.press('Escape')

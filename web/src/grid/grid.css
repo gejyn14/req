@@ -548,6 +548,18 @@
   color: var(--accent);
   font-weight: 600;
 }
+/* A menu item that is on or off (보기): the check, or its room, before the name. */
+.mcheck > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mcheck svg.lucide,
+.mchecknone {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
 .mitem[aria-disabled='true'] {
   color: var(--muted);
   cursor: default;

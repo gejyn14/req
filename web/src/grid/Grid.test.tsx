@@ -94,6 +94,19 @@ describe('Grid', () => {
     forgetCopy()
   })
 
+  it('takes the focus once it opens, but not from a menu opened while the list loaded', () => {
+    const { sink } = renderGrid([gridItem(1)])
+    expect(document.activeElement).toBe(sink)
+    cleanup()
+    const menu = document.body.appendChild(document.createElement('div'))
+    menu.className = 'popup'
+    const item = menu.appendChild(document.createElement('button'))
+    item.focus()
+    onTestFinished(() => menu.remove())
+    renderGrid([gridItem(1)])
+    expect(document.activeElement).toBe(item)
+  })
+
   it('an edit typed into a created row survives its temp id turning into the real id', () => {
     const { store, sink, key, rerender } = renderGrid([gridItem(-5, { code: '' })])
     key('ArrowRight')
