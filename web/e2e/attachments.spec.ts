@@ -167,7 +167,7 @@ test('현업 attaches to an own 요구사항: a paste right after opening 첨부
     return { over: over.defaultPrevented, effect: dt.dropEffect, drop: drop.defaultPrevented }
   })
   expect(refused).toEqual({ over: true, effect: 'none', drop: true })
-  await expect(page).toHaveURL(new RegExp(`/items/${id}$`))
+  await expect(page).toHaveURL(new RegExp(`/items/${id}\\?tab=attachments$`))
 
   const downloading = page.waitForEvent('download')
   await list.getByRole('button', { name: '요구 정의.hwp 열기' }).click()

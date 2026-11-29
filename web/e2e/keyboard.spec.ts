@@ -247,7 +247,7 @@ test('a 개발자 reads a 프로그램\'s 명세 and confirms its 영향확인 b
   await expect(page).toHaveURL(new RegExp(`/items/${program}$`))
   const why = main.getByRole('region', { name: '진행' }).getByRole('group', { name: '영향확인 필요' })
   await expect(why).toBeVisible()
-  await w.to(why.getByRole('button', { name: '확인', exact: true }))
+  await w.to(why.getByRole('button', { name: '영향확인 완료', exact: true }))
   await w.press('Enter')
   await expect(why).toHaveCount(0)
   w.report()

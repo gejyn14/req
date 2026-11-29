@@ -1,3 +1,4 @@
+import { ArrowUpRight } from 'lucide-react'
 import { memo } from 'react'
 import { AI_MARK, proposalText } from '../analysis/api'
 import type { AnalysisMark, ItemDto } from '../api/types'
@@ -37,6 +38,8 @@ export interface RowProps {
   ctx: CellContext
   /** What the user may change: a cell they may not looks like a read-only column's. Without it, everything. */
   rights?: ListRights
+  /** The code is a link to the item (Grid's codeLinks). */
+  codeLink?: boolean
   /**
    * The row's open comment threads by field (ctx's counts are not read here): its own prop, so new counts redraw only
    * the rows whose entry changed.
@@ -70,7 +73,7 @@ export const Row = memo(function Row(p: RowProps) {
       return (
         <div key={col.key} role="rowheader" data-rh={p.r} className={`gcell grn frozen${p.rowSel ? ' rsel' : ''}`} style={style}>
           <button type="button" tabIndex={-1} className="grnopen" title="상세 열기 (행 번호를 두 번 눌러도 열립니다)" aria-label="상세 열기">
-            ↗
+            <ArrowUpRight size={14} aria-hidden />
           </button>
           {p.ai?.unreviewed && <span className="grnai" title={AI_MARK} aria-label={AI_MARK}>AI</span>}
           {!!p.impact && <span className="grnimp" title={`영향확인 필요 ${p.impact}건`} aria-label="영향확인 필요">!</span>}
@@ -103,7 +106,9 @@ export const Row = memo(function Row(p: RowProps) {
       : col.key === ATTACHMENT_COUNT ? (p.attachments || '')
         : col.key === IMPACT_COUNT ? (p.impact || '')
           : col.kind === 'link' && p.pending.has(k) ? String(p.pending.get(k)) // the codes typed, until the answer
-            : <CellContent col={col} item={p.item} ctx={p.ctx} fit={p.lines === 1 ? col.width - 16 : undefined} />
+            : col.key === 'code' && p.item.id > 0 && p.codeLink
+              ? <a className="gcode" href={`/items/${p.item.id}`} tabIndex={-1}>{p.item.code}</a>
+              : <CellContent col={col} item={p.item} ctx={p.ctx} fit={p.lines === 1 ? col.width - 16 : undefined} />
     return (
       <div key={col.key} role="gridcell" aria-colindex={i + 1} aria-selected={c === p.curC || undefined} aria-readonly={readOnly || undefined}
         data-r={p.r} data-c={c} data-col={col.key} data-cmt={cmt || undefined}

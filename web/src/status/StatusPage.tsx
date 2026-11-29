@@ -126,6 +126,7 @@ export function StatusPage() {
       {error && <ErrorNote>{error}</ErrorNote>}
       {!view || !meta ? (!error && <Loading />) : (
         <div className="sbody">
+          <Headline view={view} filter={filter} typeLabel={typeLabel} statuses={(type) => statusColumns(view, type, workflow(type))} />
           <h3>요구사항</h3>
           <ReqTable view={view} type="BIZ_REQ" label={typeLabel('BIZ_REQ')} statuses={statusColumns(view, 'BIZ_REQ', workflow('BIZ_REQ'))}
             filter={filter} />
@@ -214,6 +215,46 @@ function Was({ old, now, then, rate }: {
   return <span className="sthen">{shown} · {delta(now, value, rate)}</span>
 }
 
+/**
+ * The numbers a PM asks first, before any table: 확인율 with what it counts, then each requirement type's total with the
+ * statuses that hold any ("제출 1 · 분석중 1", "모두 확인요청", "아직 없음"); a total opens its list.
+ */
+function Headline({ view, filter, typeLabel, statuses }: {
+  view: StatusView
+  filter: StatusFilter
+  typeLabel: (type: string) => string
+  statuses: (type: string) => string[]
+}) {
+  const ba = statusCounts(view, 'BA_REQ', 'total')
+  const tiles = ['BIZ_REQ', 'BA_REQ', 'IT_REQ'].map((type) => {
+    const counts = statusCounts(view, type, 'total')
+    const total = [...counts.values()].reduce((a, b) => a + b, 0)
+    const held = statuses(type).filter((st) => (counts.get(st) ?? 0) > 0)
+    const sub = total === 0 ? '아직 없음' : held.length === 1 ? `모두 ${held[0]}` : held.map((st) => `${st} ${number(counts.get(st) ?? 0)}`).join(' · ')
+    return { type, label: typeLabel(type), total, sub }
+  })
+  return (
+    <ul className="stiles" aria-label="요약">
+      <li className="stile">
+        <span className="stlabel">확인율</span>
+        <b className="stvalue">{percent(confirmRate(ba))}</b>
+        <span className="stsub">확인요청 {number(ba.get('확인요청') ?? 0)} · 확인완료 {number(ba.get('확인완료') ?? 0)}</span>
+      </li>
+      {tiles.map((t) => (
+        <li key={t.type} className="stile">
+          <span className="stlabel">{t.label}</span>
+          {t.total === 0 ? <b className="stvalue zero">0</b> : (
+            <Link className="stvalue" to={listLink(t.type, { biz: rowBiz('total', filter), system: filter.system })} aria-label={`${t.label} ${t.total}`}>
+              {number(t.total)}
+            </Link>
+          )}
+          <span className="stsub">{t.sub}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function ReqTable({ view, type, label, statuses, filter, rate, build }: {
   view: StatusView
   type: string
@@ -224,51 +265,66 @@ function ReqTable({ view, type, label, statuses, filter, rate, build }: {
   /** A 구현 진행 column (BA 요구사항, IT 요건): now only, so no 비교 기준 beside it. */
   build?: boolean
 }) {
-  const rows: Row[] = [...view.biz, 'total']
   const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0)
+  // An 업무 with none of the type, now and at the 비교 기준, is named below the table, not a row of zeros.
+  const empty = view.biz.filter((row) => {
+    const old = thenOf(view, row)
+    return sum(statusCounts(view, type, row)) === 0 && (!old || sum(statusCounts(old, type, row)) === 0)
+  })
+  const [unfolded, setUnfolded] = useState(false)
+  const rows: Row[] = [...view.biz.filter((row) => unfolded || !empty.includes(row)), 'total']
   return (
-    <table className="tbl stbl" aria-label={label}>
-      <caption>{label}</caption>
-      <thead>
-        <tr>
-          <th scope="col">업무</th>
-          {statuses.map((s) => <th key={s} scope="col">{s}</th>)}
-          <th scope="col">합계</th>
-          {rate && <th scope="col">확인율</th>}
-          {build && <th scope="col" title={BUILD_RULE}>구현 진행</th>}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => {
-          const counts = statusCounts(view, type, row)
-          const total = sum(counts)
-          const name = rowName(row)
-          const old = thenOf(view, row)
-          return (
-            <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
-              <th scope="row">{name}</th>
-              {statuses.map((s) => (
-                <td key={s} aria-label={`${name} ${label} ${s}`}>
-                  <Count n={counts.get(s) ?? 0} to={statusLink(type, s, row, filter)} label={`${name} ${label} ${s} ${counts.get(s) ?? 0}`} />
-                  <Was old={old} now={counts.get(s) ?? 0} then={(n) => statusCounts(n, type, row).get(s) ?? 0} />
+    <>
+      <table className="tbl stbl" aria-label={label}>
+        <caption>{label}</caption>
+        <thead>
+          <tr>
+            <th scope="col">업무</th>
+            {statuses.map((s) => <th key={s} scope="col">{s}</th>)}
+            <th scope="col">합계</th>
+            {rate && <th scope="col">확인율</th>}
+            {build && <th scope="col" title={BUILD_RULE}>구현 진행</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const counts = statusCounts(view, type, row)
+            const total = sum(counts)
+            const name = rowName(row)
+            const old = thenOf(view, row)
+            return (
+              <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
+                <th scope="row">{name}</th>
+                {statuses.map((s) => (
+                  <td key={s} aria-label={`${name} ${label} ${s}`}>
+                    <Count n={counts.get(s) ?? 0} to={statusLink(type, s, row, filter)} label={`${name} ${label} ${s} ${counts.get(s) ?? 0}`} />
+                    <Was old={old} now={counts.get(s) ?? 0} then={(n) => statusCounts(n, type, row).get(s) ?? 0} />
+                  </td>
+                ))}
+                <td aria-label={`${name} ${label} 합계`}>
+                  <Count n={total} to={listLink(type, { biz: rowBiz(row, filter), system: filter.system })} label={`${name} ${label} 합계 ${total}`} />
+                  <Was old={old} now={total} then={(n) => sum(statusCounts(n, type, row))} />
                 </td>
-              ))}
-              <td aria-label={`${name} ${label} 합계`}>
-                <Count n={total} to={listLink(type, { biz: rowBiz(row, filter), system: filter.system })} label={`${name} ${label} 합계 ${total}`} />
-                <Was old={old} now={total} then={(n) => sum(statusCounts(n, type, row))} />
-              </td>
-              {rate && (
-                <td aria-label={`${name} ${label} 확인율`}>
-                  {percent(confirmRate(counts))}
-                  <Was old={old} now={confirmRate(counts)} then={(n) => confirmRate(statusCounts(n, type, row))} rate />
-                </td>
-              )}
-              {build && <td aria-label={`${name} ${label} 구현 진행`}>{buildFigure(buildOf(view, type, row))}</td>}
-            </tr>
-          )
-        })}
-      </tbody>
-    </table>
+                {rate && (
+                  <td aria-label={`${name} ${label} 확인율`}>
+                    {percent(confirmRate(counts))}
+                    <Was old={old} now={confirmRate(counts)} then={(n) => confirmRate(statusCounts(n, type, row))} rate />
+                  </td>
+                )}
+                {build && <td aria-label={`${name} ${label} 구현 진행`}>{buildFigure(buildOf(view, type, row))}</td>}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {empty.length > 0 && (
+        <p className="sfold">
+          항목 없는 업무 {empty.length}: {empty.map(rowName).join(' · ')}{' '}
+          <button type="button" className="linkbtn" aria-expanded={unfolded} aria-label={`${label} 항목 없는 업무 ${unfolded ? '접기' : '펼치기'}`}
+            onClick={() => setUnfolded(!unfolded)}>{unfolded ? '접기' : '펼치기'}</button>
+        </p>
+      )}
+    </>
   )
 }
 

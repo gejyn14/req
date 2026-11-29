@@ -42,17 +42,21 @@ export function InfoTab({ item, columns, ctx, pending, rejected, me, onEdit, ai,
     if (done && leavesDone(done, item.status, e.value)) setLeaving({ edit: e, done })
     else onEdit(e)
   }
+  const editable = (col: ColumnDef) => !col.readOnly && me !== null && canEditCell(me, item, col.key, signOff) && !(closed && col.key === 'status')
+  // A field the user may not fill and nobody has: named in one line, not an empty box each. A body says 내용 없음 itself.
+  const blank = me === null ? [] : shown.filter((c) => !editable(c) && editorKind(c) !== 'rich' && cellText(c, item, ctx).trim() === ''
+    && !pending.has(cellKey(item.id, c.key)))
   return (
     <form className="infoform" aria-label="정보" onSubmit={(e) => e.preventDefault()}>
       {closed && <p className="meta wide" role="note">{SIGNED_OFF}</p>}
-      {shown.map((col) => {
+      {shown.filter((c) => !blank.includes(c)).map((col) => {
         const k = cellKey(item.id, col.key)
         return (
           <Field key={col.key} col={col} item={item} ctx={ctx} pending={pending.has(k)} error={rejected.get(k)?.message ?? null}
-            editable={!col.readOnly && me !== null && canEditCell(me, item, col.key, signOff) && !(closed && col.key === 'status')}
-            onEdit={edit} ai={ai?.has(col.key) === true} />
+            editable={editable(col)} onEdit={edit} ai={ai?.has(col.key) === true} />
         )
       })}
+      {blank.length > 0 && <p className="meta wide" aria-label="비어 있는 칸">비어 있음: {blank.map((c) => c.label).join(' · ')}</p>}
       {leaving && (
         <LeaveDoneDialog done={leaving.done} to={String(leaving.edit.value)} onClose={() => setLeaving(null)} onSubmit={(reason) => {
           onEdit({ ...leaving.edit, reason })

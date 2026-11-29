@@ -274,6 +274,20 @@
   text-align: center;
   vertical-align: middle;
 }
+/* The code as a link to the item (Grid's codeLinks): the reader's way in. */
+.gcell a.gcode {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--accent);
+  text-decoration: none;
+}
+.gcell a.gcode:hover {
+  text-decoration: underline;
+}
+.gcell a.gcode:active {
+  color: color-mix(in srgb, var(--accent) 82%, black);
+}
 /* 상세 열기 for mouse users: shown while the pointer is on the row, and on the active row. */
 .gcell.grn .grnopen {
   visibility: hidden;
@@ -295,6 +309,12 @@
 }
 .gcell.grn .grnopen:hover {
   background: var(--p1-weak);
+}
+.gcell.grn .grnopen svg.lucide {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 0 auto;
 }
 .gcell.grn .grncmt {
   flex: none;

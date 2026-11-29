@@ -178,6 +178,25 @@ describe('SpecPage', () => {
     expect(root.textContent).toContain('김민준')
   })
 
+  it('names the empty fields in one line with how many and a way to fill them, not a (빈 값) each; on paper each keeps its place', async () => {
+    const nodeFs = 'node:fs'
+    const fs = (await import(/* @vite-ignore */ nodeFs)) as { readFileSync(p: string, e: 'utf8'): string }
+    open()
+    const root = await screen.findByRole('region', { name: 'PGM-1 한도 조회 프로그램' })
+    const missing = within(root).getByLabelText('PGM-1 빈 칸')
+    expect(missing.textContent).toBe('빈 칸 1 · 설명 · 열어서 채우기')
+    expect(within(missing).getByRole('link', { name: '열어서 채우기' }).getAttribute('href')).toBe('/items/7')
+    expect(within(root).getByText('설명').closest('div')?.className, 'its field is drawn for print only').toBe('wide blank')
+    expect(within(root).getByText('소스 위치').closest('div')?.className, 'a field with a value is as it was').toBe('')
+    const above = screen.getByRole('region', { name: 'BA 요구사항' })
+    expect(within(above).queryByLabelText('REQ-B-1 빈 칸'), 'a requirement with its text has no line').toBeNull()
+    const css = fs.readFileSync('src/spec/spec.css', 'utf8')
+    const print = css.slice(css.indexOf('@media print'))
+    expect(css.slice(0, css.indexOf('@media print'))).toMatch(/\.specfields > div\.blank,\s*\.specreq \.blank \{\s*display: none;/)
+    expect(print).toMatch(/\.specmissing,/)
+    expect(print).toMatch(/\.specfields > div\.blank,\s*\.specreq \.spectext\.blank \{\s*display: block;/)
+  })
+
   it('shows the 연결 메모 of a link next to the 산출물 or requirement it joins', async () => {
     const spec = structuredClone(SPEC)
     spec.sections[0].items[0].via = [{ type: 'REQ_ITEM', up: true, attrs: { note: '조회 조건을 바꾼다' }, through: null }]

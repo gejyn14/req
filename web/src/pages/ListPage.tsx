@@ -1,6 +1,6 @@
-import { Check, FileArchive, FileDown, FileSearch, FileText, FileUp, Link as LinkIcon, Link2, ListX, MessageSquare, Plus, Rows3, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
+import { useLocation, useParams } from 'react-router'
 import { analysisApi, deletableIds, DELETE, reviewableIds } from '../analysis/api'
 import { cursorBox, ProposalBar } from '../analysis/ProposalBar'
 import { api, ApiError } from '../api/http'
@@ -46,10 +46,12 @@ import { useNotify, useSync, useSyncStatus } from '../sync/SyncContext'
 import { ErrorNote, Loading } from '../ui/State'
 import { useNames, useRefs } from '../useLookups'
 import { exportDocuments, exportList, listConditions } from './exportList'
+import { FileMenu } from './FileMenu'
 import { canImport } from './import/model'
 import { NewDocumentItem } from './NewDocumentItem'
 import { useListSpot, useOpenDetail, type DetailTarget } from './openDetail'
 import { TrashView } from './TrashView'
+import { NotFound } from '../ui/NotFound'
 
 const EMPTY: ListSnapshot = {
   items: [], byId: new Map(), links: [], pending: new Map(), rejected: new Map(), templateVersion: 0, loaded: false,
@@ -252,6 +254,8 @@ function TypeList({ type }: { type: string }) {
   const aiOnly = view.filters.some((f) => f.key === AI_COUNT && f.op === 'gt' && f.value === 0)
   const analysed = !!columns?.some((c) => c.key === AI_COUNT)
   const reviewer = user?.role === 'ADMIN' || user?.role === 'BA'
+  // A 현업's list holds their own tools only, as their side menu does: no 기준선 비교, 영향확인 필요, 행 추가 or 엑셀 가져오기.
+  const business = user?.role === 'BUSINESS'
   const unreviewed = useMemo(() => [...snap.analysis.values()].some((m) => m.unreviewed), [snap.analysis])
   const deletions = useMemo(() => [...snap.analysis.values()].some((m) => m.proposals[DELETE] !== undefined), [snap.analysis])
   // 바뀐 행만 is a filter too: turning it on or off lets the pins go, as any other filter does.
@@ -346,8 +350,9 @@ function TypeList({ type }: { type: string }) {
     }
   }
 
-  // 휴지통: the type's deleted items instead of the grid.
-  const [trash, setTrash] = useState(false)
+  // 휴지통: the type's deleted items instead of the grid; ?deleted=1 opens on it (an item page's 휴지통 보기).
+  const opened = useLocation()
+  const [trash, setTrash] = useState(() => new URLSearchParams(opened.search).get('deleted') === '1')
 
   // The drawer's store: this list's own for an item of its type, else one for the item alone (never a second store
   // on this list).
@@ -406,7 +411,7 @@ function TypeList({ type }: { type: string }) {
 
   if (metaFailed) return <ErrorNote>기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.</ErrorNote>
   if (!meta) return null
-  if (!typeMeta) return <p className="meta">알 수 없는 목록입니다: {type}</p>
+  if (!typeMeta) return <NotFound />
 
   return (
     <section className="listpage" aria-label={typeMeta.label} data-live={snap.live}>
@@ -435,75 +440,87 @@ function TypeList({ type }: { type: string }) {
         )}
         <div className="tgroup" role="group" aria-label="보기 조건">
           <ScopeButtons scope={scope} onScope={setScope} names={scopeNames} />
-          {snap.loaded && !trash && <CompareToggle compare={compare} />}
-          <button type="button" className="btn" aria-pressed={impactOnly} title="다른 항목이 바뀌어 다시 볼 행만 봅니다."
-            onClick={() => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED))}><TriangleAlert />영향확인 필요</button>
+          {snap.loaded && !trash && !business && <CompareToggle compare={compare} />}
+          {!business && (
+            <button type="button" className="btn" aria-pressed={impactOnly} title="다른 항목이 바뀌어 다시 볼 행만 봅니다."
+              onClick={() => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED))}>영향확인 필요</button>
+          )}
           {analysed && !trash && (snap.analysis.size > 0 || aiOnly) && (
             <button type="button" className="btn" aria-pressed={aiOnly} title="현행 분석이 쓰고 아직 검토하지 않은 행만 봅니다."
-              onClick={() => setView((v) => setFilter(v, AI_COUNT, aiOnly ? null : AI_UNREVIEWED))}><Sparkles />AI 검토 전</button>
+              onClick={() => setView((v) => setFilter(v, AI_COUNT, aiOnly ? null : AI_UNREVIEWED))}>AI 검토 전</button>
           )}
         </div>
         {analysed && !trash && reviewer && unreviewed && (
           <button type="button" className="btn" disabled={reviewing} title="고른 행을 검토 완료로 바꿉니다. 행 번호를 끌면 여러 행을 고릅니다."
-            onClick={reviewSelected}><Check />검토 완료</button>
+            onClick={reviewSelected}>검토 완료</button>
         )}
         {analysed && !trash && reviewer && deletions && (
           <button type="button" className="btn" title="고른 행 가운데 새 현행 분석에 없는 행을 휴지통으로 옮깁니다. 행 번호를 끌면 여러 행을 고릅니다."
-            onClick={deleteSelected}><ListX />삭제 제안 받아들이기</button>
+            onClick={deleteSelected}>삭제 제안 받아들이기</button>
         )}
         {snap.loaded && !trash && reviewer && typeMeta.kind !== 'REQUIREMENT' && (
           <button type="button" className="btn" title="고른 행을 BA 요구사항이나 IT 요건 하나에 한 번에 연결합니다. 행 번호를 끌면 여러 행을 고릅니다."
-            onClick={linkSelected}><LinkIcon />요구사항에 잇기</button>
+            onClick={linkSelected}>요구사항에 잇기</button>
         )}
         {snap.loaded && store && !trash && canAddRow && typeMeta.body === 'DOCUMENT' && <NewDocumentItem label={typeMeta.label} onCreate={createDocument} />}
-        {snap.loaded && store && !trash && canAddRow && <button type="button" className="btn" onClick={() => grid.current?.insertRow()}><Plus />행 추가</button>}
-        {snap.loaded && !trash && typeMeta.code === 'BIZ_REQ' && <WriteButton />}
+        {/* A 현업 writes a requirement in 요구사항 쓰기, which shows the 비슷한 요구사항 first: no bare row beside it. */}
+        {snap.loaded && store && !trash && canAddRow && !business && (
+          <button type="button" className="btn" onClick={() => grid.current?.insertRow()}><Plus />행 추가</button>
+        )}
         {(exporting ?? exportingDocs) !== null && <span className="meta" role="status">{exporting ?? exportingDocs}</span>}
-        <div className="tgroup icons" role="group" aria-label="도구">
-          <button type="button" className="btn icon" aria-pressed={comments} aria-label="댓글" title="댓글" onClick={() => setComments(!comments)}>
-            <MessageSquare />
-          </button>
-          <button type="button" className="btn icon" aria-pressed={view.rowLines === 3} aria-label="줄 높이" title="줄 높이. 행을 한 줄이나 세 줄로 봅니다."
-            onClick={() => setView(toggleRowLines)}><Rows3 /></button>
-          <button type="button" className="btn icon" aria-pressed={trash} aria-label="휴지통" title="휴지통. 삭제된 항목을 봅니다." onClick={() => {
+        <div className="tgroup seg" role="group" aria-label="보기 전환">
+          <button type="button" className="btn" aria-pressed={comments} title="열린 댓글을 목록 옆에 봅니다." onClick={() => setComments(!comments)}>댓글</button>
+          <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="행을 세 줄까지 펼쳐 봅니다. 다시 누르면 한 줄로 봅니다."
+            onClick={() => setView(toggleRowLines)}>세 줄</button>
+          <button type="button" className="btn" aria-pressed={trash} title="휴지통에 있는 이 목록의 항목을 봅니다. 여기서 복원합니다." onClick={() => {
             if (!trash) presenceFocus(null) // the grid goes away without a blur
             setTrash(!trash)
-          }}><Trash2 /></button>
-          <CopyLink className="btn icon" what="이 목록" icon={<Link2 />} path={() => shareLink(here.pathname, here.search, bizId)} />
-          {snap.loaded && split && shown && projectId !== undefined && !trash && (
-            <button type="button" className="btn icon" aria-label="엑셀 내보내기" disabled={exporting !== null || exportingDocs !== null}
-              title="엑셀 내보내기. 지금 보이는 행과 열을 엑셀 파일로 내려받습니다." onClick={() => void exportList({
-                projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items, columns: shown.columns,
-                compare: cmp.index && compare.against !== undefined ? { against: compare.against } : undefined,
-                conditions: listConditions({
-                  bar: scope.biz === null && biz ? biz.name : null, scope: scopeConditions(scope, scopeNames), scopeKeys: scopeKeys(scope),
-                  filters: view.filters, columns: columns ?? [], items: snap.items, cells: ctx,
-                }),
-                whenSaved: () => socket?.whenSaved() ?? Promise.resolve(), unsaved: () => socket?.getStatus().unsaved ?? 0,
-                postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExporting,
-              })}><FileDown /></button>
-          )}
-          {snap.loaded && split && template?.type === type && template.document && projectId !== undefined && !trash && (
-            <button type="button" className="btn icon" aria-label="문서 내보내기" disabled={exporting !== null || exportingDocs !== null}
-              title="문서 내보내기. 지금 보이는 행의 문서를 .md 파일과 그림을 묶은 zip으로 내려받습니다." onClick={() => void exportDocuments({
-                projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items,
-                postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExportingDocs,
-              })}><FileArchive /></button>
-          )}
-          {snap.loaded && !trash && (
-            <Link className="btn icon" to={documentPath(typeMeta.code, here.search)} aria-label="문서로 보기"
-              title="문서로 보기. 지금 보기의 행을 한 건씩 문서로 읽고 표지를 붙여 인쇄합니다."><FileText /></Link>
-          )}
-          {!trash && canImport(user, typeMeta) && (
-            <Link className="btn icon" to={`/import?type=${encodeURIComponent(typeMeta.code)}`} aria-label="엑셀 가져오기"
-              title="엑셀 가져오기. 엑셀 파일의 행으로 이 목록에 행을 추가하거나 고칩니다."><FileUp /></Link>
-          )}
-          {analysed && !trash && reviewer && typeMeta.kind !== 'CHILD' && (
-            <Link className="btn icon" to="/analysis" aria-label="현행 분석 가져오기" title="현행 분석 가져오기. 현행 분석 파일(JSON 또는 ZIP)을 가져와 검토합니다.">
-              <FileSearch />
-            </Link>
-          )}
+          }}>삭제된 항목</button>
         </div>
+        <CopyLink className="btn" what="이 목록" path={() => shareLink(here.pathname, here.search, bizId)} />
+        <FileMenu groups={[
+          {
+            label: '내보내기',
+            actions: [
+              ...(snap.loaded && split && shown && projectId !== undefined && !trash ? [{
+                label: '엑셀 내보내기', hint: '보이는 행과 열', title: '지금 보이는 행과 열을 엑셀 파일로 내려받습니다.', disabled: exporting !== null || exportingDocs !== null,
+                run: () => void exportList({
+                  projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items, columns: shown.columns,
+                  compare: cmp.index && compare.against !== undefined ? { against: compare.against } : undefined,
+                  conditions: listConditions({
+                    bar: scope.biz === null && biz ? biz.name : null, scope: scopeConditions(scope, scopeNames), scopeKeys: scopeKeys(scope),
+                    filters: view.filters, columns: columns ?? [], items: snap.items, cells: ctx,
+                  }),
+                  whenSaved: () => socket?.whenSaved() ?? Promise.resolve(), unsaved: () => socket?.getStatus().unsaved ?? 0,
+                  postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExporting,
+                }),
+              }] : []),
+              ...(snap.loaded && split && template?.type === type && template.document && projectId !== undefined && !trash ? [{
+                label: '문서 내보내기', hint: '.md + 그림 zip', title: '지금 보이는 행의 문서를 .md 파일과 그림을 묶은 zip으로 내려받습니다.',
+                disabled: exporting !== null || exportingDocs !== null,
+                run: () => void exportDocuments({
+                  projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items,
+                  postFile: api.postFile, saveFile: platform.saveFile, notify, progress: setExportingDocs,
+                }),
+              }] : []),
+              ...(snap.loaded && !trash ? [{
+                label: '문서로 보기', hint: '인쇄', title: '지금 보기의 행을 한 건씩 문서로 읽고 표지를 붙여 인쇄합니다.', to: documentPath(typeMeta.code, here.search),
+              }] : []),
+            ],
+          },
+          {
+            label: '가져오기',
+            actions: [
+              ...(!trash && !business && canImport(user, typeMeta) ? [{
+                label: '엑셀 가져오기', title: '엑셀 파일의 행으로 이 목록에 행을 추가하거나 고칩니다.', to: `/import?type=${encodeURIComponent(typeMeta.code)}`,
+              }] : []),
+              ...(analysed && !trash && reviewer && typeMeta.kind !== 'CHILD' ? [{
+                label: '현행 분석 가져오기', title: '현행 분석 파일(JSON 또는 ZIP)을 가져와 검토합니다.', to: '/analysis',
+              }] : []),
+            ],
+          },
+        ]} />
+        {snap.loaded && !trash && typeMeta.code === 'BIZ_REQ' && <WriteButton />}
         {status.state !== 'open' && (
           <span className="connstate" role="status">{status.state === 'connecting' ? '연결 중…' : '연결 끊김. 다시 연결하는 중…'}</span>
         )}
@@ -521,7 +538,7 @@ function TypeList({ type }: { type: string }) {
             groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cmp.ctx} commentCounts={snap.commentCounts}
             attachmentCounts={snap.attachmentCounts} impactCounts={snap.impactCounts} analysis={snap.analysis} store={store} list={list} rights={cmp.rights}
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
-            onCursor={onCursor} onOpenDetail={onOpenDetail} onComment={onComment} presence={marks} />
+            onCursor={onCursor} onOpenDetail={onOpenDetail} codeLinks={business} onComment={onComment} presence={marks} />
         )}
         {!trash && snap.analysis.size > 0 && columns && (
           <ProposalBar cursor={cursor} marks={snap.analysis} items={snap.byId} columns={columns} user={user ?? null} onDone={(text) => {

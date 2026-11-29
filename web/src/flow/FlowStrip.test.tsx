@@ -59,6 +59,41 @@ describe('FlowStrip', () => {
     expect(api.get).toHaveBeenCalledWith('/api/items/1/flow')
   })
 
+  it('a 현업 asked to confirm reads the BA\'s text and the round first, then answers a question: 확인 primary, 40px, under them', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      ...requested, origins: [{ id: 30, code: 'REQ-H-30', name: '이자 미리 보기', content: '만기 전에 이자를 알고 싶습니다.' }],
+    } satisfies FlowView)
+    const ba = { ...item, fields: { content: '해지일을 고르면 이자와 세금을 보여 준다.' } }
+    render(<FlowStrip item={ba} workflow again="" />)
+    const strip = await screen.findByRole('region', { name: '진행' })
+    const ask = await within(strip).findByRole('group', { name: '원하신 내용과 맞나요?' })
+    expect(within(ask).getAllByRole('button').map((b) => [b.textContent, b.className])).toEqual([['확인', 'btn primary'], ['보완요청', 'btn']])
+    expect(ask.textContent).toContain('보완요청은 무엇이 다른지 적어 BA에게 돌려보냅니다.')
+    const read = within(strip).getByRole('region', { name: 'BA가 정리한 내용' })
+    expect(read.textContent).toContain('해지일을 고르면 이자와 세금을 보여 준다.')
+    // Read top to bottom: what the 현업 wrote, what the BA made of it, the round, then the answer.
+    const order = [within(strip).getByRole('region', { name: '원래 현업 요구사항' }), read, within(strip).getByLabelText('확인 회차'), ask]
+    for (let i = 1; i < order.length; i++) expect(order[i - 1].compareDocumentPosition(order[i])).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    // The status is words beside its label, not one more chip beside the buttons.
+    expect(within(strip).getByLabelText('상태').closest('.flowacts')).toBeNull()
+  })
+
+  it('another\'s action is not asked as a question: the forward one is primary, a step back is not', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      itemId: 1, status: '제출', round: null, impact: NO_FLAGS, actions: [
+        { action: 'START_ANALYSIS', label: '분석 시작', needsText: false, refusal: null },
+        { action: 'REJECT', label: '반려', needsText: true, refusal: null },
+      ],
+    } satisfies FlowView)
+    render(<FlowStrip item={gridItem(1, { type: 'BIZ_REQ', status: '제출' })} workflow again="" />)
+    const todo = await screen.findByRole('group', { name: '할 일' })
+    expect(within(todo).getAllByRole('button').map((b) => [b.textContent, b.className])).toEqual([['분석 시작', 'btn primary'], ['반려', 'btn']])
+    cleanup()
+    vi.mocked(api.get).mockResolvedValue({ ...confirmed, actions: [{ action: 'UNCONFIRM', label: '확인 취소', needsText: false, refusal: null }] })
+    render(<FlowStrip item={item} workflow again="" />)
+    expect((await screen.findByRole('button', { name: '확인 취소' })).className).toBe('btn')
+  })
+
   it('a 현업 요구사항 at 반려 says in its 진행 줄 who rejected it, when and why, beside 재제출', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({
       itemId: 1, status: '반려', actions: [{ action: 'RESUBMIT', label: '재제출', needsText: false, refusal: null }], round: null,
@@ -88,6 +123,29 @@ describe('FlowStrip', () => {
     expect(line.textContent).toBe('11/20 제출. d1ba006님이 11/21에 분석을 시작했습니다. BA 요구사항 2건 중 1건 확인 대기, 1건 작성중.')
     fireEvent.click(within(line).getByRole('button', { name: 'd1ba006' }))
     expect(onMention).toHaveBeenCalledWith({ id: 3, name: 'd1ba006' })
+  })
+
+  it('with nothing to press it is one line, 펼치기 for the rest; with a button it is open', async () => {
+    const waiting: FlowView = { ...requested, actions: [], round: { ...requested.round!, recipients: [requested.round!.recipients[2]] },
+      build: { done: 0, total: 3 } }
+    vi.spyOn(api, 'get').mockResolvedValue(waiting)
+    render(<FlowStrip item={item} workflow again="" />)
+    const toggle = await screen.findByRole('button', { name: '펼치기' })
+    const strip = screen.getByRole('region', { name: '진행' })
+    expect(strip.querySelector('.flowrow')!.textContent).toBe('상태확인요청· 2차 최현업 대기 · 구현 0/3?펼치기')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByLabelText('확인 회차')).toBeNull()
+    fireEvent.click(toggle)
+    expect(screen.getByLabelText('확인 회차')).toBeTruthy()
+    expect(screen.getByRole('group', { name: '구현 진행' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '접기' }))
+    expect(screen.queryByLabelText('확인 회차')).toBeNull()
+    cleanup()
+
+    vi.spyOn(api, 'get').mockResolvedValue(requested)
+    render(<FlowStrip item={item} workflow again="" />)
+    expect(await screen.findByLabelText('확인 회차')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '펼치기' })).toBeNull()
   })
 
   it('a BA 요구사항 has no 진행 줄', async () => {
@@ -259,7 +317,7 @@ describe('FlowStrip', () => {
     }
     const program = gridItem(5, { type: 'PROGRAM', status: '작성중' })
 
-    it('shows why the item is flagged and what the change did, for any type, and 확인 clears every reason', async () => {
+    it('shows why the item is flagged and what the change did, for any type, and 영향확인 완료 clears every reason', async () => {
       vi.spyOn(api, 'get').mockResolvedValue(flagged)
       const post = vi.spyOn(api, 'post').mockResolvedValue({ reasons: [], canAck: true })
       render(<FlowStrip item={program} workflow={false} again="" />)
@@ -269,7 +327,7 @@ describe('FlowStrip', () => {
       ])
       expect(within(box).getByRole('link', { name: /TBL-0012/ }).getAttribute('href'), 'the cause, on its 변경 이력').toBe(`/items/${table.id}?tab=history`)
       expect(screen.queryByLabelText('상태')).toBeNull() // a type without a workflow shows its status in the header
-      fireEvent.click(within(box).getByRole('button', { name: '확인' }))
+      fireEvent.click(within(box).getByRole('button', { name: '영향확인 완료' }))
       await vi.waitFor(() => expect(screen.queryByRole('group', { name: '영향확인 필요' })).toBeNull())
       expect(post).toHaveBeenCalledWith('/api/items/5/impact/ack', {})
     })
@@ -297,18 +355,18 @@ describe('FlowStrip', () => {
       await vi.waitFor(() => expect(within(screen.getByRole('group', { name: '영향확인 필요' })).getAllByRole('listitem')).toHaveLength(1))
     })
 
-    it('a user who may not clear them sees the reasons without 확인; a refused 확인 says why', async () => {
+    it('a user who may not clear them sees the reasons without 영향확인 완료; a refused one says why', async () => {
       vi.spyOn(api, 'get').mockResolvedValue({ ...flagged, impact: { ...flagged.impact, canAck: false } })
       render(<FlowStrip item={program} workflow={false} again="" />)
       const box = await screen.findByRole('group', { name: '영향확인 필요' })
       expect(within(box).getAllByRole('listitem')).toHaveLength(2)
-      expect(within(box).queryByRole('button', { name: '확인' })).toBeNull()
+      expect(within(box).queryByRole('button', { name: '영향확인 완료' })).toBeNull()
       cleanup()
 
       vi.spyOn(api, 'get').mockResolvedValue(flagged)
       vi.spyOn(api, 'post').mockRejectedValue(new ApiError(403, 'FORBIDDEN', '권한이 없습니다.'))
       render(<FlowStrip item={program} workflow={false} again="" />)
-      fireEvent.click(within(await screen.findByRole('group', { name: '영향확인 필요' })).getByRole('button', { name: '확인' }))
+      fireEvent.click(within(await screen.findByRole('group', { name: '영향확인 필요' })).getByRole('button', { name: '영향확인 완료' }))
       expect((await screen.findByRole('alert')).textContent).toBe('권한이 없습니다.')
       expect(screen.getByRole('group', { name: '영향확인 필요' })).toBeTruthy()
     })

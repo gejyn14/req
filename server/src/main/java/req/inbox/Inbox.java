@@ -115,7 +115,21 @@ public class Inbox {
         List<Row> rows = repo.page(u.id(), projectId, after, PAGE + 1);
         List<Row> shown = rows.subList(0, Math.min(PAGE, rows.size()));
         String next = rows.size() > PAGE ? new Cursor(shown.getLast().at(), shown.getLast().id()).text() : null;
-        return new InboxPage(shown.stream().map(NotificationView::of).toList(), next, unread(u, projectId));
+        return new InboxPage(views(shown), next, unread(u, projectId));
+    }
+
+    /** The rows as the bell draws them, a LINKED row's ends named as they are now (one read for all). */
+    private List<NotificationView> views(List<Row> rows) {
+        Set<Long> ids = new TreeSet<>();
+        for (Row r : rows) {
+            if (r.kind() != NoteKind.LINKED || r.summary() == null) continue;
+            for (Summary.Line l : r.summary().lines()) {
+                long[] e = ends(l);
+                if (e != null) for (long id : e) ids.add(id);
+            }
+        }
+        Map<Long, InboxRepository.Placed> placed = repo.placed(ids);
+        return rows.stream().map(r -> NotificationView.of(r, placed)).toList();
     }
 
     /**
@@ -149,7 +163,7 @@ public class Inbox {
         }
         List<LinkedNote.Group> groups = roots.values().stream().map(root -> new LinkedNote.Group(root, byRoot.get(root.id()))).toList();
         int more = (r.summary() == null ? 0 : r.summary().more()) + gone;
-        return new LinkedNote(r.id(), NotificationView.of(r).summary(), r.at(), r.read(), groups, more);
+        return new LinkedNote(r.id(), NotificationView.of(r, placed).summary(), r.at(), r.read(), groups, more);
     }
 
     /** The two ends a link line's key names, the one it landed on first; null for a key that names none. */
@@ -231,7 +245,12 @@ public class Inbox {
                 usersByProject.forEach((projectId, users) -> {
                     try {
                         Map<Long, NotificationView> notes = new HashMap<>();
-                        if (newest) repo.newestUnread(projectId, users).forEach((user, row) -> notes.put(user, NotificationView.of(row)));
+                        if (newest) {
+                            Map<Long, Row> rows = repo.newestUnread(projectId, users);
+                            List<Long> order = List.copyOf(rows.keySet());
+                            List<NotificationView> views = views(order.stream().map(rows::get).toList());
+                            for (int i = 0; i < order.size(); i++) notes.put(order.get(i), views.get(i));
+                        }
                         events.publishEvent(new InboxChangedEvent(projectId, repo.unread(projectId, users), notes));
                     } catch (RuntimeException e) {
                         log.error("Could not tell {} users of project {} their unread notifications", users.size(), projectId, e);

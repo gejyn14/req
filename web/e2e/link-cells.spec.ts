@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, type ApiClient, fileMenu, loginAs } from './support'
 import { withCells } from './xlsx'
 
 /**
@@ -122,15 +122,14 @@ test("a BA's day: paste 200 code lists, undo the removal, refuse a typo; export,
 
   // 4. export, three link cells changed in the file
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: '엑셀 내보내기' }).click()
+  await (await fileMenu(page, '엑셀 내보내기')).click()
   const exported = readFileSync((await (await download).path())!)
   const changed = withCells(exported, [3, 4, 5].map((i) => ({ row: code(i), column: '관련 요구사항', text: ba[4] })))
 
   // 5. import: 관련 요구사항 maps by its header, the preview counts the links, the commit makes them
-  await page.getByRole('link', { name: '엑셀 가져오기' }).click()
-  await page.getByLabel('엑셀 파일').setInputFiles({ name: '연결 칸.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  await (await fileMenu(page, '엑셀 가져오기')).click()
+  await page.getByLabel('엑셀 파일', { exact: true }).setInputFiles({ name: '연결 칸.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer: changed })
-  await page.getByRole('button', { name: '올리기' }).click()
   await page.getByRole('button', { name: '다음' }).click()
   await expect(page.getByRole('combobox', { name: '관련 요구사항 열' })).not.toHaveValue('')
   await page.getByRole('button', { name: '미리보기' }).click()

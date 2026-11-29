@@ -22,6 +22,8 @@ let biz1: ApiClient
 let projectId: number
 let bizId: number
 const ids: Record<string, number> = {}
+/** Each user's 업무 before this spec: a second 업무 would open their lists on 전체 in the specs after it. */
+const before: Record<number, number[]> = {}
 
 const idOf = async (c: ApiClient) => ((await c.get('/api/auth/me')) as { id: number }).id
 
@@ -48,7 +50,8 @@ test.beforeAll(async () => {
   const assigned = (await admin.get(`/api/admin/projects/${projectId}/user-biz`)) as Record<string, number[]>
   for (const c of [ba1, biz1, dev1]) {
     const id = await idOf(c)
-    await admin.put(`/api/admin/users/${id}/biz`, { bizIds: [...(assigned[String(id)] ?? []), bizId] })
+    before[id] = assigned[String(id)] ?? []
+    await admin.put(`/api/admin/users/${id}/biz`, { bizIds: [...before[id], bizId] })
   }
   const dev1Id = await idOf(dev1)
   const biz1Id = await idOf(biz1)
@@ -77,6 +80,10 @@ test.beforeAll(async () => {
   // a change to the BA 요구사항 after the 산출물 were linked: their 담당자 dev1 gets 영향확인
   await edit(ba1, ids.ba, 'fields.content', '예금 해지 화면에서 해지일을 고르면 받을 이자와 세금, 중도해지 이율을 계산해 보여 준다.')
   mkdirSync(OUT, { recursive: true })
+})
+
+test.afterAll(async () => {
+  for (const [id, bizIds] of Object.entries(before)) await admin.put(`/api/admin/users/${id}/biz`, { bizIds })
 })
 
 async function as(browser: Browser, login: string): Promise<Page> {
@@ -145,7 +152,11 @@ test('BA: 정리하고 산출물 잇기', async ({ browser }) => {
   await shot(page, 'ba-biz-list')
 
   await list(page, 'BA_REQ')
-  await shot(page, 'ba-list', page.getByRole('columnheader', { name: '산출물', exact: true }))
+  // the grid draws the columns in view: move right until 산출물 is drawn
+  const grid = page.getByRole('grid', { name: 'BA 요구사항' })
+  const outputs = page.getByRole('columnheader', { name: '산출물', exact: true })
+  for (let i = 0; i < 20 && (await outputs.count()) === 0; i++) await grid.evaluate((g) => g.scrollBy({ left: 240 }))
+  await shot(page, 'ba-list', outputs)
 
   await go(page, `/items/${ids.ba}`)
   await shot(page, 'ba-item')

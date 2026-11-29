@@ -45,6 +45,17 @@ describe('InfoTab', () => {
     }
   })
 
+  it('to one who may not fill them, the empty fields are one line; whoever may fill them keeps their boxes', () => {
+    const { form } = setup(testUser(20, 'VIEWER'))
+    expect(within(form).getByLabelText('비어 있는 칸').textContent).toBe('비어 있음: 현행 시스템 · 담당자 · 메뉴 경로')
+    expect(within(form).queryByRole('textbox', { name: '메뉴 경로' })).toBeNull()
+    expect((within(form).getByRole('textbox', { name: '화면명' }) as HTMLInputElement).value).toBe('증거금 요구')
+    cleanup()
+    const writer = setup(testUser(8, 'BUSINESS'))
+    expect(within(writer.form).queryByLabelText('비어 있는 칸')).toBeNull()
+    expect(within(writer.form).getByRole('textbox', { name: '메뉴 경로' })).toBeTruthy()
+  })
+
   it('a VIEWER reads every value and can change none', () => {
     const { form } = setup(testUser(20, 'VIEWER'))
     expect(changeable(form)).toEqual([])

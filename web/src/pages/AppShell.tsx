@@ -1,16 +1,14 @@
 import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
   Activity, AppWindow, Box, ChartColumn, ClipboardList, Ellipsis, FileCode, Flag,
-  FlaskConical, FolderCog, LayoutTemplate, ListTodo, LogOut, MessageCircle, MessageSquareText, Milestone, MonitorCog,
-  Network, PanelLeftClose, PanelLeftOpen, Plug, Table, UserCog, Users, Waypoints, Workflow, type LucideIcon,
+  FlaskConical, FolderCog, LayoutTemplate, ListTodo, MessageCircle, MessageSquareText, Milestone, MonitorCog,
+  Network, PanelLeftClose, PanelLeftOpen, Plug, Table, Users, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
 import type { Capability, Role } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
+import { loginPath } from '../auth/next'
 import { BizProvider, useBiz } from '../biz/BizContext'
-import { FeedbackButton } from '../feedback/FeedbackButton'
-import { HelpLink } from '../help/HelpLink'
-import { Bell } from '../inbox/Bell'
 import { loadMeta, type ItemKind, type Meta } from '../meta'
 import { useOsNotify } from '../notify/osNotify'
 import { OpsBanner } from '../ops/OpsBanner'
@@ -18,6 +16,7 @@ import { SearchBox } from '../search/SearchBox'
 import { SyncProvider, useSync } from '../sync/SyncContext'
 import { peekSide, setSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, toggleSide, useSide } from '../ui/sideState'
 import { useRouteTitle } from '../ui/title'
+import { UserMenu } from './UserMenu'
 
 /** Top bar (brand, project, 업무 filter, user menu) and the left list menu around every signed-in page. */
 export function AppShell() {
@@ -25,7 +24,7 @@ export function AppShell() {
   const location = useLocation()
 
   if (user === undefined) return null
-  if (user === null) return <Navigate to="/login" replace />
+  if (user === null) return <Navigate to={loginPath(location.pathname + location.search + location.hash)} replace />
   if (user.mustChangePassword && location.pathname !== '/password') return <Navigate to="/password" replace />
   // Until the forced change is done every other API answers 403, so nothing else loads (or opens the socket) yet.
   if (user.mustChangePassword) return <Outlet />
@@ -240,15 +239,7 @@ function Shell() {
         </div>
         <SearchBox projectId={project?.id} />
         <div className="grow" />
-        <div className="usermenu">
-          <span className="who">{user.displayName}</span>
-          <span className="rolechip">{user.roleLabel}</span>
-          <Bell projectId={project?.id} />
-          <HelpLink />
-          <FeedbackButton projectId={project?.id} />
-          <Link className="btn ghost sm" to="/account" title="비밀번호 변경, AI 연결"><UserCog />내 계정</Link>
-          <button className="btn sm" type="button" onClick={() => void logout()}><LogOut />로그아웃</button>
-        </div>
+        <UserMenu name={user.displayName} role={user.roleLabel} projectId={project?.id} onLogout={() => void logout()} />
       </header>
       {user.role === 'ADMIN' && <OpsBanner />}
       <div className="appbody">

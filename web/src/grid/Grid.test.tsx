@@ -323,18 +323,31 @@ describe('Grid', () => {
     expect(notify).toHaveBeenCalledWith('다른 사람이 바꾼 1칸은 되돌리지 않았습니다.')
   })
 
-  it('Mod+D fills down and Mod+Shift+= inserts a row, Mod+- deletes the selected rows', () => {
+  it('Mod+D fills down and Mod+Shift+= inserts a row; Mod+- on cells is left to the browser', () => {
     const { store, key } = renderGrid([gridItem(1, { name: 'a' }), gridItem(2)])
     key('ArrowRight')
     key('ArrowDown', { shiftKey: true })
     key('d', { ctrlKey: true })
-    key('-', { ctrlKey: true })
+    expect(key('-', { ctrlKey: true })).toBe(true) // not prevented: the page zooms out
     key('+', { ctrlKey: true, shiftKey: true })
     expect(store.applied).toEqual([
       { edits: [{ itemId: 2, field: 'name', value: 'a' }] },
-      { deletes: [1, 2] },
       { creates: [{ type: 'SCREEN', afterId: 2, values: { biz: 3 } }] },
     ])
+  })
+
+  it('Mod+- on whole rows asks first, and 휴지통으로 sends them; 취소 sends nothing', async () => {
+    const { store, key } = renderGrid([gridItem(1, { name: 'a' }), gridItem(2)])
+    key('a', { ctrlKey: true })
+    expect(key('-', { ctrlKey: true })).toBe(false)
+    const ask = await screen.findByRole('alertdialog', { name: '2건을 휴지통으로 옮길까요?' })
+    fireEvent.click(within(ask).getByRole('button', { name: '취소' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(store.applied).toEqual([])
+
+    key('-', { ctrlKey: true })
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '휴지통으로' }))
+    await waitFor(() => expect(store.applied).toEqual([{ deletes: [1, 2] }]))
   })
 
   it('a column with a 칸 설명 has a small ? in its header, whose accessible description is the text', () => {
@@ -801,6 +814,31 @@ describe('Grid', () => {
     fireEvent.mouseDown(grid.querySelector('[data-rh="1"] .grnopen')!, { button: 0 })
     fireEvent.doubleClick(grid.querySelector('[data-rh="0"]')!)
     expect(onOpenDetail.mock.calls).toEqual([[2, false], [1, false]])
+  })
+
+  it('with codeLinks the code is a link to the item: a click opens its detail, Ctrl+click is the browser\'s; without, a click picks the cell', () => {
+    sizeGrids(1200, 400)
+    const onOpenDetail = vi.fn()
+    const plain = renderWith([gridItem(1)], { onOpenDetail })
+    expect(within(plain.grid).queryAllByRole('link')).toHaveLength(0)
+    cleanup()
+    const { grid } = renderWith([gridItem(1), gridItem(2)], { onOpenDetail, codeLinks: true })
+    const code = (r: number) => grid.querySelector(`[role=gridcell][data-r="${r}"][data-col=code]`)!
+    const link = within(code(1) as HTMLElement).getByRole('link', { name: 'C2' })
+    expect(link.getAttribute('href')).toBe('/items/2')
+    expect(fireEvent.click(link)).toBe(false)
+    expect(onOpenDetail.mock.calls).toEqual([[2, false]])
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true)
+    expect(onOpenDetail.mock.calls).toHaveLength(1)
+  })
+
+  it('with codeLinks every row\'s code is a link; without onOpenDetail none is', () => {
+    sizeGrids(1200, 400)
+    const { grid } = renderWith([gridItem(1), gridItem(2)], { onOpenDetail: vi.fn(), codeLinks: true })
+    expect(within(grid).getAllByRole('link').map((a) => a.textContent)).toEqual(['C1', 'C2'])
+    cleanup()
+    const none = renderWith([gridItem(1)], { codeLinks: true })
+    expect(within(none.grid).queryAllByRole('link')).toHaveLength(0)
   })
 
   it('tells where the cursor is, and when the grid has the keyboard', () => {

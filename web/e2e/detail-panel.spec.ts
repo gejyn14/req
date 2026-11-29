@@ -71,13 +71,13 @@ test('정보 edits in the drawer go through the list store into the grid', async
   await drawer.getByRole('button', { name: '새 탭으로 열기' }).click()
   const tab = await opened
   await expect(tab).toHaveURL(new RegExp(`/items/${id}$`))
-  await expect(tab.getByRole('region', { name: '항목 상세' }).getByRole('heading', { level: 3 })).toContainText(code)
+  await expect(tab.getByRole('region', { name: '항목 상세' }).getByRole('heading', { level: 2 })).toContainText(code)
   await tab.close()
 
   // 크게 보기: the item's page, in this window; back returns to the list with the drawer gone.
   await drawer.getByRole('link', { name: '크게 보기' }).click()
   await expect(page).toHaveURL(new RegExp(`/items/${id}$`))
-  await expect(page.getByRole('region', { name: '항목 상세' }).getByRole('heading', { level: 3 })).toContainText(code)
+  await expect(page.getByRole('region', { name: '항목 상세' }).getByRole('heading', { level: 2 })).toContainText(code)
   await page.goBack()
   await expect(grid.locator('[role=gridcell][data-r="0"][data-col="name"]')).toHaveText('바뀐 상세 엔터티')
 })
@@ -92,7 +92,7 @@ test('a 화면 row opens the 화면\'s page, with 그림 among its tabs; 하위 
   await page.keyboard.press('ControlOrMeta+Enter')
   await expect(page).toHaveURL(new RegExp(`/items/${id}$`))
   const drawer = page.getByRole('region', { name: '항목 상세' })
-  await expect(drawer.getByRole('heading', { level: 3 })).toContainText(code)
+  await expect(drawer.getByRole('heading', { level: 2 })).toContainText(code)
   await expect(drawer.getByRole('tab', { name: '정보' })).toHaveAttribute('aria-selected', 'true')
   await expect(drawer.getByRole('tab', { name: '그림' })).toBeVisible()
 
@@ -132,13 +132,13 @@ test('a mouse opens 상세: a double-click on the row number, or the ↗ beside 
   const detail = page.getByRole('region', { name: '항목 상세' })
 
   await grid.locator('[data-rh="0"]').dblclick()
-  await expect(detail.getByRole('heading', { level: 3 })).toContainText(code)
+  await expect(detail.getByRole('heading', { level: 2 })).toContainText(code)
   await page.goBack()
   await expect(detail).toHaveCount(0)
 
   await grid.locator('[data-rh="0"]').hover()
   await grid.locator('[data-rh="0"]').getByRole('button', { name: '상세 열기' }).click()
-  await expect(detail.getByRole('heading', { level: 3 })).toContainText(code)
+  await expect(detail.getByRole('heading', { level: 2 })).toContainText(code)
 })
 
 test('back from a 화면\'s page returns to the list with the same filter, sort, scroll and row; an 엔터티 row still opens the drawer', async ({ page }) => {
@@ -236,7 +236,7 @@ test('Mod+Shift+Enter opens the item page, which edits the item alone and follow
   const win = await opened
   await expect(win).toHaveURL(new RegExp(`/items/${id}$`))
   const panel = win.getByRole('main').getByRole('region', { name: '항목 상세' })
-  await expect(panel.getByRole('heading', { level: 3 })).toContainText(code)
+  await expect(panel.getByRole('heading', { level: 2 })).toContainText(code)
 
   // Someone else's edit reaches the page without a reload.
   await batch({ edits: [{ itemId: id, field: 'name', value: '다른 사람이 바꿈' }] })

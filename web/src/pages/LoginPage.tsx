@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { ApiError } from '../api/http'
 import { useAuth } from '../auth/AuthContext'
+import { safeNext } from '../auth/next'
 import { ErrorNote } from '../ui/State'
 
 function untilText(until: unknown): string {
@@ -35,6 +36,8 @@ const keepLogin = (id: string | null) => {
 export function LoginPage() {
   const { login } = useAuth()
   const navigate = useNavigate()
+  // A link opened with no session (링크 복사 in the messenger): after login, that page and not 내 할 일.
+  const next = safeNext(useSearchParams()[0].get('next'))
   const [saved] = useState(savedLogin)
   const [id, setId] = useState(saved)
   const [remember, setRemember] = useState(saved !== '')
@@ -49,7 +52,7 @@ export function LoginPage() {
     try {
       const user = await login(id, password)
       keepLogin(remember ? id : null)
-      navigate(user.mustChangePassword ? '/password' : '/', { replace: true })
+      navigate(user.mustChangePassword ? '/password' : next ?? '/', { replace: true })
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message + (err.code === 'LOCKED' ? untilText(err.extra.until) : ''))
@@ -68,6 +71,7 @@ export function LoginPage() {
           <span className="logo">req</span>
           <span className="proj">요구사항 관리</span>
         </div>
+        {next && <p className="lognext">로그인하면 보던 화면으로 돌아갑니다.</p>}
         <label className="field">
           <span>아이디</span>
           <input className="inp" value={id} onChange={(e) => setId(e.target.value)} autoComplete="username" autoFocus={!saved} />

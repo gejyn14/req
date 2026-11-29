@@ -92,7 +92,7 @@ test("ba1's 확인요청 waits under biz1's 확인 대기 and opens the requirem
   await b.context().close()
 })
 
-test("a 신규 table's rename waits under dev1's 영향확인 대기, grouped by the table, and the group's 확인 clears it", async ({ browser }) => {
+test("a 신규 table's rename waits under dev1's 영향확인 대기, grouped by the table, and the group's 영향확인 완료 clears it", async ({ browser }) => {
   const t = Date.now()
   const code = `TNN${t}`
   const table = await create(ba1, 'TABLE', { code, name: `알림 테이블 ${t}`, origin: 'NEW' })
@@ -103,7 +103,7 @@ test("a 신규 table's rename waits under dev1's 영향확인 대기, grouped by
   }
   // the two links are one 연결 note to the 프로그램s' 담당, from the one who linked, written once the bell's lane runs: read it too
   await expect.poll(async () => ((await dev1.get(`/api/projects/${projectId}/notifications`)) as { items: { kind: string; changes: string | null }[] })
-    .items.filter((x) => x.kind === 'LINKED' && x.changes === `PNN${t}1 사용 추가: ${code}, PNN${t}2 사용 추가: ${code}`).length).toBe(1)
+    .items.filter((x) => x.kind === 'LINKED' && x.changes === `${code} ← 알림 프로그램 ${t} 1, 알림 프로그램 ${t} 2`).length).toBe(1)
   await readAll(dev1)
   const d = await signedIn(browser, 'dev1')
   await expect(bell(d)).toHaveAccessibleName('알림')
@@ -117,7 +117,7 @@ test("a 신규 table's rename waits under dev1's 영향확인 대기, grouped by
   await expect(group).toContainText('내 항목 2개')
   await expect(group.getByRole('listitem')).toHaveText([new RegExp(`PNN${t}1`), new RegExp(`PNN${t}2`)])
   await d.screenshot({ path: test.info().outputPath('bell-recheck.png') })
-  await group.getByRole('button', { name: '확인', exact: true }).click()
+  await group.getByRole('button', { name: '2개 다 봤음 · 영향확인 완료', exact: true }).click()
   await expect(group).toHaveCount(0)
   expect(((await dev1.get(`/api/projects/${projectId}/todo`)) as { recheck: { source: { id: number } }[] }).recheck.map((g) => g.source.id))
     .not.toContain(table)
@@ -134,12 +134,12 @@ test('a 연결 note opens the links it holds, by the item each landed on, each e
   await readAll(dev1)
   for (const program of programs) await ba1.post('/api/links', { type: 'USES', fromId: program, toId: table, attrs: { crud: 'R' } })
   await expect.poll(async () => ((await dev1.get(`/api/projects/${projectId}/notifications`)) as { items: { kind: string; read: boolean; changes: string | null }[] })
-    .items.some((x) => x.kind === 'LINKED' && !x.read && (x.changes ?? '').includes(`PLN${t}2 사용 추가: ${code}`))).toBe(true)
+    .items.some((x) => x.kind === 'LINKED' && !x.read && (x.changes ?? '').includes(`${code} ← 연결 프로그램 1, 연결 프로그램 2`))).toBe(true)
 
   const d = await signedIn(browser, 'dev1')
   const panel = await openBell(d)
-  // other specs leave ba1's 연결 notes for dev1 too: this one holds this test's lines
-  await panel.getByRole('button', { name: new RegExp(`^김민준님이 연결 \\d+건을 바꿨습니다.*PLN${t}`) }).click()
+  // other specs leave ba1's 연결 notes for dev1 too: this one holds this test's lines, the links added said as such
+  await panel.getByRole('button', { name: new RegExp(`^김민준님이 내 항목 2개를 ${code}에 연결했습니다`) }).click()
   await expect(d).toHaveURL(/\/notes\/\d+$/)
   for (const n of [1, 2]) {
     const group = d.locator('section').filter({ has: d.getByRole('heading', { level: 3, name: `PLN${t}${n} 연결 프로그램 ${n}` }) })

@@ -120,10 +120,9 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
   }
   const typeLabel = (type: string) => meta?.itemTypes.find((t) => t.code === type)?.label ?? type
 
-  // An admin's day starts at 현황; the sections with nothing to do are one line, not seven.
-  const folds = home?.role === 'ADMIN'
-  const shown = home?.sections.filter((s) => !folds || s.count > 0 || s.key === 'FEEDBACK') ?? []
-  const empty = home?.sections.filter((s) => folds && s.count === 0 && s.key !== 'FEEDBACK') ?? []
+  // The sections with nothing to do are one line, not a box each: what is left is the to-do list.
+  const shown = home?.sections.filter((s) => s.count > 0 || s.key === 'FEEDBACK') ?? []
+  const empty = home?.sections.filter((s) => s.count === 0 && s.key !== 'FEEDBACK') ?? []
   return (
     <div className="home">
       <div className="homehead">
@@ -142,7 +141,7 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
           ))}
           {empty.length > 0 && (
             <section className="hsec hline" aria-label="할 일 없는 칸">
-              <p className="meta">지금 할 일 없음: {empty.map((s) => SECTIONS[s.key].title).join(', ')}</p>
+              <p className="meta">없음: {empty.map((s) => SECTIONS[s.key].title).join(' · ')}</p>
             </section>
           )}
         </div>
@@ -241,12 +240,13 @@ const PAGE = 500
 function RowLine({ r, spec }: { r: HomeRow; spec: SectionSpec }) {
   const by = r.by && (spec.by ? `${r.by.name} ${spec.by}` : r.by.name)
   // A 진행 줄 says when things happened itself.
-  const meta = [spec.status && r.status, by, !r.progress && r.at && seoulText(r.at)].filter(Boolean).join(' · ')
+  const meta = [by, !r.progress && r.at && seoulText(r.at)].filter(Boolean).join(' · ')
   return (
     <li>
       <Link to={spec.open ? spec.open(r) : `/items/${r.item.id}`} className="hrow"><span className="tcode">{r.item.code}</span> {r.item.name}</Link>
       {r.mark === 'NEW' && <span className="pill hnew">새로 지정</span>}
       {r.mark === 'PINNED' && <span className="pill">고정</span>}
+      {spec.status && r.status && <span className="tstatus" aria-label="상태">{r.status}</span>}
       {spec.resume && r.status === '작성중' && <Link className="btn ghost sm" to={`/write/${r.item.id}`}>작성 계속</Link>}
       {meta && <span className="nmeta">{meta}</span>}
       {r.note && <span className="hnote">{r.note}</span>}

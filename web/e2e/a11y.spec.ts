@@ -2,7 +2,8 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 import { apiAs, loginAs, type ApiClient } from './support'
 
 /**
- * WCAG AA in light mode on each role's screens at 1440 px, checked in the page itself (no axe: not an approved
+ * WCAG AA in light mode on each role's screens at 1440×900, 1280×610 (an office screen) and 1093×500 (a laptop at 125%),
+ * checked in the page itself (no axe: not an approved
  * package): text 4.5:1 (3:1 when large), a form field's edge 3:1 against what is behind it, every control named, every
  * table with headers. Disabled controls are exempt, as WCAG has it.
  */
@@ -165,8 +166,10 @@ async function audit(page: Page, where: string) {
   for (const c of await unnamed(page)) found.push({ where, what: `no name: ${c}` })
 }
 
-async function as(browser: Browser, login: string): Promise<Page> {
-  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+type Size = { width: number; height: number }
+
+async function asAt(browser: Browser, login: string, viewport: Size): Promise<Page> {
+  const page = await (await browser.newContext({ viewport })).newPage()
   await loginAs(page, login)
   return page
 }
@@ -176,8 +179,11 @@ async function live(page: Page, path: string) {
   if (path.startsWith('/lists/')) await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
 }
 
-test('each role\'s screens hold AA contrast, name every control and give every table its headers', async ({ browser }) => {
+for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 610 }, { width: 1093, height: 500 }]) {
+test(`at ${size.width}×${size.height} each role's screens hold AA contrast, name every control and give every table its headers`, async ({ browser }) => {
   test.setTimeout(240_000)
+  found.length = 0
+  const as = (b: Browser, login: string) => asAt(b, login, size)
   const biz = await as(browser, 'biz1')
   for (const p of ['/', '/write', '/lists/BIZ_REQ']) {
     await live(biz, p)
@@ -193,7 +199,9 @@ test('each role\'s screens hold AA contrast, name every control and give every t
   await ba.locator('.bell').getByRole('button', { name: /^알림/ }).click()
   await audit(ba, 'BA 알림')
   await ba.keyboard.press('Escape')
-  await ba.getByRole('button', { name: '의견 보내기' }).click()
+  // under 1200 px 의견 보내기 is in the menu on the name
+  if (size.width < 1200) await ba.locator('header.top .whobtn').click()
+  await (size.width < 1200 ? ba.getByRole('menuitem', { name: '의견 보내기' }) : ba.getByRole('button', { name: '의견 보내기' })).click()
   await audit(ba, 'BA 의견 보내기 dialog')
   await ba.keyboard.press('Escape')
   await live(ba, '/lists/SCREEN')
@@ -226,3 +234,4 @@ test('each role\'s screens hold AA contrast, name every control and give every t
   if (process.env.A11Y_LOG) console.log(lines.join('\n'))
   expect(lines).toEqual([])
 })
+}

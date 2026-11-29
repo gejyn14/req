@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, type ApiClient, fileMenu, loginAs } from './support'
 
 /**
  * Brief A1: a BA brings in a 현행 분석 for a test 업무, confirms two rows, edits one field of a third, then brings in an
@@ -105,7 +105,7 @@ test('a file with problems writes nothing and says, for each, the file, the item
 test('a BA imports, sees the marks, confirms two rows and edits a field of a third', async ({ page }) => {
   await loginAs(page, 'ba1')
   await page.goto('/lists/SCREEN')
-  await page.getByRole('link', { name: '현행 분석 가져오기' }).click()
+  await (await fileMenu(page, '현행 분석 가져오기')).click()
   await expect(page).toHaveURL(/\/analysis$/)
   const run = await upload(page, 1)
   await expect(run.getByRole('list', { name: '요약' })).toContainText('새로 만듦 4')

@@ -11,7 +11,7 @@ export const SHORTCUTS: Record<KeyAction, { where: string; what: string }> = {
   openDetail: { where: '목록', what: '행의 상세 열기' },
   openDetailWindow: { where: '목록', what: '항목을 새 탭에서 페이지로 열기' },
   insertRow: { where: '목록', what: '행 추가' },
-  deleteRow: { where: '목록', what: '행 삭제 (휴지통으로 갑니다)' },
+  deleteRow: { where: '목록', what: '행 번호로 고른 행 삭제 (휴지통으로 갑니다. 여러 행이면 먼저 묻습니다)' },
   toFirstRow: { where: '목록', what: '열의 첫 행으로 가기 (Shift를 함께 누르면 그 사이 행을 고릅니다)' },
   toLastRow: { where: '목록', what: '열의 마지막 행으로 가기 (Shift를 함께 누르면 그 사이 행을 고릅니다)' },
   toFirstCell: { where: '목록', what: '첫 칸으로 가기' },

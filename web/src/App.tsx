@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { Navigate, Route, Routes } from 'react-router'
+import { Route, Routes } from 'react-router'
 import { AccountPage } from './account/AccountPage'
 import { AuthProvider } from './auth/AuthContext'
 import { HomePage } from './home/HomePage'
@@ -16,6 +16,7 @@ import { TemplatesPage } from './pages/admin/TemplatesPage'
 import { UsagePage } from './pages/admin/UsagePage'
 import { UsersPage } from './pages/admin/UsersPage'
 import { lazyChunk, StaleChunkBoundary } from './staleChunk'
+import { NotFound } from './ui/NotFound'
 
 /** The import wizard, the 추적표, the baselines, 개발 명세 and 도움말 are opened now and then: their code loads when they are. */
 const ImportPage = lazyChunk(() => import('./pages/ImportPage').then((m) => ({ default: m.ImportPage })))
@@ -68,8 +69,9 @@ export function App() {
           <Route path="/admin/users" element={<UsersPage />} />
           <Route path="/admin/usage" element={<UsagePage />} />
           <Route path="/admin/feedback" element={<FeedbackPage />} />
+          {/* A wrong address says so (a link someone sent is broken), rather than quietly becoming 내 할 일. */}
+          <Route path="*" element={<NotFound />} />
         </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AuthProvider>
   )

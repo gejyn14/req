@@ -164,3 +164,20 @@ test('a draft goes on from 내 할 일 with 작성 계속, and the composer keep
   await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
   await expect(page.getByRole('link', { name: '요구사항 쓰기' })).toHaveCount(0)
 })
+
+test('on a 1280×610 office screen 제출 is on screen when 요구사항 쓰기 opens, and stays there however long the text', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 610 })
+  await loginAs(page, 'biz1')
+  await page.goto('/write')
+  const card = page.getByRole('region', { name: '요구사항 쓰기' })
+  const submit = card.getByRole('button', { name: '제출', exact: true })
+  const onScreen = async () => {
+    const box = (await submit.boundingBox())!
+    return box.y >= 0 && box.y + box.height <= 610
+  }
+  await expect(submit).toBeVisible()
+  expect(await onScreen(), 'at first').toBe(true)
+  await card.getByRole('textbox', { name: '요구 내용' }).click()
+  for (let i = 0; i < 25; i++) await page.keyboard.press('Enter')
+  expect(await onScreen(), 'after 25 lines').toBe(true)
+})

@@ -69,7 +69,9 @@ test('a 현업 edits the 현업 요구사항 they wrote, and not another one', a
   const own = await topItem(biz1, 'BIZ_REQ', `내 것 ${tag}`)
   await loginAs(page, 'biz1')
   await openList(page, 'BIZ_REQ', '현업 요구사항')
-  await expect(page.getByRole('button', { name: '행 추가' })).toBeVisible()
+  // One way to add a requirement: 요구사항 쓰기, which shows the 비슷한 요구사항 first.
+  await expect(page.getByRole('link', { name: '요구사항 쓰기' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '행 추가' })).toHaveCount(0)
 
   const other = await cellOf(page, `남의 것 ${tag}`, '요구사항명')
   await expect(other).toHaveAttribute('aria-readonly', 'true')

@@ -151,7 +151,7 @@ test('a 화면 IO 항목\'s comments mark its cells in the 화면\'s 하위 항�
   // Shift+F2 on the child's cell: the page shows that child on 댓글, the composer on its cell.
   await name.click()
   await page.keyboard.press('Shift+F2')
-  await expect(drawer.getByRole('heading', { level: 3 })).toContainText('ACCT_NO')
+  await expect(drawer.getByRole('heading', { level: 2 })).toContainText('ACCT_NO')
   await expect(drawer.getByRole('tab', { name: /댓글/ })).toHaveAttribute('aria-selected', 'true')
   await expect(drawer.getByRole('textbox', { name: '새 댓글' })).toBeFocused()
   await expect(drawer.getByLabel('댓글 대상')).toHaveValue('name')

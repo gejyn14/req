@@ -5,6 +5,7 @@ import { LeaveDoneDialog, leavesDone } from '../flow/LeaveDoneDialog'
 import { isImeKey, keymap, matches } from '../keymap'
 import type { ListRights } from '../permissions'
 import { platform } from '../platform'
+import { ConfirmDialog } from '../ui/Dialog'
 import { projectText, richValue, type RichNode } from '../richtext/value'
 import type { CellEdit, CellError, CellKey } from '../sync/ListStore'
 import type { Notify } from '../sync/SyncContext'
@@ -70,6 +71,8 @@ export interface GridProps {
   onCursor?: (cell: GridCursor | null, focused: boolean) => void
   /** keymap.openDetail / openDetailWindow on the active row. */
   onOpenDetail?: (itemId: number, inWindow: boolean) => void
+  /** The code opens the row's 상세 (a link: a click opens it here, Ctrl+click in a new tab): a 현업's list, where they read. */
+  codeLinks?: boolean
   /**
    * Open comment threads (ListSnapshot.commentCounts; ctx's own when not given). Kept apart from ctx: new counts redraw
    * only the rows whose counts changed, and ctx (with its link index) stays as it was.
@@ -143,7 +146,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  */
 export function Grid({
   columns: given, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, rights, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
-  onCursor, onOpenDetail, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts, analysis,
+  onCursor, onOpenDetail, codeLinks = false, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts, analysis,
 }: GridProps) {
   const counts = commentCounts ?? ctx.commentCounts
   const files = attachmentCounts ?? ctx.attachmentCounts
@@ -177,6 +180,8 @@ export function Grid({
   const [rich, setRichState] = useState<{ item: ItemDto; col: ColumnDef; typed?: () => string } | null>(null)
   /** A 산출물's 상태 cell moved out of 작성완료: the edit waits for its reason (LeaveDoneDialog). */
   const [leaving, setLeaving] = useState<{ edit: CellEdit; done: string } | null>(null)
+  /** Several rows on their way to the 휴지통 (Mod+-): the question, and who waits for its answer. */
+  const [trashing, setTrashing] = useState<{ rows: number; answer: (yes: boolean) => void } | null>(null)
   const richRef = useRef(rich)
   const setRich = useCallback((r: typeof rich) => {
     richRef.current = r
@@ -286,6 +291,7 @@ export function Grid({
       reveal.current = id !== null && !latest.current.ix.rowOf.has(id) ? id : null // not drawn yet: once it is
     },
     created: (rows) => latest.current.onCreated?.(rows),
+    confirmDelete: (rows) => new Promise((answer) => setTrashing({ rows, answer })),
   }), [store]) // getSel, setPos and ensureVisible go through refs
   useEffect(() => actions.attach(), [actions])
   useLayoutEffect(() => {
@@ -790,6 +796,19 @@ export function Grid({
           focusSink()
         }} />
       )}
+      {trashing && (
+        <ConfirmDialog title={`${trashing.rows.toLocaleString('ko-KR')}건을 휴지통으로 옮길까요?`} submitLabel="휴지통으로"
+          note="걸린 연결도 함께 보이지 않게 됩니다. 휴지통에서 되살리면 연결도 돌아옵니다."
+          onConfirm={async () => {
+            trashing.answer(true)
+            return null
+          }}
+          onClose={() => {
+            trashing.answer(false) // after 휴지통으로 the answer is already given
+            setTrashing(null)
+            focusSink()
+          }} />
+      )}
       {lost && (
         <LostEdit text={lost.text} onClose={() => {
           lostEdit.close()
@@ -805,6 +824,13 @@ export function Grid({
         onClickCapture={(e) => {
           if (quietChip.current && (e.target as HTMLElement).closest('.chip')) e.stopPropagation()
           quietChip.current = false
+        }}
+        onClick={(e) => {
+          // A code link: the click opens 상세 beside the list; Ctrl+click and a middle click are the browser's (a new tab).
+          if (!(e.target as HTMLElement).closest?.('a.gcode') || e.ctrlKey || e.metaKey) return
+          e.preventDefault()
+          const cell = cellAt(e.target)
+          if (cell && !e.shiftKey) openRow(cell.r)
         }}>
         <div className="ginner" style={{ width: contentWidth, height: HEADER_HEIGHT + rowV.getTotalSize() }}>
           <HeaderRow columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead} width={totalWidth}
@@ -824,6 +850,7 @@ export function Grid({
                 columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead}
                 selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1} rowSel={inRows}
                 curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} found={find.found} lines={rowLines} ctx={ctx} rights={rights}
+                codeLink={!!onOpenDetail && codeLinks}
                 comments={counts.get(rows[r].id)} attachments={files.get(rows[r].id)} impact={flags.get(rows[r].id)} ai={marks.get(rows[r].id)} />
             )
           })}

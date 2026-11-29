@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { apiAs, BASE_URL, loginAs } from './support'
+import { apiAs, BASE_URL, fileMenu, loginAs } from './support'
 
 /** server/src/test/java/req/excel/ImportE2eFixtureTest.java writes this file and keeps it current. */
 const FIXTURE = 'e2e/fixtures/wings-screen-list.xlsx'
@@ -28,13 +28,12 @@ test('WINGS 전체화면목록: upload, preset, preview 3 CREATE rows, apply, an
   await loginAs(page, 'ba1')
   await page.goto('/lists/SCREEN')
   await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
-  await page.getByRole('link', { name: '엑셀 가져오기' }).click()
+  await (await fileMenu(page, '엑셀 가져오기')).click()
   await expect(page).toHaveURL(/\/import\?type=SCREEN$/)
   await expect(page.getByRole('heading', { name: '화면 엑셀 가져오기' })).toBeVisible()
 
   // 1. 파일
-  await page.getByLabel('엑셀 파일').setInputFiles(FIXTURE)
-  await page.getByRole('button', { name: '올리기' }).click()
+  await page.getByLabel('엑셀 파일', { exact: true }).setInputFiles(FIXTURE)
 
   // 2. 시트·머리글: the one sheet, header in row 1
   await expect(page.getByRole('combobox', { name: '시트' })).toHaveValue('0')
@@ -80,8 +79,7 @@ test("a saved mapping's 기본 업무 another user may not use is left out, with
   // ba1 (증거금) saves the 전체화면목록 mapping with 기본 업무 증거금
   await loginAs(page, 'ba1')
   await page.goto('/import?type=SCREEN')
-  await page.getByLabel('엑셀 파일').setInputFiles(FIXTURE)
-  await page.getByRole('button', { name: '올리기' }).click()
+  await page.getByLabel('엑셀 파일', { exact: true }).setInputFiles(FIXTURE)
   await page.getByRole('button', { name: '다음' }).click()
   await page.getByRole('button', { name: 'WINGS 전체화면목록' }).click()
   await expect(page.getByRole('combobox', { name: '화면ID 열' })).toHaveValue('1')
@@ -96,8 +94,7 @@ test("a saved mapping's 기본 업무 another user may not use is left out, with
     const page2 = await other.newPage()
     await loginAs(page2, 'ba2')
     await page2.goto('/import?type=SCREEN')
-    await page2.getByLabel('엑셀 파일').setInputFiles(FIXTURE)
-    await page2.getByRole('button', { name: '올리기' }).click()
+    await page2.getByLabel('엑셀 파일', { exact: true }).setInputFiles(FIXTURE)
     await page2.getByRole('button', { name: '다음' }).click()
     await expect(page2.getByText(`머리글이 같은 저장된 매핑 '${name}'을 적용했습니다.`)).toBeVisible()
     await expect(page2.getByRole('status').filter({ hasText: '저장된 매핑의 기본 업무(증거금)는 사용할 수 없어 비웠습니다.' })).toBeVisible()
@@ -117,6 +114,6 @@ test('엑셀 가져오기 is offered only to those who may add to the list', asy
   await loginAs(page, 'viewer1')
   await page.goto('/lists/SCREEN')
   await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
-  await expect(page.getByRole('button', { name: '엑셀 내보내기' })).toBeVisible()
-  await expect(page.getByRole('link', { name: '엑셀 가져오기' })).toHaveCount(0)
+  await expect(await fileMenu(page, '엑셀 내보내기')).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '엑셀 가져오기' })).toHaveCount(0)
 })

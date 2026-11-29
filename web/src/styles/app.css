@@ -211,7 +211,11 @@ main {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 10px;
+  gap: 6px 8px;
+}
+/* Board 05: the toolbar's words fit one row at 1280 px, side menu open. */
+.listhead .btn {
+  padding-inline: 9px;
 }
 /*
  * F16: the title and its .meta (a list's 건수, 현황's 기준 시각 and 기록 시작) never break; the buttons go on to the next
@@ -336,6 +340,10 @@ main {
   align-items: center;
   gap: 10px;
 }
+/* a long 업무 name does not push the top bar to two rows: the select is as wide as its longest option */
+.brand .sel {
+  max-width: 200px;
+}
 .logo {
   font-family: var(--font-code);
   font-weight: 500;
@@ -360,6 +368,15 @@ main {
 }
 .who {
   font-weight: 600;
+}
+/* under 1200px the name is a menu of 의견 보내기, 내 계정 and 로그아웃 (pages/UserMenu.tsx) */
+.whobtn {
+  white-space: nowrap;
+}
+.umenu .mitem {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
 }
 .rolechip {
   font-size: 12px;
@@ -428,9 +445,6 @@ svg.lucide {
   width: 14px;
   height: 14px;
 }
-.btn.icon {
-  padding: 5px 7px;
-}
 .btn[aria-pressed='true'] {
   background: var(--accent-weak);
   border-color: var(--accent);
@@ -443,10 +457,32 @@ svg.lucide {
   align-items: center;
   gap: 4px;
 }
-.tgroup.icons {
-  gap: 2px;
+/* 보기 (댓글, 세 줄, 삭제된 항목): toggles of how the list shows, joined into one control, set apart by a line. */
+.tgroup.seg {
+  flex-wrap: nowrap;
+  gap: 0;
   padding-left: 8px;
   border-left: 1px solid var(--line);
+}
+.tgroup.seg .btn {
+  border-radius: 0;
+}
+.tgroup.seg .btn + .btn {
+  margin-left: -1px;
+}
+.tgroup.seg .btn:first-child {
+  border-radius: var(--r) 0 0 var(--r);
+}
+.tgroup.seg .btn:last-child {
+  border-radius: 0 var(--r) var(--r) 0;
+}
+.tgroup.seg .btn:hover,
+.tgroup.seg .btn:focus-visible,
+.tgroup.seg .btn[aria-pressed='true'] {
+  position: relative;
+}
+a.mitem {
+  text-decoration: none;
 }
 .inp,
 .sel {
@@ -486,6 +522,15 @@ svg.lucide {
 .error {
   color: var(--bad);
   background: var(--bad-weak);
+  border-radius: var(--r);
+  padding: 6px 10px;
+  font-size: 13px;
+}
+/* The login page after a link opened with no session: it comes back to that page. */
+.lognext {
+  margin: 0;
+  color: var(--accent);
+  background: var(--accent-weak);
   border-radius: var(--r);
   padding: 6px 10px;
   font-size: 13px;
@@ -733,9 +778,12 @@ main:focus {
 .drawer-edge:focus-visible {
   outline: none;
 }
+/* the item page's card starts under the top bar, not 28px down (14) */
 .detail.page {
   flex: 1;
-  margin-top: 12px;
+}
+main > .page.itempage {
+  margin-top: 8px;
 }
 .dhead {
   display: flex;
@@ -760,12 +808,37 @@ main:focus {
   gap: 6px;
   margin-left: auto;
 }
+.dhead h2,
 .dhead h3 {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
   font-size: 15px;
   overflow-wrap: anywhere;
+}
+/* An item in the 휴지통: what it was, and the ways back. */
+.gone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+.goneacts,
+.nfacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* 없는 화면 */
+.notfound {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 720px;
+}
+.nfacts .searchbox {
+  flex: 1 1 320px;
 }
 .dmeta {
   display: flex;
@@ -840,11 +913,57 @@ main:focus {
   align-items: center;
   gap: 6px;
 }
-.flowstrip .tstatus {
-  font-size: 12.5px;
+/* The status reads as words, not as one more button. */
+.flowstate {
+  font-size: 13px;
   font-weight: 600;
-  color: var(--accent);
+}
+/* 진행 with nothing for the user to press: one line; 펼치기 at its end opens the rest. */
+.flowfold {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12.5px;
+}
+.flowsum {
+  font-size: 12.5px;
+}
+.flowlabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.flowread .rtbody {
+  max-height: 240px;
+  overflow: auto;
+}
+/* 할 일: the actions under what they answer; the expected one primary. A 현업's answer is asked as a question, 40px high. */
+.flowacts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.flowbtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.flowacts.ask {
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r);
   background: var(--accent-weak);
+}
+.flowq {
+  font-size: 14px;
+  font-weight: 600;
+}
+.flowacts.ask .btn {
+  min-height: 40px;
+  padding: 0 18px;
+  font-size: 14px;
 }
 .floworigins details {
   border: 1px solid var(--line);
@@ -1364,7 +1483,8 @@ a.mchip[href]:hover {
   flex-direction: column;
   gap: 3px;
 }
-.ifield.wide {
+.ifield.wide,
+.infoform > .meta.wide {
   grid-column: 1 / -1;
 }
 .ifield .inp,
@@ -1499,7 +1619,7 @@ a.mchip[href]:hover {
   font-size: 12px;
   color: var(--fg);
   background: var(--surface-2);
-  border-left: 3px solid var(--violet);
+  border-radius: var(--r-sm);
   padding: 0 6px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1920,7 +2040,9 @@ a.mchip[href]:hover {
 /* The top bar's search box and its result list. */
 .searchbox {
   position: relative;
-  flex: 0 1 380px;
+  /* it gives way before the top bar wraps: a row is decided on 240px, then it grows to 380 */
+  flex: 1 1 240px;
+  max-width: 380px;
   min-width: 200px;
 }
 .searchbox .inp {
@@ -2442,7 +2564,6 @@ dialog.dlg.full img {
   gap: 2px;
   width: 100%;
   border: 0;
-  border-left: 3px solid transparent;
   background: none;
   font: inherit;
   text-align: left;
@@ -2452,8 +2573,8 @@ dialog.dlg.full img {
 .inboxpanel .note:hover {
   background: var(--surface-2);
 }
+/* Unread: the tint and the bold summary say it. */
 .inboxpanel .unread .note {
-  border-left-color: var(--accent);
   background: var(--accent-weak);
 }
 .inboxpanel .unread .nsum {
@@ -2473,6 +2594,10 @@ dialog.dlg.full img {
   font-size: 12.5px;
   color: var(--fg);
   overflow-wrap: anywhere;
+}
+/* a 연결 note says one end a line */
+.nchanges {
+  white-space: pre-line;
 }
 .rchanges {
   margin: 2px 0 0;
@@ -2519,6 +2644,20 @@ dialog.dlg.full img {
   flex-wrap: wrap;
   gap: 4px 10px;
   font-size: 13px;
+}
+/* 브라우저 알림 꺼짐 · 켜는 방법: a setting, muted, not a warning. */
+.osnotify .linkbtn {
+  margin-left: -10px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: underline;
+}
+.osnotify .linkbtn:hover {
+  color: var(--fg);
+}
+.osnotify [role='note'] {
+  flex-basis: 100%;
+  text-align: right;
 }
 .hsections {
   display: flex;

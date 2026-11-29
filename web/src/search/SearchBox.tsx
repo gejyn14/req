@@ -27,7 +27,12 @@ const REQ_LIMIT = 5
  * 고정 items, then 최근 본 항목. ↑ ↓ move, Enter opens the item, Shift+Enter its 연결 보기, Esc closes and gives the
  * focus back. Keys do nothing while a Korean IME composes.
  */
-export function SearchBox({ projectId }: { projectId: number | undefined }) {
+export function SearchBox({ projectId, label = '검색', shortcut = true }: {
+  projectId: number | undefined
+  label?: string
+  /** Mod+K focuses it: the top bar's alone, where a page holds a second one (없는 화면). */
+  shortcut?: boolean
+}) {
   const navigate = useNavigate()
   const input = useRef<HTMLInputElement>(null)
   const from = useRef<HTMLElement | null>(null)
@@ -53,6 +58,7 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
   }, [open, blank, projectId])
 
   useEffect(() => {
+    if (!shortcut) return
     const onKey = (e: KeyboardEvent) => {
       if (!matches(e, keymap.search)) return
       e.preventDefault()
@@ -62,7 +68,7 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [shortcut])
 
   const rows = useMemo<Row[]>(() => {
     if (blank) {
@@ -120,9 +126,9 @@ export function SearchBox({ projectId }: { projectId: number | undefined }) {
   const listed = open && (!blank || projectId !== undefined)
   return (
     <div className="searchbox">
-      <input ref={input} className="inp" type="search" role="combobox" aria-label="검색" aria-expanded={listed} aria-controls={listId}
+      <input ref={input} className="inp" type="search" role="combobox" aria-label={label} aria-expanded={listed} aria-controls={listId}
         aria-autocomplete="list" aria-activedescendant={open && current ? `sb-${current.key}` : undefined}
-        placeholder={`검색 ${keyLabel(keymap.search as string)} · 코드, 이름, 내용, 댓글`} value={query} autoComplete="off"
+        placeholder={shortcut ? `검색 ${keyLabel(keymap.search as string)} · 코드, 이름, 내용, 댓글` : '코드, 이름, 내용, 댓글로 찾기'} value={query} autoComplete="off"
         onChange={(e) => {
           setQuery(e.target.value)
           setOpen(true)

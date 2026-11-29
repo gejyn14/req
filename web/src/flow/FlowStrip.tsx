@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import type { FlowOrigin, FlowRound, FlowView, ImpactView, ItemDto } from '../api/types'
@@ -7,7 +8,7 @@ import { docOf, textOf } from '../richtext/value'
 import type { Person as LinePerson } from './progress'
 import { ReasonSentence } from './ImpactReason'
 import { ASK_TITLE, ProgressLine } from './ProgressLine'
-import { BuildLine } from './BuildLine'
+import { BuildLine, buildFigure } from './BuildLine'
 import { Recipients, type Person } from './Recipients'
 import { SameKindAck } from '../inbox/SameKindAck'
 import { ErrorNote } from '../ui/State'
@@ -21,6 +22,8 @@ type ActionView = FlowView['actions'][number]
  * whose recipients and 한마디 are chosen first.
  */
 const asks = (a: ActionView) => a.needsText || a.action === 'CONFIRM' || a.action === 'REQUEST_CONFIRM'
+/** The actions that move a requirement on: the first of them is the answer expected, the primary button. */
+const FORWARD: ReadonlySet<string> = new Set(['SUBMIT', 'RESUBMIT', 'START_ANALYSIS', 'REQUEST_CONFIRM', 'CONFIRM'])
 export const CONFIRM_NOTE = 'BA 요구사항을 이대로 받아들입니다. BA가 고치거나 다음 일을 하기 전에는 확인 취소로 되돌릴 수 있습니다.'
 
 export interface FlowStripProps {
@@ -46,28 +49,79 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
   const flow = useFlow(item.id, item.version, watch, again)
   const [asking, setAsking] = useState<ActionView | null>(null)
   const { view, error, busy } = flow
+  const actions = workflow ? view?.actions ?? [] : []
+  const lead = actions.findIndex((a) => FORWARD.has(a.action))
+  // A recipient answering a 확인요청: the BA's text to read, then the question, then the two answers under it.
+  const answering = actions.some((a) => a.action === 'CONFIRM')
+  // Nothing here for this user to press when the item is first shown: one line, 펼치기 for the rest (14). It stays as it
+  // was when the view changes after (an answer just given, another's), and opens when a button comes.
+  const mine = actions.length > 0 || (view?.impact.reasons.length ?? 0) > 0
+  const [fold, setFold] = useState<{ id: number; folded: boolean } | null>(null)
+  if (workflow && view && view.itemId === item.id && fold?.id !== item.id) setFold({ id: item.id, folded: !mine })
+  // folding a strip with nothing more than its status line would hide nothing
+  const more = !!view && (!!view.round || !!view.build || (view.origins?.length ?? 0) > 0)
+  const foldable = workflow && view !== null && !mine && more
+  const folded = foldable && fold?.id === item.id && fold.folded
+  const toggle = foldable && (
+    <button type="button" className="linkbtn flowfold" aria-expanded={!folded} onClick={() => setFold({ id: item.id, folded: !folded })}>
+      {folded ? '펼치기' : '접기'}{folded ? <ChevronDown /> : <ChevronUp />}
+    </button>
+  )
+  const progress = workflow && view?.progress && (
+    <ProgressLine progress={view.progress} className={`flowprogress${view.progress.status === '반려' ? ' rejected' : ''}`}
+      person={(p) => (onMention
+        ? <button type="button" className="linkbtn" title={ASK_TITLE(p)} onClick={() => onMention(p)}>{p.name}</button>
+        : p.name)} />
+  )
+  if (folded && view) {
+    return (
+      <section className="flowstrip folded" aria-label="진행">
+        <div className="flowrow">
+          <span className="meta">상태</span>
+          <span className="flowstate" aria-label="상태">{view.status ?? item.status ?? ''}</span>
+          {foldedLine(view) && <span className="meta flowsum">· {foldedLine(view)}</span>}
+          <HelpMark at="detail-flow" what="진행" />
+          {toggle}
+        </div>
+        {/* a 현업 요구사항's 진행 줄 is one sentence, and where it is and who has it is what its writer comes for */}
+        {progress}
+        {error && <ErrorNote>{error}</ErrorNote>}
+      </section>
+    )
+  }
   return (
     <section className="flowstrip" aria-label="진행">
       {workflow && (
         <div className="flowrow">
-          <span className="tstatus" aria-label="상태">{view?.status ?? item.status ?? ''}</span>
-          {view?.actions.map((a) => (
-            <button key={a.action} type="button" className="btn sm" disabled={a.refusal !== null || busy !== null}
-              title={a.refusal ?? undefined} onClick={() => (asks(a) ? setAsking(a) : void flow.act(a.action))}>
-              {a.label}
-            </button>
-          ))}
+          <span className="meta">상태</span>
+          <span className="flowstate" aria-label="상태">{view?.status ?? item.status ?? ''}</span>
           <HelpMark at="detail-flow" what="진행" />
+          {toggle}
         </div>
       )}
-      {workflow && view?.progress && (
-        <ProgressLine progress={view.progress} className={`flowprogress${view.progress.status === '반려' ? ' rejected' : ''}`}
-          person={(p) => (onMention
-            ? <button type="button" className="linkbtn" title={ASK_TITLE(p)} onClick={() => onMention(p)}>{p.name}</button>
-            : p.name)} />
-      )}
+      {progress}
       {workflow && view?.origins && view.origins.length > 0 && <Origins origins={view.origins} />}
+      {answering && (
+        <section className="flowread" aria-label="BA가 정리한 내용">
+          <p className="flowlabel">BA가 정리한 내용</p>
+          <RichBody doc={docOf(item.fields.content)} text={textOf(item.fields.content)} label="BA가 정리한 내용" editable={false} />
+        </section>
+      )}
       {workflow && view?.round && <RoundLine round={view.round} changed={view.round.open ? view.changed ?? [] : []} />}
+      {actions.length > 0 && (
+        <div className={answering ? 'flowacts ask' : 'flowacts'} role="group" aria-label={answering ? '원하신 내용과 맞나요?' : '할 일'}>
+          {answering && <p className="flowq" aria-hidden>원하신 내용과 맞나요?</p>}
+          <div className="flowbtns">
+            {actions.map((a, i) => (
+              <button key={a.action} type="button" className={i === lead ? 'btn primary' : 'btn'} disabled={a.refusal !== null || busy !== null}
+                title={a.refusal ?? undefined} onClick={() => (asks(a) ? setAsking(a) : void flow.act(a.action))}>
+                {a.label}
+              </button>
+            ))}
+          </div>
+          {answering && actions.some((a) => a.action === 'ASK_REVISION') && <p className="meta">보완요청은 무엇이 다른지 적어 BA에게 돌려보냅니다.</p>}
+        </div>
+      )}
       {view?.build && <BuildLine build={view.build} />}
       {view && view.impact.reasons.length > 0 && (
         <ImpactLine itemId={item.id} impact={view.impact} busy={busy !== null} onAck={flow.acknowledge} onSame={flow.reload} />
@@ -92,6 +146,14 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
       )}
     </section>
   )
+}
+
+/** 진행 folded to a line: the latest round and who it waits on, and the 구현 진행 ("1차 · 최현업 대기 · 구현 0/3"). */
+function foldedLine(view: FlowView): string {
+  const parts: string[] = []
+  if (view.round) parts.push(`${view.round.seq}차 ${view.round.recipients.map((r) => `${r.user.name} ${r.answerLabel}`).join(', ')}`.trim())
+  if (view.build && view.build.total > 0) parts.push(`구현 ${buildFigure(view.build)}`)
+  return parts.join(' · ')
 }
 
 /** The 현업 요구사항 a BA 요구사항 refines, as written, for the one asked to confirm it to read beside the BA's text. */
@@ -159,7 +221,7 @@ function RoundLine({ round, changed }: { round: FlowRound; changed: string[] }) 
 
 /**
  * 영향확인 필요: each change that flagged the item (its code, to its 변경 이력; who made it; when in MM-DD HH:mm), newest
- * first, with 같은 내용 모두 확인 where the user has other rows of its kind.
+ * first, with 같은 내용 모두 확인 where the user has other rows of its kind, and 영향확인 완료 (not 확인: that is the 현업's answer).
  */
 function ImpactLine({ itemId, impact, busy, onAck, onSame }: {
   itemId: number
@@ -179,7 +241,7 @@ function ImpactLine({ itemId, impact, busy, onAck, onSame }: {
           </li>
         ))}
       </ul>
-      {impact.canAck && <button type="button" className="btn sm" disabled={busy} onClick={onAck}>확인</button>}
+      {impact.canAck && <button type="button" className="btn sm" disabled={busy} onClick={onAck}>영향확인 완료</button>}
     </div>
   )
 }

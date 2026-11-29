@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, BASE_URL, loginAs, type ApiClient } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -99,15 +99,24 @@ test('a USES link added in 연결 shows as a chip; the chip opens 연결 보기 
 
   // 열기 opens that item's own page, a 테이블.
   await trace.getByRole('button', { name: `${t1} 열기` }).click()
-  await expect(drawer.getByRole('heading', { level: 3 })).toContainText(t1)
+  await expect(drawer.getByRole('heading', { level: 2 })).toContainText(t1)
   await expect(drawer.getByLabel('테이블 논리명', { exact: true })).toHaveValue('연결 테이블')
 
-  // 전체 화면: the same trace on its own page, with the trail.
+  // The tab picked is in the address: a reload, or the address copied, opens it again (16 A).
   await drawer.getByRole('tab', { name: '연결' }).click()
+  await expect(page).toHaveURL(new RegExp(`/items/${tid}\\?tab=links$`))
+  await page.reload()
+  await expect(drawer.getByRole('tab', { name: '연결' })).toHaveAttribute('aria-selected', 'true')
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE_URL })
+  await drawer.getByRole('button', { name: '링크 복사' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(new RegExp(`/items/${tid}\\?tab=links$`))
+
+  // 전체 화면: the same trace on its own page, with the trail, its tab named for it (16 B).
   await drawer.getByRole('region', { name: '연결 보기' }).getByRole('link', { name: '전체 화면' }).click()
   await expect(page).toHaveURL(new RegExp(`/items/${tid}/trace$`))
   const full = page.getByRole('region', { name: '연결 보기' })
   await expect(full.locator('.traceroot')).toContainText(t1)
+  await expect(page).toHaveTitle(`연결 보기 ${t1} · req`)
   await full.getByRole('region', { name: '위로' }).getByRole('button', { name: `${p1} 연결 프로그램`, exact: true }).click()
   await expect(full.locator('.traceroot')).toContainText(p1)
   await expect(full.getByRole('navigation', { name: '지나온 항목' })).toContainText(t1)

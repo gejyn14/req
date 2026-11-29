@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { inflateRawSync } from 'node:zlib'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, type ApiClient, fileMenu, loginAs } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -177,7 +177,7 @@ test('ba1 exports a 화면설계서 as a zip and imports it into another 화면:
   await a.goto(`/lists/SCREEN?biz=${mgId}`)
   await expect(a.locator('section.listpage[data-live="true"]')).toBeVisible()
   const listing = a.waitForEvent('download')
-  await a.getByRole('button', { name: '문서 내보내기' }).click()
+  await (await fileMenu(a, '문서 내보내기')).click()
   const all = await listing
   expect(all.suggestedFilename()).toMatch(new RegExp(`^${projectName}_화면_문서_\\d{8}\\.zip$`))
   const inAll = unzip(readFileSync((await all.path())!))

@@ -41,6 +41,12 @@ async function openList(page: Page, type: string, label: string): Promise<Locato
 /** The name cell of the row whose name is `name`. */
 const nameCell = (grid: Locator, name: string) => grid.locator('[role=gridcell][data-col="name"]', { hasText: new RegExp(`^${name}$`) })
 
+/** Selects the row by its row number, as Ctrl+- wants (from a cell it is the browser's zoom). */
+async function pickRow(grid: Locator, name: string): Promise<void> {
+  const r = await nameCell(grid, name).getAttribute('data-r')
+  await grid.locator(`[role=rowheader][data-rh="${r}"]`).click()
+}
+
 /** The row's 상세: the drawer beside the list, or the item's page for a type with a document. */
 async function openDrawer(page: Page, grid: Locator, name: string): Promise<Locator> {
   await nameCell(grid, name).click()
@@ -94,7 +100,7 @@ test('a VIEWER reads a 화면 on its page with nothing to change, and Mod+- in t
   await expect(drawer.getByRole('button', { name: '되돌리기' })).toHaveCount(0)
 
   await page.goBack()
-  await nameCell(grid, name).click()
+  await pickRow(grid, name)
   await page.keyboard.press('ControlOrMeta+-')
   await expect(page.getByText('삭제할 권한이 없는 1행은 건너뛰었습니다')).toBeVisible()
   await expect(nameCell(grid, name)).toBeVisible()
@@ -137,7 +143,7 @@ test('a BA triages a 현업 요구사항 someone else wrote, and changes nothing
   await expect(history.getByRole('button', { name: '되돌리기' })).toHaveCount(0)
 
   await drawer.getByRole('button', { name: '닫기' }).click()
-  await nameCell(grid, name).click()
+  await pickRow(grid, name)
   await page.keyboard.press('ControlOrMeta+-')
   await expect(page.getByText('삭제할 권한이 없는 1행은 건너뛰었습니다')).toBeVisible()
   await expect(nameCell(grid, name)).toBeVisible()

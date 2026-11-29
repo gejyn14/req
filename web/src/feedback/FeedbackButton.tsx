@@ -21,7 +21,8 @@ export function FeedbackButton({ projectId }: { projectId?: number }) {
 
 type Phase = 'edit' | 'sending' | 'sent'
 
-function FeedbackDialog({ projectId, onClosed }: { projectId?: number; onClosed: () => void }) {
+/** The dialog alone, for a menu that offers 의견 보내기 (the top bar's name menu on a small screen). */
+export function FeedbackDialog({ projectId, onClosed }: { projectId?: number; onClosed: () => void }) {
   return (
     <Dialog title="의견 보내기" onClose={onClosed}>
       <FeedbackForm projectId={projectId} />

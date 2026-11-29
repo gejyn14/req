@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api, setRedirect } from './http'
+import { ApiError, api, checkSession, onSignedInAgain, sessionEnded, setRedirect, setSignInAgain } from './http'
 
 function mockFetch(status: number, body: unknown) {
   vi.stubGlobal(
@@ -20,6 +20,40 @@ describe('api', () => {
     mockFetch(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다.' })
     await expect(api.get('/api/auth/me')).rejects.toMatchObject({ status: 401, code: 'UNAUTHENTICATED' })
     expect(go).toHaveBeenCalledWith('/login')
+  })
+
+  it('a 401 asks once to log in again, sends the waiting requests again after, and tells the socket', async () => {
+    let answer: (ok: boolean) => void = () => {}
+    const ask = vi.fn(() => new Promise<boolean>((r) => (answer = r)))
+    setSignInAgain(ask)
+    const reconnect = vi.fn()
+    const off = onSignedInAgain(reconnect)
+    const answers = [401, 401, 200, 200]
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      const status = answers.shift()!
+      return new Response(JSON.stringify(status === 401 ? { code: 'UNAUTHENTICATED' } : { ok: true }), { status, headers: { 'content-type': 'application/json' } })
+    }))
+    const a = api.put('/api/a', {})
+    const b = api.put('/api/b', {})
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1))
+    answer(true)
+    await expect(Promise.all([a, b])).resolves.toEqual([{ ok: true }, { ok: true }])
+    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(reconnect).toHaveBeenCalledTimes(1)
+    off()
+    setSignInAgain(async () => false)
+  })
+
+  it('logging out of an ended session, or checking it, asks nobody', async () => {
+    const ask = vi.fn(async () => true)
+    setSignInAgain(ask)
+    mockFetch(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다.' })
+    await expect(api.post('/api/auth/logout')).rejects.toMatchObject({ status: 401 })
+    await expect(checkSession()).rejects.toMatchObject({ status: 401 })
+    expect(ask).not.toHaveBeenCalled()
+    sessionEnded()
+    expect(ask).toHaveBeenCalledTimes(1)
+    setSignInAgain(async () => false)
   })
 
   it('does not redirect on a failed login', async () => {

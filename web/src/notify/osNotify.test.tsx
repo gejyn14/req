@@ -125,20 +125,27 @@ describe('OsNotifyToggle', () => {
     expect((screen.getByRole('checkbox', { name: '브라우저 알림 받기' }) as HTMLInputElement).checked).toBe(true)
   })
 
-  it('is disabled on a page that is not a secure context, and says why', () => {
-    vi.spyOn(platform, 'notifyPermission').mockReturnValue('insecure')
-    render(<OsNotifyToggle />)
-    expect((screen.getByRole('checkbox', { name: '브라우저 알림 받기' }) as HTMLInputElement).disabled).toBe(true)
-    expect(screen.getByText('HTTPS로 접속해야 브라우저 알림을 받을 수 있습니다.')).toBeTruthy()
+  it('where it cannot be had (not a secure context, or blocked), says so in a short line that opens the why', () => {
+    for (const [permission, why] of [['insecure', 'HTTPS로 접속해야 브라우저 알림을 받을 수 있습니다.'], ['denied', '이 사이트의 알림이 차단되어 있습니다. 브라우저 설정에서 허용하세요.']] as const) {
+      vi.spyOn(platform, 'notifyPermission').mockReturnValue(permission)
+      render(<OsNotifyToggle />)
+      expect(screen.queryByRole('checkbox')).toBeNull()
+      expect(screen.getByText('브라우저 알림 꺼짐 ·')).toBeTruthy()
+      expect(screen.queryByText(why)).toBeNull() // not a warning on every visit
+      const how = screen.getByRole('button', { name: '켜는 방법' })
+      fireEvent.click(how)
+      expect(how.getAttribute('aria-expanded')).toBe('true')
+      expect(screen.getByRole('note').textContent).toBe(why)
+      cleanup()
+    }
   })
 
   it('stays off when the browser refuses, and says where to allow it', async () => {
     vi.spyOn(platform, 'notifyPermission').mockReturnValue('default')
     vi.spyOn(platform, 'requestNotifyPermission').mockResolvedValue('denied')
     render(<OsNotifyToggle />)
-    const box = screen.getByRole('checkbox', { name: '브라우저 알림 받기' }) as HTMLInputElement
-    fireEvent.click(box)
-    expect(await screen.findByText(/알림이 차단되어 있습니다/)).toBeTruthy()
-    expect(box.checked).toBe(false)
+    fireEvent.click(screen.getByRole('checkbox', { name: '브라우저 알림 받기' }))
+    expect((await screen.findByRole('note')).textContent).toMatch(/알림이 차단되어 있습니다/)
+    expect(screen.queryByRole('checkbox')).toBeNull()
   })
 })

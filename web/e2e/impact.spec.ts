@@ -101,13 +101,13 @@ test('a 신규 table renamed by ba1 marks the program that uses it within 2 s; d
   await toggle.click()
   await expect(nameCell(programsOfD, quiet)).toBeVisible()
 
-  // dev1 sees why, and 확인 clears the mark in both lists.
+  // dev1 sees why, and 영향확인 완료 clears the mark in both lists.
   await nameCell(programsOfD, flagged).click()
   await d.keyboard.press('ControlOrMeta+Enter')
   const drawer = d.getByRole('complementary', { name: '항목 상세' })
   const why = drawer.getByRole('region', { name: '진행' }).getByRole('group', { name: '영향확인 필요' })
   await expect(why.getByRole('listitem')).toHaveText([new RegExp(`^김민준님이 \\d{2}-\\d{2} \\d{2}:\\d{2}에 ${newTable}[을를] 바꿨습니다\\. 이름: 신규 테이블 ${t} → 신규 테이블 ${t} 수정$`)])
-  await why.getByRole('button', { name: '확인', exact: true }).click()
+  await why.getByRole('button', { name: '영향확인 완료', exact: true }).click()
   await expect(drawer.getByRole('region', { name: '진행' })).toHaveCount(0)
   await expect(markOfD).toHaveCount(0)
   await expect(markOfB).toHaveCount(0)
