@@ -128,9 +128,8 @@ test("a BA's day: paste 200 code lists, undo the removal, refuse a typo; export,
 
   // 5. import: 관련 요구사항 maps by its header, the preview counts the links, the commit makes them
   await (await fileMenu(page, '엑셀 가져오기')).click()
-  await page.getByLabel('엑셀 파일').setInputFiles({ name: '연결 칸.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  await page.getByLabel('엑셀 파일', { exact: true }).setInputFiles({ name: '연결 칸.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer: changed })
-  await page.getByRole('button', { name: '올리기' }).click()
   await page.getByRole('button', { name: '다음' }).click()
   await expect(page.getByRole('combobox', { name: '관련 요구사항 열' })).not.toHaveValue('')
   await page.getByRole('button', { name: '미리보기' }).click()
