@@ -19,7 +19,7 @@
 
 ### 1) 이미지를 Harbor 에 올리기
 
-인터넷이 되는 빌드 PC 에서 `./gradlew images` 를 실행합니다. 이미지 둘을 linux/amd64 로 만들고, Harbor 와 같은 검사기(Trivy)로 검사한 뒤 `build/dist/images/` 에 씁니다. 고칠 수 있는 CVE 가 하나라도 있으면 실패합니다. DB 이미지의 바탕(Red Hat 공식 `rhel9/postgresql-16`)을 받으려면 빌드 PC 에서 먼저 `podman login registry.redhat.io` 를 합니다.
+인터넷이 되는 빌드 PC 에서 `./gradlew images` 를 실행합니다. 이미지 둘을 linux/amd64 로 만들고, Harbor 와 같은 검사기(Trivy)로 검사한 뒤 `build/dist/images/` 에 씁니다. 고칠 수 있는 CVE 가 하나라도 있거나, 고칠 수 없더라도 HIGH, CRITICAL 이 하나라도 있으면 실패합니다. 두 이미지 모두 Alpine Linux 3.24 바탕이고, Java(OpenJDK 25)와 PostgreSQL 16 은 Alpine 패키지라 Trivy 와 Harbor 가 그 버전을 보고 검사합니다.
 
 ```
 build/dist/images/
@@ -41,7 +41,7 @@ podman login harbor.example
 
 - 옮긴 파일이 온전한지 `SHA256SUMS` 로 먼저 확인하고, 나눈 파일을 이어 불러온 뒤 올립니다.
 - Harbor 가 사설 인증서를 쓰면 그 CA 를 `/etc/containers/certs.d/harbor.example/ca.crt` 에 둡니다.
-- 이 버전의 검사 결과(이미지 다이제스트, Trivy 와 DB 버전, 고치지 못한 CVE 와 그 이유)는 `docs/security/cve-0.1.0.md` 에 있습니다. Harbor 의 검사 결과와 맞춰 봅니다.
+- 이 버전의 검사 결과(이미지 ID, Trivy 와 DB 버전, 들어간 패키지)는 `docs/security/cve-0.1.0.md` 에 있습니다. Harbor 의 검사 결과와 맞춰 봅니다.
 
 ### 2) 한 줄 설치
 
@@ -101,7 +101,8 @@ sudo podman run --rm harbor.example/req/req:0.1.0 install | sudo bash -s -- --re
 - 로그는 journald 에 남습니다: `journalctl -u req-app -f`, DB 는 `-u req-db`, 백업은 `-u req-backup`.
 - 설정을 바꾸면 `sudo systemctl restart req-app` 입니다. 다시 시작해도 사용자는 다시 로그인하지 않습니다 (5장).
 - 힙을 정하려면 `/etc/req/app.env` 에 `REQ_JAVA_OPTS=-Xmx6g` 를 적고 다시 시작합니다.
-- 데이터베이스는 UTF8, `en_US.utf8` 로캘로 만들어집니다. 한글 검색(pg_trgm)이 동작하는 로캘입니다 (3장).
+- PostgreSQL 설정은 기본값(shared_buffers 128MB)입니다. 바꾸려면 `sudo podman exec req-db psql -c "ALTER SYSTEM SET shared_buffers = '2GB'"` 뒤 `sudo systemctl restart req-db` 입니다. 데이터 폴더에 남아 업그레이드해도 유지됩니다.
+- 데이터베이스는 UTF8, `C.UTF-8` 로캘로 만들어집니다. 한글 검색(pg_trgm)이 동작하는 로캘이고, 서버가 시작할 때 확인합니다. 정렬은 문자 코드 순서입니다(한글은 가나다 순, 영문은 대문자가 먼저).
 
 **프록시와 HTTPS**
 - 사내 TLS 프록시를 쓰면 6장대로 프록시를 맞추고 `--proxy-ip 10.1.2.3` 으로 설치합니다. 프록시의 `proxy_pass` 는 `http://<VM 주소>:8080` 입니다.
@@ -132,7 +133,7 @@ B=/var/lib/req/backups/req-20261125-0200
 IMG=$(sudo podman inspect --format '{{.ImageName}}' req-app)
 sudo systemctl stop req-app
 sudo podman exec req-db dropdb req
-sudo podman exec req-db createdb -O req -E UTF8 --locale=en_US.utf8 -T template0 req
+sudo podman exec req-db createdb -O req -E UTF8 --locale=C.UTF-8 -T template0 req
 sudo podman exec -i req-db pg_restore -d req --no-owner --role=req --exit-on-error --single-transaction < $B.dump
 sudo find /var/lib/req/app/files -mindepth 1 -delete
 gunzip -c $B-files.tar.gz | sudo podman run --rm -i --network none --user 185 --security-opt label=disable \
