@@ -1,0 +1,33 @@
+# 컨테이너 안의 req 서버 기본 설정. 이미지에 들어 있고, 이미지를 바꾸면 함께 바뀝니다. 여기는 고치지 않습니다.
+# 사이트에서 바꿀 값은 /etc/req/application.yml (호스트의 /etc/<이름>/application.yml) 에 적습니다. 그 파일이 이 파일보다 우선합니다.
+# 비밀번호와 설치 옵션으로 정한 값(프록시 IP, 인증서)은 환경 변수 파일(/etc/<이름>/app.env)로 받습니다.
+# 경로는 모두 데이터 볼륨 /var/lib/req 안입니다. 로그는 표준 출력으로만 냅니다(호스트의 journald).
+
+server:
+  port: 8080
+  # 사내 TLS 프록시가 붙이는 X-Forwarded-* 를 읽습니다(INSTALL.md 6장). 믿을 프록시는 internal-proxies 입니다.
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      # 기본값: 아무 프록시도 믿지 않습니다(이 컨테이너 안에서 오는 요청만). 설치 때 --proxy-ip 로 정합니다.
+      internal-proxies: 127\.0\.0\.1
+  servlet:
+    session:
+      # 다시 시작해도 로그인이 이어지도록 세션을 데이터 볼륨에 둡니다.
+      persistent: true
+      store-dir: /var/lib/req/sessions
+
+spring:
+  datasource:
+    # DB 컨테이너는 같은 pod 안에 있어 127.0.0.1:5432 로 붙습니다. 비밀번호는 REQ_DB_PASSWORD 로 받습니다.
+    url: jdbc:postgresql://127.0.0.1:5432/req
+    username: req
+  servlet:
+    multipart:
+      # 업로드를 받는 동안의 임시 폴더. 첨부 파일과 같은 디스크(데이터 볼륨)에 둡니다.
+      location: /var/lib/req/tmp
+
+req:
+  storage:
+    # 첨부 파일 폴더. 백업 대상입니다(호스트의 <데이터 폴더>/app/files).
+    dir: /var/lib/req/files

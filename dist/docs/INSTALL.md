@@ -1,9 +1,185 @@
 # req 설치 안내 (폐쇄망)
 
-이 묶음 하나로 req 서버가 돌아갑니다. Java 는 `runtime/` 에 들어 있어 따로 설치하지 않고, 인터넷 연결도 쓰지 않습니다.
-따로 준비할 것은 PostgreSQL 16 하나입니다.
+설치 방법은 둘입니다.
+- **RHEL 8/9 VM 에 컨테이너로**: Harbor 로 들여온 이미지 두 개(req, req-db)와 명령 한 줄로 설치합니다. 바로 아래 장입니다.
+- **묶음(tar.gz, zip)으로 직접**: 1장부터입니다. Windows 서버, 이미 있는 PostgreSQL 을 쓸 때, podman 을 쓸 수 없을 때 씁니다.
+
+## RHEL 8 VM: Harbor 이미지로 한 줄 설치
+
+할당받은 RHEL VM 에서 명령 한 줄로 req 서버와 PostgreSQL 16 을 올립니다. 둘 다 컨테이너이고 systemd 가 돌립니다. VM 이 밖에서 받는 것은 Harbor 의 이미지 둘뿐입니다.
+
+**준비물**
+- VM: RHEL 8.8 이상 또는 RHEL 9. Rocky Linux, AlmaLinux 도 같습니다. SELinux(enforcing)와 firewalld 는 켠 그대로 둡니다.
+- podman 4.4 이상 (RHEL 8.8~8.10 은 4.4~4.9). 없으면 사내 저장소에서 설치합니다.
+  - RHEL 8: `sudo dnf module install -y container-tools`
+  - RHEL 9: `sudo dnf install -y container-tools`
+- 메모리 8GB 이상을 권합니다. 서버의 힙은 VM 메모리의 절반입니다.
+- 디스크: 데이터 폴더(기본 `/var/lib/req`)에 첨부 파일과 백업 14개가 쌓일 만큼 둡니다. 10GB 보다 적으면 설치 때 경고합니다.
+- Harbor 프로젝트 하나. 아래 예는 `harbor.example/req` 입니다.
+
+### 1) 이미지를 Harbor 에 올리기
+
+인터넷이 되는 빌드 PC 에서 `./gradlew images` 를 실행합니다. 이미지 둘을 linux/amd64 로 만들고, Harbor 와 같은 검사기(Trivy)로 검사한 뒤 `build/dist/images/` 에 씁니다. 고칠 수 있는 CVE 가 하나라도 있으면 실패합니다. DB 이미지의 바탕(Red Hat 공식 `rhel9/postgresql-16`)을 받으려면 빌드 PC 에서 먼저 `podman login registry.redhat.io` 를 합니다.
+
+```
+build/dist/images/
+  req-0.1.0.tar.gz.part-aa ...      서버 이미지 (파일 하나가 150MB 를 넘지 않게 나눴습니다)
+  req-db-0.1.0.tar.gz.part-aa ...   DB 이미지
+  SHA256SUMS                        위 파일들의 SHA-256
+  push-images.sh                    Harbor 에 올리는 스크립트
+  trivy-*.json, trivy-version.txt   검사 결과
+```
+
+들여가기 전에 빌드 PC 에서 `scripts/preview-images.sh` 로 두 이미지를 띄워 브라우저(`http://127.0.0.1:18387/`)로 볼 수 있습니다. 보여 준 admin 비밀번호로 로그인하고, 다 보면 `scripts/preview-images.sh --stop` 으로 지웁니다. 데이터는 남지 않습니다.
+
+이 폴더를 폐쇄망에 들여와, Harbor 에 닿는 PC(설치할 VM 이어도 됩니다)에서 올립니다.
+
+```bash
+podman login harbor.example
+./push-images.sh harbor.example/req          # harbor.example/req/req:0.1.0, harbor.example/req/req-db:0.1.0
+```
+
+- 옮긴 파일이 온전한지 `SHA256SUMS` 로 먼저 확인하고, 나눈 파일을 이어 불러온 뒤 올립니다.
+- Harbor 가 사설 인증서를 쓰면 그 CA 를 `/etc/containers/certs.d/harbor.example/ca.crt` 에 둡니다.
+- 이 버전의 검사 결과(이미지 다이제스트, Trivy 와 DB 버전, 고치지 못한 CVE 와 그 이유)는 `docs/security/cve-0.1.0.md` 에 있습니다. Harbor 의 검사 결과와 맞춰 봅니다.
+
+### 2) 한 줄 설치
+
+VM 에서 Harbor 에 로그인하고, 서버 이미지 안의 설치 스크립트를 꺼내 실행합니다.
+
+```bash
+sudo podman login harbor.example
+sudo podman run --rm harbor.example/req/req:0.1.0 install | sudo bash -s -- --registry harbor.example/req
+```
+
+설치 스크립트가 하는 일:
+1. 점검: root 인지, OS(RHEL 8/9 계열이 아니면 경고), podman 버전, 이미지 둘을 받을 수 있는지, 포트가 비었는지, 데이터 폴더의 여유 공간.
+2. `/etc/req` 에 설정과 비밀번호를 만듭니다. DB 비밀번호와 첫 관리자 비밀번호는 무작위로 만들고 root 만 읽습니다.
+3. 데이터 폴더를 만들고, systemd 유닛 다섯을 만들어 켭니다. 부팅하면 DB, 서버 순으로 시작하고, 죽으면 10초 뒤 다시 시작합니다.
+4. firewalld 가 켜져 있으면 포트를 엽니다.
+5. 서버가 `/actuator/health` 에 200 으로 답할 때까지 기다린 뒤, 접속 주소, 관리자 `admin` 과 처음 비밀번호, 설정·데이터·백업 위치, 업그레이드와 중지 방법을 보여 줍니다.
+
+브라우저로 보여 준 주소에 들어가 `admin` 과 처음 비밀번호로 로그인하고 새 비밀번호를 정합니다(10자 이상, 영문과 숫자). 처음 비밀번호는 `sudo cat /etc/req/admin-initial-password` 로 다시 볼 수 있습니다.
+
+**옵션**
+
+| 옵션 | 기본값 | 뜻 |
+| --- | --- | --- |
+| `--registry <harbor>/<project>` | 없음 (처음엔 꼭) | 이미지를 받을 곳. `<registry>/req`, `<registry>/req-db` 를 받습니다 |
+| `--tag <태그>` | 실행한 이미지의 태그 | 이미지 태그 |
+| `--port <포트>` | `8080` | 브라우저(또는 사내 프록시)가 붙는 포트 |
+| `--data-dir <폴더>` | `/var/lib/req` | DB, 첨부 파일, 백업을 둘 폴더. 처음 설치 뒤에는 바꿀 수 없습니다 |
+| `--proxy-ip <IP>[,<IP>]` | 없음 | 사내 TLS 프록시의 IP. 이 주소에서 온 X-Forwarded-* 만 믿습니다 (6장, 아래 "프록시와 HTTPS") |
+| `--cert <p12> --cert-password <비밀번호>` | 없음 | 프록시 없이 이 서버가 HTTPS 를 직접 받습니다. `--cert-password` 를 빼면 터미널에서 묻습니다 |
+| `--no-firewall` | | firewalld 에 포트를 열지 않습니다 |
+| `--name <이름>` | `req` | 한 VM 에 둘 이상 둘 때. 유닛, 컨테이너, `/etc/<이름>`, 기본 데이터 폴더 `/var/lib/<이름>` 에 씁니다 |
+| `-h` | | 도움말 |
+
+`--cert-password` 처럼 명령줄에 쓴 비밀번호는 셸 기록에 남습니다. 빼고 실행해 묻게 하거나, 끝난 뒤 기록에서 지웁니다.
+
+**만들어지는 것**
+
+```
+/etc/req/                       root 만 읽음 (0700)
+  application.yml               사이트 설정 (0640). 4장의 키를 적습니다. 처음 한 번만 만들고 다시 쓰지 않습니다
+  app.env                       서버의 비밀번호, 프록시 IP, 인증서 (0600)
+  db.env                        DB 비밀번호 (0600)
+  admin-initial-password        첫 관리자 비밀번호 (0600)
+  install.env                   설치 옵션. 다시 실행할 때와 백업이 읽습니다 (0600)
+  company.p12                   --cert 를 쓴 때만 (0640)
+/var/lib/req/                   root 만 들어감 (0700)
+  pg/                           PostgreSQL 데이터
+  app/files/                    첨부 파일
+  app/sessions/, app/tmp/       로그인 세션, 업로드 임시 파일
+  backups/                      백업 (0600 파일)
+/etc/systemd/system/            req-pod, req-db, req-app (.service), req-backup (.service, .timer)
+/usr/local/libexec/req/backup.sh
+```
+
+- 서버와 DB 는 한 pod 안의 컨테이너 `req-app`, `req-db` 입니다. DB 는 pod 안에서만 `127.0.0.1:5432` 로 받고, 밖으로 여는 포트는 서버의 포트 하나입니다.
+- 볼륨은 SELinux `:Z` 라벨로 붙여 이 pod 만 읽게 합니다. 손으로 다른 컨테이너에 붙이지 않습니다.
+- 로그는 journald 에 남습니다: `journalctl -u req-app -f`, DB 는 `-u req-db`, 백업은 `-u req-backup`.
+- 설정을 바꾸면 `sudo systemctl restart req-app` 입니다. 다시 시작해도 사용자는 다시 로그인하지 않습니다 (5장).
+- 힙을 정하려면 `/etc/req/app.env` 에 `REQ_JAVA_OPTS=-Xmx6g` 를 적고 다시 시작합니다.
+- 데이터베이스는 UTF8, `en_US.utf8` 로캘로 만들어집니다. 한글 검색(pg_trgm)이 동작하는 로캘입니다 (3장).
+
+**프록시와 HTTPS**
+- 사내 TLS 프록시를 쓰면 6장대로 프록시를 맞추고 `--proxy-ip 10.1.2.3` 으로 설치합니다. 프록시의 `proxy_pass` 는 `http://<VM 주소>:8080` 입니다.
+- 프록시가 이 VM 안에 있으면 컨테이너에는 프록시가 podman 네트워크의 게이트웨이 주소로 보입니다. `--proxy-ip` 에는 그 주소를 적습니다(`sudo podman network inspect podman` 의 gateway, 보통 `10.88.0.1`).
+- 프록시만 서버에 붙게 하려면 사내 네트워크 방화벽에서 막습니다. podman 이 연 포트로 오는 연결은 포워딩으로 들어가므로, 6장의 firewalld rich rule 로는 걸러지지 않을 수 있습니다.
+- 프록시 없이 직접 HTTPS 를 받으려면 `--cert /root/company.p12 --port 443` 처럼 설치합니다. 설치 스크립트는 먼저 그 파일을 비밀번호로 열어 보고, 열리지 않으면 아무것도 바꾸지 않고 멈춥니다. 인증서를 바꿀 때도 같은 옵션으로 다시 실행합니다.
+- HTTPS 를 다시 끄려면 `/etc/req/app.env` 에서 `SERVER_SSL_` 과 `SPRING_SSL_` 로 시작하는 줄을 지우고, `/etc/req/install.env` 의 `REQ_HTTPS=yes` 를 `REQ_HTTPS=no` 로 바꾼 뒤 같은 줄을 다시 실행합니다.
+
+**백업과 복원**
+
+`req-backup.timer` 가 매일 02:00(한국 시간)에 백업합니다. VM 의 시간대가 달라도 한국 시간 02:00 입니다. 규칙은 7장과 같습니다: 각각 최근 14개를 남기고, 한 번에 하나만 돌고, 첨부 파일 폴더가 맞지 않으면 아무것도 만들거나 지우지 않고 실패합니다.
+
+```
+/var/lib/req/backups/req-YYYYMMDD-HHMM.dump            pg_dump -Fc (이름의 시각은 한국 시간)
+/var/lib/req/backups/req-YYYYMMDD-HHMM-files.tar.gz    첨부 파일
+```
+
+```bash
+sudo systemctl start req-backup            # 지금 한 번
+journalctl -u req-backup -n 5              # 결과 (백업 완료: ... 또는 백업 중단: ...)
+systemctl list-timers 'req*'               # 다음 예약 시각
+```
+
+백업 폴더는 다른 디스크나 서버로 한 번 더 복사해 두기를 권합니다. 복원은 같은 시각의 `.dump` 와 `-files.tar.gz` 를 함께 씁니다(8장과 같은 순서).
+
+```bash
+B=/var/lib/req/backups/req-20261125-0200
+IMG=$(sudo podman inspect --format '{{.ImageName}}' req-app)
+sudo systemctl stop req-app
+sudo podman exec req-db dropdb req
+sudo podman exec req-db createdb -O req -E UTF8 --locale=en_US.utf8 -T template0 req
+sudo podman exec -i req-db pg_restore -d req --no-owner --role=req --exit-on-error --single-transaction < $B.dump
+sudo find /var/lib/req/app/files -mindepth 1 -delete
+gunzip -c $B-files.tar.gz | sudo podman run --rm -i --network none --user 185 --security-opt label=disable \
+  -v /var/lib/req/app:/var/lib/req --entrypoint tar "$IMG" -xf - -C /var/lib/req/files
+sudo systemctl start req-app
+```
+
+- `IMG` 줄은 서버가 돌고 있을 때 먼저 실행합니다. 첨부 파일은 서버 이미지 안의 tar 로 풉니다. 최소 설치 RHEL 에는 tar 가 없을 수 있기 때문입니다.
+- `--role=req`: 되살린 표의 주인을 `req` 로 둡니다. `--exit-on-error --single-transaction` 은 8장과 같습니다.
+
+**업그레이드**
+
+새 태그의 이미지를 1)처럼 Harbor 에 올리고, 그 태그로 같은 줄을 실행합니다.
+
+```bash
+sudo podman run --rm harbor.example/req/req:0.2.0 install | sudo bash -s -- --registry harbor.example/req
+```
+
+1. 새 이미지 둘을 받을 수 있는지 먼저 봅니다. 못 받으면 아무것도 바꾸지 않고 멈춥니다.
+2. 돌고 있는 서버를 백업합니다(`req-backup`). 백업이 실패하면 멈춥니다.
+3. 유닛을 새 태그로 다시 쓰고, 서버와 DB 를 다시 시작합니다. 데이터베이스 마이그레이션은 서버가 시작할 때 저절로 돕니다 (9장의 주의도 같습니다).
+4. `/etc/req` 의 설정과 비밀번호, 데이터 폴더는 그대로 둡니다. 적지 않은 옵션은 처음 설치 때의 값을 씁니다.
+
+같은 태그로 다시 실행해도 됩니다. 설정을 다시 맞추거나(`--proxy-ip`, `--cert`, `--port`) 망가진 유닛을 고칠 때 씁니다.
+
+**중지, 시작, 제거**
+
+```bash
+sudo systemctl stop req-app req-db req-pod      # 중지
+sudo systemctl start req-pod req-db req-app     # 시작
+```
+
+제거 (마지막 줄은 데이터까지 지웁니다. 되돌릴 수 없으니 백업을 먼저 다른 곳에 옮깁니다):
+
+```bash
+sudo systemctl disable --now req-backup.timer req-app req-db req-pod
+sudo rm -f /etc/systemd/system/req-{pod,db,app,backup}.service /etc/systemd/system/req-backup.timer
+sudo systemctl daemon-reload
+sudo firewall-cmd --remove-port=8080/tcp; sudo firewall-cmd --permanent --remove-port=8080/tcp
+sudo podman rmi harbor.example/req/req:0.1.0 harbor.example/req/req-db:0.1.0
+sudo rm -rf /usr/local/libexec/req /etc/req /var/lib/req
+```
 
 ## 1. 묶음 구성
+
+이 묶음 하나로 req 서버가 돌아갑니다. Java 는 `runtime/` 에 들어 있어 따로 설치하지 않고, 인터넷 연결도 쓰지 않습니다.
+따로 준비할 것은 PostgreSQL 16 하나입니다.
 
 ```
 req/

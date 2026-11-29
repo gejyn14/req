@@ -1,0 +1,40 @@
+# req 서버 이미지 (linux/amd64). scripts/build-images.sh 가 build/container/req 에 서버 jar 와 이 폴더의 파일을 모아 빌드합니다.
+#   서버      /opt/req/app/req.jar, 기본 설정 /opt/req/config/application.yml
+#   데이터    /var/lib/req (files, sessions, tmp) 하나를 볼륨으로 붙입니다
+#   사이트    /etc/req/application.yml 을 읽기 전용으로 붙이고, 비밀번호는 --env-file 로 받습니다
+#   로그      표준 출력 (호스트의 journald)
+#   install   VM 설치 스크립트를 표준 출력으로 냅니다 (dist/docs/INSTALL.md 의 첫 장)
+# 바탕 이미지는 다이제스트로 고정합니다 (ubi9/openjdk-25-runtime 1.24-3.1794341158, 2026-11-10, 여러 아키텍처 목록).
+FROM registry.access.redhat.com/ubi9/openjdk-25-runtime@sha256:7f2eaba33484d04e5331135e8d3e621c5a4740b6b03bc99d25e4d4dc043f6b8c
+
+ARG REQ_VERSION=dev
+
+USER 0
+# 바탕 이미지가 나온 뒤에 나온 OS 보안 수정을 넣습니다.
+RUN microdnf update -y --nodocs --setopt=install_weak_deps=0 \
+ && microdnf clean all \
+ && rm -rf /var/cache/yum /var/cache/dnf /var/lib/dnf/repos \
+ && mkdir -p /opt/req/app /opt/req/config /opt/req/bin /opt/req/install /var/lib/req /etc/req \
+ && chown 185:0 /var/lib/req && chmod 0770 /var/lib/req
+
+COPY --chmod=0644 req.jar /opt/req/app/req.jar
+COPY --chmod=0644 application.yml /opt/req/config/application.yml
+COPY --chmod=0755 entrypoint.sh /opt/req/bin/entrypoint.sh
+COPY --chmod=0644 install.sh backup.sh /opt/req/install/
+RUN sed -i "s/@REQ_VERSION@/${REQ_VERSION}/" /opt/req/install/install.sh
+
+LABEL name="req" \
+      version="${REQ_VERSION}" \
+      summary="req server" \
+      description="req server (Spring Boot) on UBI 9 OpenJDK 25 runtime" \
+      io.k8s.display-name="req" \
+      io.k8s.description="req server (Spring Boot) on UBI 9 OpenJDK 25 runtime" \
+      org.opencontainers.image.title="req" \
+      org.opencontainers.image.version="${REQ_VERSION}"
+
+# 바탕 이미지의 비 root 사용자 (uid 185, gid 0). /etc/req 의 0640 root:root 파일을 gid 0 으로 읽습니다.
+USER 185
+WORKDIR /opt/req
+EXPOSE 8080
+ENTRYPOINT ["/opt/req/bin/entrypoint.sh"]
+CMD ["serve"]
