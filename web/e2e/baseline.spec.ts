@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, loginAs, viewMenu, type ApiClient } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -205,7 +205,7 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     // 4. The 화면 list against the 기준선: 변경 on that row only, with what changed.
     await m.goto('/lists/SCREEN')
     await expect(m.locator('section.listpage[data-live="true"]')).toBeVisible()
-    await m.getByRole('button', { name: '기준선 비교', exact: true }).click()
+    await (await viewMenu(m, '기준선 비교')).click()
     const controls = m.getByRole('group', { name: '기준선 비교' })
     await expect(controls.getByLabel('비교할 시점')).toHaveValue(String(baseline.id))
     await expect(controls.getByLabel('비교 결과')).toHaveText('변경 1 · 추가 0 · 삭제 0')
@@ -252,7 +252,7 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     // 7. The 테이블 list against the 기준선: its row 변경 for the 컬럼 and the link, and its 기준선 비교 names both.
     await m.goto('/lists/TABLE')
     await expect(m.locator('section.listpage[data-live="true"]')).toBeVisible()
-    await m.getByRole('button', { name: '기준선 비교', exact: true }).click()
+    await (await viewMenu(m, '기준선 비교')).click()
     const tables = m.getByRole('grid', { name: '테이블' })
     await expect(m.getByRole('group', { name: '기준선 비교' }).getByLabel('비교 결과')).toHaveText('변경 1 · 추가 0 · 삭제 0')
     await m.getByRole('group', { name: '기준선 비교' }).getByRole('button', { name: '바뀐 행만' }).click()

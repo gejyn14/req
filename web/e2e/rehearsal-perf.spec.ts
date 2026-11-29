@@ -536,10 +536,13 @@ async function timed(f: () => Promise<unknown>): Promise<number> {
   return performance.now() - t0
 }
 
-/** From a click on the list's 기준선 비교 to the paint after its counts show: the marks and the two columns are drawn with them. */
+/**
+ * From a click on 기준선 비교 in the list's open 보기 menu to the paint after its counts show: the marks and the two
+ * columns are drawn with them.
+ */
 const compareOpened = () => new Promise<number>((resolve) => {
   const t0 = performance.now()
-  ;([...document.querySelectorAll('button')].find((b) => b.textContent === '기준선 비교') as HTMLElement).click()
+  ;(document.querySelector('[role=menuitemcheckbox][aria-label="기준선 비교"]') as HTMLElement).click()
   const check = () => (document.querySelector('[aria-label="비교 결과"]')
     ? requestAnimationFrame(() => resolve(performance.now() - t0))
     : requestAnimationFrame(check))
@@ -625,6 +628,7 @@ test('probe 8: a 기준선 of the whole project mid-day, three times: the 20,000
     await page.goto('/lists/SCREEN')
     await page.waitForFunction(() => performance.getEntriesByName('list:first-render').length > 0, null, { timeout: 30_000 })
     const at = load()
+    await page.locator('header.listhead').getByRole('button', { name: '보기', exact: true }).click()
     opens.push(await page.evaluate(compareOpened))
     console.log(`probe 8: 기준선 비교 opened in ${opens.at(-1)!.toFixed(0)} ms (${await page.getByLabel('비교 결과').textContent()}; ${await page.getByLabel('건수').textContent()}), load ${at}`)
     // The heaviest compare: against the oldest baseline, whose rows the day has added to and changed most.

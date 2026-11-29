@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, loginAs, viewMenu, type ApiClient } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -92,14 +92,17 @@ test('a 신규 table renamed by ba1 marks the program that uses it within 2 s; d
   await expect(markOfB).toBeVisible()
   await expect(await markOf(programsOfD, quiet)).toHaveCount(0)
 
-  // 영향확인 필요 keeps only that program.
-  const toggle = d.getByRole('button', { name: '영향확인 필요' })
-  await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  // 영향확인 필요, under 보기, keeps only that program; 보기 says one view is on.
+  await (await viewMenu(d, '영향확인 필요')).click()
+  const view = d.locator('header.listhead').getByRole('button', { name: '보기', exact: true })
+  await expect(view.locator('.viewcount')).toHaveText('1')
   await expect(programsOfD.locator('[role=rowheader]')).toHaveCount(1)
   await expect(nameCell(programsOfD, flagged)).toBeVisible()
+  const toggle = await viewMenu(d, '영향확인 필요')
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
   await toggle.click()
   await expect(nameCell(programsOfD, quiet)).toBeVisible()
+  await expect(view.locator('.viewcount')).toHaveCount(0)
 
   // dev1 sees why, and 영향확인 완료 clears the mark in both lists.
   await nameCell(programsOfD, flagged).click()

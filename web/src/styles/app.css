@@ -481,6 +481,23 @@ svg.lucide {
 .tgroup.seg .btn[aria-pressed='true'] {
   position: relative;
 }
+/* 보기 (pages/ViewMenu.tsx) with 기준선 비교 or 영향확인 필요 on: pressed as a toggle is, with how many are on. */
+.viewbtn.on {
+  background: var(--accent-weak);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.viewcount {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
 a.mitem {
   text-decoration: none;
 }

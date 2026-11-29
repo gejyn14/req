@@ -22,7 +22,9 @@ export interface PopupProps {
   children: ReactNode
 }
 
-const ITEM = '[role=menuitem]'
+const ITEMS = ['[role=menuitem]', '[role=menuitemcheckbox]']
+const ITEM = ITEMS.join(', ')
+const FIRST_ITEM = ITEMS.map((s) => `${s}:not([aria-disabled=true])`).join(', ')
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
@@ -51,7 +53,7 @@ export function Popup({ label, role, anchor, align = 'start', width, trigger, on
   useLayoutEffect(() => {
     const el = ref.current!
     const opener = trigger ?? (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null)
-    el.querySelector<HTMLElement>(role === 'menu' ? `${ITEM}:not([aria-disabled=true])` : FOCUSABLE)?.focus()
+    el.querySelector<HTMLElement>(role === 'menu' ? FIRST_ITEM : FOCUSABLE)?.focus()
     const down = (e: PointerEvent) => {
       const t = e.target as Node
       if (!el.contains(t) && !trigger?.contains(t)) closed.current('outside')

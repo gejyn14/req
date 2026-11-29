@@ -9,7 +9,7 @@ import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
 import { WriteButton } from '../compose/WriteButton'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
-import { CompareBar, CompareToggle, useCompared, useListCompare } from '../baseline/ListCompare'
+import { CompareBar, useCompared, useListCompare } from '../baseline/ListCompare'
 import { useUsedChanges } from '../baseline/usedChanges'
 import { CopyLink } from '../CopyLink'
 import { documentPath } from '../docview/api'
@@ -47,6 +47,7 @@ import { ErrorNote, Loading } from '../ui/State'
 import { useNames, useRefs } from '../useLookups'
 import { exportDocuments, exportList, listConditions } from './exportList'
 import { FileMenu } from './FileMenu'
+import { ViewMenu } from './ViewMenu'
 import { canImport } from './import/model'
 import { NewDocumentItem } from './NewDocumentItem'
 import { useListSpot, useOpenDetail, type DetailTarget } from './openDetail'
@@ -254,7 +255,7 @@ function TypeList({ type }: { type: string }) {
   const aiOnly = view.filters.some((f) => f.key === AI_COUNT && f.op === 'gt' && f.value === 0)
   const analysed = !!columns?.some((c) => c.key === AI_COUNT)
   const reviewer = user?.role === 'ADMIN' || user?.role === 'BA'
-  // A 현업's list holds their own tools only, as their side menu does: no 기준선 비교, 영향확인 필요, 행 추가 or 엑셀 가져오기.
+  // A 현업's list holds their own tools only, as their side menu does: no 보기 (기준선 비교, 영향확인 필요), 행 추가 or 엑셀 가져오기.
   const business = user?.role === 'BUSINESS'
   const unreviewed = useMemo(() => [...snap.analysis.values()].some((m) => m.unreviewed), [snap.analysis])
   const deletions = useMemo(() => [...snap.analysis.values()].some((m) => m.proposals[DELETE] !== undefined), [snap.analysis])
@@ -440,10 +441,17 @@ function TypeList({ type }: { type: string }) {
         )}
         <div className="tgroup" role="group" aria-label="보기 조건">
           <ScopeButtons scope={scope} onScope={setScope} names={scopeNames} />
-          {snap.loaded && !trash && !business && <CompareToggle compare={compare} />}
           {!business && (
-            <button type="button" className="btn" aria-pressed={impactOnly} title="다른 항목이 바뀌어 다시 볼 행만 봅니다."
-              onClick={() => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED))}>영향확인 필요</button>
+            <ViewMenu toggles={[
+              ...(snap.loaded && !trash ? [{
+                label: '기준선 비교', hint: '추가, 삭제, 변경 표시', title: '기준선과 비교해 추가, 삭제, 변경된 행을 표시합니다.', on: compare.on,
+                toggle: compare.on ? compare.stop : compare.start,
+              }] : []),
+              {
+                label: '영향확인 필요', hint: '다시 볼 행만', title: '다른 항목이 바뀌어 다시 볼 행만 봅니다.', on: impactOnly,
+                toggle: () => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED)),
+              },
+            ]} />
           )}
           {analysed && !trash && (snap.analysis.size > 0 || aiOnly) && (
             <button type="button" className="btn" aria-pressed={aiOnly} title="현행 분석이 쓰고 아직 검토하지 않은 행만 봅니다."
