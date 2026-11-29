@@ -232,6 +232,22 @@
 .specnone {
   color: var(--muted);
 }
+/* The empty fields, said once as a to-do; each is printed instead (below). */
+.specmissing {
+  margin: 8px 0 0;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  background: var(--req-missing);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.specmissing b {
+  font-weight: 700;
+}
+.specfields > div.blank,
+.specreq .blank {
+  display: none;
+}
 .spectable {
   margin-top: 0;
 }
@@ -275,6 +291,7 @@
     background: #fff;
   }
   html:has(.specpage) :is(.top, .side, .reloadbar, .toasts),
+  .specmissing,
   .specbar,
   .specasked,
   .specask,
@@ -291,6 +308,17 @@
   }
   .specsec {
     content-visibility: visible;
+  }
+  /* on paper each field has its place, to sign off one by one */
+  .specfields > div.blank,
+  .specreq .spectext.blank {
+    display: block;
+  }
+  .specreq .specline.blank {
+    display: flex;
+  }
+  .specreq .specline .blank {
+    display: inline;
   }
   .specpage a {
     color: inherit;

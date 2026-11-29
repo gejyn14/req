@@ -339,14 +339,38 @@ function Requirement({ si, m }: { si: SpecItem; m: SpecModel }) {
   const cols = m.columns(si.item.type, si.item.bizId).filter((c) => c.kind === 'field')
   const text = cols.find((c) => c.fieldType === 'RICH_TEXT') ?? cols.find((c) => c.fieldType === 'LONG_TEXT')
   const picks = cols.filter((c) => c.fieldType === 'SELECT' && c.required)
+  const empty = [...picks, ...(text ? [text] : [])].filter((c) => blankIn(c, si.item, m))
+  const shown = (c: ColumnDef, base: string) => (empty.includes(c) ? `${base} blank` : base)
   return (
     <li className="specreq">
       <Head si={si} m={m} />
       {picks.length > 0 && (
-        <div className="specline">{picks.map((c) => <span key={c.key} className="meta">{c.label} <Value col={c} item={si.item} m={m} blank="(빈 값)" /></span>)}</div>
+        <div className={picks.every((c) => empty.includes(c)) ? 'specline blank' : 'specline'}>
+          {picks.map((c) => <span key={c.key} className={shown(c, 'meta')}>{c.label} <Value col={c} item={si.item} m={m} blank="(빈 값)" /></span>)}
+        </div>
       )}
-      {text && <div className="spectext"><Value col={text} item={si.item} m={m} blank="(빈 값)" /></div>}
+      {text && <div className={shown(text, 'spectext')}><Value col={text} item={si.item} m={m} blank="(빈 값)" /></div>}
+      <Missing item={si.item} cols={empty} />
     </li>
+  )
+}
+
+/** Whether the field holds nothing, as Value shows it: no text, and no rich body. */
+function blankIn(col: ColumnDef, item: ItemDto, m: SpecModel): boolean {
+  if (col.fieldType === 'RICH_TEXT' && !isEmpty(rawValue(col, item))) return false
+  return (col.key === 'originLabel' ? m.origin(item) : cellText(col, item, m.ctx)) === ''
+}
+
+/**
+ * The fields an item holds nothing in, as one line that says how many and offers to fill them ("빈 칸 4 · 화면유형 · 메뉴 경로
+ * · 열어서 채우기") in place of a "(빈 값)" each. On paper, where a reviewer signs off field by field, each is printed instead.
+ */
+function Missing({ item, cols }: { item: ItemDto; cols: ColumnDef[] }) {
+  if (!cols.length) return null
+  return (
+    <p className="specmissing" aria-label={`${item.code} 빈 칸`}>
+      <b>빈 칸 {cols.length}</b> · {cols.map((c) => c.label).join(' · ')} · <Link to={`/items/${item.id}`}>열어서 채우기</Link>
+    </p>
   )
 }
 
@@ -505,50 +529,55 @@ function Facts({ item, m }: { item: ItemDto; m: SpecModel }) {
 const wide = (c: ColumnDef) => c.fieldType === 'RICH_TEXT' || c.fieldType === 'LONG_TEXT'
 
 /**
- * The template's fields as label and value; an empty one shows as (빈 값), so what is missing is plain. The root's document and
- * its drawing are where the 목차 goes.
+ * The template's fields as label and value. The empty ones are named in one line below (Missing), so what is missing is plain
+ * without a box each, unless one changed since the 기준선 or has open questions. The root's document and its drawing are where
+ * the 목차 goes.
  */
 function Fields({ item, m, root }: { item: ItemDto; m: SpecModel; root?: boolean }) {
   const cols = m.columns(item.type, item.bizId).filter((c) => c.kind === 'field')
   const doc = m.document(item.id)
   const s = m.since(item.id)
   if (!cols.length && !doc) return null
+  const empty = cols.filter((c) => blankIn(c, item, m) && !changedHere(c, s) && !(commentField(c) !== null && m.threads(item.id, commentField(c)) > 0))
   return (
-    <dl className="specfields">
-      {cols.map((c) => (
-        <div key={c.key} className={[wide(c) ? 'wide' : '', changedHere(c, s) ? 'changed' : ''].join(' ').trim() || undefined}>
-          <dt>
-            {c.label}
-            {commentField(c) !== null && (
-              <Ask target={{ ...askOf(item), field: commentField(c), label: c.label }} open={m.threads(item.id, commentField(c))} />
-            )}
-          </dt>
-          <dd><Value col={c} item={item} m={m} blank="(빈 값)" /><Was col={c} item={item} m={m} /></dd>
-        </div>
-      ))}
-      {doc && (
-        <div className={s?.document ? 'wide changed' : 'wide'} id={root ? ROOT_DOC_ID : undefined}>
-          <dt>
-            문서
-            {s?.document && m.baseline && (
-              <>
-                {' '}<span className="pill chg">기준선 이후 변경</span>
-                {' '}<Link className="specwaslink" to={baselineDocumentPage(m.baseline.id, item.id)}>기준선 문서 보기</Link>
-              </>
-            )}
-          </dt>
-          <dd>
-            <IoViewContext.Provider value={(screen) => <IoRows screen={m.spec(screen ?? item.id)} m={m} />}>
-              <DrawingViewContext.Provider value={() => (
-                <div id={root ? ROOT_DRAWING_ID : undefined}><SpecDrawing item={item} elements={doc.drawing} m={m} /></div>
-              )}>
-                <RichBody doc={doc.doc} text={doc.text} label="문서" editable={false} document />
-              </DrawingViewContext.Provider>
-            </IoViewContext.Provider>
-          </dd>
-        </div>
-      )}
-    </dl>
+    <>
+      <dl className="specfields">
+        {cols.map((c) => (
+          <div key={c.key} className={[wide(c) && 'wide', changedHere(c, s) && 'changed', empty.includes(c) && 'blank'].filter(Boolean).join(' ') || undefined}>
+            <dt>
+              {c.label}
+              {commentField(c) !== null && (
+                <Ask target={{ ...askOf(item), field: commentField(c), label: c.label }} open={m.threads(item.id, commentField(c))} />
+              )}
+            </dt>
+            <dd><Value col={c} item={item} m={m} blank="(빈 값)" /><Was col={c} item={item} m={m} /></dd>
+          </div>
+        ))}
+        {doc && (
+          <div className={s?.document ? 'wide changed' : 'wide'} id={root ? ROOT_DOC_ID : undefined}>
+            <dt>
+              문서
+              {s?.document && m.baseline && (
+                <>
+                  {' '}<span className="pill chg">기준선 이후 변경</span>
+                  {' '}<Link className="specwaslink" to={baselineDocumentPage(m.baseline.id, item.id)}>기준선 문서 보기</Link>
+                </>
+              )}
+            </dt>
+            <dd>
+              <IoViewContext.Provider value={(screen) => <IoRows screen={m.spec(screen ?? item.id)} m={m} />}>
+                <DrawingViewContext.Provider value={() => (
+                  <div id={root ? ROOT_DRAWING_ID : undefined}><SpecDrawing item={item} elements={doc.drawing} m={m} /></div>
+                )}>
+                  <RichBody doc={doc.doc} text={doc.text} label="문서" editable={false} document />
+                </DrawingViewContext.Provider>
+              </IoViewContext.Provider>
+            </dd>
+          </div>
+        )}
+      </dl>
+      <Missing item={item} cols={empty} />
+    </>
   )
 }
 
