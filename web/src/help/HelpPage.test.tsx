@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { homeApi } from '../home/api'
 import { keyLabel, keymap, type KeyAction } from '../keymap'
+import { GUIDES, guideShot } from './guides'
 import { HelpLink, HelpMark } from './HelpLink'
 import HelpPage from './HelpPage'
 import { HELP } from './sections'
@@ -33,16 +34,59 @@ describe('HelpPage', () => {
     vi.restoreAllMocks()
   })
 
-  it('has a section per screen, each with its anchor, then the shortcuts', () => {
+  it('the front page has a card for every 상황별 안내 and every screen, and 차례 lists them all', () => {
     mount()
-    for (const s of HELP) {
-      const region = screen.getByRole('region', { name: s.title })
-      expect(region.id).toBe(s.id)
-      expect(within(region).getAllByRole('listitem').length).toBe(s.items.length)
-    }
-    expect(screen.getByRole('region', { name: '단축키' }).id).toBe('keys')
-    const toc = screen.getByRole('navigation', { name: '차례' })
-    expect(within(toc).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([...HELP.map((s) => `/help#${s.id}`), '/help#keys'])
+    const guides = screen.getByRole('region', { name: '상황별 안내' })
+    expect(within(guides).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(GUIDES.map((g) => `/help#${g.id}`))
+    expect(within(guides).getAllByRole('link')[0].textContent).toBe(`${GUIDES[0].who}${GUIDES[0].title}${GUIDES[0].steps.length}단계`)
+    const screens = screen.getByRole('region', { name: '화면별 설명' })
+    expect(within(screens).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([...HELP.map((s) => `/help#${s.id}`), '/help#keys'])
+    const toc = screen.getByRole('navigation', { name: '도움말 차례' })
+    expect(within(toc).getAllByRole('link').map((a) => a.getAttribute('href')))
+      .toEqual(['/help', ...GUIDES.map((g) => `/help#${g.id}`), ...HELP.map((s) => `/help#${s.id}`), '/help#keys'])
+    expect(within(toc).getByRole('link', { name: '처음' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('each screen has its own page at its #id, one part per item, with the next page linked', () => {
+    HELP.forEach((s, n) => {
+      mount(`/help#${s.id}`)
+      const page = screen.getByRole('region', { name: s.title })
+      expect(page.id).toBe(s.id)
+      expect(within(page).getAllByRole('listitem').length).toBe(s.items.length)
+      expect(screen.queryByRole('region', { name: '상황별 안내' })).toBeNull()
+      const toc = screen.getByRole('navigation', { name: '도움말 차례' })
+      expect(within(toc).getByRole('link', { current: 'page' }).getAttribute('href')).toBe(`/help#${s.id}`)
+      const next = within(page).getByRole('link', { name: /^다음/ })
+      expect(next.getAttribute('href')).toBe(n + 1 < HELP.length ? `/help#${HELP[n + 1].id}` : '/help#keys')
+      cleanup()
+    })
+  })
+
+  it('a 상황별 안내 page has its steps in order, each with its picture', () => {
+    const g = GUIDES[0]
+    mount(`/help#${g.id}`)
+    const page = screen.getByRole('region', { name: g.title })
+    const steps = within(page).getAllByRole('listitem')
+    expect(steps.map((li) => li.querySelector('p')?.textContent)).toEqual(g.steps.map((st) => st.text))
+    expect(steps[0].querySelector('img')?.getAttribute('src')).toBe(guideShot(g.steps[0].shot!))
+    expect(within(page).queryByRole('link', { name: /^이전/ })).toBeNull()
+    expect(within(page).getByRole('link', { name: /^다음/ }).getAttribute('href')).toBe(`/help#${GUIDES[1].id}`)
+  })
+
+  it('찾기 lists every page holding the words, with the words around them, and a pick opens that page', async () => {
+    mount()
+    const find = screen.getByRole('searchbox', { name: '도움말 찾기' })
+    fireEvent.change(find, { target: { value: '기준선 만들기' } })
+    const found = screen.getByRole('region', { name: /^‘기준선 만들기’ 찾은 결과 \d+건$/ })
+    const pick = within(found).getByRole('link', { name: /^현황을 보고 기준선을 잡을 때/ })
+    expect(pick.querySelector('mark')?.textContent).toBe('기준선 만들기')
+    fireEvent.click(pick)
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/help#guide-baseline'))
+    expect((find as HTMLInputElement).value).toBe('')
+    expect(screen.getByRole('region', { name: '현황을 보고 기준선을 잡을 때' })).toBeTruthy()
+
+    fireEvent.change(find, { target: { value: '없는낱말' } })
+    expect(screen.getByRole('region', { name: '‘없는낱말’ 찾은 결과 0건' }).textContent).toContain('맞는 도움말이 없습니다')
   })
 
   it('the shortcut table is keymap.ts, row for row, in the keys of this platform', () => {
@@ -51,14 +95,14 @@ describe('HelpPage', () => {
       SHORTCUTS[action].where, SHORTCUTS[action].what, (Array.isArray(binding) ? binding : [binding]).map((b) => keyLabel(b, mac)).join(' 또는 '),
     ])
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32')
-    mount()
+    mount('/help#keys')
     const rows = () => within(screen.getByRole('table', { name: '단축키' })).getAllByRole('row').slice(1)
     expect(rows().map(cells)).toEqual(expected(false))
     expect(cells(rows()[0])[2]).toBe('Ctrl+Z')
     cleanup()
 
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
-    mount()
+    mount('/help#keys')
     expect(rows().map(cells)).toEqual(expected(true))
     expect(cells(rows()[0])[2]).toBe('⌘Z')
   })
@@ -71,7 +115,7 @@ describe('HelpPage', () => {
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/'))
   })
 
-  it('opened at a section or one of its parts, brings it into view', () => {
+  it('opened at a screen or one of its parts, shows that screen and brings it into view', () => {
     const before = Element.prototype.scrollIntoView
     const into = vi.fn()
     Element.prototype.scrollIntoView = into
@@ -80,7 +124,10 @@ describe('HelpPage', () => {
       expect(into.mock.contexts[0]).toBe(screen.getByRole('region', { name: '목록' }))
       cleanup()
       mount('/help#detail-flow')
-      expect((into.mock.contexts[1] as HTMLElement).textContent).toMatch(/^진행/)
+      expect(screen.getByRole('region', { name: '상세' })).toBeTruthy()
+      const part = into.mock.contexts[1] as HTMLElement
+      expect(part.textContent).toMatch(/^진행/)
+      expect(part.className).toContain('hit')
     } finally {
       Element.prototype.scrollIntoView = before
     }
@@ -95,8 +142,10 @@ describe('HelpLink', () => {
     expect(screen.getByRole('link', { name: '진행 도움말' }).getAttribute('href')).toBe('/help#detail-flow')
     expect(screen.getByRole('link', { name: '누락 점검 도움말' }).getAttribute('href')).toBe('/help#matrix-gaps')
     cleanup()
-    mount()
+    mount('/help#detail-flow')
     expect(document.getElementById('detail-flow')?.textContent).toMatch(/^진행/)
+    cleanup()
+    mount('/help#matrix-gaps')
     expect(document.getElementById('matrix-gaps')?.textContent).toMatch(/^누락 점검/)
   })
 

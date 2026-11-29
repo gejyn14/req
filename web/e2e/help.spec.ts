@@ -42,7 +42,7 @@ test('biz1 sees the 현업 guide on 내 할 일, closes it, and it stays closed 
   await expect(card).toHaveCount(0)
 })
 
-test('? in the top bar of a list opens 도움말 at 목록, with the shortcuts of keymap.ts', async ({ page }) => {
+test('? in the top bar of a list opens 도움말 at 목록, and 차례 leads on to the shortcuts of keymap.ts', async ({ page }) => {
   await signedIn(page, 'ba1')
   await page.goto('/lists/SCREEN')
   await expect(page.getByRole('grid', { name: '화면' })).toBeVisible()
@@ -51,6 +51,8 @@ test('? in the top bar of a list opens 도움말 at 목록, with the shortcuts o
   const list = page.getByRole('region', { name: '목록', exact: true })
   await expect(list).toBeInViewport()
   await expect(list.getByRole('listitem').first()).toContainText('편집')
+  await page.getByRole('navigation', { name: '도움말 차례' }).getByRole('link', { name: '단축키' }).click()
+  await expect(page).toHaveURL(/\/help#keys$/)
   await expect(page.getByRole('table', { name: '단축키' }).getByRole('row').nth(1)).toContainText(/Ctrl\+Z|⌘Z/)
 })
 
