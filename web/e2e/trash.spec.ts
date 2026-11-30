@@ -96,7 +96,7 @@ test('a deleted item’s page says it is in the 휴지통 and brings it back; a 
     await page.goto(wrong)
     await expect(page.getByRole('heading', { level: 2, name: '이 주소에는 화면이 없습니다' })).toBeVisible()
     await expect(page).toHaveURL(new RegExp(`${wrong}$`))
-    await expect(page).toHaveTitle('없는 화면 · req')
+    await expect(page).toHaveTitle('없는 화면 · 요구사항 관리')
   }
   await page.getByRole('link', { name: '내 할 일로' }).click()
   await expect(page).toHaveURL(/\/$/)

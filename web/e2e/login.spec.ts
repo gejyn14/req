@@ -12,7 +12,7 @@ test('new user must change password then lands in the app', async ({ page }) => 
   await page.getByLabel('새 비밀번호', { exact: true }).fill('Chang3d!Pass99')
   await page.getByLabel('새 비밀번호 확인').fill('Chang3d!Pass99')
   await page.getByRole('button', { name: '변경' }).click()
-  await expect(page.getByText('신원장')).toBeVisible()
+  await expect(page.getByRole('link', { name: '요구사항 관리', exact: true })).toBeVisible()
   await expect(page).toHaveURL(/\/$/)
 })
 
