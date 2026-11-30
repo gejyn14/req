@@ -8,7 +8,7 @@ import req.support.IntegrationTest;
 import req.support.TestSession;
 import tools.jackson.databind.JsonNode;
 
-/** The A/B test's variant: an admin's to set, the user's to see, and written on each 의견. */
+/** The A/B test's variant: B for every user unless an admin sets A, the user's to see, and written on each 의견. */
 class VariantTest extends IntegrationTest {
 
     private long id(String login) {
@@ -20,11 +20,13 @@ class VariantTest extends IntegrationTest {
         String login = uniqueLogin();
         TestSession business = loginFresh(login, Role.BUSINESS);
         long user = id(login);
-        assertThat(business.get("/api/auth/me").json().path("uiVariant").asString()).isEqualTo("A");
+        assertThat(business.get("/api/auth/me").json().path("uiVariant").asString()).isEqualTo("B");
 
         TestSession pm = user(Role.PM);
-        assertThat(pm.patch("/api/admin/users/" + user, Map.of("uiVariant", "B")).status()).isEqualTo(403);
+        assertThat(pm.patch("/api/admin/users/" + user, Map.of("uiVariant", "A")).status()).isEqualTo(403);
         assertThat(admin().patch("/api/admin/users/" + user, Map.of("uiVariant", "C")).status()).isEqualTo(400);
+        assertThat(admin().patch("/api/admin/users/" + user, Map.of("uiVariant", "A")).json().path("uiVariant").asString()).isEqualTo("A");
+        assertThat(business.get("/api/auth/me").json().path("uiVariant").asString()).isEqualTo("A");
         assertThat(admin().patch("/api/admin/users/" + user, Map.of("uiVariant", "B")).json().path("uiVariant").asString()).isEqualTo("B");
         assertThat(business.get("/api/auth/me").json().path("uiVariant").asString()).isEqualTo("B");
 
