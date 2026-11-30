@@ -280,8 +280,9 @@ public class TemplateService {
     }
 
     /**
-     * Changes a field's type while no live item of the type has a value for it (409 FIELD_IN_USE otherwise). Options
-     * default to the current ones, so SELECT and MULTI_SELECT keep their choices.
+     * Changes a field's type while no live item of the type has a value for it (409 FIELD_IN_USE otherwise), or to a type
+     * that keeps every value ({@link #keepsValues}). Options default to the current ones, so SELECT and MULTI_SELECT keep
+     * their choices.
      */
     @Transactional
     public FieldDef changeType(UserPrincipal u, long projectId, ItemType type, String key, FieldType ft, Map<String, Object> options) {
@@ -289,13 +290,39 @@ public class TemplateService {
         TemplateRow t = require(projectId, type, true);
         FieldRow f = field(t, key);
         requireScope(u, f.bizId());
-        if (repo.fieldInUse(projectId, type, key)) {
+        if (!keepsValues(f.type(), ft) && repo.fieldInUse(projectId, type, key)) {
             throw new ApiException(HttpStatus.CONFLICT, "FIELD_IN_USE", "값이 들어 있는 칸은 유형을 바꿀 수 없습니다. 새 칸을 만들어 쓰세요.");
         }
+        return setType(projectId, type, t, f, ft, options);
+    }
+
+    /**
+     * The grid's type change of an added column, under the rules of {@link #updateBizField}: only to a type that keeps every
+     * value ({@link #keepsValues}), 400 otherwise.
+     */
+    @Transactional
+    public FieldDef changeBizFieldType(UserPrincipal u, long projectId, ItemType type, Long bizId, String key, FieldType ft) {
+        requireBizRole(u);
+        if (ft == null) throw invalid("칸 유형을 고르세요.");
+        TemplateRow t = require(projectId, type, true);
+        FieldRow f = field(t, key);
+        requireBizField(u, f, bizId);
+        if (f.type() == ft) return new FieldDef(key, f.label(), ft, f.options(), f.required(), f.bizId(), f.help());
+        if (!keepsValues(f.type(), ft)) throw invalid("짧은 글은 긴 글로, 선택은 다중 선택으로만 바꿀 수 있습니다.");
+        return setType(projectId, type, t, f, ft, null);
+    }
+
+    /** TEXT to LONG_TEXT, SELECT to MULTI_SELECT: every value the field holds stays a value of the new type. */
+    public static boolean keepsValues(FieldType from, FieldType to) {
+        return from == to || (from == FieldType.TEXT && to == FieldType.LONG_TEXT) || (from == FieldType.SELECT && to == FieldType.MULTI_SELECT);
+    }
+
+    private FieldDef setType(long projectId, ItemType type, TemplateRow t, FieldRow f, FieldType ft, Map<String, Object> options) {
         Map<String, Object> opts = normalizeOptions(ft, options == null ? f.options() : options);
         repo.setFieldType(f.id(), ft, opts);
+        if (f.type() == FieldType.SELECT && ft == FieldType.MULTI_SELECT) repo.wrapValues(projectId, type, f.key());
         changed(projectId, type, t);
-        return new FieldDef(key, f.label(), ft, opts, f.required(), f.bizId(), f.help());
+        return new FieldDef(f.key(), f.label(), ft, opts, f.required(), f.bizId(), f.help());
     }
 
     /** A soft delete: stored item values stay in their JSON. */

@@ -147,6 +147,27 @@ describe('Grid', () => {
     expect(grid.querySelector('[data-r="0"][data-col="fields.menu_path"]')?.classList.contains('ro')).toBe(true)
   })
 
+  it("a value a 선택 cell lacks is offered as '값' 추가: it is added, then set", async () => {
+    sizeGrids(1200, 400)
+    const scroll = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = () => {}
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = scroll
+    })
+    const kind: ColumnDef = { key: 'fields.kind', label: '구분', kind: 'field', fieldType: 'SELECT', choices: ['조회', '등록'], readOnly: false, required: false, width: 100 }
+    const run = vi.fn(async () => ({ choice: '삭제', value: '삭제', local: '삭제' }))
+    const addChoice = vi.fn((col: ColumnDef, _item: ItemDto, text: string) => (col.key === 'fields.kind' ? { label: `'${text}' 추가`, run } : null))
+    const { store, sink, key, ref } = renderWith([gridItem(1)], { columns: [...COLUMNS, kind], addChoice })
+    act(() => ref.current!.goTo(1, 'fields.kind'))
+    fireEvent.input(sink, { target: { value: '등록' } })
+    expect(screen.queryByRole('option', { name: /추가/ }), 'a choice typed in full adds nothing').toBeNull()
+    fireEvent.input(sink, { target: { value: '삭제' } })
+    expect(screen.getByRole('option', { name: "'삭제' 추가" })).toBeTruthy()
+    key('Enter')
+    await waitFor(() => expect(store.applied).toEqual([{ edits: [{ itemId: 1, field: 'fields.kind', value: '삭제', local: '삭제' }] }]))
+    expect(run).toHaveBeenCalledOnce()
+  })
+
   it('a 산출물\'s 상태 moved out of 작성완료 asks why first, and the status goes with the reason', async () => {
     sizeGrids(1200, 400)
     const scroll = Element.prototype.scrollIntoView

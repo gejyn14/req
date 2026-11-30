@@ -147,6 +147,14 @@ public class TemplateRepository {
                 .param(type.name()).param(toJson(options)).param(fieldId).update();
     }
 
+    /** A SELECT turned MULTI_SELECT: each item's one choice becomes a list of it. */
+    public void wrapValues(long projectId, ItemType type, String key) {
+        jdbc.sql("""
+                update item set fields = jsonb_set(fields, array[?::text], jsonb_build_array(fields -> ?::text))
+                where project_id = ? and item_type = ? and jsonb_typeof(fields -> ?::text) = 'string'""")
+                .param(key).param(key).param(projectId).param(type.name()).param(key).update();
+    }
+
     /** Whether a live item of the type holds a non-null value under the key. */
     public boolean fieldInUse(long projectId, ItemType type, String key) {
         return jdbc.sql("""

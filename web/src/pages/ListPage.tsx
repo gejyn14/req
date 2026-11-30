@@ -17,7 +17,10 @@ import { documentPath } from '../docview/api'
 import { ConfirmDialog } from '../ui/Dialog'
 import { makeCellContext, refIds, withAnalysis, withAttachments, withChanges, withComments, withImpact, withNeed, withUsedChanges } from '../grid/cells'
 import type { ChoiceAdd } from '../grid/CellEditor'
+import { addColumnScope, canEditColumn, columnApi } from '../grid/columnEdit'
+import type { ColumnEdit } from '../grid/ColumnEditor'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
+import { NewColumn } from '../grid/NewColumn'
 import { AI_COUNT, buildColumns, ROW_NUM, USED_BY_TYPE, withUsedColumn, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
 import { Grid, type GridCursor, type GridHandle } from '../grid/Grid'
@@ -85,8 +88,6 @@ function addColumnFor(user: SessionUser | null | undefined, bizId: number | null
   return { allowed: true }
 }
 
-const canManageBiz = (user: SessionUser | null | undefined, bizId: number) =>
-  !!user && (user.role === 'ADMIN' || (user.role === 'BA' && user.bizIds.includes(bizId)))
 
 /**
  * /lists/:type — one item type's live list in the grid, under the view (columns, sort, filters, groups) chosen. One page
@@ -280,6 +281,23 @@ function TypeList({ type }: { type: string }) {
   // A 업무 typed in a row's 업무 cell that the project lacks: added under the row's 업무 (the top with none), then set.
   const addBiz = useAddBiz()
   const addChoice = useCallback((col: ColumnDef, item: ItemDto, text: string): ChoiceAdd | null => {
+    // A 선택's value the column lacks: added to its choices by one who may edit the column, then set.
+    if (col.fieldType === 'SELECT' || col.fieldType === 'MULTI_SELECT') {
+      if (projectId === undefined || !typeMeta || !canEditColumn(user, col)) return null
+      return {
+        label: `'${text}' 추가`,
+        run: () => columnApi.update(projectId, typeMeta.code, col, { choices: [...(col.choices ?? []), text] }).then(
+          () => {
+            setTemplateTick((n) => n + 1)
+            return { choice: text, value: text, local: text }
+          },
+          (e: unknown) => {
+            notify(e instanceof ApiError ? e.message : '선택지를 추가하지 못했습니다. 잠시 뒤 다시 해 보세요.')
+            return null
+          },
+        ),
+      }
+    }
     if (col.key !== 'biz' || !addBiz) return null
     if (bizList.some((b) => b.name.trim().toLowerCase() === text.toLowerCase())) return null
     const parent = typeof item.bizId === 'number' ? item.bizId : null
@@ -295,7 +313,7 @@ function TypeList({ type }: { type: string }) {
         },
       ),
     }
-  }, [addBiz, bizList, user, notify])
+  }, [addBiz, bizList, user, notify, projectId, typeMeta])
   const viewRows = cmp.listColumns && cmp.rows && rctx ? rowsMemo(cmp.rows, cmp.listView, cmp.listColumns, rctx) : null
   const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
   // As wide as the grid draws its row number: the drawer leaves the grid room for it (app.css, DrawerEdge).
@@ -408,7 +426,12 @@ function TypeList({ type }: { type: string }) {
     () => (menuKey && cmp.listColumns && cmp.rows && rctx ? rowsBesides(cmp.rows, cmp.listView, cmp.listColumns, rctx, menuKey) : snap.items),
     [menuKey, cmp.listColumns, cmp.rows, cmp.listView, rctx, snap.items],
   )
-  const [dialog, setDialog] = useState<{ fieldKey: string | null } | null>(null)
+  // 열 추가 and 열 편집 as a dialog: for the 업무 chosen, or the 업무 that added the column.
+  const [dialog, setDialog] = useState<{ fieldKey: string | null; bizId: number } | null>(null)
+  // The header's +: a new column for the 업무 chosen, or the whole project.
+  const [newCol, setNewCol] = useState<DOMRect | null>(null)
+  const newColScope = addColumnScope(user, bizId)
+  const mayAddCol = newColScope !== null
   const header = useMemo<HeaderControls | undefined>(() => columns ? {
     sort: view.sort,
     filters: view.filters,
@@ -417,12 +440,30 @@ function TypeList({ type }: { type: string }) {
     onReorder: (key, before) => setView((v) => moveColumn(v, columns, key, before)),
     onSort: (key, additive) => setView((v) => toggleSort(v, key, additive)),
     onMenu: (key, anchor) => setMenu({ key, anchor }),
-  } : undefined, [columns, view.sort, view.filters, view.groupBy, setView])
+    editable: (key) => {
+      const col = columns.find((c) => c.key === key)
+      return !!col && canEditColumn(user, col)
+    },
+    onAddColumn: mayAddCol && !trash ? setNewCol : undefined,
+  } : undefined, [columns, view.sort, view.filters, view.groupBy, setView, user, mayAddCol, trash])
   const closeMenu = () => {
     setMenu(null)
     grid.current?.focus()
   }
   const biz = bizList.find((b) => b.id === bizId) ?? null
+  const dialogBiz = dialog ? bizList.find((b) => b.id === dialog.bizId) ?? null : null
+  /** A column's name, choices and type, edited at the top of its menu; the template is read again after each. */
+  const columnEdit = (projectId: number, type: string, col: ColumnDef): ColumnEdit => {
+    const save = (f: () => Promise<unknown>) => f().then(() => {
+      setTemplateTick((n) => n + 1)
+      return null
+    }, (e: unknown) => (e instanceof ApiError ? e.message : '열을 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.'))
+    return {
+      rename: (label) => save(() => columnApi.update(projectId, type, col, { label })),
+      setChoices: (choices) => save(() => columnApi.update(projectId, type, col, { choices })),
+      setType: (to) => save(() => columnApi.changeType(projectId, type, col, to)),
+    }
+  }
   const scopeNames: ScopeNames = {
     biz: (id) => (id === null ? '업무 없음' : bizList.find((b) => b.id === id)?.name ?? String(id)),
     system: (id) => systems.get(id) ?? String(id),
@@ -642,10 +683,12 @@ function TypeList({ type }: { type: string }) {
             setView(() => own.view)
             if (Object.keys(own.drop).length) setScope(own.drop)
           }} onClose={closeMenu}
-          onAdd={() => setDialog({ fieldKey: null })} onEdit={(key) => setDialog({ fieldKey: key })} />
+          onAdd={() => bizId !== null && setDialog({ fieldKey: null, bizId })}
+          onEdit={(key, owner) => setDialog({ fieldKey: key, bizId: owner })}
+          edit={projectId === undefined ? undefined : (col) => columnEdit(projectId, typeMeta.code, col)} />
       )}
-      {dialog && biz && projectId !== undefined && (
-        <AddColumnDialog projectId={projectId} type={typeMeta.code} biz={biz}
+      {dialog && dialogBiz && projectId !== undefined && (
+        <AddColumnDialog projectId={projectId} type={typeMeta.code} biz={dialogBiz}
           field={dialog.fieldKey ? template?.fields.find((f) => f.key === dialog.fieldKey) : undefined}
           onClose={() => {
             setDialog(null)
@@ -658,13 +701,27 @@ function TypeList({ type }: { type: string }) {
             grid.current?.focus()
           }} />
       )}
+      {newCol && newColScope && projectId !== undefined && (
+        <NewColumn anchor={newCol} projectId={projectId} type={typeMeta.code} bizId={newColScope.bizId}
+          bizName={newColScope.bizId === null ? null : bizList.find((b) => b.id === newColScope.bizId)?.name ?? null}
+          onClose={() => {
+            setNewCol(null)
+            grid.current?.focus()
+          }}
+          onAdded={(label) => {
+            setNewCol(null)
+            setTemplateTick((n) => n + 1)
+            notify(`'${label}' 열을 추가했습니다.`)
+            grid.current?.focus()
+          }} />
+      )}
     </section>
     </div>
   )
 }
 
 /** The column menu for the header it was opened from, with what this user may do to the column. */
-function OpenColumnMenu({ menu, columns, shown, frozen, view, items, ctx, user, bizId, onView, onClose, onAdd, onEdit }: {
+function OpenColumnMenu({ menu, columns, shown, frozen, view, items, ctx, user, bizId, onView, onClose, onAdd, onEdit, edit }: {
   menu: { key: string; anchor: DOMRect }
   columns: ColumnDef[]
   shown: ColumnDef[]
@@ -677,12 +734,15 @@ function OpenColumnMenu({ menu, columns, shown, frozen, view, items, ctx, user, 
   onView: (v: ViewState) => void
   onClose: () => void
   onAdd: () => void
-  onEdit: (fieldKey: string) => void
+  /** 열 편집 of a 업무's column: its key and that 업무. */
+  onEdit: (fieldKey: string, bizId: number) => void
+  edit?: (col: ColumnDef) => ColumnEdit
 }) {
   const col = columns.find((c) => c.key === menu.key)
   const data = shown.filter((c) => c.key !== ROW_NUM)
   if (!col) return null
-  const editable = col.kind === 'field' && col.bizId != null && col.bizId === bizId && canManageBiz(user, col.bizId)
+  const editable = canEditColumn(user, col)
+  const owner = col.bizId
   return (
     <ColumnMenu col={col} anchor={menu.anchor} view={view} base={columns} shownIndex={data.findIndex((c) => c.key === col.key)}
       frozen={frozen} items={items} cells={ctx} onView={onView} addColumn={addColumnFor(user, bizId)}
@@ -690,10 +750,11 @@ function OpenColumnMenu({ menu, columns, shown, frozen, view, items, ctx, user, 
         onClose()
         onAdd()
       }}
-      onEditColumn={editable ? () => {
+      onEditColumn={editable && owner != null ? () => {
         onClose()
-        onEdit(col.key.slice('fields.'.length))
+        onEdit(col.key.slice('fields.'.length), owner)
       } : undefined}
+      edit={editable ? edit?.(col) : undefined}
       onClose={onClose} />
   )
 }

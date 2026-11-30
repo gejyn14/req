@@ -83,6 +83,7 @@ export function BizTreeList({ pick, onPick, autoFocus }: { pick: BizPick; onPick
       if (under !== null) setOpen((o) => new Set(o).add(under))
       onPick(made.id)
     } catch (e) {
+      setAdding(null)
       setError(e instanceof ApiError ? e.message : '업무를 추가하지 못했습니다. 잠시 뒤 다시 해 보세요.')
     } finally {
       setBusy(false)
