@@ -1,5 +1,5 @@
 // Runs at the start of every page in the app, the server's pages included. The server's origin may call only the
-// tab_key command, so this is all it can do through the app.
+// tab_key and print_page commands, so this is all it can do through the app.
 (function () {
   if (window.top !== window) return
   var mac = /Mac/.test(navigator.platform)
@@ -10,6 +10,14 @@
   }
   if (document.documentElement) markShell()
   else document.addEventListener('DOMContentLoaded', markShell)
+
+  // WKWebView ignores window.print(); the app opens the print dialog instead.
+  if (mac) {
+    window.print = function () {
+      var tauri = window.__TAURI_INTERNALS__
+      if (tauri) tauri.invoke('print_page').catch(function () {})
+    }
+  }
 
   function tabKey(key, n) {
     var tauri = window.__TAURI_INTERNALS__

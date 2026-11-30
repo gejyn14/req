@@ -80,7 +80,7 @@ fn label(id: u32) -> String {
 fn main() {
     let builder = tauri::Builder::default()
         .manage(Mutex::new(Tabs::default()))
-        .invoke_handler(tauri::generate_handler![tab_key, strip, server_get, server_set])
+        .invoke_handler(tauri::generate_handler![tab_key, print_page, strip, server_get, server_set])
         .setup(|app| {
             start(app.handle())?;
             #[cfg(all(debug_assertions, target_os = "macos"))]
@@ -511,6 +511,12 @@ async fn tab_key(app: AppHandle, key: String, n: Option<usize>) -> Result<(), St
     r.map_err(|e| e.to_string())
 }
 
+/// WKWebView ignores `window.print()`, so on a Mac the page asks the app for the print dialog (page.js).
+#[tauri::command]
+async fn print_page(webview: Webview) -> Result<(), String> {
+    webview.print().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn strip(app: AppHandle, action: String, id: Option<u32>) -> Result<(), String> {
     let r = match (action.as_str(), id) {
@@ -589,7 +595,8 @@ fn use_server(app: &AppHandle, server: &Url) {
         .remote(format!("{origin}/*"))
         .local(false)
         .webviews(["tab-*"])
-        .permission("allow-tab-key");
+        .permission("allow-tab-key")
+        .permission("allow-print-page");
     let _ = app.add_capability(capability);
 }
 
