@@ -65,7 +65,8 @@ export function LoginPage() {
   }
 
   return (
-    <main className="center-card">
+    <main className="center-card loginpage">
+      <img src="/brand/kiwoom-combination.svg" alt="키움증권" width={103} height={32} />
       <form className="card" onSubmit={submit}>
         <div className="brand">
           <span className="logo">req</span>

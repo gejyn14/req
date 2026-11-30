@@ -229,7 +229,10 @@ function Shell() {
       <header className="top">
         <div className="brand">
           <SideToggle />
-          <Link to="/" className="logo">req</Link>
+          <Link to="/" className="homelink">
+            <img src="/brand/kiwoom-symbol.svg" alt="" width={18} height={22} />
+            <span className="logo">req</span>
+          </Link>
           <span className="proj">{project ? `${project.name} 프로젝트` : ''}</span>
           <select className="sel" aria-label="업무" value={bizId ?? ''}
             onChange={(e) => setBiz(e.target.value === '' ? null : Number(e.target.value))}>
