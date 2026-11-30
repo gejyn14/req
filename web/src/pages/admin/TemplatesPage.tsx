@@ -3,6 +3,7 @@ import { Navigate } from 'react-router'
 import { ApiError, api } from '../../api/http'
 import { useAuth } from '../../auth/AuthContext'
 import { useBiz } from '../../biz/BizContext'
+import { indented } from '../../biz/tree'
 import { loadMeta, type Meta } from '../../meta'
 import { can } from '../../permissions'
 import { ConfirmDialog } from '../../ui/Dialog'
@@ -253,7 +254,7 @@ export function TemplatesPage() {
         <span>업무</span>
         <select className="sel" aria-label="업무 선택" value={bizId} onChange={(e) => setBizId(e.target.value === '' ? '' : Number(e.target.value))}>
           <option value="">선택</option>
-          {bizList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          {bizList.map((b) => <option key={b.id} value={b.id}>{indented(bizList, b)}</option>)}
         </select>
       </label>
       {bizId !== '' && (

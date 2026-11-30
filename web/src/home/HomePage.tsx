@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router'
+import { useVariant } from '../ab/useVariant'
 import { api, ApiError } from '../api/http'
 import type { ItemLabel, Role } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
-import { useBiz } from '../biz/BizContext'
+import { useBiz, type BizPick } from '../biz/BizContext'
+import { BizTreePicker, pickIds } from '../biz/BizTree'
 import { WriteButton } from '../compose/WriteButton'
 import { AskLink, ProgressLine } from '../flow/ProgressLine'
 import { listLink } from '../grid/listLink'
@@ -12,6 +14,7 @@ import { RecheckGroups } from '../inbox/RecheckGroups'
 import type { InboxSocket } from '../inbox/useUnread'
 import { loadMeta, type Meta } from '../meta'
 import { OsNotifyToggle } from '../notify/osNotify'
+import { SearchBox } from '../search/SearchBox'
 import { useSync } from '../sync/SyncContext'
 import { seoulText } from '../time'
 import { ErrorNote, Loading } from '../ui/State'
@@ -65,38 +68,73 @@ const SECTIONS: Record<SectionKey, SectionSpec> = {
   REQ_TOTALS: { title: '요구사항 현황', empty: '요구사항 없음', groupLink: (g) => listLink(g.type, { status: g.status }) },
 }
 
+/** B's titles of the sections that name the two requirement types. */
+const B_TITLES: Partial<Record<SectionKey, string>> = {
+  REJECTED: '반려된 내 요청', MY_REQS: '내 요청 진행', REVISION: '보완요청 받은 명세', MY_REQUESTS: '내 확인요청', REQ_TOTALS: '요청과 명세 현황',
+}
+
+/** A section's title as the variant says it. */
+const titleOf = (key: SectionKey, b: boolean) => (b && B_TITLES[key]) || SECTIONS[key].title
+
 /** Where a role's day starts when not at 내 할 일: a PM's at 현황 (F46). */
 const LANDING: Partial<Record<Role, string>> = { PM: '/status' }
 
 /** `/`: 내 할 일 of the signed-in user in the current project, or the role's own first screen. */
 export function HomePage() {
   const { user } = useAuth()
-  const { project } = useBiz()
+  const { project, bizList, own } = useBiz()
   const socket = useSync()
+  const b = useVariant() === 'B'
+  // The page's own 업무: the user's own until they pick another here.
+  const [pick, setPick] = useState<BizPick | undefined>(undefined)
+  const chosen: BizPick = pick !== undefined ? pick : own.length === 0 ? null : own.length === 1 ? own[0] : 'mine'
+  const biz = pickIds(chosen, own)
+  const picker = bizList.length > 0 ? <BizTreePicker value={chosen} onChange={setPick} /> : null
   const landing = user ? LANDING[user.role] : undefined
   if (landing) return <Navigate to={landing} replace />
-  return <HomeView projectId={project?.id} socket={socket} write={<WriteButton />} />
+  if (b) {
+    // B starts at the search: a 화면 by its number or name, a 요청, a 명세. A 현업 writes a 요청 from here.
+    return (
+      <>
+        <div className="bhero">
+          <SearchBox projectId={project?.id} label="화면과 요구사항 검색" shortcut={false} placeholder="화면 번호, 이름, 요청, 명세 검색" />
+          {user?.role === 'BUSINESS' && <WriteButton className="lg" />}
+        </div>
+        <HomeView projectId={project?.id} socket={socket} write={user?.role === 'BUSINESS' ? undefined : <WriteButton />} biz={biz} picker={picker} />
+      </>
+    )
+  }
+  return <HomeView projectId={project?.id} socket={socket} write={<WriteButton />} biz={biz} picker={picker} />
 }
 
 /**
  * The sections of the user's role, read again after bell pushes of the project (something changed for the user: the
  * bell's count changed) and when the tab comes back into view, at most once per 2 s (reloadGate).
  */
-export function HomeView({ projectId, socket, write }: { projectId: number | undefined; socket: InboxSocket | null; write?: ReactNode }) {
+export function HomeView({ projectId, socket, write, biz, picker }: {
+  projectId: number | undefined
+  socket: InboxSocket | null
+  write?: ReactNode
+  /** The 업무 picked on the page, each with those under it; none for the user's own. */
+  biz?: readonly number[]
+  picker?: ReactNode
+}) {
   const navigate = useNavigate()
+  const b = useVariant() === 'B'
   const [home, setHome] = useState<Home | null>(null)
   const [meta, setMeta] = useState<Meta | null>(null)
   const [error, setError] = useState<string | null>(null)
   // Closed here: a reading of the home that started before the server heard of it does not bring it back.
   const [guideClosed, setGuideClosed] = useState(false)
+  const bizKey = (biz ?? []).join(',')
 
   const load = useCallback(() => {
     if (projectId === undefined) return
-    homeApi.home(projectId).then((h) => {
+    homeApi.home(projectId, bizKey ? bizKey.split(',').map(Number) : []).then((h) => {
       setHome(h)
       setError(null)
     }, (e) => setError(e instanceof ApiError ? e.message : '내 할 일을 불러오지 못했습니다. 새로 고쳐 보세요.'))
-  }, [projectId])
+  }, [projectId, bizKey])
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
   }, [])
@@ -129,6 +167,7 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
         <h2>내 할 일</h2>
         {write}
         <div className="grow" />
+        {picker}
         <OsNotifyToggle />
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
@@ -141,7 +180,7 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
           ))}
           {empty.length > 0 && (
             <section className="hsec hline" aria-label="할 일 없는 칸">
-              <p className="meta">없음: {empty.map((s) => SECTIONS[s.key].title).join(' · ')}</p>
+              <p className="meta">없음: {empty.map((s) => titleOf(s.key, b)).join(' · ')}</p>
             </section>
           )}
         </div>
@@ -159,7 +198,9 @@ function Section({ s, projectId, role, typeLabel, onOpen, onAck, onSame }: {
   onAck: (sourceId: number) => void
   onSame: () => void
 }) {
-  const spec = role === 'DEV' && s.key === 'MY_ITEMS' ? { ...SECTIONS.MY_ITEMS, open: specLink } : SECTIONS[s.key]
+  const b = useVariant() === 'B'
+  const base = role === 'DEV' && s.key === 'MY_ITEMS' ? { ...SECTIONS.MY_ITEMS, open: specLink } : SECTIONS[s.key]
+  const spec = { ...base, title: titleOf(s.key, b) }
   const [all, setAll] = useState(false)
   // 내 요구사항 진행 past the home's first page: the next pages, as 더 보기 reads them
   const [more, setMore] = useState<HomeRow[]>([])

@@ -2,6 +2,7 @@ import type { ItemDto } from '../api/types'
 import { fieldValue, isBlank, sameValue } from '../sync/fields'
 import { cellText, changedCounts, type CellContext } from './cells'
 import { ROW_NUM, type ColumnDef } from './columns'
+import { within } from '../biz/tree'
 
 /**
  * A list's view, pure: which columns show and how, and which rows in what order. Column, sort and filter keys are the
@@ -54,8 +55,10 @@ export interface GroupHeader {
 
 export interface RowsContext {
   cells: CellContext
-  /** The top-bar 업무 (null = 전체): an implicit `biz in [id]` filter. */
+  /** The 업무 the list is under (null = 전체): an implicit filter on it and every 업무 under it. */
   bizId: number | null
+  /** Several 업무 in place of {@link bizId} (the user's own), each with those under it. */
+  bizIn?: readonly number[] | null
   /** 내 것만 of this user: an implicit filter on the rows they own or created. */
   mine?: number | null
   /**
@@ -481,7 +484,8 @@ interface Plan {
 }
 
 function effectiveFilters(view: ViewState, ctx: RowsContext): Filter[] {
-  return ctx.bizId === null ? view.filters : [{ key: 'biz', op: 'in', value: [ctx.bizId] }, ...view.filters]
+  const roots = ctx.bizIn ?? (ctx.bizId === null ? null : [ctx.bizId])
+  return roots === null ? view.filters : [{ key: 'biz', op: 'in', value: within(ctx.cells.bizList, roots) }, ...view.filters]
 }
 
 function plan(items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsContext): Plan {
@@ -676,7 +680,7 @@ function sameCells(a: CellContext, b: CellContext, view: ViewState, ctx: RowsCon
 export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsContext) => Row[] {
   let last: {
     items: ItemDto[]; sort: SortKey[]; filters: Filter[]; groupBy: string | null; cols: ColumnDef[]; cells: CellContext
-    bizId: number | null; mine: number | null; pinned: RowsContext['pinned']; only: RowsContext['only']; parent: number | null; plan: Plan
+    bizId: number | null; bizIn: RowsContext['bizIn']; mine: number | null; pinned: RowsContext['pinned']; only: RowsContext['only']; parent: number | null; plan: Plan
     rows: Row[]
   } | null = null
   return (items, view, cols, ctx) => {
@@ -684,7 +688,7 @@ export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: Colu
     const l = last
     const parent = ctx.parent ?? null
     const same = l !== null && l.sort === view.sort && l.filters === view.filters && l.groupBy === view.groupBy && l.cols === cols
-      && sameCells(l.cells, ctx.cells, view, ctx) && l.bizId === ctx.bizId && l.mine === (ctx.mine ?? null) && l.pinned === ctx.pinned
+      && sameCells(l.cells, ctx.cells, view, ctx) && l.bizId === ctx.bizId && l.bizIn === (ctx.bizIn ?? null) && l.mine === (ctx.mine ?? null) && l.pinned === ctx.pinned
       && l.only === (ctx.only ?? null) && l.parent === parent
     if (same && l.items === items) {
       if (l.cells !== ctx.cells) last = { ...l, cells: ctx.cells }
@@ -692,7 +696,7 @@ export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: Colu
     }
     const mine = ctx.mine ?? null
     if (same && l.items.length === items.length
-      && (view.sort.length || view.filters.length || view.groupBy || ctx.bizId !== null || mine !== null || l.only !== null || parent !== null)) {
+      && (view.sort.length || view.filters.length || view.groupBy || ctx.bizId !== null || ctx.bizIn != null || mine !== null || l.only !== null || parent !== null)) {
       const byKey = new Map(cols.map((c) => [c.key, c]))
       const deciding = decidingKeys(view, ctx).flatMap((k) => byKey.get(k) ?? [])
       let reuse = true
@@ -712,7 +716,7 @@ export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: Colu
     const p = plan(items, view, cols, ctx)
     const rows = toRows(p, items)
     last = {
-      items, sort: view.sort, filters: view.filters, groupBy: view.groupBy, cols, cells: ctx.cells, bizId: ctx.bizId, mine: ctx.mine ?? null,
+      items, sort: view.sort, filters: view.filters, groupBy: view.groupBy, cols, cells: ctx.cells, bizId: ctx.bizId, bizIn: ctx.bizIn ?? null, mine: ctx.mine ?? null,
       pinned: ctx.pinned, only: ctx.only ?? null, parent, plan: p, rows,
     }
     measure(t0)

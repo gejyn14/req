@@ -37,7 +37,8 @@ public class ItemRepository {
     record HistoryRow(long itemId, String op, String field, Object oldValue, Object newValue, String cause) {}
 
     private static final String DTO_COLS = "i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, "
-            + "i.parent_id, i.sort_key, i.fields::text as fields, i.version, i.created_by, i.updated_by, i.updated_at";
+            + "i.parent_id, i.sort_key, i.fields::text as fields, i.version, i.created_by, i.updated_by, i.updated_at, i.owner_item_id, i.owner_seq, "
+            + "i.owner_part_id";
     private static final String ROW_COLS = DTO_COLS + ", i.project_id, i.deleted_at";
     private static final String HISTORY_COLS = "h.id, h.item_id, h.batch_id, h.changed_by, u.display_name, h.changed_at, h.op, h.field, "
             + "h.old_value::text as old_value, h.new_value::text as new_value, h.cause, h.edits";
@@ -86,7 +87,8 @@ public class ItemRepository {
         return new ItemDto(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),
                 rs.getObject("biz_id", Long.class), rs.getObject("system_id", Long.class), rs.getString("origin"),
                 rs.getObject("owner_id", Long.class), rs.getString("status"), rs.getObject("parent_id", Long.class), rs.getString("sort_key"),
-                fields, rs.getLong("version"), rs.getLong("created_by"), rs.getLong("updated_by"), instant(rs, "updated_at"));
+                fields, rs.getLong("version"), rs.getLong("created_by"), rs.getLong("updated_by"), instant(rs, "updated_at"),
+                rs.getObject("owner_item_id", Long.class), rs.getObject("owner_seq", Integer.class), rs.getObject("owner_part_id", Long.class));
     }
 
     private ItemRow row(ResultSet rs, int n) throws SQLException {
@@ -116,6 +118,23 @@ public class ItemRepository {
         return jdbc.sql("select " + ROW_COLS + " from item i where i.parent_id = ? and i.deleted_at is not null and exists "
                 + "(select 1 from item_history h where h.item_id = i.id and h.op = 'DELETE' and h.batch_id = ?) order by i.id for update")
                 .param(parentId).param(batchId).query(this::row).list();
+    }
+
+    /** A 소속 as a batch checks it: what it is, where, whether live, and its code (the start of a 명세's alias). */
+    record OwnerRow(long id, ItemType type, long projectId, Long parentId, String code, boolean deleted) {}
+
+    /** Those of {@code ids} that exist, live or deleted. */
+    List<OwnerRow> ownerRows(Collection<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return jdbc.sql("select id, item_type, project_id, parent_id, code, deleted_at is not null from item where id = any(?)").param(longs(ids))
+                .query((rs, n) -> new OwnerRow(rs.getLong(1), ItemType.valueOf(rs.getString(2)), rs.getLong(3), rs.getObject(4, Long.class),
+                        rs.getString(5), rs.getBoolean(6)))
+                .list();
+    }
+
+    /** The highest number given under the 소속, deleted 명세 included so a restored one keeps its own; 0 for none. */
+    int lastOwnerSeq(long ownerId) {
+        return jdbc.sql("select coalesce(max(owner_seq), 0) from item where owner_item_id = ?").param(ownerId).query(Integer.class).single();
     }
 
     /** Serializes writers of one list's codes and sort keys until the transaction ends. */
@@ -294,6 +313,9 @@ public class ItemRepository {
         String[] sortKeys = new String[n];
         String[] fields = new String[n];
         Long[] creators = new Long[n];
+        Long[] ownerItems = new Long[n];
+        Integer[] ownerSeqs = new Integer[n];
+        Long[] ownerParts = new Long[n];
         for (int i = 0; i < n; i++) {
             ItemRow r = rows.get(i);
             projects[i] = r.projectId;
@@ -309,6 +331,9 @@ public class ItemRepository {
             sortKeys[i] = r.sortKey;
             fields[i] = toJson(r.fields);
             creators[i] = r.createdBy;
+            ownerItems[i] = r.ownerItemId;
+            ownerSeqs[i] = r.ownerSeq;
+            ownerParts[i] = r.ownerPartId;
         }
         String conflict = children
                 ? "on conflict (parent_id, code) where parent_id is not null and deleted_at is null do nothing"
@@ -317,18 +342,18 @@ public class ItemRepository {
         Map<String, Long> inserted = new HashMap<>();
         jdbc.sql("""
                 insert into item (project_id, item_type, code, name, biz_id, system_id, origin, owner_id, status, parent_id, sort_key, fields,
-                  search_text, created_by, created_at, updated_by, updated_at)
+                  search_text, created_by, created_at, updated_by, updated_at, owner_item_id, owner_seq, owner_part_id)
                 select t.project_id, t.item_type, t.code, t.name, t.biz_id, t.system_id, t.origin, t.owner_id, t.status, t.parent_id,
-                  t.sort_key, t.fields::jsonb, t.search_text, t.created_by, ?, t.created_by, ?
+                  t.sort_key, t.fields::jsonb, t.search_text, t.created_by, ?, t.created_by, ?, t.owner_item_id, t.owner_seq, t.owner_part_id
                 from unnest(?::bigint[], ?::text[], ?::text[], ?::text[], ?::bigint[], ?::bigint[], ?::text[], ?::bigint[], ?::text[],
-                  ?::bigint[], ?::text[], ?::text[], ?::text[], ?::bigint[]) with ordinality
+                  ?::bigint[], ?::text[], ?::text[], ?::text[], ?::bigint[], ?::bigint[], ?::int[], ?::bigint[]) with ordinality
                   as t(project_id, item_type, code, name, biz_id, system_id, origin, owner_id, status, parent_id, sort_key, fields,
-                    search_text, created_by, ord)
+                    search_text, created_by, owner_item_id, owner_seq, owner_part_id, ord)
                 order by t.ord
                 """ + conflict + " returning id, item_type, parent_id, code")
                 .param(at).param(at).param(projects).param(types).param(codes).param(names).param(bizs).param(systems).param(origins)
                 .param(owners).param(statuses).param(parents).param(sortKeys).param(fields).param(searchTexts.toArray(String[]::new))
-                .param(creators)
+                .param(creators).param(ownerItems).param(ownerSeqs).param(ownerParts)
                 .query((rs, i) -> {
                     inserted.put(codeKey(rs.getString("item_type"), (Long) rs.getObject("parent_id", Long.class), rs.getString("code")),
                             rs.getLong("id"));
@@ -347,7 +372,8 @@ public class ItemRepository {
     /** One core column; the column name comes from the closed {@link FieldAddress.Core} set. */
     void setCore(long id, FieldAddress.Core c, Object value, String searchText, long userId, Instant now) {
         Object v = switch (c) {
-            case BIZ, SYSTEM, OWNER -> bigint((Long) value);
+            case BIZ, SYSTEM, OWNER, OWNER_ITEM, OWNER_PART -> bigint((Long) value);
+            case OWNER_SEQ -> new SqlParameterValue(Types.INTEGER, value);
             default -> value;
         };
         jdbc.sql("update item set " + c.column + " = ?, search_text = ?, version = version + 1, updated_by = ?, updated_at = ? where id = ?")
@@ -399,11 +425,13 @@ public class ItemRepository {
         for (int i = 0; i < n; i++) ids[i] = run.get(i).row().id;
         values.add(ids);
         for (FieldAddress.Core c : run.get(0).columns()) {
-            boolean ref = c == FieldAddress.Core.BIZ || c == FieldAddress.Core.SYSTEM || c == FieldAddress.Core.OWNER;
-            Object[] column = ref ? new Long[n] : new String[n];
+            boolean ref = c == FieldAddress.Core.BIZ || c == FieldAddress.Core.SYSTEM || c == FieldAddress.Core.OWNER
+                    || c == FieldAddress.Core.OWNER_ITEM || c == FieldAddress.Core.OWNER_PART;
+            boolean number = c == FieldAddress.Core.OWNER_SEQ;
+            Object[] column = ref ? new Long[n] : number ? new Integer[n] : new String[n];
             for (int i = 0; i < n; i++) column[i] = run.get(i).row().column(c);
             set.append(c.column).append(" = v.").append(c.column).append(", ");
-            arrays.append(ref ? ", ?::bigint[]" : ", ?::text[]");
+            arrays.append(ref ? ", ?::bigint[]" : number ? ", ?::int[]" : ", ?::text[]");
             names.append(", ").append(c.column);
             values.add(column);
         }

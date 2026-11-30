@@ -4,6 +4,7 @@ import { api, ApiError } from '../api/http'
 import type { SessionUser, TraceMatrixView } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
+import { indented } from '../biz/tree'
 import { tab as asTab, Tablist } from '../ui/Tablist'
 import { HelpMark } from '../help/HelpLink'
 import { loadSystems, systemsShown, type SystemRef } from '../lookups'
@@ -169,7 +170,7 @@ export function TraceMatrixPage() {
           <label>업무
             <select className="sel sm" value={choice(bizId)} onChange={(e) => setFilter({ bizId: picked(e.target.value) })}>
               <option value="">전체</option>
-              {bizList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {bizList.map((b) => <option key={b.id} value={b.id}>{indented(bizList, b)}</option>)}
             </select>
           </label>
           {(systemsShown(systems.length) || systemId !== null) && (

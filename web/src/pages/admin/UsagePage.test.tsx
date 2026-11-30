@@ -57,6 +57,7 @@ describe('UsagePage', () => {
       if (path === '/api/projects') return [{ id: 7, code: 'P', name: '신원장' }]
       if (path === '/api/projects/7/biz') return []
       if (path === '/api/admin/projects/7/usage') return usage
+      if (path.startsWith('/api/admin/usage/page-views?')) return [{ variant: 'B', page: 'owner', views: 5, users: 2 }]
       throw new Error(`unexpected GET ${path}`)
     })
   })

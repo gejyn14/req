@@ -1,0 +1,364 @@
+/* 업무 as a tree: the list pages' filter on the left, the small picker of 홈 and 현황, the combo of a form (biz/). */
+
+.listwrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+}
+.listwrap > .listpage {
+  min-width: 0;
+}
+
+.biztree {
+  flex: none;
+  width: 208px;
+  margin-top: 12px;
+  padding-right: 8px;
+  border-right: 1px solid var(--line);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.biztree.folded {
+  width: auto;
+  padding-right: 4px;
+}
+.bthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+  font-size: 14px;
+}
+@media (max-width: 720px) {
+  .listwrap {
+    flex-direction: column;
+  }
+  .biztree,
+  .biztree.folded {
+    width: auto;
+    max-height: 40vh;
+    padding-right: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .biztree.folded .btfold {
+    writing-mode: horizontal-tb;
+  }
+}
+.btfold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.biztree.folded .btfold {
+  writing-mode: vertical-rl;
+  padding: 6px 2px;
+}
+.btfold:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+.btfold:active {
+  background: var(--line);
+}
+.btfold:focus-visible,
+.btcaret:focus-visible,
+.btname:focus-visible,
+.btplus:focus-visible,
+.btadd:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.btfold svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.btpick {
+  font-size: 13px;
+  color: var(--fg);
+}
+
+.btlist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.bttree,
+.bttree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bttree > li.meta {
+  padding: 4px 6px;
+}
+.btrow {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  border-radius: var(--r-sm);
+}
+.btrow:hover {
+  background: var(--surface-2);
+}
+.btrow.on {
+  background: var(--accent-weak);
+}
+.btrow.on .btname {
+  color: var(--accent);
+  font-weight: 600;
+}
+.btcaret {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--muted);
+}
+button.btcaret {
+  cursor: pointer;
+}
+button.btcaret:hover {
+  color: var(--fg);
+}
+button.btcaret:active {
+  background: var(--line);
+}
+.btcaret svg.lucide,
+.btplus svg.lucide,
+.btadd svg.lucide,
+.btpicker svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.btname {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 4px;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.btname:active {
+  color: var(--accent);
+}
+.btplus {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+}
+.btrow:hover .btplus,
+.btplus:focus-visible {
+  opacity: 1;
+}
+.btplus:hover {
+  background: var(--line);
+  color: var(--fg);
+}
+.btplus:active {
+  background: var(--line-strong);
+}
+.btnew {
+  flex: 1;
+  min-width: 0;
+}
+.btadd {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 6px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.btadd:hover {
+  background: var(--accent-weak);
+}
+.btadd:active {
+  background: var(--line);
+}
+.btadd:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.btpop {
+  padding: 8px;
+  max-height: 420px;
+  overflow: auto;
+}
+.btpicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 업무 breadcrumb above an item's title. */
+.bizpath {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* 프로젝트 관리's 업무 outline. */
+.bizoutline .bizname {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+}
+.bizoutline .bizname > .inp {
+  flex: 1;
+  min-width: 160px;
+}
+.bizoutline .bizcode {
+  width: 96px;
+}
+.bizoutline tr.off td {
+  color: var(--muted);
+}
+.bizmoves {
+  white-space: nowrap;
+}
+.bizmoves svg.lucide,
+.chipx svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.warntext {
+  color: var(--warn);
+}
+.bizpaste {
+  margin: 8px 0 12px;
+}
+.bizpaste > summary {
+  cursor: pointer;
+  color: var(--accent);
+  min-height: 28px;
+  line-height: 28px;
+}
+.bizpaste > textarea {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  font-family: ui-monospace, monospace;
+  tab-size: 2;
+}
+.userbiz {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.userbiz .scopechip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: default;
+}
+.chipx {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-pill);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.chipx:hover {
+  background: var(--line);
+}
+.chipx:active {
+  background: var(--line-strong);
+}
+.chipx:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+/* A form's 업무: an input that narrows the 업무 and offers to add one. */
+.bizcombo {
+  position: relative;
+  min-width: 180px;
+}
+.bizcombo > .inp {
+  width: 100%;
+}
+.bizcombo > ul {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  top: 100%;
+  max-height: 260px;
+  overflow: auto;
+  margin: 2px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+}
+.bizcombo li {
+  padding: 4px 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.bizcombo li.hi {
+  background: var(--accent-weak);
+}
+.bizcombo li[aria-selected='true'] {
+  font-weight: 600;
+}
+.bizcombo li.add {
+  color: var(--accent);
+}
+.bizcombo li.empty {
+  color: var(--muted);
+  cursor: default;
+}

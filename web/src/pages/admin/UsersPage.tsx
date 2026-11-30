@@ -4,6 +4,7 @@ import { ApiError, api } from '../../api/http'
 import { ROLES, type AdminUser, type CreatedUser, type Role } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { useBiz } from '../../biz/BizContext'
+import { indented } from '../../biz/tree'
 import { ConfirmDialog } from '../../ui/Dialog'
 import { toTsv } from '../../grid/tsv'
 import { can, canManageAccount, rolesFor } from '../../permissions'
@@ -24,7 +25,9 @@ interface Made {
 const roleLabel = (r: Role) => ROLES.find((x) => x.value === r)?.label ?? r
 
 export function UsersPage() {
-  const { user: me } = useAuth()
+  const { user: me, refresh } = useAuth()
+  // 화면 A/B is the 관리자's to set, their own included
+  const ab = me?.role === 'ADMIN'
   const { bizList } = useBiz()
   const [users, setUsers] = useState<AdminUser[]>([])
   const [notice, setNotice] = useState('')
@@ -76,6 +79,13 @@ export function UsersPage() {
       await api.patch<AdminUser>(`/api/admin/users/${u.id}`, change)
       forgetUsers()
       await load()
+    })
+
+  const setVariant = (u: AdminUser, uiVariant: 'A' | 'B') =>
+    guard(async () => {
+      await api.patch<AdminUser>(`/api/admin/users/${u.id}`, { uiVariant })
+      await load()
+      if (u.id === me?.id) await refresh()
     })
 
   const reset = (u: AdminUser) =>
@@ -147,7 +157,7 @@ export function UsersPage() {
           <span>업무</span>
           <select className="sel" value={form.bizId} onChange={(e) => setForm({ ...form, bizId: e.target.value })}>
             <option value="">고르지 않음</option>
-            {bizList.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            {bizList.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{indented(bizList, b)}</option>)}
           </select>
         </label>
         <button className="btn primary" type="submit" disabled={!form.login.trim()}>사용자 추가</button>
@@ -190,7 +200,7 @@ export function UsersPage() {
       <div className="tablebox">
         <table className="tbl sticky" aria-label="사용자">
           <thead>
-            <tr><th>아이디</th><th>이름</th><th>부서</th><th>역할</th><th>사용</th><th>상태</th><th /></tr>
+            <tr><th>아이디</th><th>이름</th><th>부서</th><th>역할</th>{ab && <th>화면</th>}<th>사용</th><th>상태</th><th /></tr>
           </thead>
           <tbody>
             {shown.map((u) => {
@@ -208,6 +218,15 @@ export function UsersPage() {
                       {(mine ? grantable : ROLES).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                     </select>
                   </td>
+                  {ab && (
+                    <td>
+                      <select className="sel" aria-label={`${u.login} 화면 A/B`} value={u.uiVariant ?? 'A'}
+                        onChange={(e) => void setVariant(u, e.target.value as 'A' | 'B')}>
+                        <option value="A">A</option>
+                        <option value="B">B</option>
+                      </select>
+                    </td>
+                  )}
                   <td>
                     <input type="checkbox" aria-label={`${u.login} 사용`} checked={u.active} disabled={u.id === me?.id || !mine} title={why}
                       onChange={(e) => void patch(u, { active: e.target.checked })} />

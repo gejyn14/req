@@ -1,3 +1,4 @@
+import { relabel, variant, type Variant } from './ab/variant'
 import { api } from './api/http'
 import type { Role } from './api/types'
 
@@ -44,18 +45,25 @@ export interface Meta {
 }
 
 let cached: Promise<Meta> | null = null
+const labelled: Partial<Record<Variant, Promise<Meta>>> = {}
 
-/** GET /api/meta once; a failed fetch is not cached. */
+/** GET /api/meta once; a failed fetch is not cached. Its labels are the signed-in user's variant's (ab/variant.ts). */
 export function loadMeta(): Promise<Meta> {
   if (!cached) {
     cached = api.get<Meta>('/api/meta').catch((e: unknown) => {
       cached = null
+      delete labelled.A
+      delete labelled.B
       throw e
     })
   }
-  return cached
+  const v = variant()
+  if (v === 'A') return cached
+  return (labelled[v] ??= cached.then((m) => relabel(m, v)))
 }
 
 export function resetMetaCache(): void {
   cached = null
+  delete labelled.A
+  delete labelled.B
 }

@@ -40,9 +40,10 @@ public class HomeController {
         guide.close(u, false);
     }
 
+    /** {@code biz}: the 업무 picked on the page, each with those under it; absent for the user's own and the whole project. */
     @GetMapping("/api/projects/{p}/home")
-    Home home(UserPrincipal u, @PathVariable long p) {
-        return home.home(u, p);
+    Home home(UserPrincipal u, @PathVariable long p, @RequestParam(required = false) List<Long> biz) {
+        return home.home(u, p, biz);
     }
 
     /** The next MY_REQS rows past the home's first page. */

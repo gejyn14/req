@@ -10,8 +10,8 @@ import { seoulText } from '../time'
 import { PageTabs } from '../ui/PageTabs'
 import { ErrorNote, Loading } from '../ui/State'
 import { statusApi, type Change, type Kind, type Place, type Waiting, type WeeklyReport } from './api'
-import { BizPicker } from './BizPicker'
-import { fileSafe, mondayOf, number, readStatusFilter, shiftWeek, writeStatusFilter } from './model'
+import { BizPicker, reportBiz, writeReportBiz } from './BizPicker'
+import { fileSafe, mondayOf, number, shiftWeek, writeStatusFilter } from './model'
 import './status.css'
 
 const DAY_MS = 86_400_000
@@ -22,9 +22,9 @@ const anchor = (bizId: number | null, kind: Kind) => `w-${bizId ?? 'none'}-${kin
  * the recorded history; the last full week when none is named. Prints, and exports as one workbook.
  */
 export function WeeklyPage() {
-  const { project, bizList } = useBiz()
+  const { project, own } = useBiz()
   const [params, write] = useAddressParams()
-  const { biz } = readStatusFilter(params)
+  const biz = reportBiz(params, own)
   const week = /^\d{4}-\d{2}-\d{2}$/.test(params.get('week') ?? '') ? params.get('week') : null
   const bizKey = biz.join(',')
   const [report, setReport] = useState<WeeklyReport | null>(null)
@@ -73,14 +73,14 @@ export function WeeklyPage() {
           </>
         )}
         <div className="grow" />
-        <Link className="btn sm" to={`/status${biz.length ? `?${writeStatusFilter(new URLSearchParams(), { biz })}` : ''}`}>현황</Link>
+        <Link className="btn sm" to={`/status${biz.length ? `?${writeStatusFilter(new URLSearchParams(), { biz })}` : own.length ? '?biz=all' : ''}`}>현황</Link>
         <button type="button" className="btn sm" disabled={!report} onClick={() => platform.print()}>인쇄</button>
         <button type="button" className="btn sm" disabled={!report} title="요약, 업무별 변경, 대기 목록을 엑셀 파일 하나로" onClick={exportWeek}>
           엑셀 내보내기
         </button>
       </header>
       <form className="sfilters" role="search" aria-label="주간 보고 필터" onSubmit={(e) => e.preventDefault()}>
-        <BizPicker bizList={bizList} chosen={biz} onChange={(b) => write((p) => writeStatusFilter(p, { biz: b }), { replace: true })} />
+        <BizPicker chosen={biz} onChange={(pick) => write((p) => writeReportBiz(p, pick, own), { replace: true })} />
       </form>
       {error && <ErrorNote>{error}</ErrorNote>}
       {!report ? (!error && <Loading />) : <Report report={report} biz={biz} />}

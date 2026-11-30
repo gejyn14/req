@@ -14,7 +14,7 @@ describe('RemindDays', () => {
     const put = vi.spyOn(api, 'put').mockResolvedValue({ days: 7 })
     const reload = vi.fn().mockResolvedValue(undefined)
     const project = { id: 3, code: 'SWJ', name: '신원장', remindDays }
-    vi.spyOn(biz, 'useBiz').mockReturnValue({ project, bizList: [], bizId: null, setBiz: () => {}, reload })
+    vi.spyOn(biz, 'useBiz').mockReturnValue({ project, bizList: [], own: [], pick: null, setPick: () => {}, bizId: null, bizIn: null, newBiz: null, setBiz: () => {}, reload })
     render(<RemindDays />)
     return { put, reload }
   }

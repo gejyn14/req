@@ -32,6 +32,7 @@ import req.meta.ItemType;
 import req.analysis.AnalysisService;
 import req.baseline.BaselineService;
 import req.baseline.BaselineView;
+import req.project.BizTree;
 import req.project.BizView;
 import req.project.ProjectService;
 import req.project.SystemView;
@@ -124,16 +125,20 @@ public class StatusService {
         return ComparePoint.parse(compare, LocalDate.ofInstant(clock.instant(), SeoulWeek.SEOUL));
     }
 
-    /** The scope a request names, each 업무 and 현행 시스템 of the project; 400 otherwise, 404 for no such project. */
+    /**
+     * The scope a request names, each 업무 and 현행 시스템 of the project; 400 otherwise, 404 for no such project. An 업무
+     * named holds the 업무 under it too.
+     */
     public Scope scope(long projectId, List<Long> bizIds, Long systemId) {
+        List<BizView> all = projects.biz(projectId);
         Set<Long> known = new HashSet<>();
-        for (BizView b : projects.biz(projectId)) known.add(b.id());
+        for (BizView b : all) known.add(b.id());
         Set<Long> biz = new LinkedHashSet<>(bizIds == null ? List.of() : bizIds);
         if (!known.containsAll(biz)) throw invalid("업무를 찾을 수 없습니다.");
         if (systemId != null && projects.systems(projectId).stream().map(SystemView::id).noneMatch(systemId::equals)) {
             throw invalid("현행 시스템을 찾을 수 없습니다.");
         }
-        return new Scope(Set.copyOf(biz), systemId);
+        return new Scope(Set.copyOf(BizTree.of(all).withDescendants(biz)), systemId);
     }
 
     public StatusView status(long projectId, Scope scope, int weeks) {

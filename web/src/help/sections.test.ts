@@ -14,7 +14,7 @@ describe('help sections', () => {
   it('say what the screen is for, then the things people do there: 2 to 4, or the parts of 목록 and 상세', () => {
     const terms = (id: string) => HELP.find((s) => s.id === id)!.items.map((i) => i.term)
     expect(terms('list')).toEqual(['편집', '붙여넣기', '연결 칸', '구분', '채우기', '찾기·바꾸기', '열', '저장된 보기', '내 것만', '보기', '링크 복사', '문서로 보기', '휴지통', '파일',
-      '프로세스명세서', 'IT 요건'])
+      '프로세스명세서', '업무 규칙', 'IT 요건'])
     expect(terms('detail')).toEqual(['너비', '정보', '문서', '진행', '연결', '언급', '서식', '댓글', '첨부', '이력', '기준선 비교'])
     for (const s of HELP) {
       expect(s.about, s.id).not.toBe('')

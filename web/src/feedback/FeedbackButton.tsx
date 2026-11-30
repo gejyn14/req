@@ -7,6 +7,7 @@ import { Dialog, useCloseDialog } from '../ui/Dialog'
 import { ErrorNote } from '../ui/State'
 
 const MAX = 4000
+const PURPOSE_MAX = 500
 
 /** 의견 보내기 in the top bar: opens a dialog that sends the text with the current page and build. */
 export function FeedbackButton({ projectId }: { projectId?: number }) {
@@ -34,6 +35,7 @@ function FeedbackForm({ projectId }: { projectId?: number }) {
   const location = useLocation()
   const close = useCloseDialog()
   const [text, setText] = useState('')
+  const [purpose, setPurpose] = useState('')
   const [phase, setPhase] = useState<Phase>('edit')
   const [error, setError] = useState<string | null>(null)
 
@@ -46,7 +48,9 @@ function FeedbackForm({ projectId }: { projectId?: number }) {
     setError(null)
     setPhase('sending')
     try {
-      await api.post('/api/feedback', { projectId: projectId ?? null, page: location.pathname + location.search, buildId, body: text })
+      await api.post('/api/feedback', {
+        projectId: projectId ?? null, page: location.pathname + location.search, buildId, body: text, purpose: purpose.trim() || null,
+      })
       setPhase('sent')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '의견을 보내지 못했습니다. 잠시 뒤 다시 해 보세요.')
@@ -70,6 +74,10 @@ function FeedbackForm({ projectId }: { projectId?: number }) {
       <p className="meta">불편한 점이나 바라는 점을 적어 주세요. 지금 보고 있는 화면의 주소가 함께 전달됩니다.</p>
       <textarea className="inp" aria-label="의견" rows={7} maxLength={MAX} value={text} onChange={(e) => setText(e.target.value)} />
       <p className="meta count">{text.length.toLocaleString()} / {MAX.toLocaleString()}</p>
+      <label className="wfield">
+        <span className="ilabel">오늘 무엇을 하러 들어오셨나요? <span className="meta">(적지 않아도 됩니다)</span></span>
+        <input className="inp" maxLength={PURPOSE_MAX} value={purpose} onChange={(e) => setPurpose(e.target.value)} />
+      </label>
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className="mactions">
         <div className="grow" />

@@ -437,6 +437,61 @@
 .gchoices li[aria-selected='true'] {
   font-weight: 600;
 }
+.ghadd {
+  padding: 0;
+  border-right: none;
+}
+.ghadd > button {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+.ghadd > button:hover {
+  background: var(--line);
+  color: var(--fg);
+}
+.ghadd > button:active {
+  background: var(--line-strong);
+}
+.ghadd > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.coledit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+}
+.coledit .coltype {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.colchoices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.colchoices .scopechip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: default;
+}
+.colchoices > .inp {
+  flex: 1;
+  min-width: 90px;
+}
+.gchoices li.add {
+  color: var(--accent);
+}
 .gchoices li.empty {
   color: var(--muted);
   cursor: default;

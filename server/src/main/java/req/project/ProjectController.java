@@ -25,8 +25,12 @@ import req.common.ApiException;
 public class ProjectController {
 
     public record CreateProject(String code, String name, Long copyTemplatesFrom) {}
-    public record CreateBiz(String code, String name) {}
-    public record PatchBiz(String name, Boolean active) {}
+    /** {@code parentId} null: at the top. {@code index}: the place among its siblings, absent for last. A blank code is made. */
+    public record CreateBiz(String code, String name, Long parentId, Integer index) {}
+    /** A pasted outline: its first level goes under {@code parentId} at {@code index}. */
+    public record CreateBizTree(Long parentId, Integer index, List<ProjectService.NewBiz> nodes) {}
+    public record PatchBiz(String code, String name, Boolean active) {}
+    public record MoveBiz(Long parentId, Integer index) {}
     public record NameBody(String name) {}
     public record AssignBiz(Set<Long> bizIds) {}
 
@@ -88,24 +92,49 @@ public class ProjectController {
         return service.biz(p);
     }
 
-    /** One who does not register teams (a BA) is given the 업무 they make, so they write in it at once. */
+    /**
+     * One who does not register teams (a BA) adds at the top, and is given the 업무 they make there so they write in it at
+     * once, or under an 업무 they have.
+     */
     @PostMapping("/api/admin/projects/{p}/biz")
     BizView createBiz(UserPrincipal me, @PathVariable long p, @RequestBody CreateBiz body) {
         me.require(Capability.ADD_BIZ);
-        return service.createBiz(p, body.code(), body.name(), me.role().can(Capability.REGISTER_TEAM) ? null : me.id());
+        requireHeld(me, body.parentId(), "맡은 업무 아래에만 업무를 추가할 수 있습니다.", true);
+        return service.createBiz(p, body.parentId(), body.index(), body.code(), body.name(), me.role().can(Capability.REGISTER_TEAM) ? null : me.id());
+    }
+
+    /** An outline pasted in, made at once under the rules of {@link #createBiz}. */
+    @PostMapping("/api/admin/projects/{p}/biz/tree")
+    List<BizView> createBizTree(UserPrincipal me, @PathVariable long p, @RequestBody CreateBizTree body) {
+        me.require(Capability.ADD_BIZ);
+        requireHeld(me, body.parentId(), "맡은 업무 아래에만 업무를 추가할 수 있습니다.", true);
+        return service.createTree(p, body.parentId(), body.index(), body.nodes(), me.role().can(Capability.REGISTER_TEAM) ? null : me.id());
     }
 
     /**
-     * A 업무's name is the team's: any 업무 by {@link Capability#REGISTER_TEAM}, else only one the user is assigned to.
-     * Whether it is in use is the project's.
+     * A 업무's code and name are the team's: any 업무 by {@link Capability#REGISTER_TEAM}, else only one the user has
+     * (assigned, or under one assigned). Whether it is in use is the project's.
      */
     @PatchMapping("/api/admin/projects/{p}/biz/{id}")
     BizView patchBiz(UserPrincipal me, @PathVariable long p, @PathVariable long id, @RequestBody PatchBiz body) {
         me.require(body.active() == null ? Capability.ADD_BIZ : Capability.PROJECT_SETTINGS);
-        if (!me.role().can(Capability.REGISTER_TEAM) && !me.bizIds().contains(id)) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_YOUR_BIZ", "맡은 업무의 이름만 바꿀 수 있습니다.");
-        }
-        return service.updateBiz(p, id, body.name(), body.active());
+        requireHeld(me, id, "맡은 업무의 이름만 바꿀 수 있습니다.", false);
+        return service.updateBiz(p, id, body.code(), body.name(), body.active());
+    }
+
+    /** Another place in the tree: any 업무 anywhere by {@link Capability#REGISTER_TEAM}, else one the user has, within those they have. */
+    @PostMapping("/api/admin/projects/{p}/biz/{id}/move")
+    BizView moveBiz(UserPrincipal me, @PathVariable long p, @PathVariable long id, @RequestBody MoveBiz body) {
+        me.require(Capability.ADD_BIZ);
+        requireHeld(me, id, "맡은 업무만 옮길 수 있습니다.", false);
+        requireHeld(me, body.parentId(), "맡은 업무 안에서만 옮길 수 있습니다.", false);
+        return service.moveBiz(p, id, body.parentId(), body.index());
+    }
+
+    /** {@code bizId} null is the top: {@code top} says whether one without the power may use it. */
+    private static void requireHeld(UserPrincipal me, Long bizId, String message, boolean top) {
+        if (me.role().can(Capability.REGISTER_TEAM) || (bizId == null ? top : me.bizIds().contains(bizId))) return;
+        throw new ApiException(HttpStatus.FORBIDDEN, "NOT_YOUR_BIZ", message);
     }
 
     @GetMapping("/api/admin/projects/{p}/systems")

@@ -4,9 +4,10 @@ import { Link, useLocation, useParams } from 'react-router'
 import { analysisApi, deletableIds, DELETE, reviewableIds } from '../analysis/api'
 import { cursorBox, ProposalBar } from '../analysis/ProposalBar'
 import { api, ApiError } from '../api/http'
-import type { ItemLabel, ItemRef, ResolvedTemplate, SessionUser } from '../api/types'
+import type { ItemDto, ItemLabel, ItemRef, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
-import { useBiz } from '../biz/BizContext'
+import { useAddBiz, useBiz, type BizPick } from '../biz/BizContext'
+import { BizTreeFilter, pickName } from '../biz/BizTree'
 import { WriteButton } from '../compose/WriteButton'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
 import { CompareBar, useCompared, useListCompare } from '../baseline/ListCompare'
@@ -15,7 +16,11 @@ import { CopyLink } from '../CopyLink'
 import { documentPath } from '../docview/api'
 import { ConfirmDialog } from '../ui/Dialog'
 import { makeCellContext, refIds, withAnalysis, withAttachments, withChanges, withComments, withImpact, withNeed, withUsedChanges } from '../grid/cells'
+import type { ChoiceAdd } from '../grid/CellEditor'
+import { addColumnScope, canEditColumn, columnApi } from '../grid/columnEdit'
+import type { ColumnEdit } from '../grid/ColumnEditor'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
+import { NewColumn } from '../grid/NewColumn'
 import { AI_COUNT, buildColumns, ROW_NUM, USED_BY_TYPE, withUsedColumn, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
 import { Grid, type GridCursor, type GridHandle } from '../grid/Grid'
@@ -37,7 +42,7 @@ import { loadMeta, type Meta } from '../meta'
 import { CommentsPanel } from '../panels/CommentsPanel'
 import { DetailPanel } from '../panels/DetailPanel'
 import { DrawerEdge } from '../panels/DrawerEdge'
-import { listRights } from '../permissions'
+import { canAddBiz, listRights } from '../permissions'
 import { platform } from '../platform'
 import { ListStore, type CellKey, type ListSnapshot } from '../sync/ListStore'
 import { usePresence } from '../sync/presence'
@@ -83,8 +88,6 @@ function addColumnFor(user: SessionUser | null | undefined, bizId: number | null
   return { allowed: true }
 }
 
-const canManageBiz = (user: SessionUser | null | undefined, bizId: number) =>
-  !!user && (user.role === 'ADMIN' || (user.role === 'BA' && user.bizIds.includes(bizId)))
 
 /**
  * /lists/:type — one item type's live list in the grid, under the view (columns, sort, filters, groups) chosen. One page
@@ -97,19 +100,24 @@ export function ListPage() {
 
 function TypeList({ type }: { type: string }) {
   const { user } = useAuth()
-  const { project, bizId: barBizId, bizList } = useBiz()
+  const { project, bizId: barBizId, bizIn: barBizIn, bizList, newBiz, pick } = useBiz()
   // 내 것만, a link's status and a 현황 count's 업무, 현행 시스템 and 누락 kind live in the address (grid/listLink.ts): the
-  // list shows them over its view and never saves them into it. A 업무 picked in the top bar takes over from the address's.
+  // list shows them over its view and never saves them into it. A 업무 picked in the tree on the left takes over from the
+  // address's.
   const [scope, setScope] = useListScope()
   const bizId = listBizId(scope.biz, barBizId)
-  // The top bar reads its stored 업무 once the 업무 list arrives: that first value is not a pick.
-  const barSeen = useRef<number | null | undefined>(undefined)
+  // The rows of the 업무 the tree chose, each with those under it (the user's own when they have several).
+  const bizIn = scope.biz === null ? barBizIn : null
+  // Where a row made here goes: the 업무 chosen, else the user's only own one; none asks for it in the row's cell.
+  const newRowBiz = scope.biz === null ? newBiz : bizId
+  // The tree reads its stored 업무 once the 업무 list arrives: that first value is not a pick.
+  const barSeen = useRef<BizPick | undefined>(undefined)
   useEffect(() => {
     if (bizList.length === 0) return
     const before = barSeen.current
-    barSeen.current = barBizId
-    if (before !== undefined && before !== barBizId && scope.biz) setScope({ biz: null })
-  }, [barBizId, bizList.length, scope.biz, setScope])
+    barSeen.current = pick
+    if (before !== undefined && before !== pick && scope.biz) setScope({ biz: null })
+  }, [pick, bizList.length, scope.biz, setScope])
   const socket = useSync()
   const status = useSyncStatus(socket)
   const [meta, setMeta] = useState<Meta | null>(null)
@@ -186,7 +194,7 @@ function TypeList({ type }: { type: string }) {
   // A new item whose content is its document opens on 문서 once the server has given it its id.
   const createDocument = useCallback((name: string) => {
     if (!store) return
-    const op = store.applyBatch({ creates: [{ type, afterId: null, values: bizId === null ? { name } : { name, biz: bizId } }] })
+    const op = store.applyBatch({ creates: [{ type, afterId: null, values: newRowBiz === null ? { name } : { name, biz: newRowBiz } }] })
     const temp = op === null ? undefined : store.tempIdsOf(op)[0]
     if (temp === undefined) return
     const off = store.onTempMapped((t, real) => {
@@ -194,7 +202,7 @@ function TypeList({ type }: { type: string }) {
       off()
       if (real !== null) openDetail({ type, itemId: real, tab: null, traceKey: 0 })
     })
-  }, [store, type, bizId, openDetail])
+  }, [store, type, newRowBiz, openDetail])
   const onComment = useCallback((itemId: number, field: string | null) => {
     openDetail({ type, itemId, tab: 'comments', traceKey: 0, comment: { field, key: Date.now() } })
   }, [type, openDetail])
@@ -227,8 +235,8 @@ function TypeList({ type }: { type: string }) {
   // Rows created here: after the active row, under the selected 업무 (a child list's rows take their parent's), and under
   // the parent the address names.
   const list = useMemo<GridList | null>(
-    () => typeMeta ? { type: typeMeta.code, parent: typeMeta.kind === 'CHILD' ? scope.parent : null, child: typeMeta.kind === 'CHILD', bizId } : null,
-    [typeMeta, bizId, scope.parent],
+    () => typeMeta ? { type: typeMeta.code, parent: typeMeta.kind === 'CHILD' ? scope.parent : null, child: typeMeta.kind === 'CHILD', bizId: newRowBiz } : null,
+    [typeMeta, newRowBiz, scope.parent],
   )
   // What the user may change and add here: the grid shows the rest read-only (the server checks again).
   const rights = useMemo(() => (user && typeMeta ? listRights(user, typeMeta.code, typeMeta.signOff) : undefined), [user, typeMeta])
@@ -262,13 +270,50 @@ function TypeList({ type }: { type: string }) {
   const unreviewed = useMemo(() => [...snap.analysis.values()].some((m) => m.unreviewed), [snap.analysis])
   const deletions = useMemo(() => [...snap.analysis.values()].some((m) => m.proposals[DELETE] !== undefined), [snap.analysis])
   // 바뀐 행만 is a filter too: turning it on or off lets the pins go, as any other filter does.
-  const { pins, pin, hold } = usePins(store, [view.sort, cmp.listView.filters, view.groupBy, bizId, mine, type, gapRows])
+  const { pins, pin, hold } = usePins(store, [view.sort, cmp.listView.filters, view.groupBy, bizId, bizIn, mine, type, gapRows])
   const rowsMemo = useState(createRowsMemo)[0]
   const rowCells = useMemo(() => (ctx ? withChanges(ctx, cmp.index) : null), [ctx, cmp.index])
   const rctx = useMemo(
-    () => (rowCells && gapRows !== undefined ? { cells: rowCells, bizId, mine, pinned: pins, only: gapRows?.ids ?? null, parent: scope.parent } : null),
-    [rowCells, bizId, mine, pins, gapRows, scope.parent],
+    () => (rowCells && gapRows !== undefined
+      ? { cells: rowCells, bizId, bizIn, mine, pinned: pins, only: gapRows?.ids ?? null, parent: scope.parent } : null),
+    [rowCells, bizId, bizIn, mine, pins, gapRows, scope.parent],
   )
+  // A 업무 typed in a row's 업무 cell that the project lacks: added under the row's 업무 (the top with none), then set.
+  const addBiz = useAddBiz()
+  const addChoice = useCallback((col: ColumnDef, item: ItemDto, text: string): ChoiceAdd | null => {
+    // A 선택's value the column lacks: added to its choices by one who may edit the column, then set.
+    if (col.fieldType === 'SELECT' || col.fieldType === 'MULTI_SELECT') {
+      if (projectId === undefined || !typeMeta || !canEditColumn(user, col)) return null
+      return {
+        label: `'${text}' 추가`,
+        run: () => columnApi.update(projectId, typeMeta.code, col, { choices: [...(col.choices ?? []), text] }).then(
+          () => {
+            setTemplateTick((n) => n + 1)
+            return { choice: text, value: text, local: text }
+          },
+          (e: unknown) => {
+            notify(e instanceof ApiError ? e.message : '선택지를 추가하지 못했습니다. 잠시 뒤 다시 해 보세요.')
+            return null
+          },
+        ),
+      }
+    }
+    if (col.key !== 'biz' || !addBiz) return null
+    if (bizList.some((b) => b.name.trim().toLowerCase() === text.toLowerCase())) return null
+    const parent = typeof item.bizId === 'number' ? item.bizId : null
+    if (!canAddBiz(user, parent)) return null
+    const under = parent === null ? '' : ` · ${bizList.find((b) => b.id === parent)?.name ?? ''} 아래`
+    return {
+      label: `'${text}' 업무 추가${under}`,
+      run: () => addBiz(text, parent).then(
+        (made) => ({ choice: made.name, value: made.code, local: made.id }),
+        (e: unknown) => {
+          notify(e instanceof ApiError ? e.message : '업무를 추가하지 못했습니다. 잠시 뒤 다시 해 보세요.')
+          return null
+        },
+      ),
+    }
+  }, [addBiz, bizList, user, notify, projectId, typeMeta])
   const viewRows = cmp.listColumns && cmp.rows && rctx ? rowsMemo(cmp.rows, cmp.listView, cmp.listColumns, rctx) : null
   const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
   // As wide as the grid draws its row number: the drawer leaves the grid room for it (app.css, DrawerEdge).
@@ -381,7 +426,12 @@ function TypeList({ type }: { type: string }) {
     () => (menuKey && cmp.listColumns && cmp.rows && rctx ? rowsBesides(cmp.rows, cmp.listView, cmp.listColumns, rctx, menuKey) : snap.items),
     [menuKey, cmp.listColumns, cmp.rows, cmp.listView, rctx, snap.items],
   )
-  const [dialog, setDialog] = useState<{ fieldKey: string | null } | null>(null)
+  // 열 추가 and 열 편집 as a dialog: for the 업무 chosen, or the 업무 that added the column.
+  const [dialog, setDialog] = useState<{ fieldKey: string | null; bizId: number } | null>(null)
+  // The header's +: a new column for the 업무 chosen, or the whole project.
+  const [newCol, setNewCol] = useState<DOMRect | null>(null)
+  const newColScope = addColumnScope(user, bizId)
+  const mayAddCol = newColScope !== null
   const header = useMemo<HeaderControls | undefined>(() => columns ? {
     sort: view.sort,
     filters: view.filters,
@@ -390,12 +440,30 @@ function TypeList({ type }: { type: string }) {
     onReorder: (key, before) => setView((v) => moveColumn(v, columns, key, before)),
     onSort: (key, additive) => setView((v) => toggleSort(v, key, additive)),
     onMenu: (key, anchor) => setMenu({ key, anchor }),
-  } : undefined, [columns, view.sort, view.filters, view.groupBy, setView])
+    editable: (key) => {
+      const col = columns.find((c) => c.key === key)
+      return !!col && canEditColumn(user, col)
+    },
+    onAddColumn: mayAddCol && !trash ? setNewCol : undefined,
+  } : undefined, [columns, view.sort, view.filters, view.groupBy, setView, user, mayAddCol, trash])
   const closeMenu = () => {
     setMenu(null)
     grid.current?.focus()
   }
   const biz = bizList.find((b) => b.id === bizId) ?? null
+  const dialogBiz = dialog ? bizList.find((b) => b.id === dialog.bizId) ?? null : null
+  /** A column's name, choices and type, edited at the top of its menu; the template is read again after each. */
+  const columnEdit = (projectId: number, type: string, col: ColumnDef): ColumnEdit => {
+    const save = (f: () => Promise<unknown>) => f().then(() => {
+      setTemplateTick((n) => n + 1)
+      return null
+    }, (e: unknown) => (e instanceof ApiError ? e.message : '열을 저장하지 못했습니다. 잠시 뒤 다시 해 보세요.'))
+    return {
+      rename: (label) => save(() => columnApi.update(projectId, type, col, { label })),
+      setChoices: (choices) => save(() => columnApi.update(projectId, type, col, { choices })),
+      setType: (to) => save(() => columnApi.changeType(projectId, type, col, to)),
+    }
+  }
   const scopeNames: ScopeNames = {
     biz: (id) => (id === null ? '업무 없음' : bizList.find((b) => b.id === id)?.name ?? String(id)),
     system: (id) => systems.get(id) ?? String(id),
@@ -417,13 +485,16 @@ function TypeList({ type }: { type: string }) {
   if (!typeMeta) return <NotFound />
 
   return (
+    <div className="listwrap">
+    {!scope.parent && <BizTreeFilter />}
     <section className="listpage" aria-label={typeMeta.label} data-live={snap.live}>
       <header className="listhead">
         <h2>{typeMeta.label}</h2>
         {snap.loaded && (
           <span className="meta" aria-label="건수">
             {countLabel(split?.items.length ?? (cmp.rows ?? snap.items).length, (cmp.rows ?? snap.items).length, [
-              bizId !== null ? bizPart(bizList.find((b) => b.id === bizId)?.name ?? String(bizId)) : '',
+              scope.biz === null ? (pick === null ? '' : bizPart(pickName(bizList, pick)))
+                : bizId !== null ? bizPart(bizList.find((b) => b.id === bizId)?.name ?? String(bizId)) : '',
               mine !== null ? '내 것만' : '',
               gapRows?.label ?? '',
               scope.parent !== null ? '상위 항목' : '',
@@ -506,7 +577,7 @@ function TypeList({ type }: { type: string }) {
                   projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items, columns: shown.columns,
                   compare: cmp.index && compare.against !== undefined ? { against: compare.against } : undefined,
                   conditions: listConditions({
-                    bar: scope.biz === null && biz ? biz.name : null, scope: scopeConditions(scope, scopeNames), scopeKeys: scopeKeys(scope),
+                    bar: scope.biz === null && pick !== null ? pickName(bizList, pick) : null, scope: scopeConditions(scope, scopeNames), scopeKeys: scopeKeys(scope),
                     filters: view.filters, columns: columns ?? [], items: snap.items, cells: ctx,
                   }),
                   whenSaved: () => socket?.whenSaved() ?? Promise.resolve(), unsaved: () => socket?.getStatus().unsaved ?? 0,
@@ -556,7 +627,7 @@ function TypeList({ type }: { type: string }) {
             groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cmp.ctx} commentCounts={snap.commentCounts}
             attachmentCounts={snap.attachmentCounts} impactCounts={snap.impactCounts} analysis={snap.analysis} store={store} list={list} rights={cmp.rights}
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
-            onCursor={onCursor} onOpenDetail={onOpenDetail} codeLinks={business} onComment={onComment} presence={marks} />
+            onCursor={onCursor} onOpenDetail={onOpenDetail} codeLinks={business} onComment={onComment} presence={marks} addChoice={addChoice} />
         )}
         {!trash && snap.analysis.size > 0 && columns && (
           <ProposalBar cursor={cursor} marks={snap.analysis} items={snap.byId} columns={columns} user={user ?? null} onDone={(text) => {
@@ -612,10 +683,12 @@ function TypeList({ type }: { type: string }) {
             setView(() => own.view)
             if (Object.keys(own.drop).length) setScope(own.drop)
           }} onClose={closeMenu}
-          onAdd={() => setDialog({ fieldKey: null })} onEdit={(key) => setDialog({ fieldKey: key })} />
+          onAdd={() => bizId !== null && setDialog({ fieldKey: null, bizId })}
+          onEdit={(key, owner) => setDialog({ fieldKey: key, bizId: owner })}
+          edit={projectId === undefined ? undefined : (col) => columnEdit(projectId, typeMeta.code, col)} />
       )}
-      {dialog && biz && projectId !== undefined && (
-        <AddColumnDialog projectId={projectId} type={typeMeta.code} biz={biz}
+      {dialog && dialogBiz && projectId !== undefined && (
+        <AddColumnDialog projectId={projectId} type={typeMeta.code} biz={dialogBiz}
           field={dialog.fieldKey ? template?.fields.find((f) => f.key === dialog.fieldKey) : undefined}
           onClose={() => {
             setDialog(null)
@@ -628,12 +701,27 @@ function TypeList({ type }: { type: string }) {
             grid.current?.focus()
           }} />
       )}
+      {newCol && newColScope && projectId !== undefined && (
+        <NewColumn anchor={newCol} projectId={projectId} type={typeMeta.code} bizId={newColScope.bizId}
+          bizName={newColScope.bizId === null ? null : bizList.find((b) => b.id === newColScope.bizId)?.name ?? null}
+          onClose={() => {
+            setNewCol(null)
+            grid.current?.focus()
+          }}
+          onAdded={(label) => {
+            setNewCol(null)
+            setTemplateTick((n) => n + 1)
+            notify(`'${label}' 열을 추가했습니다.`)
+            grid.current?.focus()
+          }} />
+      )}
     </section>
+    </div>
   )
 }
 
 /** The column menu for the header it was opened from, with what this user may do to the column. */
-function OpenColumnMenu({ menu, columns, shown, frozen, view, items, ctx, user, bizId, onView, onClose, onAdd, onEdit }: {
+function OpenColumnMenu({ menu, columns, shown, frozen, view, items, ctx, user, bizId, onView, onClose, onAdd, onEdit, edit }: {
   menu: { key: string; anchor: DOMRect }
   columns: ColumnDef[]
   shown: ColumnDef[]
@@ -646,12 +734,15 @@ function OpenColumnMenu({ menu, columns, shown, frozen, view, items, ctx, user, 
   onView: (v: ViewState) => void
   onClose: () => void
   onAdd: () => void
-  onEdit: (fieldKey: string) => void
+  /** 열 편집 of a 업무's column: its key and that 업무. */
+  onEdit: (fieldKey: string, bizId: number) => void
+  edit?: (col: ColumnDef) => ColumnEdit
 }) {
   const col = columns.find((c) => c.key === menu.key)
   const data = shown.filter((c) => c.key !== ROW_NUM)
   if (!col) return null
-  const editable = col.kind === 'field' && col.bizId != null && col.bizId === bizId && canManageBiz(user, col.bizId)
+  const editable = canEditColumn(user, col)
+  const owner = col.bizId
   return (
     <ColumnMenu col={col} anchor={menu.anchor} view={view} base={columns} shownIndex={data.findIndex((c) => c.key === col.key)}
       frozen={frozen} items={items} cells={ctx} onView={onView} addColumn={addColumnFor(user, bizId)}
@@ -659,10 +750,11 @@ function OpenColumnMenu({ menu, columns, shown, frozen, view, items, ctx, user, 
         onClose()
         onAdd()
       }}
-      onEditColumn={editable ? () => {
+      onEditColumn={editable && owner != null ? () => {
         onClose()
-        onEdit(col.key.slice('fields.'.length))
+        onEdit(col.key.slice('fields.'.length), owner)
       } : undefined}
+      edit={editable ? edit?.(col) : undefined}
       onClose={onClose} />
   )
 }

@@ -45,6 +45,7 @@ final class DefaultTemplates {
                 f("nullable", "NULL 허용", BOOLEAN, false), f("default_value", "기본값", TEXT, false), f("description", "설명", TEXT, false));
         put(ItemType.UNIT_TEST, f("scenario", "테스트 내용", LONG_TEXT, true), f("expected", "예상 결과", LONG_TEXT, true),
                 sel("result", "결과", SELECT, false, "미수행", "성공", "실패"), f("tested_on", "수행일", DATE, false));
+        put(ItemType.RULE, f("content", "규칙 내용", LONG_TEXT, true), f("basis", "근거", TEXT, false));
     }
 
     private DefaultTemplates() {}

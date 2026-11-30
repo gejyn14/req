@@ -1,5 +1,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
+import { BelongRow, SplitSpecs, useBelong } from '../ab/Belonging'
+import { useVariant } from '../ab/useVariant'
 import { AnalysisStrip } from '../analysis/AnalysisStrip'
 import type { ItemMark } from '../analysis/api'
 import { erdLink } from '../erd/erdLink'
@@ -9,6 +11,7 @@ import { BaselineCompare } from '../baseline/BaselineCompare'
 import { useBaselines } from '../baseline/useBaselines'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
+import { BizPath } from '../biz/BizTree'
 import { canResume } from '../compose/draft'
 import { FlowStrip } from '../flow/FlowStrip'
 import { mentionText } from '../flow/ProgressLine'
@@ -138,6 +141,10 @@ export function DetailPanel({
     || (l.type === 'REQ_ITEM' && l.from.id === itemId)).map((l) => l.id).sort().join(',')
 
   const [pinned, togglePin] = useSeenAndPinned(itemId, mode === 'drawer')
+  // B: a 요청 or 명세 shows its 소속, a 명세 its alias beside its code, a 요청 the 명세 it was split into.
+  const b = useVariant() === 'B'
+  const owned = b && (item?.type === 'BIZ_REQ' || item?.type === 'BA_REQ')
+  const belong = useBelong(projectId, item, owned, refines)
 
   // A person of the 진행 줄: 댓글 of this item, with them @-named. The newer of this and the caller's composer opens.
   const [asked, setAsked] = useState<{ itemId: number; compose: CommentCompose } | null>(null)
@@ -217,7 +224,7 @@ export function DetailPanel({
           me={user ?? null} />
       case 'history':
         return columns && ctx
-          ? <HistoryTab key={item.id} item={item} columns={columns} ctx={ctx} meta={meta} me={user ?? null} watch={store.watchAttachments} />
+          ? <HistoryTab key={item.id} item={item} columns={columns} ctx={ctx} meta={meta} me={user ?? null} watch={store.watchAttachments} projectId={projectId} />
           : <Loading />
       case 'baseline':
         return baselines?.length
@@ -250,13 +257,16 @@ export function DetailPanel({
     <Root className={`detail ${mode}`} aria-label="항목 상세" tabIndex={-1} onKeyDown={onKeyDown} onPaste={onPaste}>
       <header className="dhead">
         <div className="dtitle">
+          <BizPath bizId={item?.bizId} />
           <Heading>
             <span className="tcode">{item?.code ?? ''}</span>
+            {belong?.alias && <span className="talias" title="소속 번호">{belong.alias}</span>}
             {item?.name && <span className="dname">{item.name}</span>}
           </Heading>
           <div className="dmeta">
             <span className="meta">{typeMeta?.label ?? ''}</span>
             {item && typeMeta && <OriginPill label={originLabel(typeMeta.kind, item.origin, reqLinks)} />}
+            {belong?.kind && <OriginPill label={belong.kind} />}
             {item?.status && !typeMeta?.workflow && <span className="tstatus">{item.status}</span>}
           </div>
         </div>
@@ -264,7 +274,7 @@ export function DetailPanel({
           <button type="button" className="btn ghost sm pinbtn" aria-pressed={pinned === true} disabled={pinned === null} onClick={togglePin}
             title="고정한 항목은 내 할 일과 빈 검색창 맨 위에 보입니다">고정</button>
           {item && canResume(user, item) && <Link className="btn ghost sm" to={`/write/${itemId}`} title="요구사항 쓰기에서 이어서 씁니다">작성 계속</Link>}
-          <Link className="btn ghost sm" to={`/items/${itemId}/spec`} title="개발 명세">명세</Link>
+          <Link className="btn ghost sm" to={`/items/${itemId}/spec`} title="개발 명세">{b ? '개발 명세' : '명세'}</Link>
           <CopyLink className="btn ghost sm" what="이 항목" path={() => `/items/${itemId}${current === tabs[0] ? '' : `?tab=${current}`}`} />
           {erd && <Link className="btn ghost sm" to={erd} title="ERD에서 이 항목의 상자를 가운데 둡니다">ERD에서 보기</Link>}
           {mode === 'drawer' && (
@@ -282,10 +292,15 @@ export function DetailPanel({
           {onClose && <button type="button" className="btn sm" onClick={onClose}>닫기</button>}
         </div>
       </header>
+      {item && owned && (
+        <BelongRow projectId={projectId} item={item} belong={belong} me={user ?? null}
+          onEdit={(field, value) => store.applyBatch({ edits: [{ itemId: item.id, field, value }] })} />
+      )}
       {item && (typeMeta?.workflow || flagged) && (
         <FlowStrip key={item.id} item={item} workflow={!!typeMeta?.workflow} statuses={typeMeta?.defaultStatuses} watch={store.watchFlow} again={refines}
           onMention={mention} />
       )}
+      {item && b && item.type === 'BIZ_REQ' && <SplitSpecs projectId={projectId} requestId={item.id} again={refines} />}
       {item && (aiMark || aiShown === item.id) && (
         <AnalysisStrip key={item.id} projectId={projectId} itemId={item.id} mark={aiMark ?? NO_MARK} again={item} columns={columns} onMark={onAiMark} />
       )}

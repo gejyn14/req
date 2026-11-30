@@ -43,7 +43,7 @@ describe('FeedbackButton', () => {
     const thanks = await within(dialog).findByRole('status')
     expect(thanks.textContent).toContain('고맙습니다')
     expect(post).toHaveBeenCalledTimes(1)
-    expect(post).toHaveBeenCalledWith('/api/feedback', { projectId: 1, page: '/lists/BIZ_REQ?item=3', buildId, body: '저장 버튼이 안 보여요' })
+    expect(post).toHaveBeenCalledWith('/api/feedback', { projectId: 1, page: '/lists/BIZ_REQ?item=3', buildId, body: '저장 버튼이 안 보여요', purpose: null })
     expect(within(dialog).queryByLabelText('의견')).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: '닫기' }))
     expect(screen.queryByRole('dialog')).toBeNull()

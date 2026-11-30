@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { X } from 'lucide-react'
 import { ApiError, api } from '../../api/http'
 import type { AdminUser } from '../../api/types'
 import { Navigate } from 'react-router'
 import { useAuth } from '../../auth/AuthContext'
 import { useBiz, type BizItem } from '../../biz/BizContext'
-import { can, canManageAccount, canRenameBiz } from '../../permissions'
+import { indented, pathLabel } from '../../biz/tree'
+import { can, canManageAccount } from '../../permissions'
 import { ErrorNote, Loading } from '../../ui/State'
+import { BizOutline } from './BizOutline'
 import { HiddenLists } from './HiddenLists'
 import { PrintTemplateForm } from './PrintTemplateForm'
 import { RemindDays } from './RemindDays'
@@ -17,7 +20,7 @@ interface SystemItem {
 }
 
 /**
- * 업무, 현행 시스템 and each user's 업무 for the current project: 업무 (ADD_BIZ), a team's registration (REGISTER_TEAM), and the
+ * 업무 as an outline, 현행 시스템 and each user's 업무 for the current project: 업무 (ADD_BIZ), a team's registration (REGISTER_TEAM), and the
  * project's settings (PROJECT_SETTINGS). A BA sees the 업무 alone.
  */
 export function ProjectPage() {
@@ -28,7 +31,6 @@ export function ProjectPage() {
   const [users, setUsers] = useState<AdminUser[]>([])
   const [assigned, setAssigned] = useState<Record<number, number[]>>({})
   const [error, setError] = useState('')
-  const [bizForm, setBizForm] = useState({ code: '', name: '' })
   const [systemName, setSystemName] = useState('')
   const [q, setQ] = useState('')
   const shown = q.trim() ? users.filter((u) => matchesUser(u, q)) : users
@@ -75,24 +77,12 @@ export function ProjectPage() {
   // 현행 시스템 and whether a 업무 is in use are the project's; registering a team leaves them to the 관리자.
   const settings = can(user, 'PROJECT_SETTINGS')
 
-  const addBiz = (e: FormEvent) => {
-    e.preventDefault()
-    void guard(async () => {
-      await api.post(`${base}/biz`, bizForm)
-      setBizForm({ code: '', name: '' })
-      // The server gave a BA the 업무 they made: their session's 업무 take it without signing in again.
-      if (!team) await refresh()
-      await load()
-      await reloadFilter()
-    })
+  const bizChanged = async () => {
+    // The server gave a BA the 업무 they made, and those under it: their session's 업무 take it without signing in again.
+    if (!team) await refresh()
+    await load()
+    await reloadFilter()
   }
-
-  const patchBiz = (b: BizItem, change: Partial<Pick<BizItem, 'name' | 'active'>>) =>
-    guard(async () => {
-      await api.patch(`${base}/biz/${b.id}`, change)
-      await load()
-      await reloadFilter()
-    })
 
   const addSystem = (e: FormEvent) => {
     e.preventDefault()
@@ -126,39 +116,7 @@ export function ProjectPage() {
       {error && <ErrorNote>{error}</ErrorNote>}
 
       <h3>업무</h3>
-      <form className="inline-form" onSubmit={addBiz}>
-        <label className="field">
-          <span>코드</span>
-          <input className="inp" value={bizForm.code} onChange={(e) => setBizForm({ ...bizForm, code: e.target.value })} />
-        </label>
-        <label className="field">
-          <span>이름</span>
-          <input className="inp" value={bizForm.name} onChange={(e) => setBizForm({ ...bizForm, name: e.target.value })} />
-        </label>
-        <button className="btn primary" type="submit" disabled={!bizForm.code.trim() || !bizForm.name.trim()}>업무 추가</button>
-      </form>
-      <table className="tbl" aria-label="업무">
-        <thead><tr><th>순서</th><th>코드</th><th>이름</th><th>사용</th></tr></thead>
-        <tbody>
-          {biz.map((b, i) => (
-            <tr key={b.id}>
-              <td className="meta">{i + 1}</td>
-              <td className="mono">{b.code}</td>
-              <td>
-                {canRenameBiz(user, b.id) ? (
-                  <input className="inp" aria-label={`${b.code} 이름`} defaultValue={b.name}
-                    onBlur={(e) => { if (e.target.value.trim() && e.target.value !== b.name) void patchBiz(b, { name: e.target.value }) }} />
-                ) : b.name}
-              </td>
-              <td>
-                <input type="checkbox" aria-label={`${b.code} 사용`} checked={b.active} disabled={!settings}
-                  title={settings ? undefined : '업무 사용 여부는 관리자가 정합니다.'}
-                  onChange={(e) => void patchBiz(b, { active: e.target.checked })} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <BizOutline biz={biz} base={base} settings={settings} guard={guard} onChanged={bizChanged} />
 
       {team && (<>
         <h3>현행 시스템</h3>
@@ -202,22 +160,45 @@ export function ProjectPage() {
         <div className="tablebox">
           <table className="tbl sticky" aria-label="사용자별 업무">
             <thead>
-              <tr><th className="stickcol">사용자</th><th>역할</th>{biz.map((b) => <th key={b.id}>{b.name}</th>)}</tr>
+              <tr><th className="stickcol">사용자</th><th>역할</th><th>업무 (그 아래 업무 포함)</th></tr>
             </thead>
             <tbody>
-              {shown.map((u) => (
-                <tr key={u.id}>
-                  <td className="stickcol"><span className="mono">{u.login}</span> {u.displayName}</td>
-                  <td>{u.roleLabel}</td>
-                  {biz.map((b) => (
-                    <td key={b.id}>
-                      <input type="checkbox" aria-label={`${u.login} ${b.name}`} disabled={!canManageAccount(user, u.role)}
-                        checked={(assigned[u.id] ?? []).includes(b.id)}
-                        onChange={(e) => toggleUserBiz(u, b.id, e.target.checked)} />
+              {shown.map((u) => {
+                const mine = assigned[u.id] ?? []
+                const may = canManageAccount(user, u.role)
+                return (
+                  <tr key={u.id}>
+                    <td className="stickcol"><span className="mono">{u.login}</span> {u.displayName}</td>
+                    <td>{u.roleLabel}</td>
+                    <td>
+                      <div className="userbiz">
+                        {mine.map((id) => {
+                          const b = biz.find((x) => x.id === id)
+                          const label = b ? pathLabel(biz, id) : `#${id}`
+                          return (
+                            <span key={id} className="scopechip">
+                              {label}
+                              {may && (
+                                <button type="button" className="chipx" aria-label={`${u.login} ${b?.name ?? id} 빼기`}
+                                  onClick={() => toggleUserBiz(u, id, false)}><X /></button>
+                              )}
+                            </span>
+                          )
+                        })}
+                        {may && (
+                          <select className="sel sm" aria-label={`${u.login} 업무 추가`} value=""
+                            onChange={(e) => e.target.value && toggleUserBiz(u, Number(e.target.value), true)}>
+                            <option value="">+ 업무</option>
+                            {biz.filter((b) => b.active && !mine.includes(b.id)).map((b) => (
+                              <option key={b.id} value={b.id}>{indented(biz, b)}</option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
                     </td>
-                  ))}
-                </tr>
-              ))}
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

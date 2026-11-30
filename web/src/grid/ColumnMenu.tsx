@@ -3,6 +3,7 @@ import { keymap, matches } from '../keymap'
 import { Popup } from '../ui/Popup'
 import type { ItemDto } from '../api/types'
 import type { CellContext } from './cells'
+import { ColumnEditor, type ColumnEdit } from './ColumnEditor'
 import type { ColumnDef } from './columns'
 import {
   clearSort, distinctValues, filterKind, freezeThrough, hiddenColumns, opsFor, setFilter, setGroup, setHidden, sortBy,
@@ -30,6 +31,8 @@ export interface ColumnMenuProps {
   onAddColumn: () => void
   /** 열 편집 for a column the user's 업무 added; absent otherwise. */
   onEditColumn?: () => void
+  /** The column's name, choices and type, edited at the top of the menu; absent where the user may not. */
+  edit?: ColumnEdit
   onClose: () => void
 }
 
@@ -52,12 +55,14 @@ const MENU_WIDTH = 240
 export function ColumnMenu(p: ColumnMenuProps) {
   const ref = useRef<HTMLDivElement>(null)
   const [panel, setPanel] = useState<'menu' | 'filter'>('menu')
+  const editable = !!p.edit
 
   useEffect(() => {
     const el = ref.current
-    const first = panel === 'menu' ? el?.querySelector<HTMLElement>('[role=menuitem]:not([aria-disabled=true])') : el?.querySelector<HTMLElement>('select')
+    const first = panel === 'filter' ? el?.querySelector<HTMLElement>('select')
+      : el?.querySelector<HTMLElement>(editable ? 'input' : '[role=menuitem]:not([aria-disabled=true])')
     first?.focus()
-  }, [panel])
+  }, [panel, editable])
 
   const apply = (next: ViewState) => {
     p.onView(next)
@@ -92,6 +97,7 @@ export function ColumnMenu(p: ColumnMenuProps) {
       }}>
         {panel === 'menu' ? (
           <>
+            {p.edit && <><ColumnEditor col={col} edit={p.edit} /><div className="msep" role="separator" /></>}
             {item('오름차순 정렬', () => apply(sortBy(view, col.key, 'asc')), { checked: sortedBy?.dir === 'asc' })}
             {item('내림차순 정렬', () => apply(sortBy(view, col.key, 'desc')), { checked: sortedBy?.dir === 'desc' })}
             {item('정렬 해제', () => apply(clearSort(view, col.key)), { disabled: !sortedBy })}

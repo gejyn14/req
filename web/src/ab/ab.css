@@ -1,0 +1,294 @@
+/* The B screens of the A/B test (ab/variant.ts). */
+
+/* B's short menu under the top bar. */
+.bnav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.bnav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: none;
+}
+.bnav a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: var(--r);
+  color: var(--fg);
+  text-decoration: none;
+  font-size: 14px;
+}
+.bnav a:hover {
+  background: var(--surface-2);
+}
+.bnav a.active {
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-weight: 600;
+}
+.bnav svg.lucide {
+  width: 17px;
+  height: 17px;
+}
+
+/* B's home: the search first, big. */
+.bhero {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  max-width: 1080px;
+  margin-top: 20px;
+}
+.bhero .searchbox {
+  flex: 1 1 360px;
+  max-width: 720px;
+}
+.bhero .searchbox input {
+  font-size: 16px;
+  min-height: 42px;
+}
+.btn.lg {
+  font-size: 15px;
+  padding: 9px 18px;
+}
+
+/* 소속 picker and row. */
+.opick {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.opick .picker {
+  min-width: 260px;
+}
+.belong {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.belong .ilabel {
+  margin: 0;
+}
+.bfield {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.talias {
+  font-family: var(--font-code);
+  font-size: 12.5px;
+  color: var(--accent);
+  background: var(--accent-weak);
+  border-radius: var(--r-sm);
+  padding: 0 6px;
+  margin-left: 6px;
+}
+.wowner .opick {
+  margin-top: 4px;
+}
+
+/* 명세 rows: alias or code, name, 구분, status. */
+.srows {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.srows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 5px 0;
+  border-top: 1px solid var(--surface-2);
+  font-size: 13px;
+}
+.srows li:first-child {
+  border-top: 0;
+}
+.srow {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  flex: 1 1 280px;
+  min-width: 0;
+  color: var(--fg);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.srow:hover .sname {
+  text-decoration: underline;
+}
+
+/* 나눈 명세 of a 요청. */
+.split {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.split > header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.split h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.splitgroup h5 {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* The page of a 화면 or 업무 규칙. */
+.ownerpage {
+  max-width: 1180px;
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ohead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.ohead h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.obody {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+.oparts {
+  flex: 0 1 260px;
+}
+.omain {
+  flex: 1 1 520px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.osec {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 10px 14px;
+}
+.osec h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.osechead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.opartlist {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.opartlist .btn {
+  width: 100%;
+  justify-content: space-between;
+  color: var(--fg);
+}
+.opartlist .btn[aria-pressed='true'] {
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-weight: 600;
+}
+.ofilter {
+  display: flex;
+  justify-content: flex-end;
+}
+.ofilter label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.oadd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.oadd .inp {
+  flex: 1 1 240px;
+}
+
+/* 사용 현황's 화면 A/B 사용: the period. */
+.uperiod {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+.uperiod label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* B's menu groups: a quiet caption before 요구사항, and 산출물 as one button that opens its grouped menu. */
+.bnav .bgroup {
+  align-self: center;
+  padding-inline: 8px 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.bnav ul + ul {
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+.bnav .bmenu {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px 4px 12px;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.bnav .bmenu:hover {
+  background: var(--surface-2);
+}
+.bnav .bmenu.active {
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-weight: 600;
+}

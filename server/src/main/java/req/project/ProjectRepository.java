@@ -45,29 +45,52 @@ public class ProjectRepository {
 
     private static BizView bizRow(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
         return new BizView(rs.getLong("id"), rs.getLong("project_id"), rs.getString("code"), rs.getString("name"),
-                rs.getBoolean("active"), rs.getString("sort_key"));
+                rs.getBoolean("active"), rs.getString("sort_key"), rs.getObject("parent_id", Long.class));
     }
 
+    private static final String BIZ_COLS = "id, project_id, code, name, active, sort_key, parent_id";
+
+    /** The project's 업무 in tree order ({@link BizTree#preorder}). */
     public List<BizView> biz(long projectId) {
-        return jdbc.sql("select id, project_id, code, name, active, sort_key from biz where project_id = ? order by sort_key, id")
-                .param(projectId).query(ProjectRepository::bizRow).list();
+        return BizTree.preorder(jdbc.sql("select " + BIZ_COLS + " from biz where project_id = ? order by sort_key, id")
+                .param(projectId).query(ProjectRepository::bizRow).list());
+    }
+
+    public BizTree bizTree(long projectId) {
+        return BizTree.of(jdbc.sql("select " + BIZ_COLS + " from biz where project_id = ?").param(projectId).query(ProjectRepository::bizRow).list());
     }
 
     public Optional<BizView> bizById(long projectId, long id) {
-        return jdbc.sql("select id, project_id, code, name, active, sort_key from biz where project_id = ? and id = ?")
+        return jdbc.sql("select " + BIZ_COLS + " from biz where project_id = ? and id = ?")
                 .param(projectId).param(id).query(ProjectRepository::bizRow).optional();
     }
 
-    /** sort_key is the zero-padded insertion count until fractional keys arrive. */
-    public long insertBiz(long projectId, String code, String name) {
-        return jdbc.sql("""
-                insert into biz (project_id, code, name, sort_key)
-                values (?, ?, ?, lpad(((select count(*) from biz where project_id = ?) + 1)::text, 8, '0'))
-                returning id""").param(projectId).param(code).param(name).param(projectId).query(Long.class).single();
+    /** The 업무 directly under {@code parentId} (null: the top), in order. */
+    public List<BizView> children(long projectId, Long parentId) {
+        return jdbc.sql("select " + BIZ_COLS + " from biz where project_id = ? and parent_id is not distinct from ?::bigint order by sort_key, id")
+                .param(projectId).param(parentId).query(ProjectRepository::bizRow).list();
     }
 
-    public void updateBiz(long id, String name, boolean active) {
-        jdbc.sql("update biz set name = ?, active = ? where id = ?").param(name).param(active).param(id).update();
+    public Set<String> bizCodes(long projectId) {
+        return new java.util.HashSet<>(jdbc.sql("select code from biz where project_id = ?").param(projectId).query(String.class).list());
+    }
+
+    /** One tree change at a time per project: sibling order and the generated codes are read, then written. */
+    public void lockBiz(long projectId) {
+        jdbc.sql("select id from project where id = ? for update").param(projectId).query(Long.class).optional();
+    }
+
+    public long insertBiz(long projectId, String code, String name, Long parentId, String sortKey) {
+        return jdbc.sql("insert into biz (project_id, code, name, parent_id, sort_key) values (?, ?, ?, ?::bigint, ?) returning id")
+                .param(projectId).param(code).param(name).param(parentId).param(sortKey).query(Long.class).single();
+    }
+
+    public void updateBiz(long id, String code, String name, boolean active) {
+        jdbc.sql("update biz set code = ?, name = ?, active = ? where id = ?").param(code).param(name).param(active).param(id).update();
+    }
+
+    public void placeBiz(long id, Long parentId, String sortKey) {
+        jdbc.sql("update biz set parent_id = ?::bigint, sort_key = ? where id = ?").param(parentId).param(sortKey).param(id).update();
     }
 
     private static SystemView systemRow(java.sql.ResultSet rs, int n) throws java.sql.SQLException {

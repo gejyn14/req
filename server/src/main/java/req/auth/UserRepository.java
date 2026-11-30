@@ -15,10 +15,10 @@ import org.springframework.stereotype.Repository;
 public class UserRepository {
 
     public record Row(long id, String login, String displayName, String department, String passwordHash, Role role,
-            boolean active, boolean mustChangePassword, int failedLogins, Instant lockedUntil, Instant createdAt) {}
+            boolean active, boolean mustChangePassword, int failedLogins, Instant lockedUntil, Instant createdAt, String uiVariant) {}
 
     private static final String COLUMNS = "id, login, display_name, department, password_hash, role, active, "
-            + "must_change_password, failed_logins, locked_until, created_at";
+            + "must_change_password, failed_logins, locked_until, created_at, ui_variant";
 
     private final JdbcClient jdbc;
 
@@ -35,7 +35,8 @@ public class UserRepository {
         return new Row(rs.getLong("id"), rs.getString("login"), rs.getString("display_name"),
                 rs.getString("department"), rs.getString("password_hash"), Role.valueOf(rs.getString("role")),
                 rs.getBoolean("active"), rs.getBoolean("must_change_password"), rs.getInt("failed_logins"),
-                locked == null ? null : locked.toInstant(), rs.getObject("created_at", OffsetDateTime.class).toInstant());
+                locked == null ? null : locked.toInstant(), rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                rs.getString("ui_variant"));
     }
 
     public Optional<Row> findById(long id) {
@@ -95,21 +96,23 @@ public class UserRepository {
      */
     public List<UserRef> searchActive(String q, Long itemId, boolean askable, int limit) {
         return jdbc.sql("""
-                with wrote as materialized (
+                with recursive wrote as materialized (
                   select owner_id as id from item where id = :item
                   union select h.changed_by from item_history h where h.item_id = :item
                     and not exists (select 1 from import_batch b where b.batch_id = h.batch_id)
                   union select d.user_id from doc_update d where d.item_id = :item
                   union select unnest(s.people) from doc_snapshot s where s.item_id = :item
                   union select c.author_id from comment_thread t join comment c on c.thread_id = t.id
-                    where t.item_id = :item and c.deleted_at is null)
+                    where t.item_id = :item and c.deleted_at is null),
+                above(id) as (
+                  select biz_id from item where id = :item and biz_id is not null
+                  union select b.parent_id from biz b join above a on b.id = a.id where b.parent_id is not null)
                 select u.id, u.login, u.display_name, u.department, u.active from app_user u
-                  left join item i on i.id = :item
                 where u.active and (not :askable or u.role <> all(:readers))
                   and (strpos(lower(u.login), lower(:q)) > 0 or strpos(lower(u.display_name), lower(:q)) > 0)
                 order by case
                   when u.id in (select id from wrote) then 0
-                  when exists (select 1 from user_biz b where b.user_id = u.id and b.biz_id = i.biz_id) then 1
+                  when exists (select 1 from user_biz b where b.user_id = u.id and b.biz_id in (select id from above)) then 1
                   else 2 end, u.display_name, u.id
                 limit :limit""")
                 .param("q", q).param("item", itemId, java.sql.Types.BIGINT).param("askable", askable).param("readers", Role.readers())
@@ -127,6 +130,15 @@ public class UserRepository {
     /** The 업무 ids assigned to the user. */
     public Set<Long> bizIds(long userId) {
         return Set.copyOf(jdbc.sql("select biz_id from user_biz where user_id = ?").param(userId).query(Long.class).list());
+    }
+
+    /** The 업무 the user works in: those assigned and every one under them. */
+    public Set<Long> heldBizIds(long userId) {
+        return Set.copyOf(jdbc.sql("""
+                with recursive held(id) as (
+                  select biz_id from user_biz where user_id = ?
+                  union select b.id from biz b join held h on b.parent_id = h.id)
+                select id from held""").param(userId).query(Long.class).list());
     }
 
     public boolean noUsers() {
@@ -150,6 +162,16 @@ public class UserRepository {
     public void updateProfile(long id, String displayName, String department, Role role, boolean active) {
         jdbc.sql("update app_user set display_name = ?, department = ?, role = ?, active = ? where id = ?")
                 .param(displayName).param(department).param(role.name()).param(active).param(id).update();
+    }
+
+    /** The screens the user gets: A or B (the A/B test). */
+    public void setVariant(long id, String variant) {
+        jdbc.sql("update app_user set ui_variant = ? where id = ?").param(variant).param(id).update();
+    }
+
+    /** A, B, or A for no such user. */
+    public String variant(long id) {
+        return jdbc.sql("select ui_variant from app_user where id = ?").param(id).query(String.class).optional().orElse("A");
     }
 
     public void setPassword(long id, String hash, boolean mustChange) {

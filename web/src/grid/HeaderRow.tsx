@@ -12,8 +12,11 @@ export interface HeaderControls {
   onReorder(key: string, beforeKey: string | null): void
   /** A click; Shift+click adds the column as another sort key. */
   onSort(key: string, additive: boolean): void
-  /** Opens the column menu under the header cell. */
+  /** Opens the column menu under the header cell; a plain click does too on a column the user may edit (editable). */
   onMenu(key: string, anchor: DOMRect): void
+  editable?(key: string): boolean
+  /** The + after the last header: a new column. Absent where the user may not add one. */
+  onAddColumn?(anchor: DOMRect): void
 }
 
 export interface HeaderRowProps {
@@ -32,6 +35,7 @@ export interface HeaderRowProps {
 
 const DRAG_PX = 5
 const MIN_WIDTH = 40
+const ADD_WIDTH = 36
 
 /** Where header cell `ci` is on screen, drawn or not (the keyboard opens the menu of a column scrolled away too). */
 export function headerRect(el: HTMLElement, offsets: number[], frozenCount: number, ci: number, height: number): DOMRect {
@@ -87,6 +91,7 @@ export function HeaderRow({ columns, colIdx, frozenCount, offsets, lead, width, 
     if (e.button !== 0 || !c || col.key === ROW_NUM) return
     const x0 = e.clientX
     const additive = e.shiftKey
+    const at = (e.currentTarget as HTMLElement).getBoundingClientRect()
     let dragging = false
     let target: number | null = null
     follow((ev) => {
@@ -99,6 +104,10 @@ export function HeaderRow({ columns, colIdx, frozenCount, offsets, lead, width, 
       setDrop(null)
       const ctl = latest.current.controls
       if (!ctl) return
+      if (!dragging && !additive && ctl.editable?.(col.key)) {
+        ctl.onMenu(col.key, at)
+        return
+      }
       if (!dragging) {
         ctl.onSort(col.key, additive)
         return
@@ -179,9 +188,20 @@ export function HeaderRow({ columns, colIdx, frozenCount, offsets, lead, width, 
     )
   }
 
+  const add = controls?.onAddColumn
   return (
-    <div className="ghead" role="row" aria-rowindex={1} style={{ width, height }}>
+    <div className="ghead" role="row" aria-rowindex={1} style={{ width: add ? width + ADD_WIDTH : width, height }}>
       {colIdx.map(cell)}
+      {add && (
+        <div className="ghcell ghadd" style={{ width: ADD_WIDTH, left: width }}>
+          <button type="button" aria-label="열 추가" title="열 추가"
+            onMouseDown={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+            }}
+            onClick={(e) => add(e.currentTarget.getBoundingClientRect())}>+</button>
+        </div>
+      )}
       {drop && <div className="ghdrop" aria-hidden="true" style={{ left: drop.x - 1, height }} />}
     </div>
   )

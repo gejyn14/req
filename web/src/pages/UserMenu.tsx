@@ -1,6 +1,9 @@
-import { ChevronDown, LogOut, MessageSquarePlus, UserCog } from 'lucide-react'
+import { ChevronDown, LogOut, MessageSquarePlus, Shuffle, UserCog } from 'lucide-react'
 import { useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
+import { api, ApiError } from '../api/http'
+import { useSignedIn } from '../auth/AuthContext'
+import { ErrorNote } from '../ui/State'
 import { FeedbackButton, FeedbackDialog } from '../feedback/FeedbackButton'
 import { HelpLink } from '../help/HelpLink'
 import { Bell } from '../inbox/Bell'
@@ -37,6 +40,7 @@ export function UserMenu({ name, role, projectId, onLogout }: { name: string; ro
         <Bell projectId={projectId} />
         <HelpLink />
         <FeedbackButton projectId={projectId} />
+        <SwitchVariant />
         <Link className="btn ghost sm" to="/account" title="비밀번호 변경, AI 연결"><UserCog />내 계정</Link>
         <button className="btn sm" type="button" onClick={onLogout}><LogOut />로그아웃</button>
       </div>
@@ -56,6 +60,7 @@ export function UserMenu({ name, role, projectId, onLogout }: { name: string; ro
             close()
             setFeedback(true)
           }}><MessageSquarePlus />의견 보내기</button>
+          <SwitchVariant inMenu />
           <Link role="menuitem" className="mitem" to="/account" title="비밀번호 변경, AI 연결" onClick={close}><UserCog />내 계정</Link>
           <div className="msep" role="separator" />
           <button type="button" role="menuitem" className="mitem" onClick={() => {
@@ -66,5 +71,35 @@ export function UserMenu({ name, role, projectId, onLogout }: { name: string; ro
       )}
       {feedback && <FeedbackDialog projectId={projectId} onClosed={() => setFeedback(false)} />}
     </div>
+  )
+}
+
+/**
+ * 화면 A/B 바꾸기, for a 관리자: their own account to the other screens (PATCH /api/admin/users/{id}), then the app opens
+ * again on them. Nothing for anyone else. `inMenu`: an item of the name's menu, not a button of the bar.
+ */
+function SwitchVariant({ inMenu }: { inMenu?: boolean }) {
+  const user = useSignedIn()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (user?.role !== 'ADMIN') return null
+  const next = user.uiVariant === 'B' ? 'A' : 'B'
+  const go = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await api.patch(`/api/admin/users/${user.id}`, { uiVariant: next })
+      window.location.assign('/')
+    } catch (e) {
+      setBusy(false)
+      setError(e instanceof ApiError ? e.message : '화면을 바꾸지 못했습니다. 잠시 뒤 다시 해 보세요.')
+    }
+  }
+  return (
+    <>
+      <button type="button" role={inMenu ? 'menuitem' : undefined} className={inMenu ? 'mitem' : 'btn ghost sm'} disabled={busy}
+        title={`지금 화면 ${user.uiVariant ?? 'A'}`} onClick={() => void go()}><Shuffle />화면 A/B 바꾸기</button>
+      {error && <ErrorNote inline>{error}</ErrorNote>}
+    </>
   )
 }

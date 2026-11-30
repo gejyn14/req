@@ -109,7 +109,7 @@ class TraceMatrixBuilderTest {
 
         assertThat(v.columns()).containsExactly(new Column(ItemType.ENTITY, "엔터티"), new Column(ItemType.SCREEN, "화면"),
                 new Column(ItemType.PROCESS, "프로세스명세서"), new Column(ItemType.PROGRAM, "프로그램"), new Column(ItemType.INTERFACE, "인터페이스"),
-                new Column(ItemType.TABLE, "테이블"));
+                new Column(ItemType.TABLE, "테이블"), new Column(ItemType.RULE, "업무 규칙"));
         assertThat(v.rows()).hasSize(1);
         assertThat(v.rows().get(0).cells()).isEqualTo(Map.of(ItemType.SCREEN, List.of(s1, s2), ItemType.PROGRAM, List.of(p1),
                 ItemType.TABLE, List.of(t0, c1)));

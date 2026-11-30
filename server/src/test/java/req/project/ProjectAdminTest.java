@@ -210,11 +210,11 @@ class ProjectAdminTest extends IntegrationTest {
     }
 
     @Test
-    void metaListsFifteenItemTypesWithLabels() {
+    void metaListsSixteenItemTypesWithLabels() {
         TestResponse r = user(Role.VIEWER).get("/api/meta");
         assertThat(r.status()).isEqualTo(200);
         JsonNode types = r.json().path("itemTypes");
-        assertThat(types).hasSize(15);
+        assertThat(types).hasSize(16);
         boolean screen = false, io = false;
         for (JsonNode t : types) {
             if (t.path("code").asString().equals("SCREEN") && t.path("label").asString().equals("화면") && t.path("parent").isNull()) screen = true;

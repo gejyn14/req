@@ -16,8 +16,8 @@ import req.meta.ItemType;
 @Component
 public class Permissions {
 
-    /** The cells of an item that place and track it rather than say what it is: 업무, 현행 시스템, 상태, 담당자. */
-    public static final Set<String> TRIAGE = Set.of("biz", "system", "status", "owner");
+    /** The cells of an item that place and track it rather than say what it is: 업무, 현행 시스템, 상태, 담당자, 소속. */
+    public static final Set<String> TRIAGE = Set.of("biz", "system", "status", "owner", "ownerItem", "ownerPart");
 
     /** Why a cell, a file or a delete of a 현업 요구사항 someone else wrote is refused to a BA. */
     public static final String AS_WRITTEN = "다른 사람이 쓴 현업 요구사항은 업무, 현행 시스템, 상태, 담당자만 바꿀 수 있습니다.";

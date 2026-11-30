@@ -94,7 +94,7 @@ describe('SearchBox', () => {
     await typeAndWait(box, '화면')
     fireEvent.keyDown(box, { key: 'ArrowDown' }) // on the second hit (SIO-1, id 2)
     fireEvent.keyDown(box, { key: 'Enter' })
-    expect(screen.getByTestId('where').textContent).toBe('/items/2|null')
+    expect(screen.getByTestId('where').textContent).toBe('/items/2|{"from":"search"}')
   })
 
   it('puts the focus on the page it opens, so the next Tab is in the item and not back in the top bar', async () => {
@@ -109,17 +109,17 @@ describe('SearchBox', () => {
     const box = setup()
     await typeAndWait(box, '화면')
     fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })
-    expect(screen.getByTestId('where').textContent).toBe('/items/1/trace|null')
+    expect(screen.getByTestId('where').textContent).toBe('/items/1/trace|{"from":"search"}')
     await typeAndWait(box, '화면')
     fireEvent.click(screen.getByRole('button', { name: 'SIO-1 연결 보기' }))
-    expect(screen.getByTestId('where').textContent).toBe('/items/2/trace|null')
+    expect(screen.getByTestId('where').textContent).toBe('/items/2/trace|{"from":"search"}')
   })
 
   it('a comment hit opens the item on its 댓글 tab', async () => {
     const box = setup()
     await typeAndWait(box, '화면')
     fireEvent.click(screen.getAllByRole('option').at(-1)!)
-    expect(screen.getByTestId('where').textContent).toBe('/items/1|{"tab":"comments"}')
+    expect(screen.getByTestId('where').textContent).toBe('/items/1|{"tab":"comments","from":"search"}')
   })
 
   it('a document hit, under 문서 after the comments, opens the item on its 문서 tab', async () => {
@@ -128,7 +128,7 @@ describe('SearchBox', () => {
     fireEvent.change(box, { target: { value: '화면' } })
     await waitFor(() => expect(screen.getAllByRole('presentation').map((g) => g.textContent)).toEqual(['화면', '화면 IO 항목', '댓글', '문서']))
     fireEvent.click(screen.getByRole('option', { name: /SCR-7/ }))
-    expect(screen.getByTestId('where').textContent).toBe('/items/7|{"tab":"document"}')
+    expect(screen.getByTestId('where').textContent).toBe('/items/7|{"tab":"document","from":"search"}')
   })
 
   it('ignores keys while a Korean IME composition is open', async () => {
@@ -149,7 +149,7 @@ describe('SearchBox', () => {
     expect(screen.getByTestId('where').textContent).toBe('/lists/SCREEN|null')
     await waitFor(() => expect(searches()).toHaveLength(2))
     await waitFor(() => fireEvent.keyDown(box, { key: 'Enter' }))
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/items/1|null'))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/items/1|{"from":"search"}'))
   })
 
   it('Enter with keyCode 229 (WebKit commits a Hangul composition so) does nothing', async () => {
@@ -197,7 +197,7 @@ describe('SearchBox', () => {
     expect(api.get).not.toHaveBeenCalled()
     fireEvent.keyDown(box, { key: 'ArrowDown' })
     fireEvent.keyDown(box, { key: 'Enter' })
-    expect(screen.getByTestId('where').textContent).toBe('/items/5|null')
+    expect(screen.getByTestId('where').textContent).toBe('/items/5|{"from":"search"}')
   })
 
   it('a blank box with nothing pinned or seen says so', async () => {

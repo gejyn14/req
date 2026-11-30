@@ -26,8 +26,22 @@ export function canRenameBiz(user: SessionUser | null | undefined, bizId: number
   return can(user, 'REGISTER_TEAM') || (can(user, 'ADD_BIZ') && !!user?.bizIds.includes(bizId))
 }
 
+/**
+ * May add an 업무 under this one (null: at the top), as 프로젝트 관리's 업무 추가 (ProjectController.createBiz): ADD_BIZ, and
+ * under an 업무 only by REGISTER_TEAM or one who holds it.
+ */
+export function canAddBiz(user: SessionUser | null | undefined, parentId: number | null): boolean {
+  return can(user, 'ADD_BIZ') && (parentId === null || can(user, 'REGISTER_TEAM') || !!user?.bizIds.includes(parentId))
+}
+
+/** May move this 업무 under that one (null: the top): REGISTER_TEAM anywhere, else within the 업무 the user holds. */
+export function canMoveBiz(user: SessionUser | null | undefined, id: number, parentId: number | null): boolean {
+  if (can(user, 'REGISTER_TEAM')) return true
+  return can(user, 'ADD_BIZ') && !!user?.bizIds.includes(id) && parentId !== null && user.bizIds.includes(parentId)
+}
+
 /** The cells that place and track an item: a BA changes only these on a 현업 요구사항 someone else wrote (Permissions.TRIAGE). */
-export const TRIAGE: ReadonlySet<string> = new Set(['biz', 'system', 'status', 'owner'])
+export const TRIAGE: ReadonlySet<string> = new Set(['biz', 'system', 'status', 'owner', 'ownerItem', 'ownerPart'])
 
 const REQUIREMENTS: readonly string[] = ['GOAL', 'BIZ_REQ', 'BA_REQ']
 

@@ -30,7 +30,7 @@ public class TemplateController {
     public record PatchField(String label, Map<String, Object> options, boolean required, String help) {}
     /** {@code required} absent = false. */
     public record NewBizField(String label, FieldType type, Map<String, Object> options, Boolean required, String help) {}
-    /** Only these three: a 업무's column never changes type. {@code options} or {@code required} absent = kept. */
+    /** {@code options} or {@code required} absent = kept; the type changes on its own ({@code /type}). */
     public record PatchBizField(String label, Map<String, Object> options, Boolean required, String help) {}
     /** {@code options} may be left out to keep the current ones. */
     public record ChangeType(FieldType fieldType, Map<String, Object> options) {}
@@ -90,11 +90,18 @@ public class TemplateController {
         return service.addBizField(u, p, type, biz, b.label(), b.type(), b.options(), Boolean.TRUE.equals(b.required()), b.help());
     }
 
-    /** {@code biz}, when given, must be the field's 업무. The type cannot change here. */
+    /** {@code biz}, when given, must be the field's 업무. */
     @PatchMapping(BIZ + "/{key}")
     FieldDef patchBiz(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @PathVariable String key,
             @RequestParam(required = false) Long biz, @RequestBody PatchBizField b) {
         return service.updateBizField(u, p, type, biz, key, b.label(), b.options(), b.required(), b.help());
+    }
+
+    /** Only to a type that keeps every value: TEXT to LONG_TEXT, SELECT to MULTI_SELECT. */
+    @PostMapping(BIZ + "/{key}/type")
+    FieldDef changeBizType(UserPrincipal u, @PathVariable long p, @PathVariable ItemType type, @PathVariable String key,
+            @RequestParam(required = false) Long biz, @RequestBody ChangeType b) {
+        return service.changeBizFieldType(u, p, type, biz, key, b.fieldType());
     }
 
     @DeleteMapping(BIZ + "/{key}")

@@ -2,6 +2,7 @@ import type { ItemDto } from '../api/types'
 
 const CORE_PROPS: Record<string, keyof ItemDto> = {
   code: 'code', name: 'name', biz: 'bizId', system: 'systemId', origin: 'origin', owner: 'ownerId', status: 'status',
+  ownerItem: 'ownerItemId', ownerSeq: 'ownerSeq', ownerPart: 'ownerPartId',
 }
 const FIELDS = 'fields.'
 

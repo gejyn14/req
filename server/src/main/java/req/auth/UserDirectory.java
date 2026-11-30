@@ -24,7 +24,7 @@ public class UserDirectory {
     public Optional<UserPrincipal> find(long userId) {
         UserPrincipal cached = cache.get(userId);
         if (cached != null) return Optional.of(cached);
-        Optional<UserPrincipal> loaded = users.findById(userId).filter(UserRepository.Row::active).map(r -> toPrincipal(r, users.bizIds(r.id())));
+        Optional<UserPrincipal> loaded = users.findById(userId).filter(UserRepository.Row::active).map(r -> toPrincipal(r, users.heldBizIds(r.id())));
         loaded.ifPresent(p -> cache.put(userId, p));
         return loaded;
     }
@@ -44,6 +44,20 @@ public class UserDirectory {
             });
         } else {
             cache.remove(userId);
+        }
+    }
+
+    /** Drops every cached user, as {@link #invalidate} does one: the 업무 tree changed, and with it who holds which 업무. */
+    public void invalidateAll() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cache.clear();
+                }
+            });
+        } else {
+            cache.clear();
         }
     }
 

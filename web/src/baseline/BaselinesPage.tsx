@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
+import { indented } from '../biz/tree'
 import { josa } from '../josa'
 import { loadMeta, type Meta } from '../meta'
 import { can } from '../permissions'
@@ -142,7 +143,7 @@ export function BaselinesPage() {
           <span>업무</span>
           <select className="inp" aria-label="업무로 거르기" value={only ?? ''} onChange={(e) => setOnly(e.target.value === '' ? null : Number(e.target.value))}>
             <option value="">모든 기준선</option>
-            {bizList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            {bizList.map((b) => <option key={b.id} value={b.id}>{indented(bizList, b)}</option>)}
           </select>
         </label>
       )}

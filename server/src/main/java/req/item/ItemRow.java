@@ -26,6 +26,9 @@ final class ItemRow {
     long updatedBy;
     Instant updatedAt;
     Instant deletedAt;
+    Long ownerItemId;
+    Integer ownerSeq;
+    Long ownerPartId;
 
     static ItemRow of(ItemDto d) {
         ItemRow r = new ItemRow();
@@ -45,6 +48,9 @@ final class ItemRow {
         r.createdBy = d.createdBy();
         r.updatedBy = d.updatedBy();
         r.updatedAt = d.updatedAt();
+        r.ownerItemId = d.ownerItemId();
+        r.ownerSeq = d.ownerSeq();
+        r.ownerPartId = d.ownerPartId();
         return r;
     }
 
@@ -63,6 +69,9 @@ final class ItemRow {
             case ORIGIN -> origin;
             case OWNER -> ownerId;
             case STATUS -> status.isEmpty() ? null : status;
+            case OWNER_ITEM -> ownerItemId;
+            case OWNER_SEQ -> ownerSeq;
+            case OWNER_PART -> ownerPartId;
         };
     }
 
@@ -81,6 +90,9 @@ final class ItemRow {
             case ORIGIN -> origin = v == null ? "CURRENT" : v.toString();
             case OWNER -> ownerId = id(v);
             case STATUS -> status = v == null ? "" : v.toString();
+            case OWNER_ITEM -> ownerItemId = id(v);
+            case OWNER_SEQ -> ownerSeq = v == null ? null : ((Number) v).intValue();
+            case OWNER_PART -> ownerPartId = id(v);
         }
     }
 
@@ -94,6 +106,9 @@ final class ItemRow {
             case ORIGIN -> origin;
             case OWNER -> ownerId;
             case STATUS -> status;
+            case OWNER_ITEM -> ownerItemId;
+            case OWNER_SEQ -> ownerSeq;
+            case OWNER_PART -> ownerPartId;
         };
     }
 
@@ -110,7 +125,7 @@ final class ItemRow {
 
     ItemDto dto() {
         return new ItemDto(id, type, code, name, bizId, systemId, origin, ownerId, status, parentId, sortKey, new LinkedHashMap<>(fields),
-                version, createdBy, updatedBy, updatedAt);
+                version, createdBy, updatedBy, updatedAt, ownerItemId, ownerSeq, ownerPartId);
     }
 
     private static Long id(Object v) {

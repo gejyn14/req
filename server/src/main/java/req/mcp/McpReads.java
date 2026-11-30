@@ -91,7 +91,7 @@ class McpReads {
             params.add(f.parentId());
         }
         if (f.bizId() != null) {
-            where.append(" and i.biz_id = ?");
+            where.append(" and i.biz_id in (with recursive t(id) as (select ?::bigint union select b.id from biz b join t on b.parent_id = t.id) select id from t)");
             params.add(f.bizId());
         }
         if (f.statuses() != null && !f.statuses().isEmpty()) {

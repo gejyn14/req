@@ -10,10 +10,11 @@ public record HistoryEvent(long itemId, Kind kind, Object oldValue, Object newVa
     /**
      * The row's {@code field}: round, answer, impact, not_applicable, review (a 현행 분석 item confirmed: {@code {"run": label}}
      * after), proposal (a 현행 분석 proposal dismissed: {@code {"field": address, "value": ...}} before) or rollup (a
-     * roll-up rule moved the status beside it: {@code {"rule": name, "to": status, "why": what held}} after).
+     * roll-up rule moved the status beside it: {@code {"rule": name, "to": status, "why": what held}} after) or alias (a
+     * 명세's alias before and after its 소속 changed, null for none; written by the batch).
      */
     public enum Kind {
-        ROUND, ANSWER, IMPACT, NOT_APPLICABLE, REVIEW, PROPOSAL, ROLLUP;
+        ROUND, ANSWER, IMPACT, NOT_APPLICABLE, REVIEW, PROPOSAL, ROLLUP, ALIAS;
 
         String field() {
             return name().toLowerCase();

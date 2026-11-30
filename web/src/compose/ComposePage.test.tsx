@@ -101,7 +101,14 @@ const batches = (post: ReturnType<typeof mockApi>) => post.mock.calls.filter(([p
 
 async function ready() {
   await screen.findByRole('textbox', { name: '요구 내용' })
-  await waitFor(() => expect(within(field('업무') as unknown as HTMLElement).getAllByRole('option').length).toBeGreaterThan(1))
+  await waitFor(() => expect(vi.mocked(api.get).mock.calls.some(([p]) => p === '/api/projects/1/biz')).toBe(true))
+  await act(async () => {})
+}
+
+/** Chooses an 업무 in the form's 업무 box by its name. */
+async function chooseBiz(name: string) {
+  act(() => field('업무').focus())
+  fireEvent.click(await screen.findByRole('option', { name }))
 }
 
 describe('ComposePage', () => {
@@ -145,7 +152,7 @@ describe('ComposePage', () => {
     await ready()
     expect(screen.queryByRole('button', { name: '저장' })).toBeNull()
     fireEvent.change(field('요구사항 이름'), { target: { value: '증거금 한도 초과 알림' } })
-    fireEvent.change(field('업무'), { target: { value: '3' } })
+    await chooseBiz('증거금')
     fireEvent.change(field('요청 부서'), { target: { value: '증거금운영팀' } })
     write('한도를 넘으면 담당자에게 알려 주세요.')
     expect(screen.getByRole('status').textContent).toBe('저장 중…')
@@ -175,7 +182,7 @@ describe('ComposePage', () => {
     mount()
     await ready()
     fireEvent.change(field('요구사항 이름'), { target: { value: '증거금 한도 초과 알림' } })
-    fireEvent.change(field('업무'), { target: { value: '3' } })
+    await chooseBiz('증거금')
     write('한도를 넘으면 알려 주세요.')
     fireEvent.click(screen.getByRole('button', { name: '제출' }))
 
@@ -213,7 +220,7 @@ describe('ComposePage', () => {
     expect(post.mock.calls.map(([p]) => p)).toEqual(['/api/projects/1/batch', '/api/items/12/flow'])
     expect(field('업무').getAttribute('aria-invalid')).toBe('true')
 
-    fireEvent.change(field('업무'), { target: { value: '4' } })
+    await chooseBiz('자금')
     expect(field('업무').getAttribute('aria-invalid')).toBeNull()
     write('한도를 넘으면 알려 주세요.')
     fireEvent.click(screen.getByRole('button', { name: '제출' }))
@@ -315,7 +322,7 @@ describe('ComposePage', () => {
     mount('/write/12')
     await ready()
     expect(field('요구사항 이름').value).toBe('증거금 한도 초과 알림')
-    expect(field('업무').value).toBe('3')
+    expect(field('업무').value).toBe('증거금')
     expect(field('요청 부서').value).toBe('운영팀')
     expect(body().textContent).toContain('알려 주세요')
     expect(screen.getByText('REQ-H-12')).toBeTruthy()

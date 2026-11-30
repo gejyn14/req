@@ -20,8 +20,10 @@ import req.common.ApiException;
 import req.common.Josa;
 import req.meta.FieldType;
 import req.meta.ItemType;
+import req.project.BizTree;
 import req.project.Permissions;
 import req.project.ProjectCreatedEvent;
+import req.project.ProjectRepository;
 import req.template.TemplateRepository.FieldRow;
 import req.template.TemplateRepository.TemplateRow;
 
@@ -38,12 +40,15 @@ public class TemplateService {
     public record Overrides(List<FieldDef> added, Set<String> hidden) {}
 
     private final TemplateRepository repo;
+    private final ProjectRepository projects;
     private final Permissions permissions;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    public TemplateService(TemplateRepository repo, Permissions permissions, ApplicationEventPublisher events, Clock clock) {
+    public TemplateService(TemplateRepository repo, ProjectRepository projects, Permissions permissions, ApplicationEventPublisher events,
+            Clock clock) {
         this.repo = repo;
+        this.projects = projects;
         this.permissions = permissions;
         this.events = events;
         this.clock = clock;
@@ -54,15 +59,26 @@ public class TemplateService {
     @Transactional(readOnly = true)
     public ResolvedTemplate resolve(long projectId, ItemType type, Long bizId) {
         TemplateRow t = require(projectId, type, false);
-        Set<String> hidden = bizId == null ? Set.of() : repo.hidden(t.id(), bizId);
-        List<FieldDef> fields = repo.liveFields(t.id()).stream().filter(f -> shows(f.bizId(), f.key(), bizId, hidden))
+        List<Long> lineage = bizId == null ? List.of() : projects.bizTree(projectId).lineage(bizId);
+        Set<String> hidden = repo.hidden(t.id(), lineage);
+        List<FieldDef> fields = repo.liveFields(t.id()).stream().filter(f -> shows(f.bizId(), f.key(), lineage, hidden))
                 .map(FieldRow::def).toList();
         return new ResolvedTemplate(type, t.version(), t.statuses(), fields, t.document());
     }
 
-    /** A project-wide field shows to the items of every 업무 that does not hide it; a field an 업무 added, to its items only. */
-    public static boolean shows(Long fieldBiz, String key, Long itemBiz, Set<String> hiddenByItemBiz) {
-        return fieldBiz == null ? !hiddenByItemBiz.contains(key) : fieldBiz.equals(itemBiz);
+    /**
+     * A project-wide field shows to the items of every 업무 that does not hide it; a field an 업무 added, to its items only.
+     * An 업무's setting holds under it too: {@code lineage} is the item's 업무 and those above it ({@link BizTree#lineage}),
+     * {@code hidden} what any of them hides.
+     */
+    public static boolean shows(Long fieldBiz, String key, java.util.Collection<Long> lineage, Set<String> hidden) {
+        return fieldBiz == null ? !hidden.contains(key) : lineage.contains(fieldBiz);
+    }
+
+    private static Set<String> hiddenOver(Map<String, Set<String>> hidden, ItemType type, List<Long> lineage) {
+        Set<String> out = new LinkedHashSet<>();
+        for (Long b : lineage) out.addAll(hidden.getOrDefault(type + ":" + b, Set.of()));
+        return out;
     }
 
     /** The keys of the required fields of one item type that the items of one 업무 (null: none) show. */
@@ -82,14 +98,16 @@ public class TemplateService {
         List<Long> bizIds = new ArrayList<>();
         bizIds.add(null);
         bizIds.addAll(repo.bizIds(projectId));
+        BizTree tree = projects.bizTree(projectId);
         List<Required> out = new ArrayList<>();
         for (ItemType type : ItemType.values()) {
             List<FieldRow> defs = fields.getOrDefault(type, List.of());
             boolean document = type.body() == ItemType.Body.DOCUMENT;
             if (defs.isEmpty() && !document) continue;
             for (Long biz : bizIds) {
-                Set<String> hides = biz == null ? Set.of() : hidden.getOrDefault(type + ":" + biz, Set.of());
-                List<String> keys = defs.stream().filter(f -> shows(f.bizId(), f.key(), biz, hides)).map(FieldRow::key).toList();
+                List<Long> lineage = tree.lineage(biz);
+                Set<String> hides = hiddenOver(hidden, type, lineage);
+                List<String> keys = defs.stream().filter(f -> shows(f.bizId(), f.key(), lineage, hides)).map(FieldRow::key).toList();
                 if (!keys.isEmpty() || document) out.add(new Required(type, biz, keys));
             }
         }
@@ -262,8 +280,9 @@ public class TemplateService {
     }
 
     /**
-     * Changes a field's type while no live item of the type has a value for it (409 FIELD_IN_USE otherwise). Options
-     * default to the current ones, so SELECT and MULTI_SELECT keep their choices.
+     * Changes a field's type while no live item of the type has a value for it (409 FIELD_IN_USE otherwise), or to a type
+     * that keeps every value ({@link #keepsValues}). Options default to the current ones, so SELECT and MULTI_SELECT keep
+     * their choices.
      */
     @Transactional
     public FieldDef changeType(UserPrincipal u, long projectId, ItemType type, String key, FieldType ft, Map<String, Object> options) {
@@ -271,13 +290,39 @@ public class TemplateService {
         TemplateRow t = require(projectId, type, true);
         FieldRow f = field(t, key);
         requireScope(u, f.bizId());
-        if (repo.fieldInUse(projectId, type, key)) {
+        if (!keepsValues(f.type(), ft) && repo.fieldInUse(projectId, type, key)) {
             throw new ApiException(HttpStatus.CONFLICT, "FIELD_IN_USE", "값이 들어 있는 칸은 유형을 바꿀 수 없습니다. 새 칸을 만들어 쓰세요.");
         }
+        return setType(projectId, type, t, f, ft, options);
+    }
+
+    /**
+     * The grid's type change of an added column, under the rules of {@link #updateBizField}: only to a type that keeps every
+     * value ({@link #keepsValues}), 400 otherwise.
+     */
+    @Transactional
+    public FieldDef changeBizFieldType(UserPrincipal u, long projectId, ItemType type, Long bizId, String key, FieldType ft) {
+        requireBizRole(u);
+        if (ft == null) throw invalid("칸 유형을 고르세요.");
+        TemplateRow t = require(projectId, type, true);
+        FieldRow f = field(t, key);
+        requireBizField(u, f, bizId);
+        if (f.type() == ft) return new FieldDef(key, f.label(), ft, f.options(), f.required(), f.bizId(), f.help());
+        if (!keepsValues(f.type(), ft)) throw invalid("짧은 글은 긴 글로, 선택은 다중 선택으로만 바꿀 수 있습니다.");
+        return setType(projectId, type, t, f, ft, null);
+    }
+
+    /** TEXT to LONG_TEXT, SELECT to MULTI_SELECT: every value the field holds stays a value of the new type. */
+    public static boolean keepsValues(FieldType from, FieldType to) {
+        return from == to || (from == FieldType.TEXT && to == FieldType.LONG_TEXT) || (from == FieldType.SELECT && to == FieldType.MULTI_SELECT);
+    }
+
+    private FieldDef setType(long projectId, ItemType type, TemplateRow t, FieldRow f, FieldType ft, Map<String, Object> options) {
         Map<String, Object> opts = normalizeOptions(ft, options == null ? f.options() : options);
         repo.setFieldType(f.id(), ft, opts);
+        if (f.type() == FieldType.SELECT && ft == FieldType.MULTI_SELECT) repo.wrapValues(projectId, type, f.key());
         changed(projectId, type, t);
-        return new FieldDef(key, f.label(), ft, opts, f.required(), f.bizId(), f.help());
+        return new FieldDef(f.key(), f.label(), ft, opts, f.required(), f.bizId(), f.help());
     }
 
     /** A soft delete: stored item values stay in their JSON. */

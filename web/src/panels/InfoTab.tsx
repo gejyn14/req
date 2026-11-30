@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AI_MARK } from '../analysis/api'
 import type { ItemDto, SessionUser } from '../api/types'
 import { attachmentApi } from '../attachments/api'
+import { BizCombo } from '../biz/BizCombo'
 import { LeaveDoneDialog, leavesDone } from '../flow/LeaveDoneDialog'
 import { cellText, rawValue, type CellContext } from '../grid/cells'
 import { isImeKey } from '../keymap'
@@ -88,6 +89,8 @@ function Field(p: FieldProps) {
     ? kind === 'longtext'
       ? <textarea className="inp" rows={4} aria-label={col.label} aria-describedby={helpId(col, p.item)} readOnly value={shown} />
       : <input className="inp" aria-label={col.label} aria-describedby={helpId(col, p.item)} readOnly value={shown} />
+    : col.key === 'biz'
+      ? <BizField {...p} />
     : kind === 'choice'
       ? <ChoiceField {...p} />
       : kind === 'multi'
@@ -259,6 +262,17 @@ function ChoiceField({ col, item, ctx, error, onEdit }: FieldProps) {
       {current !== '' && !choices.includes(current) && <option value={current}>{current}</option>}
       {choices.map((c) => <option key={c} value={c}>{c}</option>)}
     </select>
+  )
+}
+
+/** 업무: typed to narrow the tree, or to add one (BizCombo); the blank choice clears it. */
+function BizField({ col, item, ctx, error, onEdit }: FieldProps) {
+  const value = typeof item.bizId === 'number' ? item.bizId : null
+  return (
+    <BizCombo bizList={ctx.bizList} value={value} label={col.label} empty="(빈 값)" invalid={!!error} describedBy={helpId(col, item)}
+      onChange={(id, b) => onEdit(id === null || !b
+        ? { itemId: item.id, field: col.key, value: null, local: null }
+        : { itemId: item.id, field: col.key, value: b.code, local: b.id })} />
   )
 }
 

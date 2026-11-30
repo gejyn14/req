@@ -31,8 +31,9 @@ class AdminRoutesTest extends IntegrationTest {
     /** {@code pm}: a PM is let through (any answer but 403). */
     private record Probe(String method, String pattern, String url, Object body, boolean pm) {}
 
-    /** What a BA reaches: listing and making 업무 (ADD_BIZ). Renaming 업무 0 is refused, as it is no 업무 of theirs. */
-    private static final Set<String> BA_REACHES = Set.of("GET /api/admin/projects/{p}/biz", "POST /api/admin/projects/{p}/biz");
+    /** What a BA reaches: listing and making 업무 (ADD_BIZ). Renaming or moving 업무 0 is refused, as it is no 업무 of theirs. */
+    private static final Set<String> BA_REACHES = Set.of("GET /api/admin/projects/{p}/biz", "POST /api/admin/projects/{p}/biz",
+            "POST /api/admin/projects/{p}/biz/tree");
 
     private long p;
 
@@ -60,6 +61,8 @@ class AdminRoutesTest extends IntegrationTest {
                 new Probe("GET", "/api/admin/projects/{p}/biz", "/api/admin/projects/" + p + "/biz", null, true),
                 new Probe("POST", "/api/admin/projects/{p}/biz", "/api/admin/projects/" + p + "/biz", Map.of("code", " ", "name", " "), true),
                 new Probe("PATCH", "/api/admin/projects/{p}/biz/{id}", "/api/admin/projects/" + p + "/biz/0", Map.of("name", "x"), true),
+                new Probe("POST", "/api/admin/projects/{p}/biz/tree", "/api/admin/projects/" + p + "/biz/tree", Map.of("nodes", List.of()), true),
+                new Probe("POST", "/api/admin/projects/{p}/biz/{id}/move", "/api/admin/projects/" + p + "/biz/0/move", Map.of(), true),
                 new Probe("GET", "/api/admin/projects/{p}/systems", "/api/admin/projects/" + p + "/systems", null, true),
                 new Probe("POST", "/api/admin/projects/{p}/systems", "/api/admin/projects/" + p + "/systems", Map.of("name", " "), false),
                 new Probe("PATCH", "/api/admin/projects/{p}/systems/{id}", "/api/admin/projects/" + p + "/systems/0", Map.of("name", "x"), false),
@@ -72,6 +75,7 @@ class AdminRoutesTest extends IntegrationTest {
                 new Probe("PUT", "/api/admin/projects/{p}/remind-days", "/api/admin/projects/" + p + "/remind-days", Map.of("days", 999), false),
                 new Probe("GET", "/api/admin/projects/{p}/user-biz", "/api/admin/projects/" + p + "/user-biz", null, true),
                 new Probe("GET", "/api/admin/projects/{p}/usage", "/api/admin/projects/" + p + "/usage", null, true),
+                new Probe("GET", "/api/admin/usage/page-views", "/api/admin/usage/page-views?from=2026-01-02&to=2026-01-01", null, true),
                 new Probe("GET", "/api/admin/feedback", "/api/admin/feedback", null, false),
                 new Probe("POST", "/api/admin/feedback/{id}/done", "/api/admin/feedback/0/done", Map.of(), false),
                 new Probe("GET", "/api/admin/ops-status", "/api/admin/ops-status", null, false),

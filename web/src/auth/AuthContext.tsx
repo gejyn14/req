@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useLocation, useNavigate } from 'react-router'
 import { api, ApiError, setRedirect, setSignInAgain } from '../api/http'
 import type { SessionUser } from '../api/types'
+import { setVariant } from '../ab/variant'
 import { forgetUsers } from '../lookups'
 import { FormDialog } from '../ui/Dialog'
 import { loginPath } from './next'
@@ -42,8 +43,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      setUser(await api.get<SessionUser>('/api/auth/me'))
+      const me = await api.get<SessionUser>('/api/auth/me')
+      setVariant(me.uiVariant)
+      setUser(me)
     } catch {
+      setVariant('A')
       setUser(null)
     }
   }, [])
@@ -55,6 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (loginId: string, password: string) => {
     const res = await api.post<{ user: SessionUser }>('/api/auth/login', { login: loginId, password })
     forgetUsers()
+    setVariant(res.user.uiVariant)
     setUser(res.user)
     return res.user
   }, [])
@@ -64,6 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await api.post('/api/auth/logout')
     } finally {
       forgetUsers()
+      setVariant('A')
       setUser(null)
       navigate('/login', { replace: true })
     }
@@ -123,6 +129,11 @@ function SignInAgain({ login, signIn, onDone }: {
 /** The signed-in user where there may be no AuthProvider (a page shown on its own): null then, or while unknown. */
 export function useSignedIn(): SessionUser | null {
   return useContext(AuthContext)?.user ?? null
+}
+
+/** The auth state, or null outside an AuthProvider (a part tested on its own). */
+export function useAuthMaybe(): AuthState | null {
+  return useContext(AuthContext)
 }
 
 export function useAuth(): AuthState {

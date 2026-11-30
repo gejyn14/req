@@ -67,6 +67,11 @@ function open(url = '/status/weekly') {
 }
 
 const where = () => screen.getByTestId('where').textContent
+/** Opens the 업무 picker and picks one. */
+const pickBiz = (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: /^업무: / }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: '업무 고르기' })).getByRole('button', { name }))
+}
 
 describe('WeeklyPage', () => {
   beforeEach(() => {
@@ -147,18 +152,19 @@ describe('WeeklyPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '다음 주' }))
     await waitFor(() => expect(read).toHaveBeenLastCalledWith(P, '2026-11-23', [NA]))
     await waitFor(() => expect(screen.getByRole('button', { name: '다음 주' }).hasAttribute('disabled')).toBe(true))
-    fireEvent.click(screen.getByRole('button', { name: '현황 가' }))
-    expect(where()).toBe('/status/weekly?week=2026-11-23&biz=1&biz=2')
+    pickBiz('현황 가')
+    expect(where()).toBe('/status/weekly?week=2026-11-23&biz=1')
   })
 
   it('keeps the week picked when an 업무 is picked before the page has drawn that week', async () => {
     open('/status/weekly?biz=2')
     await screen.findByRole('table', { name: '주간 변경' })
+    fireEvent.click(screen.getByRole('button', { name: '업무: 현황 나' }))
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: '이전 주' }))
-      fireEvent.click(screen.getByRole('button', { name: '현황 가' }))
+      fireEvent.click(within(screen.getByRole('dialog', { name: '업무 고르기' })).getByRole('button', { name: '현황 가' }))
     })
-    expect(where()).toBe('/status/weekly?week=2026-11-09&biz=1&biz=2')
+    expect(where()).toBe('/status/weekly?week=2026-11-09&biz=1')
   })
 
   it('prints, and exports the week as one workbook', async () => {

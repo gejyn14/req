@@ -90,6 +90,11 @@ function open(url = '/status') {
 }
 
 const where = () => screen.getByTestId('where').textContent
+/** Opens the 업무 picker and picks one, or 전체. */
+const pickBiz = (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: /^업무: / }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: '업무 고르기' })).getByRole('button', { name }))
+}
 const href = (name: string) => decodeURIComponent(screen.getByRole('link', { name }).getAttribute('href') ?? '')
 
 describe('StatusPage', () => {
@@ -326,19 +331,19 @@ describe('StatusPage', () => {
     open('/status?biz=1')
     await screen.findByRole('table', { name: '현업 요구사항' })
     expect(read).toHaveBeenLastCalledWith(P, [GA], null, 8, null)
-    expect(screen.getByRole('button', { name: '현황 가' }).getAttribute('aria-pressed')).toBe('true')
+    expect(await screen.findByRole('button', { name: '업무: 현황 가' })).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: '현황 나' }))
-    expect(where()).toBe('/status?biz=1&biz=2')
-    await waitFor(() => expect(read).toHaveBeenLastCalledWith(P, [GA, NA], null, 8, null))
+    pickBiz('현황 나')
+    expect(where()).toBe('/status?biz=2')
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith(P, [NA], null, 8, null))
 
     fireEvent.change(await screen.findByRole('combobox', { name: '현행 시스템' }), { target: { value: '30' } })
     fireEvent.change(screen.getByRole('combobox', { name: '기간' }), { target: { value: '12' } })
-    expect(where()).toBe('/status?biz=1&biz=2&system=30&weeks=12')
-    await waitFor(() => expect(read).toHaveBeenLastCalledWith(P, [GA, NA], 30, 12, null))
-    expect(href('합계 현업 요구사항 제출 4')).toBe('/lists/BIZ_REQ?status=제출&biz=1&biz=2&system=30')
+    expect(where()).toBe('/status?biz=2&system=30&weeks=12')
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith(P, [NA], 30, 12, null))
+    expect(href('합계 현업 요구사항 제출 4')).toBe('/lists/BIZ_REQ?status=제출&biz=2&system=30')
 
-    fireEvent.click(screen.getByRole('button', { name: '전체' }))
+    pickBiz('전체')
     expect(where()).toBe('/status?system=30&weeks=12')
   })
 
@@ -391,8 +396,9 @@ describe('StatusPage', () => {
       open('/status')
       await screen.findByRole('table', { name: '화면 문서화' })
       // The router commits a navigation in a transition: a second choice can come before the page renders the first.
+      fireEvent.click(await screen.findByRole('button', { name: /^업무: / }))
       act(() => {
-        fireEvent.click(within(screen.getByRole('toolbar', { name: '업무' })).getByRole('button', { name: '현황 가' }))
+        fireEvent.click(within(screen.getByRole('dialog', { name: '업무 고르기' })).getByRole('button', { name: '현황 가' }))
         fireEvent.change(screen.getByRole('combobox', { name: '비교 기준' }), { target: { value: 'week' } })
       })
       await waitFor(() => expect(screen.getByTestId('where').textContent).toBe(`/status?biz=${GA}&compare=week`))

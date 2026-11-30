@@ -58,10 +58,11 @@ export function DocumentPage() {
 
 function TypeDocument({ type }: { type: string }) {
   const { user } = useAuth()
-  const { project, bizId: barBizId, bizList } = useBiz()
+  const { project, bizId: barBizId, bizIn: barBizIn, bizList } = useBiz()
   const projectId = project?.id
   const [scope] = useListScope()
   const bizId = listBizId(scope.biz, barBizId)
+  const bizIn = scope.biz === null ? barBizIn : null
   const [params, write] = useAddressParams()
   const baselineId = Number(params.get('baseline')) || null
   const size = pageSizeOf(params.get('size'))
@@ -147,8 +148,8 @@ function TypeDocument({ type }: { type: string }) {
   const mine = scope.mine && user ? user.id : null
   const rows = useMemo(() => {
     if (!data || !columns || !ctx || gapRows === undefined) return null
-    return splitRows(computeRows(data.items, view, columns, { cells: ctx, bizId, mine, only: gapRows?.ids ?? null, parent: scope.parent })).items
-  }, [data, columns, ctx, view, bizId, mine, gapRows, scope.parent])
+    return splitRows(computeRows(data.items, view, columns, { cells: ctx, bizId, bizIn, mine, only: gapRows?.ids ?? null, parent: scope.parent })).items
+  }, [data, columns, ctx, view, bizId, bizIn, mine, gapRows, scope.parent])
   const parts = useMemo(() => {
     if (!columns) return null
     const body = bodyColumn(columns)
@@ -160,7 +161,8 @@ function TypeDocument({ type }: { type: string }) {
     (id: number | null) => (id === null ? '업무 없음' : ctx?.bizById.get(id)?.name ?? bizList.find((b) => b.id === id)?.name ?? String(id)),
     [ctx, bizList],
   )
-  const bizText = bizId !== null ? bizName(bizId) : scope.biz && scope.biz !== 'all' ? scope.biz.map(bizName).join(', ') : '전체 업무'
+  const bizText = bizId !== null ? bizName(bizId) : scope.biz && scope.biz !== 'all' ? scope.biz.map(bizName).join(', ')
+    : bizIn ? bizIn.map(bizName).join(', ') : '전체 업무'
   const vars: DocVars | null = project && typeMeta
     ? { project: project.name, list: typeMeta.label, biz: bizText, baseline: frozen?.baseline.name ?? null, date: today() }
     : null
@@ -171,13 +173,13 @@ function TypeDocument({ type }: { type: string }) {
   const conditions = useMemo(() => {
     if (!columns || !data) return []
     return listConditions({
-      bar: scope.biz === null && bizId !== null ? bizName(bizId) : null,
+      bar: scope.biz === null && bizIn ? bizIn.map(bizName).join(', ') : null,
       scope: scopeConditions(scope, {
         biz: bizName, system: (id) => ctx?.systems.get(id) ?? String(id), gap: gapRows?.label ?? null, parent: (id) => ctx?.refs.get(id)?.code ?? `#${id}`,
       }),
       scopeKeys: scopeKeys(scope), filters: view.filters, columns, items: data.items, cells: ctx,
     })
-  }, [columns, data, scope, bizId, view.filters, ctx, gapRows, bizName])
+  }, [columns, data, scope, bizIn, view.filters, ctx, gapRows, bizName])
 
   if (error) return <ErrorNote className="page">{error}</ErrorNote>
   if (!meta) return null

@@ -82,9 +82,9 @@ public class McpTools {
     private static final DateTimeFormatter SEOUL = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Seoul"));
 
     static final String INSTRUCTIONS = """
-            req is the company's requirements tool. A project holds items of fifteen types: 추진 과제 (GOAL), 현업 요구사항 (BIZ_REQ, \
+            req is the company's requirements tool. A project holds items of sixteen types: 추진 과제 (GOAL), 현업 요구사항 (BIZ_REQ, \
             written by the business), BA 요구사항 (BA_REQ, refined by a BA), IT 요건 (IT_REQ), and 산출물 (deliverables) such as \
-            엔터티, 화면 (SCREEN), 프로세스명세서, 프로그램 (PROGRAM), 인터페이스, 테이블 (TABLE), 단위테스트 케이스, some with child rows \
+            엔터티, 화면 (SCREEN), 프로세스명세서, 프로그램 (PROGRAM), 인터페이스, 테이블 (TABLE), 단위테스트 케이스, 업무 규칙 (RULE), some with child rows \
             (화면 IO 항목, 모듈 IO 항목, 컬럼, 속성). Items belong to an 업무 (business area) and are joined by typed links (연결).
             You act as the person who made the token, with exactly their permissions. A refused write comes back as a tool error \
             with the reason in Korean, as the screen would say it. Start with get_context, and call describe_type before writing a \
