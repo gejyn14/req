@@ -20,6 +20,21 @@ class AuthFlowTest extends IntegrationTest {
     }
 
     @Test
+    void theAppsSignInOutlivesTheApp_aBrowsersEndsWithIt() {
+        String login = uniqueLogin();
+        createUser(login);
+        TestSession app = anon();
+        TestResponse kept = app.post("/api/auth/login", Map.of("login", login, "password", PW, "keep", true));
+        assertThat(kept.headers().allValues("Set-Cookie")).filteredOn(c -> c.startsWith("JSESSIONID="))
+                .last().satisfies(c -> assertThat(c).contains("Max-Age=" + Duration.ofDays(30).toSeconds()).contains("HttpOnly"));
+        assertThat(app.get("/api/auth/me").status()).isEqualTo(200);
+
+        TestResponse browser = anon().post("/api/auth/login", Map.of("login", login, "password", PW));
+        assertThat(browser.headers().allValues("Set-Cookie")).filteredOn(c -> c.startsWith("JSESSIONID=")).isNotEmpty()
+                .noneMatch(c -> c.contains("Max-Age"));
+    }
+
+    @Test
     void fiveWrongPasswordsLockForFifteenMinutes() {
         String u2 = uniqueLogin();
         createUser(u2);

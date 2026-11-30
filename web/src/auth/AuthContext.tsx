@@ -5,6 +5,7 @@ import type { SessionUser } from '../api/types'
 import { setVariant } from '../ab/variant'
 import { forgetUsers } from '../lookups'
 import { FormDialog } from '../ui/Dialog'
+import { platform } from '../platform'
 import { loginPath } from './next'
 
 interface AuthState {
@@ -57,7 +58,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   const login = useCallback(async (loginId: string, password: string) => {
-    const res = await api.post<{ user: SessionUser }>('/api/auth/login', { login: loginId, password })
+    const keep = platform.isDesktop ? { keep: true } : {}
+    const res = await api.post<{ user: SessionUser }>('/api/auth/login', { login: loginId, password, ...keep })
     forgetUsers()
     setVariant(res.user.uiVariant)
     setUser(res.user)

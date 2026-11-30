@@ -26,7 +26,8 @@ function copyCommand(text: string): boolean {
 }
 
 export const browserPlatform: Platform = {
-  isDesktop: false,
+  // Tauri puts its IPC object in every page of the desktop app before the page's own scripts run.
+  isDesktop: typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window,
 
   isMac() {
     return /Mac|iPhone|iPad/.test(navigator.platform)
