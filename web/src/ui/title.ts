@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { variant } from '../ab/variant'
 
 const APP = '요구사항 관리'
 
@@ -34,6 +35,7 @@ const FIXED: [RegExp, string][] = [
 
 /** A page's title by its address; null where the page names itself (a list by its type, an item by its code and name). */
 export function routeTitle(pathname: string): string | null {
+  if (variant() === 'B' && /^\/write(\/|$)/.test(pathname)) return '요청 쓰기'
   return FIXED.find(([re]) => re.test(pathname))?.[1] ?? null
 }
 

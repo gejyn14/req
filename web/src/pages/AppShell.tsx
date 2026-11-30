@@ -1,10 +1,12 @@
 import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
   Activity, AppWindow, Box, ChartColumn, ClipboardList, Ellipsis, FileCode, Flag,
-  FlaskConical, FolderCog, LayoutTemplate, ListTodo, MessageCircle, MessageSquareText, Milestone, MonitorCog,
-  Network, PanelLeftClose, PanelLeftOpen, Plug, Table, Users, Waypoints, Workflow, type LucideIcon,
+  FlaskConical, FolderCog, House, LayoutTemplate, ListTodo, Menu, MessageCircle, MessageSquareText, Milestone, MonitorCog,
+  Network, PanelLeftClose, PanelLeftOpen, Plug, Scale, Table, Users, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
+import '../ab/ab.css'
+import { usePageViews } from '../ab/pageViews'
 import type { Capability, Role } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { loginPath } from '../auth/next'
@@ -59,7 +61,31 @@ const ADMIN_PAGES: { to: string; label: string; needs: Capability; icon: LucideI
 /** Each list's mark in the menu. */
 const TYPE_ICONS: Record<string, LucideIcon> = {
   GOAL: Flag, BIZ_REQ: MessageSquareText, BA_REQ: ClipboardList, IT_REQ: MonitorCog,
-  ENTITY: Box, SCREEN: AppWindow, PROCESS: Workflow, PROGRAM: FileCode, INTERFACE: Plug, TABLE: Table, UNIT_TEST: FlaskConical,
+  ENTITY: Box, SCREEN: AppWindow, PROCESS: Workflow, PROGRAM: FileCode, INTERFACE: Plug, TABLE: Table, UNIT_TEST: FlaskConical, RULE: Scale,
+}
+
+/** B's short menu: where its people work. The lists open the same grid pages as A's. */
+const B_MENU: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
+  { to: '/', label: '홈', icon: House, end: true },
+  { to: '/lists/SCREEN', label: '화면', icon: AppWindow },
+  { to: '/lists/RULE', label: '업무 규칙', icon: Scale },
+  { to: '/lists/BIZ_REQ', label: '요청', icon: MessageSquareText },
+  { to: '/lists/BA_REQ', label: '명세', icon: ClipboardList },
+  { to: '/status', label: '현황', icon: ChartColumn },
+]
+
+/** B's menu under the top bar; 전체 메뉴 opens A's full menu beside the page. */
+export function ShortNav({ full, onFull }: { full: boolean; onFull: () => void }) {
+  return (
+    <nav className="bnav" aria-label="주 메뉴">
+      <ul>
+        {B_MENU.map(({ to, label, icon: Icon, end }) => (
+          <li key={to}><NavLink to={to} end={end}><Icon />{label}</NavLink></li>
+        ))}
+      </ul>
+      <button type="button" className="btn ghost sm" aria-expanded={full} onClick={onFull}><Menu />전체 메뉴</button>
+    </nav>
+  )
 }
 
 /** A menu entry: its mark and its name. */
@@ -216,9 +242,12 @@ function ListGroups({ meta, skip, admin, erd }: { meta: Meta | null; skip: strin
 function Shell() {
   const { user, logout } = useAuth()
   const { project, bizList, bizId, setBiz } = useBiz()
+  const [full, setFull] = useState(false)
+  usePageViews()
   useOsNotify(project?.id, useSync())
   useRouteTitle(useLocation().pathname)
   if (!user) return null
+  const short = user.uiVariant === 'B'
 
   return (
     <div className="app">
@@ -243,9 +272,10 @@ function Shell() {
         <div className="grow" />
         <UserMenu name={user.displayName} role={user.roleLabel} projectId={project?.id} onLogout={() => void logout()} />
       </header>
+      {short && <ShortNav full={full} onFull={() => setFull(!full)} />}
       {user.role === 'ADMIN' && <OpsBanner />}
       <div className="appbody">
-        <SideNav role={user.role} capabilities={user.capabilities} hidden={project?.hiddenTypes} />
+        {(!short || full) && <SideNav role={user.role} capabilities={user.capabilities} hidden={project?.hiddenTypes} />}
         <main id="main" tabIndex={-1}>
           <Outlet />
         </main>

@@ -10,6 +10,9 @@ export interface Draft {
   dept: string
   /** YYYY-MM-DD, or '' for none. */
   date: string
+  /** B's 소속: the 화면 or 업무 규칙 it is about, null for its 업무; and a component of that 화면, null for the whole. */
+  ownerItem: number | null
+  ownerPart: number | null
 }
 
 export type DraftKey = keyof Draft
@@ -44,6 +47,9 @@ export const PARTS: readonly Part[] = [
   { key: 'body', address: 'fields.content', label: '요구 내용', field: 'content', wire: (d) => (blankDoc(d.body) ? null : richValue(d.body)),
     read: (it) => docOf(it.fields.content) ?? EMPTY_DOC,
     same: (a, b) => (a === null || b === null ? a === b : sameDoc((a as { doc: RichNode }).doc, (b as { doc: RichNode }).doc)) },
+  // the 소속 before its component: an edit of both lands in this order
+  { key: 'ownerItem', address: 'ownerItem', label: '소속', wire: (d) => d.ownerItem ?? null, read: (it) => it.ownerItemId ?? null },
+  { key: 'ownerPart', address: 'ownerPart', label: '화면 요소', wire: (d) => d.ownerPart ?? null, read: (it) => it.ownerPartId ?? null },
 ]
 
 export const TYPE = 'BIZ_REQ'
@@ -51,7 +57,7 @@ export const TYPE = 'BIZ_REQ'
 export const DRAFT_STATUS = '작성중'
 
 export function emptyDraft(bizId: number | null): Draft {
-  return { name: '', body: EMPTY_DOC, bizId, dept: '', date: '' }
+  return { name: '', body: EMPTY_DOC, bizId, dept: '', date: '', ownerItem: null, ownerPart: null }
 }
 
 export function draftOf(it: ItemDto): Draft {

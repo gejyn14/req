@@ -27,7 +27,7 @@ export function canRenameBiz(user: SessionUser | null | undefined, bizId: number
 }
 
 /** The cells that place and track an item: a BA changes only these on a 현업 요구사항 someone else wrote (Permissions.TRIAGE). */
-export const TRIAGE: ReadonlySet<string> = new Set(['biz', 'system', 'status', 'owner'])
+export const TRIAGE: ReadonlySet<string> = new Set(['biz', 'system', 'status', 'owner', 'ownerItem', 'ownerPart'])
 
 const REQUIREMENTS: readonly string[] = ['GOAL', 'BIZ_REQ', 'BA_REQ']
 

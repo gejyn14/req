@@ -30,6 +30,8 @@ export interface SessionUser {
   bizIds: number[]
   mustChangePassword: boolean
   capabilities: Capability[]
+  /** The screens the user gets, A or B (ab/variant.ts); absent from an older server. */
+  uiVariant?: 'A' | 'B'
 }
 
 /** A row of the user administration list. */
@@ -43,6 +45,8 @@ export interface AdminUser {
   active: boolean
   mustChangePassword: boolean
   locked: boolean
+  /** The screens the user gets, A or B (관리자 sets it). */
+  uiVariant?: 'A' | 'B'
 }
 
 export type CreatedUser = AdminUser & { tempPassword: string }
@@ -79,6 +83,12 @@ export interface ItemDto {
   createdBy: number
   updatedBy: number
   updatedAt: string
+  /** 소속 of a 요청 or 명세: the 화면 or 업무 규칙 it is written under; absent when none. */
+  ownerItemId?: number | null
+  /** A 명세's number under its 소속 (its alias is the 소속's code and this, two digits). */
+  ownerSeq?: number | null
+  /** The 화면 IO 항목 of a 화면 소속 it is pinned to. */
+  ownerPartId?: number | null
 }
 
 /** A short reference to a link end (req.link.ItemRef). */

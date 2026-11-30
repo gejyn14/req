@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { ownerApi, type OwnerRef } from '../ab/api'
+import { OwnerPick } from '../ab/OwnerPick'
+import { useVariant } from '../ab/useVariant'
 import { api, ApiError } from '../api/http'
 import type { ItemDto, ResolvedTemplate } from '../api/types'
 import { attachmentApi } from '../attachments/api'
@@ -51,8 +54,11 @@ function takeLeft(entry: string): number | null {
     return null
   }
 }
-/** Written in: anything but the 업무, which the page fills in itself. */
-const hasContent = (d: Draft) => changed(d, emptyDraft(d.bizId)).length > 0
+/** Written in: anything but the 업무 and the 소속, which the page fills in itself. */
+const hasContent = (d: Draft) => changed(d, { ...emptyDraft(d.bizId), ownerItem: d.ownerItem, ownerPart: d.ownerPart }).length > 0
+
+/** An id the address gives (?owner=, ?part=), or null. */
+const idParam = (v: string | null) => (v !== null && /^\d+$/.test(v) ? Number(v) : null)
 
 /**
  * /write and /write/:id: one 현업 요구사항 written on a page of its own, with the live requirements like it beside the
@@ -104,7 +110,13 @@ function Composer({ openedId, entry, onCreated, onNew }: {
   const projectId = project?.id
   const [opened] = useState(openedId)
   const [phase, setPhase] = useState<'loading' | 'writing' | 'submitted'>(opened === null ? 'writing' : 'loading')
-  const [draft, setDraft] = useState<Draft>(() => emptyDraft(null))
+  const b = useVariant() === 'B'
+  // B: 요청 쓰기 from a 화면 or 업무 규칙 starts under it (and the component picked there)
+  const [params] = useSearchParams()
+  const [draft, setDraft] = useState<Draft>(() => {
+    const owner = opened === null ? idParam(params.get('owner')) : null
+    return { ...emptyDraft(null), ownerItem: owner, ownerPart: owner === null ? null : idParam(params.get('part')) }
+  })
   const draftRef = useRef(draft)
   const [savedDraft, setSavedDraft] = useState<Draft>(draft)
   const [itemId, setItemId] = useState<number | null>(opened)
@@ -138,6 +150,17 @@ function Composer({ openedId, entry, onCreated, onNew }: {
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
   }, [])
+
+  // The 소속's code and name, for its picker.
+  const [owner, setOwner] = useState<OwnerRef | null>(null)
+  useEffect(() => {
+    if (!b || projectId === undefined || draft.ownerItem === null || owner?.id === draft.ownerItem) return
+    let live = true
+    ownerApi.ref(projectId, draft.ownerItem).then((r) => live && setOwner(r), () => {})
+    return () => {
+      live = false
+    }
+  }, [b, projectId, draft.ownerItem, owner?.id])
 
   useEffect(() => {
     if (opened === null || !user) return
@@ -288,9 +311,9 @@ function Composer({ openedId, entry, onCreated, onNew }: {
 
   return (
     <div className="page writer">
-      <section className="wmain" aria-label="요구사항 쓰기">
+      <section className="wmain" aria-label={b ? '요청 쓰기' : '요구사항 쓰기'}>
         <header className="whead">
-          <h2>요구사항 쓰기</h2>
+          <h2>{b ? '요청 쓰기' : '요구사항 쓰기'}</h2>
           {code && phase === 'writing' && <><span className="tcode">{code}</span><span className="tstatus">{DRAFT_STATUS}</span></>}
           <div className="grow" />
           {created && phase === 'writing' && <Link className="btn ghost sm" to={`/items/${itemId}`} title="첨부, 댓글, 연결은 상세에서 봅니다">상세에서 보기</Link>}
@@ -300,13 +323,24 @@ function Composer({ openedId, entry, onCreated, onNew }: {
             <p><b>제출했습니다.</b> BA가 분석합니다. 확인요청이 오면 내 할 일에 나타납니다.</p>
             <p className="meta"><span className="tcode">{code}</span> {draft.name}</p>
             <div className="wactions">
-              <button type="button" className="btn primary" onClick={onNew}>새 요구사항 쓰기</button>
+              <button type="button" className="btn primary" onClick={onNew}>{b ? '새 요청 쓰기' : '새 요구사항 쓰기'}</button>
               <Link className="btn" to={`/items/${itemId}`}>상세 보기</Link>
               <Link className="btn ghost" to="/">내 할 일</Link>
             </div>
           </section>
         ) : (
           <div className="wform">
+            {b && (
+              <div className="wfield wowner">
+                <span className="ilabel">소속</span>
+                <OwnerPick projectId={projectId} value={draft.ownerItem === null ? null : owner}
+                  onChange={(o) => {
+                    setOwner(o)
+                    update({ ownerItem: o?.id ?? null, ownerPart: null })
+                  }} />
+                <span className="fhelp">어느 화면이나 규칙에 대한 요청인가요? 모르면 비워 두세요.</span>
+              </div>
+            )}
             <label className="wfield">
               <span className="ilabel">요구사항 이름{mark('name')}</span>
               <input className="inp" value={draft.name} placeholder="한 줄로, 바라는 것을 적으세요" onChange={(e) => update({ name: e.target.value })}

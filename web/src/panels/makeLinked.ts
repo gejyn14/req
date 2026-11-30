@@ -1,3 +1,4 @@
+import { variant } from '../ab/variant'
 import { api } from '../api/http'
 import type { BatchResult, ItemDto, ItemRef, SessionUser } from '../api/types'
 import { canCreate } from '../permissions'
@@ -19,7 +20,19 @@ const QUICK: Record<string, Quick> = {
 /** The one-step make the item offers the user: a BA 요구사항 of a 현업 요구사항, a 단위테스트 of a 프로그램; null for none. */
 export function quickFor(item: ItemDto, me: SessionUser | null): Quick | null {
   const q = QUICK[item.type]
-  return q && me !== null && canCreate(me, q.type, item.bizId) ? q : null
+  if (!q || me === null || !canCreate(me, q.type, item.bizId)) return null
+  return item.type === 'BIZ_REQ' && variant() === 'B' ? { ...q, label: '명세 만들기' } : q
+}
+
+/**
+ * B: a 명세 made from a 요청 is written where the 요청 is (its 소속 and 화면 요소) and is 신규, as it answers a request.
+ */
+function fromRequest(item: ItemDto, type: string): Record<string, unknown> {
+  if (variant() !== 'B' || item.type !== 'BIZ_REQ' || type !== 'BA_REQ') return {}
+  const out: Record<string, unknown> = { origin: 'NEW' }
+  if (item.ownerItemId != null) out.ownerItem = item.ownerItemId
+  if (item.ownerItemId != null && item.ownerPartId != null) out.ownerPart = item.ownerPartId
+  return out
 }
 
 /**
@@ -28,7 +41,7 @@ export function quickFor(item: ItemDto, me: SessionUser | null): Quick | null {
  */
 export async function makeLinked(projectId: number, item: ItemDto, type: string, name: string, link: string, out: boolean): Promise<ItemRef | string> {
   const r = await api.post<BatchResult & { changed: ItemDto[] }>(`/api/projects/${projectId}/batch`,
-    { creates: [{ type, values: item.bizId === null ? { name } : { name, biz: item.bizId } }] })
+    { creates: [{ type, values: { ...(item.bizId === null ? { name } : { name, biz: item.bizId }), ...fromRequest(item, type) } }] })
   const made = r.changed.find((d) => d.id === r.createdIds[0])
   if (!made) return r.rejected[0]?.message ?? '새 항목을 만들지 못했습니다. 잠시 뒤 다시 해 보세요.'
   const [fromId, toId] = out ? [item.id, made.id] : [made.id, item.id]

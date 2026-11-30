@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { FROM_SEARCH } from '../ab/pageViews'
 import type { ItemLabel } from '../api/types'
 import { MentionText } from '../comments/MentionText'
 import { homeApi, type Marks } from '../home/api'
@@ -27,11 +28,13 @@ const REQ_LIMIT = 5
  * 고정 items, then 최근 본 항목. ↑ ↓ move, Enter opens the item, Shift+Enter its 연결 보기, Esc closes and gives the
  * focus back. Keys do nothing while a Korean IME composes.
  */
-export function SearchBox({ projectId, label = '검색', shortcut = true }: {
+export function SearchBox({ projectId, label = '검색', shortcut = true, placeholder }: {
   projectId: number | undefined
   label?: string
   /** Mod+K focuses it: the top bar's alone, where a page holds a second one (없는 화면). */
   shortcut?: boolean
+  /** What the empty box says, when not the default. */
+  placeholder?: string
 }) {
   const navigate = useNavigate()
   const input = useRef<HTMLInputElement>(null)
@@ -107,12 +110,12 @@ export function SearchBox({ projectId, label = '검색', shortcut = true }: {
   const openItem = (r: Row | undefined) => {
     if (!r || r.kind === 'head') return
     const tab = r.kind === 'comment' ? 'comments' : r.kind === 'doc' ? 'document' : null
-    navigate(`/items/${itemOf(r).id}`, tab ? { state: { tab } } : undefined)
+    navigate(`/items/${itemOf(r).id}`, { state: tab ? { tab, ...FROM_SEARCH } : FROM_SEARCH })
     done()
   }
   const openTrace = (r: Row | undefined) => {
     if (!r || r.kind === 'head') return
-    navigate(`/items/${itemOf(r).id}/trace`)
+    navigate(`/items/${itemOf(r).id}/trace`, { state: FROM_SEARCH })
     done()
   }
   const close = () => {
@@ -128,7 +131,8 @@ export function SearchBox({ projectId, label = '검색', shortcut = true }: {
     <div className="searchbox">
       <input ref={input} className="inp" type="search" role="combobox" aria-label={label} aria-expanded={listed} aria-controls={listId}
         aria-autocomplete="list" aria-activedescendant={open && current ? `sb-${current.key}` : undefined}
-        placeholder={shortcut ? `검색 ${keyLabel(keymap.search as string)} · 코드, 이름, 내용, 댓글` : '코드, 이름, 내용, 댓글로 찾기'} value={query} autoComplete="off"
+        placeholder={placeholder ?? (shortcut ? `검색 ${keyLabel(keymap.search as string)} · 코드, 이름, 내용, 댓글` : '코드, 이름, 내용, 댓글로 찾기')}
+        value={query} autoComplete="off"
         onChange={(e) => {
           setQuery(e.target.value)
           setOpen(true)

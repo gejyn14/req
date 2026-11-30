@@ -11,9 +11,13 @@ import { causeLabel, eventNote, MCP_CAUSE } from '../flow/notes'
 import { fieldValue, withField } from '../sync/ListStore'
 import { fromSeoulLocal, seoulText, toSeoulLocal } from '../time'
 import { ErrorNote, Loading } from '../ui/State'
+import { useRefs } from '../useLookups'
 
 const OPS: Record<HistoryEntry['op'], string> = { CREATE: '생성', UPDATE: '수정', DELETE: '삭제', RESTORE: '복원', MOVE: '이동', EVENT: '진행' }
 const CORE = new Set(['code', 'name', 'biz', 'system', 'origin', 'owner', 'status'])
+
+/** A requirement's 소속 cells (B): shown by their own names; no 되돌리기, as a 소속 brings its own number. */
+const BELONGING: Record<string, string> = { ownerItem: '소속', ownerPart: '화면 요소', ownerSeq: '소속 번호' }
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
 /**
@@ -82,13 +86,15 @@ export interface HistoryTabProps {
   me: SessionUser | null
   /** ListStore.watchAttachments: attachment changes leave the item's version as it was, so they load the rows again here. */
   watch?: (cb: (itemId: number) => void) => () => void
+  /** The item's project: the codes of the 소속 its rows name. */
+  projectId?: number
 }
 
 /**
  * 이력: every change of the item, newest first, each value change with 되돌리기 (POST /api/history/{id}/restore: the
  * old value goes back as a new change, so it shows as a new row); 이 시점 보기 shows the item as it stood at a time.
  */
-export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabProps) {
+export function HistoryTab({ item, columns, ctx, meta, me, watch, projectId }: HistoryTabProps) {
   const [rows, setRows] = useState<HistoryEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
@@ -96,6 +102,9 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
     if (id === item.id) setTick((n) => n + 1)
   }), [watch, item.id])
   const fileOps = useMemo(() => attachmentOps(rows ?? []), [rows])
+  const ownerIds = useMemo(() => [...new Set((rows ?? []).filter((h) => h.field === 'ownerItem' || h.field === 'ownerPart')
+    .flatMap((h) => [h.oldValue, h.newValue]).filter((v): v is number => typeof v === 'number'))], [rows])
+  const owners = useRefs(projectId, ownerIds)
   // Again whenever the item changes (its version), so a 되돌리기 shows its own row.
   useEffect(() => {
     let live = true
@@ -126,6 +135,7 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
       return `연결 · ${lt?.forwardLabel ?? h.field.slice(5)}`
     }
     if (h.field === 'origin') return '구분'
+    if (BELONGING[h.field]) return BELONGING[h.field]
     if (h.field === 'system') return '현행 시스템' // its column is left out below two systems
     if (h.field === 'attachments') return fileKind(h)
     if (h.field === 'document') return '문서'
@@ -142,6 +152,8 @@ export function HistoryTab({ item, columns, ctx, meta, me, watch }: HistoryTabPr
     if (h.field === 'attachments') return fileOf(v)?.fileName ?? ''
     if (h.field === 'document') return documentText(v, ctx)
     if (h.field === 'origin') return v === 'NEW' ? '신규' : '현행'
+    if (h.field === 'ownerItem' || h.field === 'ownerPart') return typeof v === 'number' ? owners.get(v)?.code ?? `#${v}` : String(v)
+    if (h.field === 'ownerSeq') return String(v)
     if (h.field === 'system') return typeof v === 'number' ? ctx.systems.get(v) ?? String(v) : String(v)
     const col = colOf(h.field)
     if (!col) return isRichValue(v) ? v.text : typeof v === 'object' ? JSON.stringify(v) : String(v)

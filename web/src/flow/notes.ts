@@ -90,6 +90,10 @@ export function eventNote(h: HistoryEntry, names: ReadonlyMap<number, string>): 
     if (links !== null) return { op: '삭제 제안 그대로 두기', field: links, text: proposalText(was.value), address: links }
     return { op: '제안 무시', field: f, text: proposalText(was.value), address: f }
   }
+  if (h.field === 'alias') {
+    const text = (v: unknown) => (typeof v === 'string' ? v : '없음')
+    return { op: '소속 변경', field: '소속 번호', text: `${text(h.oldValue)} → ${text(h.newValue)}` }
+  }
   if (h.field === 'not_applicable') {
     if (now) return { op: '해당 없음', field: '누락 점검', text: was ? `${String(now.reason)} (이전 사유: ${String(was.reason)})` : String(now.reason) }
     if (was) return { op: '누락으로 되돌리기', field: '누락 점검', text: `이전 사유: ${String(was.reason)}` }
