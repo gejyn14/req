@@ -102,6 +102,11 @@ final class BatchRun {
 
     private static final Logger log = LoggerFactory.getLogger(BatchRun.class);
     static final String NOT_FOUND = "항목을 찾을 수 없습니다.";
+    static final String INVALID_OWNER = "INVALID_OWNER";
+    static final String INVALID_PART = "INVALID_PART";
+    private static final FieldAddress OWNER_ITEM = FieldAddress.of(Core.OWNER_ITEM);
+    private static final FieldAddress OWNER_SEQ = FieldAddress.of(Core.OWNER_SEQ);
+    private static final FieldAddress OWNER_PART = FieldAddress.of(Core.OWNER_PART);
     private static final String FORBIDDEN = "권한이 없습니다. 이 업무를 맡은 사람이나 관리자에게 부탁하세요.";
     private static final Set<ItemType> PARENT_TYPES = parentTypes();
 
@@ -136,6 +141,8 @@ final class BatchRun {
     private final Map<Long, Update> updates = new LinkedHashMap<>(); // by row id, in the order first written
     private final List<ReasonGiven> reasons = new ArrayList<>(); // the 작성완료 left with a reason, posted at the end
     private Set<Long> documented; // the rows whose document has text, read when a move into 작성완료 first asks
+    private final Map<Long, ItemRepository.OwnerRow> owners = new HashMap<>(); // 소속 and 화면 요소 looked up, by id
+    private final Map<Long, Integer> lastSeqs = new HashMap<>(); // per 소속, the last number given, this batch's included
     private CodeGenerator.Numbering numbering;
     private Optional<Long> defaultBiz;
     private final long[] spent = new long[Phase.values().length];
@@ -247,6 +254,7 @@ final class BatchRun {
             if (Cells.text(n.values().get(Core.CODE.address)) == null) numbered.add(n.type());
         }
         for (FieldEdit e : b.edits()) if (Core.CODE.address.equals(e.field())) addList(lists, rows.get(e.itemId()));
+        lists.addAll(numberedOwners(b));
         for (Move m : b.moves()) addList(lists, rows.get(m.itemId()));
         Set<Long> restoring = new HashSet<>(b.restores());
         for (ItemRow r : rows.values()) {
@@ -267,6 +275,45 @@ final class BatchRun {
 
     private void addList(Set<String> lists, ItemRow r) {
         if (r != null) lists.add(listKey(r.type, r.parentId));
+    }
+
+    /**
+     * The advisory lock keys of the 소속 that BA 요구사항 of the batch may be numbered under, taken with the lists' (in one
+     * key order) so two batches numbering under one 소속 take turns and never give a number twice. The 소속 and 화면 요소 the
+     * batch names, and those of its rows, are read here at once.
+     */
+    private Set<String> numberedOwners(Batch b) {
+        Set<String> keys = new TreeSet<>();
+        Set<Long> named = new HashSet<>();
+        for (NewItem n : b.creates()) {
+            Long owner = idOf(n.values().get(Core.OWNER_ITEM.address));
+            if (owner != null && n.type() == ItemType.BA_REQ) keys.add(ownerKey(owner));
+            if (owner != null) named.add(owner);
+            Long part = idOf(n.values().get(Core.OWNER_PART.address));
+            if (part != null) named.add(part);
+        }
+        for (FieldEdit e : b.edits()) {
+            FieldAddress a = FieldAddress.parse(e.field());
+            Long id = idOf(e.value());
+            if (a == null || !a.belonging() || id == null) continue;
+            named.add(id);
+            ItemRow r = rows.get(e.itemId());
+            if (a.core() == Core.OWNER_ITEM && r != null && r.type == ItemType.BA_REQ) keys.add(ownerKey(id));
+        }
+        for (ItemRow r : rows.values()) {
+            if (r.ownerItemId != null) named.add(r.ownerItemId);
+            if (r.ownerPartId != null) named.add(r.ownerPartId);
+        }
+        for (ItemRepository.OwnerRow o : repo.ownerRows(named)) owners.put(o.id(), o);
+        return keys;
+    }
+
+    private static String ownerKey(long ownerId) {
+        return "item-owner:" + ownerId;
+    }
+
+    private static Long idOf(Object raw) {
+        return raw instanceof Long || raw instanceof Integer || raw instanceof Short ? ((Number) raw).longValue() : null;
     }
 
     // ---- the five steps
@@ -356,6 +403,7 @@ final class BatchRun {
             String field = v.getKey();
             if (Core.CODE.address.equals(field) || Core.BIZ.address.equals(field)) continue;
             FieldAddress a = FieldAddress.parse(field);
+            if (a != null && a.belonging()) continue;
             try {
                 Object value = cells.value(type, r.bizId, null, a, field, v.getValue());
                 if (a.core() == Core.STATUS && type.hasWorkflow() && !cells.same(r.status, value)) {
@@ -376,6 +424,9 @@ final class BatchRun {
                 cellErrors.add(new Rejection(index, null, Core.STATUS.address, no.get().code(), no.get().message()));
             }
         }
+        if (values.containsKey(Core.OWNER_ITEM.address) || values.containsKey(Core.OWNER_PART.address) || values.containsKey(Core.OWNER_SEQ.address)) {
+            belongNew(index, r, values, cellErrors);
+        }
         // F15: a row someone makes is theirs to look after until handed on; a 현업 요구사항's is the BA's who takes it up.
         if (!values.containsKey(Core.OWNER.address) && type != ItemType.BIZ_REQ && writer instanceof Writer.Person w && w.origin() == Origin.USER) {
             r.ownerId = actor;
@@ -384,7 +435,7 @@ final class BatchRun {
         r.code = code != null ? code : numbering.next(type, c -> automaticTaken(taken, type, parentId, c));
         r.sortKey = newSortKey(type, r.parentId, n.afterId());
         taken.add(r.code);
-        pending.add(new Pending(index, r, SearchText.of(r.dto(), t), cellErrors, null));
+        pending.add(new Pending(index, r, SearchText.of(r.dto(), t, alias(r)), cellErrors, null));
         if (pending.size() >= INSERT_ROWS) flush();
     }
 
@@ -442,6 +493,10 @@ final class BatchRun {
             return;
         }
         if (cells.same(r.get(a), v)) return;
+        if (a.belonging()) {
+            belong(r, a, e.field(), (Long) v);
+            return;
+        }
         if (a.core() == Core.STATUS && r.type.hasWorkflow() && writer instanceof Writer.Person) {
             reject(null, r.id, e.field(), ItemService.STATUS_READ_ONLY, ItemService.STATUS_BY_FLOW);
             return;
@@ -518,6 +573,117 @@ final class BatchRun {
         }
     }
 
+    // ---- 소속
+
+    /** A create's 소속 and 화면 요소: a value refused leaves the row without it, as any refused cell of a create. */
+    private void belongNew(int index, ItemRow r, Map<String, Object> values, List<Rejection> errors) {
+        if (values.containsKey(Core.OWNER_SEQ.address)) {
+            errors.add(new Rejection(index, null, Core.OWNER_SEQ.address, "READ_ONLY", "소속 번호는 소속을 정하면 저절로 매겨집니다."));
+        }
+        Long owner;
+        try {
+            owner = (Long) cells.value(r.type, r.bizId, null, OWNER_ITEM, Core.OWNER_ITEM.address, values.get(Core.OWNER_ITEM.address));
+        } catch (FieldValueException e) {
+            errors.add(new Rejection(index, null, Core.OWNER_ITEM.address, e.code(), e.getMessage()));
+            return;
+        }
+        String no = ownerRefusal(r.type, owner);
+        if (no != null) {
+            errors.add(new Rejection(index, null, Core.OWNER_ITEM.address, INVALID_OWNER, no));
+            return;
+        }
+        r.ownerItemId = owner;
+        if (owner != null && r.type == ItemType.BA_REQ) r.ownerSeq = nextSeq(owner);
+        if (!values.containsKey(Core.OWNER_PART.address)) return;
+        Long part;
+        try {
+            part = (Long) cells.value(r.type, r.bizId, null, OWNER_PART, Core.OWNER_PART.address, values.get(Core.OWNER_PART.address));
+        } catch (FieldValueException e) {
+            errors.add(new Rejection(index, null, Core.OWNER_PART.address, e.code(), e.getMessage()));
+            return;
+        }
+        String noPart = partRefusal(owner, part);
+        if (noPart != null) errors.add(new Rejection(index, null, Core.OWNER_PART.address, INVALID_PART, noPart));
+        else r.ownerPartId = part;
+    }
+
+    /**
+     * An edit of the 소속 or the 화면 요소. A new 소속 gives a BA 요구사항 the next number under it (none without one), drops a
+     * 화면 요소 that is not of it, and keeps the old alias in an EVENT row.
+     */
+    private void belong(ItemRow r, FieldAddress a, String field, Long id) {
+        if (a.core() == Core.OWNER_PART) {
+            String no = partRefusal(r.ownerItemId, id);
+            if (no != null) reject(null, r.id, field, INVALID_PART, no);
+            else write(r, a, id);
+            return;
+        }
+        String no = ownerRefusal(r.type, id);
+        if (no != null) {
+            reject(null, r.id, field, INVALID_OWNER, no);
+            return;
+        }
+        String before = alias(r);
+        write(r, a, id);
+        if (r.type == ItemType.BA_REQ) {
+            Integer seq = id == null ? null : nextSeq(id);
+            if (!Objects.equals(r.ownerSeq, seq)) write(r, OWNER_SEQ, seq);
+        }
+        if (r.ownerPartId != null && partRefusal(id, r.ownerPartId) != null) write(r, OWNER_PART, null);
+        String after = alias(r);
+        if (!Objects.equals(before, after)) record(r.id, "EVENT", HistoryEvent.Kind.ALIAS.field(), before, after);
+    }
+
+    /** Why the item may not be written under {@code ownerId}, or null when it may (null clears it: it is the 업무's). */
+    private String ownerRefusal(ItemType type, Long ownerId) {
+        if (ownerId == null) return null;
+        if (!type.owned()) return "소속은 현업 요구사항과 BA 요구사항에만 정합니다.";
+        ItemRepository.OwnerRow o = ownerRow(ownerId);
+        if (o == null || o.projectId() != projectId || o.deleted() || !o.type().owns()) return "소속은 이 프로젝트의 화면이나 업무 규칙이어야 합니다.";
+        return null;
+    }
+
+    /** Why {@code partId} may not be pinned under {@code ownerId}, or null when it may (null unpins it). */
+    private String partRefusal(Long ownerId, Long partId) {
+        if (partId == null) return null;
+        ItemRepository.OwnerRow owner = ownerId == null ? null : ownerRow(ownerId);
+        if (owner == null || owner.type() != ItemType.SCREEN) return "화면 요소는 소속이 화면일 때만 고릅니다.";
+        ItemRepository.OwnerRow p = ownerRow(partId);
+        if (p == null || p.deleted() || p.type() != ItemType.SCREEN_IO || !ownerId.equals(p.parentId())) {
+            return "화면 요소는 소속 화면의 IO 항목이어야 합니다.";
+        }
+        return null;
+    }
+
+    private ItemRepository.OwnerRow ownerRow(long id) {
+        if (!owners.containsKey(id)) {
+            List<ItemRepository.OwnerRow> found = repo.ownerRows(List.of(id));
+            owners.put(id, found.isEmpty() ? null : found.getFirst());
+        }
+        return owners.get(id);
+    }
+
+    /**
+     * The next number under the 소속: one more than the highest it has given. The batch holds the 소속's lock (taken with
+     * the lists' in {@link #lock}; taking it again is a no-op).
+     */
+    private int nextSeq(long ownerId) {
+        Integer last = lastSeqs.get(ownerId);
+        if (last == null) {
+            repo.lockList(ownerKey(ownerId));
+            last = repo.lastOwnerSeq(ownerId);
+        }
+        lastSeqs.put(ownerId, last + 1);
+        return last + 1;
+    }
+
+    /** A numbered 명세's alias; null without one. */
+    private String alias(ItemRow r) {
+        if (r.ownerItemId == null || r.ownerSeq == null) return null;
+        ItemRepository.OwnerRow o = ownerRow(r.ownerItemId);
+        return o == null ? null : Alias.of(o.code(), r.ownerSeq);
+    }
+
     // ---- writes
 
     /**
@@ -528,7 +694,7 @@ final class BatchRun {
         Object old = r.get(a);
         if (a.core() == Core.CODE) writeUpdates(); // so the search text written here is not overwritten by an older one
         r.set(a, v);
-        String search = SearchText.of(r.dto(), cells.template(r.type, r.bizId));
+        String search = SearchText.of(r.dto(), cells.template(r.type, r.bizId), alias(r));
         if (a.core() == Core.CODE) {
             if (!inSavepoint(() -> repo.setCore(r.id, Core.CODE, r.code, search, actor, now))) {
                 r.set(a, old);

@@ -50,7 +50,8 @@ public class AuthController {
         this.contextRepository = contextRepository;
     }
 
-    static Map<String, Object> userJson(UserPrincipal p, String department) {
+    /** {@code uiVariant}: the screens the user gets, A or B (an A/B test; the data is the same). */
+    static Map<String, Object> userJson(UserPrincipal p, String department, String uiVariant) {
         var m = new java.util.LinkedHashMap<String, Object>();
         m.put("id", p.id());
         m.put("login", p.login());
@@ -61,6 +62,7 @@ public class AuthController {
         m.put("capabilities", p.role().capabilities().stream().map(Enum::name).toList());
         m.put("bizIds", p.bizIds());
         m.put("mustChangePassword", p.mustChangePassword());
+        m.put("uiVariant", uiVariant);
         return m;
     }
 
@@ -73,7 +75,7 @@ public class AuthController {
                 List.of(new SimpleGrantedAuthority("ROLE_" + u.role().name()))));
         SecurityContextHolder.setContext(ctx);
         contextRepository.saveContext(ctx, req, res);
-        return Map.of("user", userJson(directory.principal(u.id()), u.department()));
+        return Map.of("user", userJson(directory.principal(u.id()), u.department(), u.uiVariant()));
     }
 
     /** 회원 가입, open like the login: a request for an admin to decide, never an account (SignupService). */
@@ -94,7 +96,8 @@ public class AuthController {
 
     @GetMapping("/me")
     Map<String, Object> me(UserPrincipal me) {
-        return userJson(me, users.findById(me.id()).map(UserRepository.Row::department).orElse(""));
+        var row = users.findById(me.id());
+        return userJson(me, row.map(UserRepository.Row::department).orElse(""), row.map(UserRepository.Row::uiVariant).orElse("A"));
     }
 
     @PostMapping("/password")

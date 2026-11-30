@@ -3,7 +3,7 @@ package req.meta;
 import java.util.List;
 
 /**
- * The fifteen kinds of item. Children (parent != null) live inside their parent item. The order is the order of the
+ * The sixteen kinds of item. Children (parent != null) live inside their parent item. The order is the order of the
  * lists in the menu and of the 산출물 columns of the 추적표.
  */
 public enum ItemType {
@@ -21,7 +21,8 @@ public enum ItemType {
     INTERFACE("인터페이스", "IF-", null, Kind.DELIVERABLE, "작성중", "검토중", "작성완료"),
     TABLE("테이블", "TMP-TBL-", null, Kind.DELIVERABLE, "작성중", "검토중", "작성완료"),
     TABLE_COLUMN("컬럼", "COL-", TABLE, Kind.CHILD),
-    UNIT_TEST("단위테스트 케이스", "UT-", null, Kind.DELIVERABLE, "작성중", "작성완료");
+    UNIT_TEST("단위테스트 케이스", "UT-", null, Kind.DELIVERABLE, "작성중", "작성완료"),
+    RULE("업무 규칙", "RULE-", null, Kind.DELIVERABLE, "작성중", "검토중", "작성완료");
 
     public enum Kind { REQUIREMENT, DELIVERABLE, CHILD }
 
@@ -78,7 +79,7 @@ public enum ItemType {
         return switch (this) {
             case PROCESS -> Body.DOCUMENT;
             case GOAL, BIZ_REQ, BA_REQ, IT_REQ, ENTITY, ENTITY_ATTR, SCREEN, SCREEN_IO, PROGRAM, PROGRAM_IO, INTERFACE, TABLE, TABLE_COLUMN,
-                    UNIT_TEST -> Body.FIELDS;
+                    UNIT_TEST, RULE -> Body.FIELDS;
         };
     }
 
@@ -89,7 +90,7 @@ public enum ItemType {
     public boolean tested() {
         return switch (this) {
             case ENTITY, SCREEN, PROGRAM, INTERFACE, TABLE -> true;
-            case GOAL, BIZ_REQ, BA_REQ, IT_REQ, ENTITY_ATTR, SCREEN_IO, PROCESS, PROGRAM_IO, TABLE_COLUMN, UNIT_TEST -> false;
+            case GOAL, BIZ_REQ, BA_REQ, IT_REQ, ENTITY_ATTR, SCREEN_IO, PROCESS, PROGRAM_IO, TABLE_COLUMN, UNIT_TEST, RULE -> false;
         };
     }
 
@@ -110,6 +111,16 @@ public enum ItemType {
     public ItemType child() {
         for (ItemType t : values()) if (t.parent == this) return t;
         return null;
+    }
+
+    /** What a requirement may be written under (its 소속): a 화면 or an 업무 규칙. */
+    public boolean owns() {
+        return this == SCREEN || this == RULE;
+    }
+
+    /** May have a 소속: a 현업 요구사항 (요청) for routing, a BA 요구사항 (명세) numbered under it. */
+    public boolean owned() {
+        return this == BIZ_REQ || this == BA_REQ;
     }
 
     public Kind kind() {

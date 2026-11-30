@@ -15,10 +15,10 @@ import org.springframework.stereotype.Repository;
 public class UserRepository {
 
     public record Row(long id, String login, String displayName, String department, String passwordHash, Role role,
-            boolean active, boolean mustChangePassword, int failedLogins, Instant lockedUntil, Instant createdAt) {}
+            boolean active, boolean mustChangePassword, int failedLogins, Instant lockedUntil, Instant createdAt, String uiVariant) {}
 
     private static final String COLUMNS = "id, login, display_name, department, password_hash, role, active, "
-            + "must_change_password, failed_logins, locked_until, created_at";
+            + "must_change_password, failed_logins, locked_until, created_at, ui_variant";
 
     private final JdbcClient jdbc;
 
@@ -35,7 +35,8 @@ public class UserRepository {
         return new Row(rs.getLong("id"), rs.getString("login"), rs.getString("display_name"),
                 rs.getString("department"), rs.getString("password_hash"), Role.valueOf(rs.getString("role")),
                 rs.getBoolean("active"), rs.getBoolean("must_change_password"), rs.getInt("failed_logins"),
-                locked == null ? null : locked.toInstant(), rs.getObject("created_at", OffsetDateTime.class).toInstant());
+                locked == null ? null : locked.toInstant(), rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                rs.getString("ui_variant"));
     }
 
     public Optional<Row> findById(long id) {
@@ -150,6 +151,16 @@ public class UserRepository {
     public void updateProfile(long id, String displayName, String department, Role role, boolean active) {
         jdbc.sql("update app_user set display_name = ?, department = ?, role = ?, active = ? where id = ?")
                 .param(displayName).param(department).param(role.name()).param(active).param(id).update();
+    }
+
+    /** The screens the user gets: A or B (the A/B test). */
+    public void setVariant(long id, String variant) {
+        jdbc.sql("update app_user set ui_variant = ? where id = ?").param(variant).param(id).update();
+    }
+
+    /** A, B, or A for no such user. */
+    public String variant(long id) {
+        return jdbc.sql("select ui_variant from app_user where id = ?").param(id).query(String.class).optional().orElse("A");
     }
 
     public void setPassword(long id, String hash, boolean mustChange) {

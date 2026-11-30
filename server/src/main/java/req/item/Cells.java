@@ -68,6 +68,13 @@ final class Cells {
             Object v = FieldCoercer.coerce(def, raw, context(type));
             return def.type() == FieldType.RICH_TEXT ? withFiles(v, itemId) : v;
         }
+        if (a.belonging()) {
+            if (a.core() == FieldAddress.Core.OWNER_SEQ) throw new FieldValueException("READ_ONLY", "소속 번호는 소속을 정하면 저절로 매겨집니다.");
+            if (id != null) return id;
+            if (Cells.text(raw) == null) return null;
+            throw new FieldValueException(a.core() == FieldAddress.Core.OWNER_ITEM ? BatchRun.INVALID_OWNER : BatchRun.INVALID_PART,
+                    "소속과 화면 요소는 항목 id로 정합니다.");
+        }
         if (id != null) {
             switch (a.core()) {
                 case BIZ -> {

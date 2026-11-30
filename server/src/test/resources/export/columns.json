@@ -75,6 +75,11 @@
     "label" : "단위테스트 케이스",
     "kind" : "DELIVERABLE",
     "parent" : null
+  }, {
+    "code" : "RULE",
+    "label" : "업무 규칙",
+    "kind" : "DELIVERABLE",
+    "parent" : null
   } ],
   "linkTypes" : [ {
     "code" : "GOAL_REQ",
@@ -93,7 +98,7 @@
     "forwardLabel" : "산출물",
     "reverseLabel" : "관련 요구사항",
     "lateral" : false,
-    "pairs" : [ [ "BA_REQ", "ENTITY" ], [ "BA_REQ", "ENTITY_ATTR" ], [ "BA_REQ", "SCREEN" ], [ "BA_REQ", "SCREEN_IO" ], [ "BA_REQ", "PROCESS" ], [ "BA_REQ", "PROGRAM" ], [ "BA_REQ", "PROGRAM_IO" ], [ "BA_REQ", "INTERFACE" ], [ "BA_REQ", "TABLE" ], [ "BA_REQ", "TABLE_COLUMN" ], [ "BA_REQ", "UNIT_TEST" ], [ "IT_REQ", "ENTITY" ], [ "IT_REQ", "ENTITY_ATTR" ], [ "IT_REQ", "SCREEN" ], [ "IT_REQ", "SCREEN_IO" ], [ "IT_REQ", "PROCESS" ], [ "IT_REQ", "PROGRAM" ], [ "IT_REQ", "PROGRAM_IO" ], [ "IT_REQ", "INTERFACE" ], [ "IT_REQ", "TABLE" ], [ "IT_REQ", "TABLE_COLUMN" ], [ "IT_REQ", "UNIT_TEST" ] ]
+    "pairs" : [ [ "BA_REQ", "ENTITY" ], [ "BA_REQ", "ENTITY_ATTR" ], [ "BA_REQ", "SCREEN" ], [ "BA_REQ", "SCREEN_IO" ], [ "BA_REQ", "PROCESS" ], [ "BA_REQ", "PROGRAM" ], [ "BA_REQ", "PROGRAM_IO" ], [ "BA_REQ", "INTERFACE" ], [ "BA_REQ", "TABLE" ], [ "BA_REQ", "TABLE_COLUMN" ], [ "BA_REQ", "UNIT_TEST" ], [ "BA_REQ", "RULE" ], [ "IT_REQ", "ENTITY" ], [ "IT_REQ", "ENTITY_ATTR" ], [ "IT_REQ", "SCREEN" ], [ "IT_REQ", "SCREEN_IO" ], [ "IT_REQ", "PROCESS" ], [ "IT_REQ", "PROGRAM" ], [ "IT_REQ", "PROGRAM_IO" ], [ "IT_REQ", "INTERFACE" ], [ "IT_REQ", "TABLE" ], [ "IT_REQ", "TABLE_COLUMN" ], [ "IT_REQ", "UNIT_TEST" ], [ "IT_REQ", "RULE" ] ]
   }, {
     "code" : "GOAL_IT",
     "forwardLabel" : "IT 요건",

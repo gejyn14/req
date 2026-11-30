@@ -22,7 +22,8 @@ import req.common.ApiException;
 @Service
 public class UserService {
 
-    public record Patch(String displayName, String department, String role, Boolean active) {}
+    /** {@code uiVariant}: A or B, set by an admin alone (their own too); null leaves it. */
+    public record Patch(String displayName, String department, String role, Boolean active, String uiVariant) {}
 
     private final UserRepository users;
     private final UserDirectory directory;
@@ -54,6 +55,7 @@ public class UserService {
         m.put("active", r.active());
         m.put("mustChangePassword", r.mustChangePassword());
         m.put("locked", r.lockedUntil() != null && r.lockedUntil().isAfter(clock.instant()));
+        m.put("uiVariant", r.uiVariant());
         return m;
     }
 
@@ -91,6 +93,15 @@ public class UserService {
 
     public Map<String, Object> update(UserPrincipal actor, long id, Patch patch, String ip) {
         UserRepository.Row u = find(id);
+        if (patch.uiVariant() != null) {
+            if (actor.role() != Role.ADMIN) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "화면 A/B는 관리자만 바꿉니다.");
+            if (!patch.uiVariant().equals("A") && !patch.uiVariant().equals("B")) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_VARIANT", "화면은 A나 B입니다.");
+            }
+            if (patch.displayName() == null && patch.department() == null && patch.role() == null && patch.active() == null) {
+                return setVariant(actor, u, patch.uiVariant(), ip);
+            }
+        }
         Role role = u.role();
         if (patch.role() != null) {
             role = Role.parse(patch.role());
@@ -113,7 +124,17 @@ public class UserService {
         if (!dept.equals(u.department())) detail.put("department", dept);
         audit.record(actor.id(), actor.login(), "USER_UPDATE", detail, ip);
         if (u.active() && u.role().writes() && !(active && role.writes())) events.publishEvent(new UserLeftRounds(actor.id(), id));
+        if (patch.uiVariant() != null) return setVariant(actor, find(id), patch.uiVariant(), ip);
         return view(find(id));
+    }
+
+    /** An admin's alone, for any account, their own included. */
+    private Map<String, Object> setVariant(UserPrincipal actor, UserRepository.Row u, String variant, String ip) {
+        if (!variant.equals(u.uiVariant())) {
+            users.setVariant(u.id(), variant);
+            audit.record(actor.id(), actor.login(), "USER_UPDATE", Map.of("target", u.login(), "uiVariant", variant), ip);
+        }
+        return view(find(u.id()));
     }
 
     public String resetPassword(UserPrincipal actor, long id, String ip) {

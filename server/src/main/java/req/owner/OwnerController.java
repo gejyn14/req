@@ -1,0 +1,34 @@
+package req.owner;
+
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+
+/** 소속 over REST. Reading is open to everyone signed in, as every item read is; it is set with the batch (ownerItem, ownerPart). */
+@RestController
+public class OwnerController {
+
+    private final OwnerService owners;
+
+    public OwnerController(OwnerService owners) {
+        this.owners = owners;
+    }
+
+    /** A 화면 or 업무 규칙's page: its components, its 명세, the other 명세 that touch it, its 요청. */
+    @GetMapping("/api/projects/{p}/owners/{id}")
+    OwnerPage page(@PathVariable long p, @PathVariable long id) {
+        return owners.page(p, id);
+    }
+
+    /** One requirement's 소속, alias, 구분 and the components it may be pinned to. */
+    @GetMapping("/api/projects/{p}/items/{id}/belong")
+    OwnerService.Belong belong(@PathVariable long p, @PathVariable long id) {
+        return owners.belong(p, id);
+    }
+
+    /** The 명세 a 요청 was split into (REFINES), each with its own 소속. */
+    @GetMapping("/api/projects/{p}/requests/{id}/specs")
+    OwnerService.Split split(@PathVariable long p, @PathVariable long id) {
+        return owners.split(p, id);
+    }
+}
