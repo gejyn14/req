@@ -956,6 +956,39 @@ main > .page.itempage {
   font-size: 13px;
   font-weight: 600;
 }
+/* 상태 among its type's steps: the way forward, the way back after a slash, the step it is at marked. */
+.flowsteps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.flowsteps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.flowsteps .flowstate {
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+.flowsteps .flowback .flowstate {
+  background: var(--warn-weak);
+  color: var(--warn);
+}
+/* Why a button is greyed, in words beside it. */
+.flowwhy {
+  align-self: center;
+  font-size: 12.5px;
+  color: var(--warn);
+}
 /* 진행 with nothing for the user to press: one line; 펼치기 at its end opens the rest. */
 .flowfold {
   margin-left: auto;

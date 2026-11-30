@@ -225,7 +225,7 @@ describe('FlowStrip', () => {
     expect(screen.getByLabelText('1차 뒤로 바뀐 칸').textContent).toBe('1차 뒤로 바뀐 칸: 요구사항')
   })
 
-  it('a refused action is disabled with the reason as its title', async () => {
+  it('a refused action is disabled with the reason written beside it, which describes the button', async () => {
     const why = '확인할 현업 요구사항 작성자가 없습니다.'
     vi.spyOn(api, 'get').mockResolvedValue({
       itemId: 1, status: '작성중', actions: [{ action: 'REQUEST_CONFIRM', label: '확인요청', needsText: false, refusal: why }], round: null, impact: NO_FLAGS,
@@ -233,7 +233,61 @@ describe('FlowStrip', () => {
     render(<FlowStrip item={gridItem(1, { type: 'BA_REQ', status: '작성중' })} workflow again="" />)
     const b = await screen.findByRole('button', { name: '확인요청' }) as HTMLButtonElement
     expect(b.disabled).toBe(true)
-    expect(b.title).toBe(why)
+    const said = document.getElementById(b.getAttribute('aria-describedby')!)!
+    expect(said.textContent).toBe(why)
+    expect(within(screen.getByRole('group', { name: '할 일' })).getByText(why)).toBe(said)
+    cleanup()
+
+    // two refused: each reason says which button it is for; one allowed has no reason
+    vi.mocked(api.get).mockResolvedValue({
+      itemId: 1, status: '확인요청', round: null, impact: NO_FLAGS, actions: [
+        { action: 'REQUEST_CONFIRM', label: '확인요청', needsText: false, refusal: '필수 칸이 비어 있습니다: 요구사항' },
+        { action: 'CANCEL_REQUEST', label: '요청 취소', needsText: false, refusal: null },
+      ],
+    })
+    render(<FlowStrip item={gridItem(1, { type: 'BA_REQ', status: '확인요청' })} workflow again="" />)
+    const todo = await screen.findByRole('group', { name: '할 일' })
+    expect(within(todo).getByRole('button', { name: '요청 취소' }).getAttribute('aria-describedby')).toBeNull()
+    expect(todo.querySelectorAll('.flowwhy')).toHaveLength(1)
+    expect(todo.querySelector('.flowwhy')!.textContent).toBe('필수 칸이 비어 있습니다: 요구사항')
+  })
+
+  it('the status is one of its type\'s steps: the way forward, the way back after a slash, the step it is at named 상태', async () => {
+    const ba = ['작성중', '확인요청', '확인완료', '보완요청']
+    vi.spyOn(api, 'get').mockResolvedValue({
+      itemId: 1, status: '작성중', actions: [{ action: 'REQUEST_CONFIRM', label: '확인요청', needsText: false, refusal: null }], round: null, impact: NO_FLAGS,
+    })
+    render(<FlowStrip item={gridItem(1, { type: 'BA_REQ', status: '작성중' })} workflow statuses={ba} again="" />)
+    const steps = await screen.findByRole('list', { name: '단계' })
+    expect(within(steps).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['작성중', '→확인요청', '→확인완료', '/보완요청'])
+    const here = screen.getByLabelText('상태')
+    expect(here.textContent).toBe('작성중')
+    expect(here.closest('li')!.getAttribute('aria-current')).toBe('step')
+    expect(steps.querySelectorAll('[aria-current]')).toHaveLength(1)
+    cleanup()
+
+    // a 현업 요구사항 sent back: 반려 is marked, beside 반영완료
+    vi.mocked(api.get).mockResolvedValue({ itemId: 1, status: '반려', actions: [], round: null, impact: NO_FLAGS })
+    render(<FlowStrip item={gridItem(1, { type: 'BIZ_REQ', status: '반려' })} workflow statuses={['작성중', '제출', '분석중', '반영완료', '반려']} again="" />)
+    const biz = await screen.findByRole('list', { name: '단계' })
+    expect(within(biz).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['작성중', '→제출', '→분석중', '→반영완료', '/반려'])
+    expect(screen.getByLabelText('상태').closest('li')!.className).toBe('flowback')
+    cleanup()
+
+    // folded to one line, the steps stay on it
+    vi.mocked(api.get).mockResolvedValue({ ...requested, actions: [], build: { done: 0, total: 3 } })
+    render(<FlowStrip item={item} workflow statuses={ba} again="" />)
+    await screen.findByRole('button', { name: '펼치기' })
+    expect(screen.getByRole('region', { name: '진행' }).querySelector('.flowrow')!.textContent)
+      .toBe('상태작성중→확인요청→확인완료/보완요청· 2차 김현업 확인, 이현업 대기, 최현업 대기 · 구현 0/3?펼치기')
+    expect(screen.getByLabelText('상태').textContent).toBe('확인요청')
+    cleanup()
+
+    // a status the type does not list (one from before the workflow) shows alone
+    vi.mocked(api.get).mockResolvedValue({ itemId: 1, status: '검토중', actions: [], round: null, impact: NO_FLAGS })
+    render(<FlowStrip item={gridItem(1, { type: 'BA_REQ', status: '검토중' })} workflow statuses={ba} again="" />)
+    expect((await screen.findByLabelText('상태')).textContent).toBe('검토중')
+    expect(screen.queryByRole('list', { name: '단계' })).toBeNull()
   })
 
   it('an action sends the status it was offered on and shows the view that comes back', async () => {

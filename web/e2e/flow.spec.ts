@@ -104,7 +104,7 @@ test('a 현업 요구사항 is reflected within 1 s of the last 확인 of its BA
   await expect(ask.getByRole('button', { name: '최현업 빼기' })).toBeVisible() // asked first: whom (F30)
   await ask.getByRole('button', { name: '확인요청', exact: true }).click()
   await expect(stripOfA.getByLabel('상태')).toHaveText('확인요청')
-  await expect(stripOfA.getByRole('listitem')).toHaveText(['최현업 대기'])
+  await expect(stripOfA.getByLabel('확인 회차').getByRole('listitem')).toHaveText(['최현업 대기'])
   await expect(baStatus).toHaveText('확인요청')
 
   // biz1 opens the BA 요구사항 and confirms it: the gate.
@@ -120,7 +120,7 @@ test('a 현업 요구사항 is reflected within 1 s of the last 확인 of its BA
   console.log(`GATE: 반영완료 in ba1's list ${gate} ms after biz1's 확인`)
   test.info().annotations.push({ type: 'gate', description: `${gate} ms` })
   await expect(baStatus).toHaveText('확인완료', { timeout: 1000 })
-  await expect(stripOfA.getByRole('listitem')).toHaveText(['최현업 확인'])
+  await expect(stripOfA.getByLabel('확인 회차').getByRole('listitem')).toHaveText(['최현업 확인'])
 
   // ba1 changes the BA 요구사항: it asks again, and the 현업 요구사항 goes back to 분석중.
   const changed = `${baName} 고침`
@@ -128,7 +128,7 @@ test('a 현업 요구사항 is reflected within 1 s of the last 확인 of its BA
   await expect(baStatus).toHaveText('확인요청')
   await expect(bizStatus).toHaveText('분석중')
   await expect(stripOfA.getByLabel('확인 회차')).toContainText(/2차 확인요청입니다\. \S+님이 내용을 바꿔 다시 묻습니다\./)
-  await expect(stripOfA.getByRole('listitem')).toHaveText(['최현업 대기'])
+  await expect(stripOfA.getByLabel('확인 회차').getByRole('listitem')).toHaveText(['최현업 대기'])
   expect(await statusOf(bizId)).toBe('분석중')
 
   await a.context().close()
@@ -150,9 +150,10 @@ test('a BA edit during 확인요청 sends a 확인 already given back to 대기 
   const grid = await openList(page, 'BA_REQ', 'BA 요구사항')
   const drawer = await openDrawer(page, grid, baName)
   const strip = drawer.getByRole('region', { name: '진행' })
-  const biz1Answer = strip.getByRole('listitem').filter({ hasText: '최현업' })
+  const answers = strip.getByLabel('확인 회차').getByRole('listitem')
+  const biz1Answer = answers.filter({ hasText: '최현업' })
   await expect(biz1Answer).toHaveText('최현업 확인')
-  await expect(strip.getByRole('listitem')).toHaveCount(2)
+  await expect(answers).toHaveCount(2)
 
   await rename(page, grid, baName, `${baName} 고침`)
   await expect(biz1Answer).toHaveText('최현업 대기')

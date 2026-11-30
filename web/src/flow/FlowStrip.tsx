@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Link } from 'react-router'
 import type { FlowOrigin, FlowRound, FlowView, ImpactView, ItemDto } from '../api/types'
 import { HelpMark } from '../help/HelpLink'
@@ -13,6 +13,7 @@ import { Recipients, type Person } from './Recipients'
 import { SameKindAck } from '../inbox/SameKindAck'
 import { ErrorNote } from '../ui/State'
 import { TextDialog } from './TextDialog'
+import { FORWARD, statusSteps } from './steps'
 import { useFlow } from './useFlow'
 
 type ActionView = FlowView['actions'][number]
@@ -22,14 +23,14 @@ type ActionView = FlowView['actions'][number]
  * whose recipients and 한마디 are chosen first.
  */
 const asks = (a: ActionView) => a.needsText || a.action === 'CONFIRM' || a.action === 'REQUEST_CONFIRM'
-/** The actions that move a requirement on: the first of them is the answer expected, the primary button. */
-const FORWARD: ReadonlySet<string> = new Set(['SUBMIT', 'RESUBMIT', 'START_ANALYSIS', 'REQUEST_CONFIRM', 'CONFIRM'])
 export const CONFIRM_NOTE = 'BA 요구사항을 이대로 받아들입니다. BA가 고치거나 다음 일을 하기 전에는 확인 취소로 되돌릴 수 있습니다.'
 
 export interface FlowStripProps {
   item: ItemDto
   /** The item's type has a workflow (현업 and BA 요구사항): its status and actions show here, not in the header. */
   workflow: boolean
+  /** The type's statuses in order (ItemTypeMeta.defaultStatuses): the status shows as one of its steps. */
+  statuses?: readonly string[]
   /** ListStore.watchFlow of the store that holds the item. */
   watch?: (cb: (itemId: number) => void) => () => void
   /** Changes when what decides who a 확인요청 asks changes (the item's REFINES links): the view loads again. */
@@ -39,18 +40,20 @@ export interface FlowStripProps {
 }
 
 /**
- * 진행, under the detail header. For a 현업 or BA 요구사항: its status, the actions the user may take now (one refused is
- * disabled with the reason as its title); for a 현업 요구사항 its 진행 줄 (where it is, who has it, a 반려's reason), for a
- * BA 요구사항 the latest confirmation round with each recipient's answer; 반려 and 보완요청 ask for a text first, which
- * becomes a comment on the row. For a BA 요구사항 or IT 요건, its 구현 진행. For any item: its open 영향확인 flags, each the
- * change that raised it, and 확인 to clear them for a user who may.
+ * 진행, under the detail header. For a 현업 or BA 요구사항: its status among its type's steps, the actions the user may
+ * take now (one refused is disabled, the reason written beside it); for a 현업 요구사항 its 진행 줄 (where it is, who
+ * has it, a 반려's reason), for a BA 요구사항 the latest confirmation round with each recipient's answer; 반려 and 보완요청
+ * ask for a text first, which becomes a comment on the row. For a BA 요구사항 or IT 요건, its 구현 진행. For any item: its
+ * open 영향확인 flags, each the change that raised it, and 확인 to clear them for a user who may.
  */
-export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStripProps) {
+export function FlowStrip({ item, workflow, statuses, watch, again, onMention }: FlowStripProps) {
   const flow = useFlow(item.id, item.version, watch, again)
+  const why = useId()
   const [asking, setAsking] = useState<ActionView | null>(null)
   const { view, error, busy } = flow
   const actions = workflow ? view?.actions ?? [] : []
   const lead = actions.findIndex((a) => FORWARD.has(a.action))
+  const refused = actions.filter((a) => a.refusal !== null)
   // A recipient answering a 확인요청: the BA's text to read, then the question, then the two answers under it.
   const answering = actions.some((a) => a.action === 'CONFIRM')
   // Nothing here for this user to press when the item is first shown: one line, 펼치기 for the rest (14). It stays as it
@@ -78,7 +81,7 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
       <section className="flowstrip folded" aria-label="진행">
         <div className="flowrow">
           <span className="meta">상태</span>
-          <span className="flowstate" aria-label="상태">{view.status ?? item.status ?? ''}</span>
+          <StatusSteps status={view.status ?? item.status ?? ''} statuses={statuses} />
           {foldedLine(view) && <span className="meta flowsum">· {foldedLine(view)}</span>}
           <HelpMark at="detail-flow" what="진행" />
           {toggle}
@@ -94,7 +97,7 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
       {workflow && (
         <div className="flowrow">
           <span className="meta">상태</span>
-          <span className="flowstate" aria-label="상태">{view?.status ?? item.status ?? ''}</span>
+          <StatusSteps status={view?.status ?? item.status ?? ''} statuses={statuses} />
           <HelpMark at="detail-flow" what="진행" />
           {toggle}
         </div>
@@ -114,9 +117,14 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
           <div className="flowbtns">
             {actions.map((a, i) => (
               <button key={a.action} type="button" className={i === lead ? 'btn primary' : 'btn'} disabled={a.refusal !== null || busy !== null}
-                title={a.refusal ?? undefined} onClick={() => (asks(a) ? setAsking(a) : void flow.act(a.action))}>
+                aria-describedby={a.refusal === null ? undefined : `${why}-${a.action}`}
+                onClick={() => (asks(a) ? setAsking(a) : void flow.act(a.action))}>
                 {a.label}
               </button>
+            ))}
+            {/* why a button is greyed, beside it in words: a title alone is seen only by one who hovers it */}
+            {refused.map((a) => (
+              <span key={a.action} id={`${why}-${a.action}`} className="flowwhy">{refused.length > 1 && `${a.label}: `}{a.refusal}</span>
             ))}
           </div>
           {answering && actions.some((a) => a.action === 'ASK_REVISION') && <p className="meta">보완요청은 무엇이 다른지 적어 BA에게 돌려보냅니다.</p>}
@@ -145,6 +153,28 @@ export function FlowStrip({ item, workflow, watch, again, onMention }: FlowStrip
           onSubmit={(text) => flow.act(asking.action, text)} onClose={() => setAsking(null)} />
       )}
     </section>
+  )
+}
+
+/**
+ * 상태 among its type's steps (statusSteps): the way forward, then after a slash where an action sends it back; the step
+ * it is at is marked and named 상태. A status not among them, or a type whose statuses are not known, shows alone.
+ */
+function StatusSteps({ status, statuses }: { status: string; statuses: readonly string[] | undefined }) {
+  const { line, back } = statusSteps(statuses ?? [])
+  const current = <span className="flowstate" aria-label="상태">{status}</span>
+  if (!line.includes(status) && !back.includes(status)) return current
+  const step = (s: string, sep: string | null, side: boolean) => (
+    <li key={s} className={side ? 'flowback' : undefined} aria-current={s === status ? 'step' : undefined}>
+      {sep && <span className="flowsep" aria-hidden>{sep}</span>}
+      {s === status ? current : s}
+    </li>
+  )
+  return (
+    <ol className="flowsteps" aria-label="단계">
+      {line.map((s, i) => step(s, i === 0 ? null : '→', false))}
+      {back.map((s) => step(s, '/', true))}
+    </ol>
   )
 }
 
