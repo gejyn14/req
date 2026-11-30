@@ -13,3 +13,9 @@ web/playwright-report/
 
 # Alpha test handouts (manual PDF, account sheet with passwords)
 /alpha-test/
+
+# Working notes for agents and newcomers; they travel with the airgap archive, not in git
+/CLAUDE.md
+/docs/DECISIONS.md
+/docs/ARCHITECTURE.md
+/docs/design/
