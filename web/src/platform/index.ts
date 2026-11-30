@@ -26,6 +26,8 @@ export interface Platform {
   reload(): void
   /** The print dialog for the page as it is. */
   print(): void
+  /** The unread count on the desktop app's Dock or taskbar icon; nothing in a browser. */
+  setBadge(count: number): void
 }
 
 export const platform: Platform = browserPlatform

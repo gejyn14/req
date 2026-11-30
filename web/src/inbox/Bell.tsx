@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAddressParams } from '../address'
+import { platform } from '../platform'
 import { useSync } from '../sync/SyncContext'
 import { InboxPanel, type InboxView } from './InboxPanel'
 import { useUnread, type InboxSocket } from './useUnread'
@@ -16,6 +17,8 @@ export function Bell({ projectId }: { projectId: number | undefined }) {
 
 export function BellView({ projectId, socket }: { projectId: number | undefined; socket: InboxSocket | null }) {
   const [unread, refresh] = useUnread(projectId, socket)
+  useEffect(() => platform.setBadge(unread), [unread])
+  useEffect(() => () => platform.setBadge(0), [])
   const [open, setOpen] = useState(false)
   const [initial, setInitial] = useState<InboxView>('notes')
   const [button, setButton] = useState<HTMLButtonElement | null>(null)

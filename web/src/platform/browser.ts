@@ -118,4 +118,9 @@ export const browserPlatform: Platform = {
   print() {
     window.print()
   },
+
+  setBadge(count) {
+    const tauri = (window as { __TAURI_INTERNALS__?: { invoke(cmd: string, args: object): Promise<unknown> } }).__TAURI_INTERNALS__
+    tauri?.invoke('badge', { count }).catch(() => {})
+  },
 }

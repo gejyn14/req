@@ -67,6 +67,8 @@ struct Tabs {
     saved: Option<PathBuf>,
     /// Where each download goes; macOS does not say at the end.
     downloads: HashMap<String, PathBuf>,
+    /// The unread notifications each tab's page reports.
+    unread: HashMap<u32, u32>,
 }
 
 fn tabs(app: &AppHandle) -> MutexGuard<'_, Tabs> {
@@ -80,7 +82,7 @@ fn label(id: u32) -> String {
 fn main() {
     let builder = tauri::Builder::default()
         .manage(Mutex::new(Tabs::default()))
-        .invoke_handler(tauri::generate_handler![tab_key, print_page, strip, server_get, server_set])
+        .invoke_handler(tauri::generate_handler![tab_key, print_page, badge, strip, server_get, server_set])
         .setup(|app| {
             start(app.handle())?;
             #[cfg(all(debug_assertions, target_os = "macos"))]
@@ -341,12 +343,14 @@ fn close_tab(app: &AppHandle, id: u32) -> tauri::Result<()> {
         let mut t = tabs(app);
         let Some(i) = t.list.iter().position(|t| t.id == id) else { return Ok(()) };
         t.list.remove(i);
+        t.unread.remove(&id);
         let neighbor = t.list.get(i).or(t.list.last()).map(|t| t.id);
         (t.active == Some(id), neighbor, t.server.clone())
     };
     if let Some(v) = app.get_webview(&label(id)) {
         v.close()?;
     }
+    show_badge(app, 0)?;
     match (neighbor, home) {
         // Closing the last tab leaves a fresh home page, not an empty window.
         (None, Some(home)) => open_tab(app, home, None),
@@ -517,6 +521,50 @@ async fn print_page(webview: Webview) -> Result<(), String> {
     webview.print().map_err(|e| e.to_string())
 }
 
+/// The page's unread notifications. The tabs of one user report the same ones, so the badge shows the most any tab has.
+#[tauri::command]
+async fn badge(app: AppHandle, webview: Webview, count: u32) -> Result<(), String> {
+    let Some(id) = webview.label().strip_prefix("tab-").and_then(|n| n.parse::<u32>().ok()) else { return Ok(()) };
+    let before = {
+        let mut t = tabs(&app);
+        let before = t.unread.values().copied().max().unwrap_or(0);
+        t.unread.insert(id, count);
+        before
+    };
+    show_badge(&app, before).map_err(|e| e.to_string())
+}
+
+/// The Dock's number on a Mac, a red dot on the taskbar button on Windows. More unread than `before` while the window is
+/// in the background also bounces the Dock icon or flashes the taskbar button.
+fn show_badge(app: &AppHandle, before: u32) -> tauri::Result<()> {
+    let Some(win) = app.get_window(WINDOW) else { return Ok(()) };
+    let count = tabs(app).unread.values().copied().max().unwrap_or(0);
+    #[cfg(target_os = "macos")]
+    win.set_badge_count((count > 0).then_some(i64::from(count)))?;
+    #[cfg(target_os = "windows")]
+    {
+        let dot = red_dot();
+        win.set_overlay_icon((count > 0).then(|| tauri::image::Image::new(&dot, 16, 16)))?;
+    }
+    if count > before && !win.is_focused()? {
+        win.request_user_attention(Some(tauri::UserAttentionType::Informational))?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn red_dot() -> Vec<u8> {
+    let mut rgba = Vec::with_capacity(16 * 16 * 4);
+    for y in 0..16 {
+        for x in 0..16 {
+            let (dx, dy) = (x as f32 - 7.5, y as f32 - 7.5);
+            let alpha = (7.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+            rgba.extend_from_slice(&[0xd9, 0x30, 0x25, (alpha * 255.0) as u8]);
+        }
+    }
+    rgba
+}
+
 #[tauri::command]
 async fn strip(app: AppHandle, action: String, id: Option<u32>) -> Result<(), String> {
     let r = match (action.as_str(), id) {
@@ -596,7 +644,8 @@ fn use_server(app: &AppHandle, server: &Url) {
         .local(false)
         .webviews(["tab-*"])
         .permission("allow-tab-key")
-        .permission("allow-print-page");
+        .permission("allow-print-page")
+        .permission("allow-badge");
     let _ = app.add_capability(capability);
 }
 
