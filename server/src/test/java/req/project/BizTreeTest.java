@@ -82,6 +82,17 @@ class BizTreeTest extends IntegrationTest {
     }
 
     @Test
+    void aBaHoldingTwo업무MovesOneUnderTheOther_butNotUnderOneTheyDoNotHold() {
+        admin().post("/api/admin/projects/" + p + "/biz/tree", Map.of("nodes", List.of(node("증거금", node("통합증거금")), node("자금"), node("계좌"))));
+        TestSession ba = user(Role.BA);
+        assign(ba, id("B01"), id("B02"));
+        assertThat(write(ba, id("B02")).json().path("rejected")).as("writes in either").isEmpty();
+        assertThat(ba.post("/api/admin/projects/" + p + "/biz/" + id("B01-01") + "/move", Map.of("parentId", id("B02"))).status()).isEqualTo(200);
+        assertThat(tree()).contains("B02 > B01-01 통합증거금");
+        assertThat(ba.post("/api/admin/projects/" + p + "/biz/" + id("B01-01") + "/move", Map.of("parentId", id("B03"))).status()).isEqualTo(403);
+    }
+
+    @Test
     void anAssignmentHoldsForEvery업무Under_evenOneAddedLater() {
         admin().post("/api/admin/projects/" + p + "/biz/tree", Map.of("nodes", List.of(node("증거금", node("통합증거금", node("증거금 산출"))), node("자금"))));
         TestSession ba = user(Role.BA);
