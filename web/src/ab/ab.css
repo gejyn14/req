@@ -18,9 +18,6 @@
   list-style: none;
   flex: none;
 }
-.bnav > .btn {
-  margin-left: auto;
-}
 .bnav a {
   display: flex;
   align-items: center;

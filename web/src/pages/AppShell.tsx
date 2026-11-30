@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
   Activity, AppWindow, Box, Boxes, ChartColumn, ChevronDown, ClipboardList, Ellipsis, FileCode, Flag,
-  FlaskConical, FolderCog, House, LayoutTemplate, ListTodo, Menu, MessageCircle, MessageSquareText, Milestone, MonitorCog,
+  FlaskConical, FolderCog, House, LayoutTemplate, ListTodo, MessageCircle, MessageSquareText, Milestone, MonitorCog,
   Network, PanelLeftClose, PanelLeftOpen, Plug, Scale, Table, Users, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
@@ -65,6 +65,9 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   ENTITY: Box, SCREEN: AppWindow, PROCESS: Workflow, PROGRAM: FileCode, INTERFACE: Plug, TABLE: Table, UNIT_TEST: FlaskConical, RULE: Scale,
 }
 
+/** The lists B moves under 요구사항: 명세 are written in them. */
+const B_OWNERS = ['SCREEN', 'RULE']
+
 /** B's 요구사항: 화면 and 업무 규칙 sit here because 명세 are written in them. The lists open the same grid pages as A's. */
 const B_REQS: { to: string; label: string; icon: LucideIcon; type: string }[] = [
   { to: '/lists/BIZ_REQ', label: '요청', icon: MessageSquareText, type: 'BIZ_REQ' },
@@ -88,8 +91,8 @@ const B_DELIVERABLES: { label: string; hint: string; items: { to: string; label:
   { label: '테스트', hint: '어떻게 확인하나', items: [{ to: '/lists/UNIT_TEST', label: '단위테스트', types: ['UNIT_TEST'] }] },
 ]
 
-/** B's menu under the top bar; 전체 메뉴 opens A's full menu beside the page. */
-export function ShortNav({ full, onFull, hidden = [] }: { full: boolean; onFull: () => void; hidden?: string[] }) {
+/** B's menu under the top bar; the side menu stays beside the page as in A, folded and opened by the top bar's toggle. */
+export function ShortNav({ hidden = [] }: { hidden?: string[] }) {
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
@@ -120,7 +123,6 @@ export function ShortNav({ full, onFull, hidden = [] }: { full: boolean; onFull:
       <ul>
         <li><NavLink to="/status"><ChartColumn />현황</NavLink></li>
       </ul>
-      <button type="button" className="btn ghost sm" aria-expanded={full} onClick={onFull}><Menu />전체 메뉴</button>
       {open && button.current && (
         <Popup label="산출물" role="menu" anchor={button.current} width={280} trigger={button.current} className="colmenu" onClose={close}>
           {groups.map((g, i) => (
@@ -206,7 +208,13 @@ function SideResize({ width }: { width: number }) {
 }
 
 /** The lists by group, labelled from /api/meta, then the 관리 pages the user may open; a 현업's few lists first and the rest folded. */
-export function SideNav({ role, capabilities = [], hidden = [] }: { role: Role; capabilities?: Capability[]; hidden?: string[] }) {
+export function SideNav({ role, capabilities = [], hidden = [], variantB = false }: {
+  role: Role
+  capabilities?: Capability[]
+  hidden?: string[]
+  /** B lists 화면 and 업무 규칙 under 요구사항, where its 명세 are written (ab/variant.ts). */
+  variantB?: boolean
+}) {
   const [meta, setMeta] = useState<Meta | null>(null)
   const { pathname } = useLocation()
   useEffect(() => {
@@ -215,7 +223,7 @@ export function SideNav({ role, capabilities = [], hidden = [] }: { role: Role; 
   const daily = DAILY[role]?.filter((c) => !hidden.includes(c))
   const admin = ADMIN_PAGES.filter((a) => capabilities.includes(a.needs))
   const { folded, width, peek } = useSide()
-  const lists = <ListGroups meta={meta} skip={[...(daily ?? []), ...hidden]} admin={admin} erd={!(hidden.includes('ENTITY') && hidden.includes('TABLE'))} />
+  const lists = <ListGroups meta={meta} skip={[...(daily ?? []), ...hidden]} admin={admin} asRequirement={variantB ? B_OWNERS : []} erd={!(hidden.includes('ENTITY') && hidden.includes('TABLE'))} />
   const inFolded = daily !== undefined && /^\/(lists|trace-matrix|erd|status|baselines|admin)\b/.test(pathname) && !daily.some((c) => pathname === `/lists/${c}`)
   let body: ReactNode = lists
   if (daily) {
@@ -250,14 +258,22 @@ export function SideNav({ role, capabilities = [], hidden = [] }: { role: Role; 
 }
 
 /** erd: false when the project hides both lists an ERD draws (엔터티, 테이블). */
-function ListGroups({ meta, skip, admin, erd }: { meta: Meta | null; skip: string[]; admin: typeof ADMIN_PAGES; erd: boolean }) {
+function ListGroups({ meta, skip, admin, erd, asRequirement }: {
+  meta: Meta | null
+  skip: string[]
+  admin: typeof ADMIN_PAGES
+  erd: boolean
+  /** Lists shown under 요구사항 whatever their kind. */
+  asRequirement: string[]
+}) {
+  const kindOf = (t: { code: string; kind: ItemKind }): ItemKind => (asRequirement.includes(t.code) ? 'REQUIREMENT' : t.kind)
   return (
     <>
       {LIST_GROUPS.map((g) => (
         <section key={g.kind}>
           <h3>{g.title}</h3>
           <ul>
-            {meta?.itemTypes.filter((t) => t.kind === g.kind && !skip.includes(t.code)).map((t) => (
+            {meta?.itemTypes.filter((t) => kindOf(t) === g.kind && !skip.includes(t.code)).map((t) => (
               <Entry key={t.code} to={`/lists/${t.code}`} icon={TYPE_ICONS[t.code] ?? ClipboardList}>{t.label}</Entry>
             ))}
             {g.kind === 'REQUIREMENT' && <Entry to="/trace-matrix" icon={Waypoints}>요구사항추적표</Entry>}
@@ -292,7 +308,6 @@ function ListGroups({ meta, skip, admin, erd }: { meta: Meta | null; skip: strin
 function Shell() {
   const { user, logout } = useAuth()
   const { project, bizList, bizId, setBiz } = useBiz()
-  const [full, setFull] = useState(false)
   usePageViews()
   useOsNotify(project?.id, useSync())
   useRouteTitle(useLocation().pathname)
@@ -322,10 +337,10 @@ function Shell() {
         <div className="grow" />
         <UserMenu name={user.displayName} role={user.roleLabel} projectId={project?.id} onLogout={() => void logout()} />
       </header>
-      {short && <ShortNav full={full} onFull={() => setFull(!full)} hidden={project?.hiddenTypes} />}
+      {short && <ShortNav hidden={project?.hiddenTypes} />}
       {user.role === 'ADMIN' && <OpsBanner />}
       <div className="appbody">
-        {(!short || full) && <SideNav role={user.role} capabilities={user.capabilities} hidden={project?.hiddenTypes} />}
+        <SideNav role={user.role} capabilities={user.capabilities} hidden={project?.hiddenTypes} variantB={short} />
         <main id="main" tabIndex={-1}>
           <Outlet />
         </main>
