@@ -37,8 +37,14 @@ test('a BA adds a 업무 in 프로젝트 관리, has it in the top bar at once, 
   await page.getByRole('button', { name: '변경' }).click()
   await expect(page).toHaveURL(/\/$/)
 
-  // 관리 holds 프로젝트 관리 alone, and that page the 업무 alone.
   const nav = page.getByRole('navigation', { name: '목록' })
+  // With no 업무 yet, BA 요구사항 says why there is no 행 추가 and where to make one.
+  await nav.getByRole('link', { name: 'BA 요구사항', exact: true }).click()
+  const note = page.getByRole('note')
+  await expect(note).toContainText('담당 업무가 없어 추가할 수 없습니다.')
+  await expect(page.getByRole('button', { name: '행 추가' })).toHaveCount(0)
+  await expect(note.getByRole('link', { name: '프로젝트 관리' })).toHaveAttribute('href', '/admin/project')
+  // 관리 holds 프로젝트 관리 alone, and that page the 업무 alone.
   const manage = nav.getByRole('heading', { name: '관리' }).locator('xpath=ancestor::section[1]')
   await expect(manage.getByRole('link')).toHaveText(['프로젝트 관리'])
   await manage.getByRole('link', { name: '프로젝트 관리' }).click()

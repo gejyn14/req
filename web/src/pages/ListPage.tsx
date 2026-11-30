@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
-import { useLocation, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { analysisApi, deletableIds, DELETE, reviewableIds } from '../analysis/api'
 import { cursorBox, ProposalBar } from '../analysis/ProposalBar'
 import { api, ApiError } from '../api/http'
@@ -257,6 +257,8 @@ function TypeList({ type }: { type: string }) {
   const reviewer = user?.role === 'ADMIN' || user?.role === 'BA'
   // A 현업's list holds their own tools only, as their side menu does: no 보기 (기준선 비교, 영향확인 필요), 행 추가 or 엑셀 가져오기.
   const business = user?.role === 'BUSINESS'
+  // A BA or 개발자 with no 업무 adds nothing here; say why rather than leave the 행 추가 button out silently.
+  const noBiz = !!user && (user.role === 'BA' || user.role === 'DEV') && user.bizIds.length === 0 && type !== 'GOAL'
   const unreviewed = useMemo(() => [...snap.analysis.values()].some((m) => m.unreviewed), [snap.analysis])
   const deletions = useMemo(() => [...snap.analysis.values()].some((m) => m.proposals[DELETE] !== undefined), [snap.analysis])
   // 바뀐 행만 is a filter too: turning it on or off lets the pins go, as any other filter does.
@@ -474,6 +476,14 @@ function TypeList({ type }: { type: string }) {
         {/* A 현업 writes a requirement in 요구사항 쓰기, which shows the 비슷한 요구사항 first: no bare row beside it. */}
         {snap.loaded && store && !trash && canAddRow && !business && (
           <button type="button" className="btn" onClick={() => grid.current?.insertRow()}><Plus />행 추가</button>
+        )}
+        {snap.loaded && !trash && !canAddRow && noBiz && (
+          <span className="meta" role="note">
+            담당 업무가 없어 추가할 수 없습니다.{' '}
+            {user?.role === 'BA'
+              ? <><Link to="/admin/project">프로젝트 관리</Link>에서 업무를 만들면 바로 씁니다.</>
+              : '관리자에게 업무 배정을 요청하세요.'}
+          </span>
         )}
         {(exporting ?? exportingDocs) !== null && <span className="meta" role="status">{exporting ?? exportingDocs}</span>}
         <div className="tgroup seg" role="group" aria-label="보기 전환">
