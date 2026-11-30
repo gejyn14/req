@@ -1,6 +1,5 @@
 package req.auth;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -62,10 +61,6 @@ public class SignupService {
         Role role = Role.parse(roleText);
         if (role == null || !REQUESTABLE.contains(role)) throw invalid("INVALID_ROLE", "희망 역할을 고르세요.");
         policy.check(password, name);
-        // bcrypt reads 72 bytes: a longer password would end in a server error, not in a refusal
-        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw invalid("PASSWORD_POLICY", "비밀번호가 너무 깁니다. 영문 72자, 한글 24자 이하로 정하세요.");
-        }
         // Refused cheaply before the slow hash, then again under the lock
         if (signups.count() >= maxPending) throw full();
         if (signups.taken(name)) throw taken();
