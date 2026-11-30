@@ -116,7 +116,7 @@ test('a USES link added in 연결 shows as a chip; the chip opens 연결 보기 
   await expect(page).toHaveURL(new RegExp(`/items/${tid}/trace$`))
   const full = page.getByRole('region', { name: '연결 보기' })
   await expect(full.locator('.traceroot')).toContainText(t1)
-  await expect(page).toHaveTitle(`연결 보기 ${t1} · req`)
+  await expect(page).toHaveTitle(`연결 보기 ${t1} · 요구사항 관리`)
   await full.getByRole('region', { name: '위로' }).getByRole('button', { name: `${p1} 연결 프로그램`, exact: true }).click()
   await expect(full.locator('.traceroot')).toContainText(p1)
   await expect(full.getByRole('navigation', { name: '지나온 항목' })).toContainText(t1)

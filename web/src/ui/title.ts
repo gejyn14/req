@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 
-const APP = 'req'
+const APP = '요구사항 관리'
 
 /** The window's (and the desktop app's tab's) title: what this page shows, then the app. */
 export function useDocumentTitle(title: string | null | undefined): void {

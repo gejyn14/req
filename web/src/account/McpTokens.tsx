@@ -83,7 +83,7 @@ export function McpTokens() {
     <section className="card mcp" aria-labelledby="mcp-title">
       <h3 id="mcp-title">AI 연결 (MCP)</h3>
       <p className="meta">
-        Claude Code 같은 AI 도구가 내 권한으로 req를 읽고 씁니다. AI가 바꾼 내용은 내 이름으로 이력에 남고 AI로 표시됩니다. 토큰은 비밀번호처럼 다루고 남에게 주지 마세요.
+        Claude Code 같은 AI 도구가 내 권한으로 이 시스템을 읽고 씁니다. AI가 바꾼 내용은 내 이름으로 이력에 남고 AI로 표시됩니다. 토큰은 비밀번호처럼 다루고 남에게 주지 마세요.
       </p>
       {off && <p className="meta mcp-off" role="status">관리자가 이 서버의 AI 연결을 껐습니다. 새 토큰을 만들 수 없고 있던 토큰도 다시 켤 때까지 쉽니다.</p>}
       <form className="inline-form" onSubmit={create}>
@@ -117,7 +117,7 @@ export function McpTokens() {
       )}
       {removing && (
         <ConfirmDialog title="토큰 폐기" submitLabel="폐기" onClose={() => setRemoving(null)} onConfirm={() => revoke(removing)}
-          note={`${removing.name} 토큰으로 연결한 AI 도구는 바로 req를 쓰지 못합니다. 되돌릴 수 없습니다.`} />
+          note={`${removing.name} 토큰으로 연결한 AI 도구는 바로 이 시스템을 쓰지 못합니다. 되돌릴 수 없습니다.`} />
       )}
     </section>
   )

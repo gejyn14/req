@@ -22,7 +22,7 @@ function TraceBody({ start, trail }: { start: number; trail: TrailStep[] }) {
     loadMeta().then(setMeta, () => setFailed(true))
   }, [])
   const t = useTrace(start, trail)
-  // "연결 보기 REQ-B-0002 · req": a tab of its own among the item's others (the root it has moved to, once loaded)
+  // "연결 보기 REQ-B-0002 · 요구사항 관리": a tab of its own among the item's others (the root it has moved to, once loaded)
   const root = t.trace?.root.id === t.nav.root ? t.trace.root.code : null
   useDocumentTitle(root ? `연결 보기 ${root}` : '연결 보기')
   if (failed) return <ErrorNote className="page">기본 정보를 불러오지 못했습니다. 새로 고쳐 보세요.</ErrorNote>

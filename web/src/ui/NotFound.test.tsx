@@ -45,7 +45,7 @@ describe('없는 화면', () => {
     expect(screen.getByText('/items/99999')).toBeTruthy()
     expect(screen.getByRole('combobox', { name: '코드나 이름으로 찾기' })).toBeTruthy()
     expect(screen.getByRole('link', { name: '내 할 일로' }).getAttribute('href')).toBe('/')
-    expect(document.title).toBe('없는 화면 · req')
+    expect(document.title).toBe('없는 화면 · 요구사항 관리')
   })
 
   it('an address that is no id says the same', async () => {

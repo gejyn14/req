@@ -117,7 +117,7 @@ test('opening an item puts it first under 최근 본 항목; a pinned one leads 
   await d.goto(`/items/${seen}`)
   await expect(d.getByRole('region', { name: '항목 상세' }).getByRole('heading', { level: 2 })).toContainText(`SHM${t}`)
 
-  await d.getByRole('link', { name: 'req', exact: true }).click()
+  await d.getByRole('link', { name: '요구사항 관리', exact: true }).click()
   const recent = section(d, '최근 본 항목').getByRole('listitem')
   await expect(recent.first()).toContainText(`SHP${t}`)
   await expect(recent.first()).toContainText('고정')

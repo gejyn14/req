@@ -18,7 +18,7 @@ import { peekSide, setSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, toggleSide, u
 import { useRouteTitle } from '../ui/title'
 import { UserMenu } from './UserMenu'
 
-/** Top bar (brand, project, 업무 filter, user menu) and the left list menu around every signed-in page. */
+/** Top bar (brand, 업무 filter, user menu) and the left list menu around every signed-in page. */
 export function AppShell() {
   const { user } = useAuth()
   const location = useLocation()
@@ -231,9 +231,8 @@ function Shell() {
           <SideToggle />
           <Link to="/" className="homelink">
             <img src="/brand/kiwoom-symbol.svg" alt="" width={18} height={22} />
-            <span className="logo">req</span>
+            <span className="appname">요구사항 관리</span>
           </Link>
-          <span className="proj">{project ? `${project.name} 프로젝트` : ''}</span>
           <select className="sel" aria-label="업무" value={bizId ?? ''}
             onChange={(e) => setBiz(e.target.value === '' ? null : Number(e.target.value))}>
             <option value="">전체</option>

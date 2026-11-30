@@ -82,9 +82,9 @@ public class McpController {
         if (user.isEmpty()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).header(HttpHeaders.WWW_AUTHENTICATE, "Bearer realm=\"req\", error=\"invalid_token\"")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(failure(null, INVALID_REQUEST, "토큰이 없거나 맞지 않습니다. req의 내 계정 → AI 연결에서 토큰을 새로 만들어 연결하세요."));
+                    .body(failure(null, INVALID_REQUEST, "토큰이 없거나 맞지 않습니다. 요구사항 관리의 내 계정 → AI 연결에서 토큰을 새로 만들어 연결하세요."));
         }
-        if (user.get().mustChangePassword()) return error(HttpStatus.FORBIDDEN, "비밀번호를 바꿔야 합니다. req에 로그인해 비밀번호를 바꾼 뒤 다시 하세요.");
+        if (user.get().mustChangePassword()) return error(HttpStatus.FORBIDDEN, "비밀번호를 바꿔야 합니다. 요구사항 관리에 로그인해 비밀번호를 바꾼 뒤 다시 하세요.");
         String asked = req.getHeader("MCP-Protocol-Version");
         if (asked != null && !VERSIONS.contains(asked)) {
             return error(HttpStatus.BAD_REQUEST, "지원하지 않는 MCP 버전입니다: " + asked + ". 지원: " + String.join(", ", VERSIONS));
@@ -157,7 +157,7 @@ public class McpController {
         var out = new LinkedHashMap<String, Object>();
         out.put("protocolVersion", asked instanceof String s && VERSIONS.contains(s) ? s : VERSIONS.getFirst());
         out.put("capabilities", Map.of("tools", Map.of("listChanged", false)));
-        out.put("serverInfo", Map.of("name", "req", "title", "req 요구사항 관리", "version", version));
+        out.put("serverInfo", Map.of("name", "req", "title", "요구사항 관리", "version", version));
         out.put("instructions", McpTools.INSTRUCTIONS);
         return out;
     }

@@ -354,19 +354,12 @@ main {
 .homelink img {
   display: block;
 }
-.logo {
-  font-family: var(--font-code);
-  font-weight: 500;
+/* The app's name beside the K symbol (top bar, 로그인, 회원 가입). */
+.appname {
+  font-weight: 700;
   font-size: 15px;
-  background: var(--fg);
-  color: var(--bg);
-  padding: 1px 8px;
-  border-radius: var(--r-sm);
-  text-decoration: none;
-}
-.proj {
-  font-weight: 600;
-  font-size: 15px;
+  color: var(--fg);
+  white-space: nowrap;
 }
 .grow {
   flex: 1;

@@ -85,14 +85,14 @@ describe('UsagePage', () => {
     expect(cells(rowOf(screen.getByRole('table', { name: '일별 댓글' }), '06-14'))).toEqual(['06-14', '0', '0', '0', '0', '5', '0', '5'])
   })
 
-  it('splits created items by type and day, imports apart, and gives the 현업 요구사항 share written in req', async () => {
+  it('splits created items by type and day, imports apart, and gives the 현업 요구사항 share written here', async () => {
     open()
     const byType = await screen.findByRole('table', { name: '항목 종류별 작성' })
     expect([...byType.querySelectorAll<HTMLElement>('tbody tr')].map((r) => cells(r)[0])).toEqual(['추진 과제', '현업 요구사항'])
     expect(cells(rowOf(byType, '현업 요구사항'))).toEqual(['현업 요구사항', '0', '0', '0', '0', '2', '0', '3', '5'])
     expect(cells(rowOf(screen.getByRole('table', { name: '일별 작성' }), '06-01'))).toEqual(['06-01', '0', '0', '0', '0', '0', '0', '3', '3'])
     const share = screen.getByRole('region', { name: '현업 요구사항 작성 경로' })
-    expect(share.querySelector('p')?.textContent).toBe('req에서 작성 2건 (40%) · 가져오기 3건 (60%)')
+    expect(share.querySelector('p')?.textContent).toBe('직접 작성 2건 (40%) · 가져오기 3건 (60%)')
   })
 
   it('lists each 업무 with its items, 필수 칸 빈 항목 and last activity, and the items with no 업무 last', async () => {

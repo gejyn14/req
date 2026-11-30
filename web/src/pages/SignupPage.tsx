@@ -68,8 +68,7 @@ export function SignupPage() {
       <img src="/brand/kiwoom-combination.svg" alt="키움증권" width={103} height={32} />
       <form className="card" aria-labelledby="signup-title" onSubmit={submit}>
         <div className="brand">
-          <span className="logo">req</span>
-          <span className="proj">요구사항 관리</span>
+          <span className="appname">요구사항 관리</span>
         </div>
         <h2 id="signup-title">회원 가입</h2>
         <p className="meta">보낸 신청은 관리자가 승인해야 계정이 됩니다. 승인되면 여기서 정한 비밀번호로 로그인합니다.</p>

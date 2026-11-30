@@ -70,8 +70,7 @@ export function LoginPage() {
       <img src="/brand/kiwoom-combination.svg" alt="키움증권" width={103} height={32} />
       <form className="card" onSubmit={submit}>
         <div className="brand">
-          <span className="logo">req</span>
-          <span className="proj">요구사항 관리</span>
+          <span className="appname">요구사항 관리</span>
         </div>
         {next && <p className="lognext">로그인하면 보던 화면으로 돌아갑니다.</p>}
         <label className="field">

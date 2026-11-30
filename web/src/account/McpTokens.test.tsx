@@ -56,7 +56,7 @@ describe('McpTokens', () => {
     render(<McpTokens />)
     fireEvent.click(await screen.findByRole('button', { name: '토큰 3 토큰 폐기' }))
     const dialog = await screen.findByRole('alertdialog')
-    expect(dialog.textContent).toContain('바로 req를 쓰지 못합니다')
+    expect(dialog.textContent).toContain('바로 이 시스템을 쓰지 못합니다')
     fireEvent.click(within(dialog).getByRole('button', { name: '폐기' }))
     await waitFor(() => expect(del).toHaveBeenCalledWith('/api/mcp/tokens/3'))
     expect(await screen.findByText('아직 만든 토큰이 없습니다.')).toBeTruthy()

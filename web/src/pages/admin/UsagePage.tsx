@@ -66,7 +66,7 @@ export function UsagePage() {
           <p>
             {shareTotal === 0
               ? `최근 ${days.length}일에 만든 현업 요구사항이 없습니다.`
-              : `req에서 작성 ${share.written}건 (${percent(share.written, shareTotal)}) · 가져오기 ${share.imported}건 (${percent(share.imported, shareTotal)})`}
+              : `직접 작성 ${share.written}건 (${percent(share.written, shareTotal)}) · 가져오기 ${share.imported}건 (${percent(share.imported, shareTotal)})`}
           </p>
           {shareTotal > 0 && (
             <div className="ustack" aria-hidden="true">

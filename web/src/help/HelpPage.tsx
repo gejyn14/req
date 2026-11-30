@@ -100,7 +100,7 @@ function Front() {
       <header className="docshead">
         <div>
           <h2>도움말</h2>
-          <p className="docslead">req를 쓰는 방법입니다. 내 역할의 상황별 안내부터 보고 궁금한 화면은 화면별 설명에서 찾습니다.</p>
+          <p className="docslead">요구사항 관리 시스템을 쓰는 방법입니다. 내 역할의 상황별 안내부터 보고 궁금한 화면은 화면별 설명에서 찾습니다.</p>
         </div>
         <button type="button" className="btn" onClick={guideAgain}>안내 다시 보기</button>
       </header>
