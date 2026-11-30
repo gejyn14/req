@@ -5,6 +5,7 @@ import { useBiz } from '../../biz/BizContext'
 import { loadMeta, type Meta } from '../../meta'
 import { seoulText } from '../../time'
 import { ErrorNote } from '../../ui/State'
+import { PageViews } from './PageViews'
 import { bizLogins, bizReqShare, byRole, windowDays, type RoleRow, type UsageView } from './usage'
 
 const percent = (part: number, whole: number) => `${Math.round((part * 100) / whole)}%`
@@ -107,6 +108,8 @@ export function UsagePage() {
           name={dayLabel} />
         <RoleTable label="일별 댓글" first="날짜" rows={byRole(days, usage.comments, (c) => c.day, (c) => c.count)} name={dayLabel} />
       </div>
+
+      <PageViews from={usage.from} to={usage.to} />
 
       <section aria-labelledby="usage-confirm">
         <h3 id="usage-confirm">확인 응답 시간</h3>
