@@ -43,8 +43,9 @@ public class SignupRepository {
                 .param("l", login).query(Boolean.class).single();
     }
 
-    public boolean pending(String login) {
-        return jdbc.sql("select exists (select 1 from signup_request where login = ?)").param(login).query(Boolean.class).single();
+    /** The password hash of the request that holds the login, if one does. */
+    public Optional<String> pendingHash(String login) {
+        return jdbc.sql("select password_hash from signup_request where login = ?").param(login).query(String.class).optional();
     }
 
     /**

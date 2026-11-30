@@ -47,8 +47,9 @@ public class AuthService {
         String name = login == null ? "" : login.trim();
         var found = users.findByLogin(name);
         if (found.isEmpty()) {
-            encoder.matches(password, dummyHash()); // keep timing alike for unknown logins
-            if (signups.pending(name)) {
+            // One hash either way, so timing tells nothing; only the requester's own password learns the request waits
+            var pending = signups.pendingHash(name);
+            if (encoder.matches(password, pending.orElseGet(this::dummyHash)) && pending.isPresent()) {
                 audit.record(null, name, "LOGIN_FAIL", Map.of("reason", "pending"), ip);
                 throw new ApiException(HttpStatus.FORBIDDEN, "SIGNUP_PENDING", "가입 승인을 기다리고 있습니다.");
             }

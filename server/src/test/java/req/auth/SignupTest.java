@@ -54,6 +54,8 @@ class SignupTest extends IntegrationTest {
         assertThat(waiting.status()).isEqualTo(403);
         assertThat(waiting.json().path("code").asString()).isEqualTo("SIGNUP_PENDING");
         assertThat(waiting.json().path("message").asString()).isEqualTo("가입 승인을 기다리고 있습니다.");
+        TestResponse guess = login(login, "NotTheirs123");
+        assertThat(guess.status()).as("a wrong password learns nothing of the request").isEqualTo(401);
 
         JsonNode row = pending(login);
         assertThat(row).isNotNull();
