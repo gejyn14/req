@@ -10,3 +10,6 @@ build/
 server/data/
 web/test-results/
 web/playwright-report/
+
+# Alpha test handouts (manual PDF, account sheet with passwords)
+/alpha-test/
