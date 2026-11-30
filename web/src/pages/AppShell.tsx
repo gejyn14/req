@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
-  Activity, AppWindow, Box, Boxes, ChartColumn, ChevronDown, ClipboardList, Ellipsis, FileCode, Flag,
-  FlaskConical, FolderCog, House, LayoutTemplate, ListTodo, Menu, MessageCircle, MessageSquareText, Milestone, MonitorCog,
+  Activity, AppWindow, Box, ChartColumn, ClipboardList, Ellipsis, FileCode, Flag,
+  FlaskConical, FolderCog, House, LayoutTemplate, ListTodo, MessageCircle, MessageSquareText, Milestone, MonitorCog,
   Network, PanelLeftClose, PanelLeftOpen, Plug, Scale, Table, Users, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
@@ -15,7 +15,6 @@ import { loadMeta, type ItemKind, type Meta } from '../meta'
 import { useOsNotify } from '../notify/osNotify'
 import { OpsBanner } from '../ops/OpsBanner'
 import { SearchBox } from '../search/SearchBox'
-import { Popup } from '../ui/Popup'
 import { SyncProvider, useSync } from '../sync/SyncContext'
 import { peekSide, setSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, toggleSide, useSide } from '../ui/sideState'
 import { useRouteTitle } from '../ui/title'
@@ -74,67 +73,77 @@ const B_REQS: { to: string; label: string; icon: LucideIcon; type: string }[] = 
 ]
 
 /** B's 산출물, under one menu, grouped by what they describe in the order they are built. */
-const B_DELIVERABLES: { label: string; hint: string; items: { to: string; label: string; types: string[] }[] }[] = [
+const B_DELIVERABLES: { label: string; hint: string; items: { to: string; label: string; icon: LucideIcon; types: string[] }[] }[] = [
   { label: '데이터', hint: '무엇을 저장하나', items: [
-    { to: '/lists/ENTITY', label: '엔터티', types: ['ENTITY'] },
-    { to: '/lists/TABLE', label: '테이블', types: ['TABLE'] },
-    { to: '/erd/logical', label: 'ERD', types: ['ENTITY', 'TABLE'] },
+    { to: '/lists/ENTITY', label: '엔터티', icon: Box, types: ['ENTITY'] },
+    { to: '/lists/TABLE', label: '테이블', icon: Table, types: ['TABLE'] },
+    { to: '/erd/logical', label: 'ERD', icon: Network, types: ['ENTITY', 'TABLE'] },
   ] },
   { label: '처리', hint: '어떻게 처리하나', items: [
-    { to: '/lists/PROCESS', label: '프로세스명세서', types: ['PROCESS'] },
-    { to: '/lists/PROGRAM', label: '프로그램', types: ['PROGRAM'] },
+    { to: '/lists/PROCESS', label: '프로세스명세서', icon: Workflow, types: ['PROCESS'] },
+    { to: '/lists/PROGRAM', label: '프로그램', icon: FileCode, types: ['PROGRAM'] },
   ] },
-  { label: '연계', hint: '다른 시스템과 무엇을 주고받나', items: [{ to: '/lists/INTERFACE', label: '인터페이스', types: ['INTERFACE'] }] },
-  { label: '테스트', hint: '어떻게 확인하나', items: [{ to: '/lists/UNIT_TEST', label: '단위테스트', types: ['UNIT_TEST'] }] },
+  { label: '연계', hint: '다른 시스템과 무엇을 주고받나', items: [{ to: '/lists/INTERFACE', label: '인터페이스', icon: Plug, types: ['INTERFACE'] }] },
+  { label: '테스트', hint: '어떻게 확인하나', items: [{ to: '/lists/UNIT_TEST', label: '단위테스트', icon: FlaskConical, types: ['UNIT_TEST'] }] },
 ]
 
-/** B's menu under the top bar; 전체 메뉴 opens A's full menu beside the page. */
-export function ShortNav({ full, onFull, hidden = [] }: { full: boolean; onFull: () => void; hidden?: string[] }) {
-  const { pathname } = useLocation()
-  const [open, setOpen] = useState(false)
-  const button = useRef<HTMLButtonElement>(null)
+/** B's side menu: 요구사항 first, then the 산출물 by group, then what A keeps under its other headings. */
+function BLists({ hidden, admin }: { hidden: string[]; admin: typeof ADMIN_PAGES }) {
   const groups = B_DELIVERABLES
     .map((g) => ({ ...g, items: g.items.filter((i) => i.types.some((t) => !hidden.includes(t))) }))
     .filter((g) => g.items.length > 0)
-  const here = groups.some((g) => g.items.some((i) => pathname.startsWith(i.to.replace('/logical', ''))))
-  const close = () => setOpen(false)
   return (
-    <nav className="bnav" aria-label="주 메뉴">
-      <ul>
-        <li><NavLink to="/" end><House />홈</NavLink></li>
-      </ul>
-      <ul aria-label="요구사항">
-        <li className="bgroup" aria-hidden>요구사항</li>
-        {B_REQS.filter((r) => !hidden.includes(r.type)).map(({ to, label, icon: Icon }) => (
-          <li key={to}><NavLink to={to}><Icon />{label}</NavLink></li>
-        ))}
-      </ul>
-      {groups.length > 0 && (
+    <>
+      <section>
         <ul>
-          <li>
-            <button ref={button} type="button" className={here ? 'bmenu active' : 'bmenu'} aria-haspopup="menu" aria-expanded={open}
-              onClick={() => setOpen(!open)}><Boxes />산출물<ChevronDown /></button>
-          </li>
+          <Entry to="/" end icon={House}>홈</Entry>
         </ul>
-      )}
-      <ul>
-        <li><NavLink to="/status"><ChartColumn />현황</NavLink></li>
-      </ul>
-      <button type="button" className="btn ghost sm" aria-expanded={full} onClick={onFull}><Menu />전체 메뉴</button>
-      {open && button.current && (
-        <Popup label="산출물" role="menu" anchor={button.current} width={280} trigger={button.current} className="colmenu" onClose={close}>
-          {groups.map((g, i) => (
-            <Fragment key={g.label}>
-              {i > 0 && <div className="msep" role="separator" />}
-              <div className="mgroup" role="presentation">{g.label}<span className="mhint"> · {g.hint}</span></div>
-              {g.items.map((it) => (
-                <Link key={it.to} role="menuitem" className="mitem" to={it.to} onClick={close}><span>{it.label}</span></Link>
-              ))}
-            </Fragment>
+      </section>
+      <section>
+        <h3>요구사항</h3>
+        <ul>
+          {B_REQS.filter((r) => !hidden.includes(r.type)).map((r) => <Entry key={r.to} to={r.to} icon={r.icon}>{r.label}</Entry>)}
+        </ul>
+      </section>
+      {groups.length > 0 && (
+        <section>
+          <h3>산출물</h3>
+          {groups.map((g) => (
+            <div key={g.label} className="sidesub">
+              <h4>{g.label}<span> · {g.hint}</span></h4>
+              <ul>
+                {g.items.map((i) => (
+                  <Entry key={i.to} to={i.to} under={i.to === '/erd/logical' ? '/erd/' : undefined} icon={i.icon}>{i.label}</Entry>
+                ))}
+              </ul>
+            </div>
           ))}
-        </Popup>
+        </section>
       )}
-    </nav>
+      <section>
+        <h3>보고와 합의</h3>
+        <ul>
+          <Entry to="/status" icon={ChartColumn}>현황</Entry>
+          <Entry to="/trace-matrix" icon={Waypoints}>요구사항추적표</Entry>
+          <Entry to="/baselines" icon={Milestone}>기준선</Entry>
+        </ul>
+      </section>
+      <section>
+        <h3>그 밖의 목록</h3>
+        <ul>
+          {!hidden.includes('GOAL') && <Entry to="/lists/GOAL" icon={Flag}>추진 과제</Entry>}
+          {!hidden.includes('IT_REQ') && <Entry to="/lists/IT_REQ" icon={MonitorCog}>IT 요건</Entry>}
+        </ul>
+      </section>
+      {admin.length > 0 && (
+        <section>
+          <h3>관리</h3>
+          <ul>
+            {admin.map((a) => <Entry key={a.to} to={a.to} icon={a.icon}>{a.label}</Entry>)}
+          </ul>
+        </section>
+      )}
+    </>
   )
 }
 
@@ -206,7 +215,13 @@ function SideResize({ width }: { width: number }) {
 }
 
 /** The lists by group, labelled from /api/meta, then the 관리 pages the user may open; a 현업's few lists first and the rest folded. */
-export function SideNav({ role, capabilities = [], hidden = [] }: { role: Role; capabilities?: Capability[]; hidden?: string[] }) {
+export function SideNav({ role, capabilities = [], hidden = [], variantB = false }: {
+  role: Role
+  capabilities?: Capability[]
+  hidden?: string[]
+  /** B's own grouping of the lists (ab/variant.ts). */
+  variantB?: boolean
+}) {
   const [meta, setMeta] = useState<Meta | null>(null)
   const { pathname } = useLocation()
   useEffect(() => {
@@ -218,7 +233,8 @@ export function SideNav({ role, capabilities = [], hidden = [] }: { role: Role; 
   const lists = <ListGroups meta={meta} skip={[...(daily ?? []), ...hidden]} admin={admin} erd={!(hidden.includes('ENTITY') && hidden.includes('TABLE'))} />
   const inFolded = daily !== undefined && /^\/(lists|trace-matrix|erd|status|baselines|admin)\b/.test(pathname) && !daily.some((c) => pathname === `/lists/${c}`)
   let body: ReactNode = lists
-  if (daily) {
+  if (variantB) body = <BLists hidden={hidden} admin={admin} />
+  else if (daily) {
     body = (
       <>
         <section>
@@ -292,12 +308,10 @@ function ListGroups({ meta, skip, admin, erd }: { meta: Meta | null; skip: strin
 function Shell() {
   const { user, logout } = useAuth()
   const { project, bizList, bizId, setBiz } = useBiz()
-  const [full, setFull] = useState(false)
   usePageViews()
   useOsNotify(project?.id, useSync())
   useRouteTitle(useLocation().pathname)
   if (!user) return null
-  const short = user.uiVariant === 'B'
 
   return (
     <div className="app">
@@ -322,10 +336,9 @@ function Shell() {
         <div className="grow" />
         <UserMenu name={user.displayName} role={user.roleLabel} projectId={project?.id} onLogout={() => void logout()} />
       </header>
-      {short && <ShortNav full={full} onFull={() => setFull(!full)} hidden={project?.hiddenTypes} />}
       {user.role === 'ADMIN' && <OpsBanner />}
       <div className="appbody">
-        {(!short || full) && <SideNav role={user.role} capabilities={user.capabilities} hidden={project?.hiddenTypes} />}
+        <SideNav role={user.role} capabilities={user.capabilities} hidden={project?.hiddenTypes} variantB={user.uiVariant === 'B'} />
         <main id="main" tabIndex={-1}>
           <Outlet />
         </main>

@@ -1,50 +1,5 @@
 /* The B screens of the A/B test (ab/variant.ts). */
 
-/* B's short menu under the top bar. */
-.bnav {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  padding-block: 6px;
-  border-bottom: 1px solid var(--line);
-}
-.bnav ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  flex: none;
-}
-.bnav > .btn {
-  margin-left: auto;
-}
-.bnav a {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 12px;
-  border-radius: var(--r);
-  color: var(--fg);
-  text-decoration: none;
-  font-size: 14px;
-}
-.bnav a:hover {
-  background: var(--surface-2);
-}
-.bnav a.active {
-  background: var(--accent-weak);
-  color: var(--accent);
-  font-weight: 600;
-}
-.bnav svg.lucide {
-  width: 17px;
-  height: 17px;
-}
-
 /* B's home: the search first, big. */
 .bhero {
   display: flex;
@@ -262,36 +217,17 @@
   gap: 6px;
 }
 
-/* B's menu groups: a quiet caption before 요구사항, and 산출물 as one button that opens its grouped menu. */
-.bnav .bgroup {
-  align-self: center;
-  padding-inline: 8px 2px;
+/* B's side menu: the 산출물 under small captions saying what each group describes. */
+.side .sidesub h4 {
+  margin: 8px 0 2px;
+  padding-inline: 14px 8px;
   color: var(--muted);
   font-size: 12px;
-}
-.bnav ul + ul {
-  padding-left: 10px;
-  border-left: 1px solid var(--line);
-}
-.bnav .bmenu {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 10px 4px 12px;
-  border: 0;
-  border-radius: var(--r);
-  background: none;
-  color: var(--fg);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-.bnav .bmenu:hover {
-  background: var(--surface-2);
-}
-.bnav .bmenu.active {
-  background: var(--accent-weak);
-  color: var(--accent);
   font-weight: 600;
+}
+.side .sidesub h4 span {
+  font-weight: 400;
+}
+.side.folded .sidesub h4 {
+  display: none;
 }
