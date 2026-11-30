@@ -3,6 +3,7 @@ import { ApiError, api } from '../../api/http'
 import type { AdminUser, Role, SignupRequest } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { useBiz } from '../../biz/BizContext'
+import { forgetUsers } from '../../lookups'
 import { canManageAccount, rolesFor } from '../../permissions'
 import { seoulText } from '../../time'
 import { ConfirmDialog, FormDialog } from '../../ui/Dialog'
@@ -106,6 +107,7 @@ function Approve({ request, onClose, onDone }: { request: SignupRequest; onClose
       onSubmit={async () => {
         try {
           const made = await api.post<AdminUser>(`/api/admin/signups/${request.id}/approve`, { role, bizIds: biz })
+          forgetUsers()
           await onDone(made)
           return null
         } catch (e) {

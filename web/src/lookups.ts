@@ -17,17 +17,44 @@ export interface SystemRef {
 }
 
 let users: Promise<UserRef[]> | null = null
+let usersAt = 0
+const usersListeners = new Set<() => void>()
 const systems = new Map<number, Promise<SystemRef[]>>()
 
-/** The users, fetched once per page and shared by every grid; a failed fetch is not cached. */
+/** A page left open this long reads the users again when it is looked at: people sign up and get approved meanwhile. */
+const USERS_STALE_MS = 5 * 60_000
+
+/** The users, fetched once and shared by every grid until {@link forgetUsers}; a failed fetch is not cached. */
 export function loadUsers(): Promise<UserRef[]> {
   if (!users) {
+    usersAt = Date.now()
     users = api.get<UserRef[]>('/api/users').catch((e: unknown) => {
       users = null
       throw e
     })
   }
   return users
+}
+
+/**
+ * Drops the users so the next {@link loadUsers} reads them again, and tells those who show names: on 로그인 and 로그아웃
+ * (the page is not reloaded), when an admin adds or changes an account, and when a page open a while is looked at again.
+ */
+export function forgetUsers(): void {
+  users = null
+  for (const l of usersListeners) l()
+}
+
+/** Calls `listener` after each {@link forgetUsers}; returns the unsubscribe. */
+export function onUsersForgotten(listener: () => void): () => void {
+  usersListeners.add(listener)
+  return () => usersListeners.delete(listener)
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && users && Date.now() - usersAt > USERS_STALE_MS) forgetUsers()
+  })
 }
 
 /**

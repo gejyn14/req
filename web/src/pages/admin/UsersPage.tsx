@@ -7,6 +7,7 @@ import { useBiz } from '../../biz/BizContext'
 import { ConfirmDialog } from '../../ui/Dialog'
 import { toTsv } from '../../grid/tsv'
 import { can, canManageAccount, rolesFor } from '../../permissions'
+import { forgetUsers } from '../../lookups'
 import { platform } from '../../platform'
 import { ErrorNote } from '../../ui/State'
 import { SignupRequests } from './SignupRequests'
@@ -62,6 +63,7 @@ export function UsersPage() {
     void guard(async () => {
       // the account and its 업무 in one request: a refused 업무 makes no account
       const created = await api.post<CreatedUser>('/api/admin/users', biz ? { ...body, bizIds: [biz.id] } : body)
+      forgetUsers()
       setNotice(`${created.login} 계정을 만들었습니다. 임시 비밀번호는 아래 이번에 만든 계정에 있습니다.`)
       setForm({ login: '', displayName: '', department: '', role: form.role, bizId: form.bizId })
       setMade((m) => [...m, { login: created.login, name: created.displayName, biz: biz?.name ?? '', temp: created.tempPassword }])
@@ -72,6 +74,7 @@ export function UsersPage() {
   const patch = (u: AdminUser, change: Partial<Pick<AdminUser, 'role' | 'active'>>) =>
     guard(async () => {
       await api.patch<AdminUser>(`/api/admin/users/${u.id}`, change)
+      forgetUsers()
       await load()
     })
 
@@ -98,6 +101,7 @@ export function UsersPage() {
     if (!file) return
     void guard(async () => {
       const result = await api.upload<Blob>('/api/admin/users/import', file)
+      forgetUsers()
       await platform.saveFile('사용자-가져오기-결과.xlsx', result)
       setNotice('가져오기를 마쳤습니다. 결과 파일에 임시 비밀번호가 들어 있습니다.')
       await load()
@@ -226,6 +230,7 @@ export function UsersPage() {
           onConfirm={async () => {
             try {
               await api.patch<AdminUser>(`/api/admin/users/${asking.u.id}`, { role: asking.role })
+              forgetUsers()
               await load()
               return null
             } catch (e) {

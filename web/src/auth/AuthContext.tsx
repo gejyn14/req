@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useLocation, useNavigate } from 'react-router'
 import { api, ApiError, setRedirect, setSignInAgain } from '../api/http'
 import type { SessionUser } from '../api/types'
+import { forgetUsers } from '../lookups'
 import { FormDialog } from '../ui/Dialog'
 import { loginPath } from './next'
 
@@ -53,6 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (loginId: string, password: string) => {
     const res = await api.post<{ user: SessionUser }>('/api/auth/login', { login: loginId, password })
+    forgetUsers()
     setUser(res.user)
     return res.user
   }, [])
@@ -61,6 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await api.post('/api/auth/logout')
     } finally {
+      forgetUsers()
       setUser(null)
       navigate('/login', { replace: true })
     }
