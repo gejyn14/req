@@ -98,6 +98,10 @@ class BizTreeTest extends IntegrationTest {
         assertThat(write(ba, later).json().path("rejected")).as("the same session holds it at once").isEmpty();
         assertThat(ba.post("/api/admin/projects/" + p + "/biz", Map.of("name", "BA 하위", "parentId", leaf)).status()).isEqualTo(200);
         assertThat(ba.post("/api/admin/projects/" + p + "/biz", Map.of("name", "남의 하위", "parentId", id("B02"))).status()).isEqualTo(403);
+        long own업무 = ba.post("/api/admin/projects/" + p + "/biz", Map.of("name", "옮길 업무", "parentId", id("B01"))).json().path("id").asLong();
+        assertThat(ba.post("/api/admin/projects/" + p + "/biz/" + own업무 + "/move", Map.of("parentId", id("B01-01"))).status())
+                .as("a BA moves a 업무 within the ones they hold").isEqualTo(200);
+        assertThat(ba.post("/api/admin/projects/" + p + "/biz/" + own업무 + "/move", Map.of("parentId", id("B02"))).status()).isEqualTo(403);
     }
 
     @Test

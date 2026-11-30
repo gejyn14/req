@@ -95,7 +95,7 @@ public class SecurityConfig {
                 .requestCache(rc -> rc.disable())
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/api/auth/login", "/api/auth/signup").permitAll()
-                        .requestMatchers("/api/admin/projects/*/biz", "/api/admin/projects/*/biz/*").hasAnyRole(ADD_BIZ)
+                        .requestMatchers("/api/admin/projects/*/biz", "/api/admin/projects/*/biz/*", "/api/admin/projects/*/biz/*/move").hasAnyRole(ADD_BIZ)
                         .requestMatchers("/api/admin/**").hasAnyRole(STAFF)
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
