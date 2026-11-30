@@ -243,9 +243,16 @@ body.setup {
   border-radius: 8px;
   background: var(--surface);
 }
+/* The 키움증권 K symbol, then the req name, as in the web app's top bar. */
+.setup .brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.setup .brand img {
+  display: block;
+}
 .setup .logo {
-  display: inline-block;
-  margin: 0 0 16px;
   padding: 1px 8px;
   border-radius: 4px;
   background: var(--fg);
