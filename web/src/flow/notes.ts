@@ -2,7 +2,8 @@ import { DELETE, deletedLinks, proposalText } from '../analysis/api'
 import type { FlowAction, HistoryEntry } from '../api/types'
 import { josa } from '../josa'
 
-const ACTIONS: Record<FlowAction, string> = {
+/** Each action's label, as req.flow.Action names it. */
+export const ACTIONS: Record<FlowAction, string> = {
   SUBMIT: '제출', WITHDRAW: '회수', START_ANALYSIS: '분석 시작', REJECT: '반려', RESUBMIT: '재제출',
   REQUEST_CONFIRM: '확인요청', CANCEL_REQUEST: '요청 취소', CONFIRM: '확인', ASK_REVISION: '보완요청', UNCONFIRM: '확인 취소',
 }

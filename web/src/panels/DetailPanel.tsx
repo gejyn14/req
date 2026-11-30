@@ -278,7 +278,8 @@ export function DetailPanel({
         </div>
       </header>
       {item && (typeMeta?.workflow || flagged) && (
-        <FlowStrip key={item.id} item={item} workflow={!!typeMeta?.workflow} watch={store.watchFlow} again={refines} onMention={mention} />
+        <FlowStrip key={item.id} item={item} workflow={!!typeMeta?.workflow} statuses={typeMeta?.defaultStatuses} watch={store.watchFlow} again={refines}
+          onMention={mention} />
       )}
       {item && (aiMark || aiShown === item.id) && (
         <AnalysisStrip key={item.id} projectId={projectId} itemId={item.id} mark={aiMark ?? NO_MARK} again={item} columns={columns} onMark={onAiMark} />

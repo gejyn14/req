@@ -51,20 +51,20 @@
   margin: 20px 0 4px;
   font-size: 15px;
 }
-/* 요약: the numbers asked first, before any table */
+/* 요약: the numbers asked first, before any table; the cards share the row. */
 .stiles {
   list-style: none;
   margin: 14px 0 0;
   padding: 0;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   gap: 10px;
 }
 .stile {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 150px;
+  min-width: 0;
   padding: 10px 14px;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -111,6 +111,26 @@ a.stvalue:focus-visible {
   min-width: 480px;
   font-size: 13px;
   margin-top: 8px;
+}
+/*
+ * 현황's tables side by side while each keeps 420px, one under the other on a narrow screen; a table fills its cell, and
+ * one wider than its cell scrolls in it, not the page.
+ */
+.sgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 4px 24px;
+  align-items: start;
+}
+.scell {
+  min-width: 0;
+}
+.stblwrap {
+  overflow-x: auto;
+}
+.scell .tbl.stbl {
+  width: 100%;
+  min-width: 0;
 }
 .tbl.stbl caption {
   caption-side: top;
@@ -172,8 +192,9 @@ a.stvalue:focus-visible {
   color: var(--muted);
 }
 
+/* 주별 추이 under the 요약, as wide as the page: the weeks share it, and a long 기간 scrolls in the box. */
 .strendbox {
-  display: inline-flex;
+  display: flex;
   flex-direction: column;
   gap: 6px;
   margin-top: 8px;
@@ -204,10 +225,13 @@ a.stvalue:focus-visible {
   align-items: flex-end;
   gap: 14px;
   margin: 0;
-  padding: 0;
+  /* room above the tallest bar for its number */
+  padding: 14px 0 0;
   list-style: none;
+  overflow-x: auto;
 }
 .strend > li {
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -216,14 +240,19 @@ a.stvalue:focus-visible {
 }
 .sbars {
   display: flex;
+  justify-content: center;
   align-items: flex-end;
   gap: 2px;
+  inline-size: 100%;
+  max-inline-size: 80px;
   block-size: 120px;
   border-bottom: 1px solid var(--line-strong);
 }
 .sbar {
   position: relative;
-  inline-size: 12px;
+  flex: 1 1 0;
+  min-inline-size: 12px;
+  max-inline-size: 22px;
   min-block-size: 1px;
   border-radius: 2px 2px 0 0;
 }

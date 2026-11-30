@@ -31,10 +31,10 @@ const COUNT_NOTE = '숫자를 누르면 그 항목 목록이 열립니다.'
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /**
- * `/status`: the 현황 of the chosen 업무 and 현행 시스템, for every role. 요구사항 by status, 문서화 of each 산출물 type, the
- * 추적표's 누락 점검 lists by type, and the weekly trend; every count opens the list it counts (내 것만 off, the filter in
- * the list's address), and under each table is how it counts. With a 비교 기준 (지난주, a day, a 기준선), every number
- * of every table but the trend has that point's number and 증감 under it.
+ * `/status`: the 현황 of the chosen 업무 and 현행 시스템, for every role. The 요약 and the weekly trend, then 요구사항 by
+ * status, 문서화 of each 산출물 type and the 추적표's 누락 점검 lists by type; every count opens the list it counts (내 것만
+ * off, the filter in the list's address), and under each table is how it counts. With a 비교 기준 (지난주, a day, a
+ * 기준선), every number of every table but the trend has that point's number and 증감 under it.
  */
 export function StatusPage() {
   const { project, bizList } = useBiz()
@@ -125,28 +125,43 @@ export function StatusPage() {
       {view?.then && <p className="sthenline" aria-label="비교 기준 설명">{compareText(view.then)}</p>}
       {error && <ErrorNote>{error}</ErrorNote>}
       {!view || !meta ? (!error && <Loading />) : (
+        // What is looked at first comes first: the 요약, the trend, then the tables, side by side where the width holds them.
         <div className="sbody">
           <Headline view={view} filter={filter} typeLabel={typeLabel} statuses={(type) => statusColumns(view, type, workflow(type))} />
-          <h3>요구사항</h3>
-          <ReqTable view={view} type="BIZ_REQ" label={typeLabel('BIZ_REQ')} statuses={statusColumns(view, 'BIZ_REQ', workflow('BIZ_REQ'))}
-            filter={filter} />
-          <ReqTable view={view} type="BA_REQ" label={typeLabel('BA_REQ')} statuses={statusColumns(view, 'BA_REQ', workflow('BA_REQ'))}
-            filter={filter} rate build />
-          <ReqTable view={view} type="IT_REQ" label={typeLabel('IT_REQ')} statuses={statusColumns(view, 'IT_REQ', workflow('IT_REQ'))}
-            filter={filter} build />
-          <p className="snote">{view.sentences.confirm} {COUNT_NOTE}</p>
-          <h3>문서화</h3>
-          <DocSection view={view} filter={filter} types={typeCodes} typeLabel={typeLabel} onPick={(doc) => set({ doc })} />
-          {reviewTypes(view, typeCodes).length > 0 && (
-            <>
-              <h3>현행 분석 검토</h3>
-              <ReviewSection view={view} types={reviewTypes(view, typeCodes)} typeLabel={typeLabel} />
-            </>
-          )}
-          <h3>누락 점검</h3>
-          <GapSection view={view} filter={filter} types={typeCodes} typeLabel={typeLabel} onPick={(missing) => set({ missing })} />
           <h3>주별 추이</h3>
           <Trend view={view} filter={filter} />
+          <h3>요구사항</h3>
+          <div className="sgrid">
+            <div className="scell">
+              <ReqTable view={view} type="BIZ_REQ" label={typeLabel('BIZ_REQ')} statuses={statusColumns(view, 'BIZ_REQ', workflow('BIZ_REQ'))}
+                filter={filter} />
+            </div>
+            <div className="scell">
+              <ReqTable view={view} type="BA_REQ" label={typeLabel('BA_REQ')} statuses={statusColumns(view, 'BA_REQ', workflow('BA_REQ'))}
+                filter={filter} rate build />
+            </div>
+            <div className="scell">
+              <ReqTable view={view} type="IT_REQ" label={typeLabel('IT_REQ')} statuses={statusColumns(view, 'IT_REQ', workflow('IT_REQ'))}
+                filter={filter} build />
+            </div>
+          </div>
+          <p className="snote">{view.sentences.confirm} {COUNT_NOTE}</p>
+          <div className="sgrid">
+            <div className="scell">
+              <h3>문서화</h3>
+              <DocSection view={view} filter={filter} types={typeCodes} typeLabel={typeLabel} onPick={(doc) => set({ doc })} />
+            </div>
+            {reviewTypes(view, typeCodes).length > 0 && (
+              <div className="scell">
+                <h3>현행 분석 검토</h3>
+                <ReviewSection view={view} types={reviewTypes(view, typeCodes)} typeLabel={typeLabel} />
+              </div>
+            )}
+            <div className="scell">
+              <h3>누락 점검</h3>
+              <GapSection view={view} filter={filter} types={typeCodes} typeLabel={typeLabel} onPick={(missing) => set({ missing })} />
+            </div>
+          </div>
         </div>
       )}
     </section>
@@ -275,48 +290,50 @@ function ReqTable({ view, type, label, statuses, filter, rate, build }: {
   const rows: Row[] = [...view.biz.filter((row) => unfolded || !empty.includes(row)), 'total']
   return (
     <>
-      <table className="tbl stbl" aria-label={label}>
-        <caption>{label}</caption>
-        <thead>
-          <tr>
-            <th scope="col">업무</th>
-            {statuses.map((s) => <th key={s} scope="col">{s}</th>)}
-            <th scope="col">합계</th>
-            {rate && <th scope="col">확인율</th>}
-            {build && <th scope="col" title={BUILD_RULE}>구현 진행</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const counts = statusCounts(view, type, row)
-            const total = sum(counts)
-            const name = rowName(row)
-            const old = thenOf(view, row)
-            return (
-              <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
-                <th scope="row">{name}</th>
-                {statuses.map((s) => (
-                  <td key={s} aria-label={`${name} ${label} ${s}`}>
-                    <Count n={counts.get(s) ?? 0} to={statusLink(type, s, row, filter)} label={`${name} ${label} ${s} ${counts.get(s) ?? 0}`} />
-                    <Was old={old} now={counts.get(s) ?? 0} then={(n) => statusCounts(n, type, row).get(s) ?? 0} />
+      <div className="stblwrap">
+        <table className="tbl stbl" aria-label={label}>
+          <caption>{label}</caption>
+          <thead>
+            <tr>
+              <th scope="col">업무</th>
+              {statuses.map((s) => <th key={s} scope="col">{s}</th>)}
+              <th scope="col">합계</th>
+              {rate && <th scope="col">확인율</th>}
+              {build && <th scope="col" title={BUILD_RULE}>구현 진행</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const counts = statusCounts(view, type, row)
+              const total = sum(counts)
+              const name = rowName(row)
+              const old = thenOf(view, row)
+              return (
+                <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
+                  <th scope="row">{name}</th>
+                  {statuses.map((s) => (
+                    <td key={s} aria-label={`${name} ${label} ${s}`}>
+                      <Count n={counts.get(s) ?? 0} to={statusLink(type, s, row, filter)} label={`${name} ${label} ${s} ${counts.get(s) ?? 0}`} />
+                      <Was old={old} now={counts.get(s) ?? 0} then={(n) => statusCounts(n, type, row).get(s) ?? 0} />
+                    </td>
+                  ))}
+                  <td aria-label={`${name} ${label} 합계`}>
+                    <Count n={total} to={listLink(type, { biz: rowBiz(row, filter), system: filter.system })} label={`${name} ${label} 합계 ${total}`} />
+                    <Was old={old} now={total} then={(n) => sum(statusCounts(n, type, row))} />
                   </td>
-                ))}
-                <td aria-label={`${name} ${label} 합계`}>
-                  <Count n={total} to={listLink(type, { biz: rowBiz(row, filter), system: filter.system })} label={`${name} ${label} 합계 ${total}`} />
-                  <Was old={old} now={total} then={(n) => sum(statusCounts(n, type, row))} />
-                </td>
-                {rate && (
-                  <td aria-label={`${name} ${label} 확인율`}>
-                    {percent(confirmRate(counts))}
-                    <Was old={old} now={confirmRate(counts)} then={(n) => confirmRate(statusCounts(n, type, row))} rate />
-                  </td>
-                )}
-                {build && <td aria-label={`${name} ${label} 구현 진행`}>{buildFigure(buildOf(view, type, row))}</td>}
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+                  {rate && (
+                    <td aria-label={`${name} ${label} 확인율`}>
+                      {percent(confirmRate(counts))}
+                      <Was old={old} now={confirmRate(counts)} then={(n) => confirmRate(statusCounts(n, type, row))} rate />
+                    </td>
+                  )}
+                  {build && <td aria-label={`${name} ${label} 구현 진행`}>{buildFigure(buildOf(view, type, row))}</td>}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
       {empty.length > 0 && (
         <p className="sfold">
           항목 없는 업무 {empty.length}: {empty.map(rowName).join(' · ')}{' '}
@@ -369,53 +386,55 @@ function DocSection({ view, filter, types, typeLabel, onPick }: {
     <>
       <Picker label="문서화 산출물 종류" chosen={type} onPick={onPick}
         options={offered.map((t) => ({ key: t, name: typeLabel(t), value: percent(doneRate(docCounts(view, t, 'total'))) }))} />
-      <table className="tbl stbl" aria-label={`${label} 문서화`}>
-        <caption>{label} 문서화</caption>
-        <thead>
-          <tr>
-            <th scope="col">업무</th>
-            <th scope="col">전체</th>
-            <th scope="col">미완료</th>
-            <th scope="col">완료율</th>
-            {ORIGINS.map(([name]) => <th key={name} scope="col">{name}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const c = docCounts(view, type, row)
-            const name = rowName(row)
-            const own = row !== 'total' && row.id !== null ? differs[row.id] : undefined
-            const old = thenOf(view, row)
-            const was = (n: Numbers) => docCounts(n, type, row)
-            return (
-              <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
-                <th scope="row">
-                  {name}
-                  {own && <span className="stag" title={own}>필수 칸 다름</span>}
-                </th>
-                <td aria-label={`${name} ${label} 전체`}>
-                  <Count n={c.items} to={docLink(type, row, filter)} label={`${name} ${label} 전체 ${c.items}`} />
-                  <Was old={old} now={c.items} then={(n) => was(n).items} />
-                </td>
-                <td aria-label={`${name} ${label} 미완료`}>
-                  <Count n={c.undocumented} to={gapLink(type, 'UNDOCUMENTED', row, filter)} label={`${name} ${label} 미완료 ${c.undocumented}`} />
-                  <Was old={old} now={c.undocumented} then={(n) => was(n).undocumented} />
-                </td>
-                <td aria-label={`${name} ${label} 완료율`}>
-                  {percent(doneRate(c))}
-                  <Was old={old} now={doneRate(c)} then={(n) => doneRate(was(n))} rate />
-                </td>
-                {ORIGINS.map(([origin, k]) => (
-                  <td key={origin} aria-label={`${name} ${label} ${origin}`}>
-                    <Count n={c[k]} to={docLink(type, row, filter, origin)} label={`${name} ${label} ${origin} ${c[k]}`} />
-                    <Was old={old} now={c[k]} then={(n) => was(n)[k]} />
+      <div className="stblwrap">
+        <table className="tbl stbl" aria-label={`${label} 문서화`}>
+          <caption>{label} 문서화</caption>
+          <thead>
+            <tr>
+              <th scope="col">업무</th>
+              <th scope="col">전체</th>
+              <th scope="col">미완료</th>
+              <th scope="col">완료율</th>
+              {ORIGINS.map(([name]) => <th key={name} scope="col">{name}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const c = docCounts(view, type, row)
+              const name = rowName(row)
+              const own = row !== 'total' && row.id !== null ? differs[row.id] : undefined
+              const old = thenOf(view, row)
+              const was = (n: Numbers) => docCounts(n, type, row)
+              return (
+                <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
+                  <th scope="row">
+                    {name}
+                    {own && <span className="stag" title={own}>필수 칸 다름</span>}
+                  </th>
+                  <td aria-label={`${name} ${label} 전체`}>
+                    <Count n={c.items} to={docLink(type, row, filter)} label={`${name} ${label} 전체 ${c.items}`} />
+                    <Was old={old} now={c.items} then={(n) => was(n).items} />
                   </td>
-                ))}
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+                  <td aria-label={`${name} ${label} 미완료`}>
+                    <Count n={c.undocumented} to={gapLink(type, 'UNDOCUMENTED', row, filter)} label={`${name} ${label} 미완료 ${c.undocumented}`} />
+                    <Was old={old} now={c.undocumented} then={(n) => was(n).undocumented} />
+                  </td>
+                  <td aria-label={`${name} ${label} 완료율`}>
+                    {percent(doneRate(c))}
+                    <Was old={old} now={doneRate(c)} then={(n) => doneRate(was(n))} rate />
+                  </td>
+                  {ORIGINS.map(([origin, k]) => (
+                    <td key={origin} aria-label={`${name} ${label} ${origin}`}>
+                      <Count n={c[k]} to={docLink(type, row, filter, origin)} label={`${name} ${label} ${origin} ${c[k]}`} />
+                      <Was old={old} now={c[k]} then={(n) => was(n)[k]} />
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
       <div className="snote">
         <p>{said.done} {said.required[type]} {COUNT_NOTE}</p>
         {marked.map((m) => <p key={m}>필수 칸 다름: {m}</p>)}
@@ -433,40 +452,42 @@ function ReviewSection({ view, types, typeLabel }: { view: StatusView; types: st
   const was = (n: Numbers, type: string | null, row: Row) => (n.reviews === null ? undefined : reviewRate(reviewCounts(n, type, row)))
   return (
     <>
-      <table className="tbl stbl" aria-label="현행 분석 검토율">
-        <caption>현행 분석 검토율</caption>
-        <thead>
-          <tr>
-            <th scope="col">업무</th>
-            {types.map((t) => <th key={t} scope="col">{typeLabel(t)}</th>)}
-            <th scope="col">검토율</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const all = reviewCounts(view, null, row)
-            const old = thenOf(view, row)
-            return (
-              <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
-                <th scope="row">{rowName(row)}</th>
-                {types.map((t) => {
-                  const c = reviewCounts(view, t, row)
-                  return (
-                    <td key={t} aria-label={`${rowName(row)} ${typeLabel(t)} 검토`}>
-                      {cell(c)}
-                      <Was old={old} now={reviewRate(c)} then={(n) => was(n, t, row)} rate />
-                    </td>
-                  )
-                })}
-                <td aria-label={`${rowName(row)} 검토율`}>
-                  {percent(reviewRate(all))}
-                  <Was old={old} now={reviewRate(all)} then={(n) => was(n, null, row)} rate />
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+      <div className="stblwrap">
+        <table className="tbl stbl" aria-label="현행 분석 검토율">
+          <caption>현행 분석 검토율</caption>
+          <thead>
+            <tr>
+              <th scope="col">업무</th>
+              {types.map((t) => <th key={t} scope="col">{typeLabel(t)}</th>)}
+              <th scope="col">검토율</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const all = reviewCounts(view, null, row)
+              const old = thenOf(view, row)
+              return (
+                <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
+                  <th scope="row">{rowName(row)}</th>
+                  {types.map((t) => {
+                    const c = reviewCounts(view, t, row)
+                    return (
+                      <td key={t} aria-label={`${rowName(row)} ${typeLabel(t)} 검토`}>
+                        {cell(c)}
+                        <Was old={old} now={reviewRate(c)} then={(n) => was(n, t, row)} rate />
+                      </td>
+                    )
+                  })}
+                  <td aria-label={`${rowName(row)} 검토율`}>
+                    {percent(reviewRate(all))}
+                    <Was old={old} now={reviewRate(all)} then={(n) => was(n, null, row)} rate />
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
       <p className="snote">{view.sentences.review}</p>
     </>
   )
@@ -496,46 +517,48 @@ function GapSection({ view, filter, types, typeLabel, onPick }: {
       <Picker label="누락 점검 목록" chosen={gap} onPick={onPick}
         options={gaps.map(([g, name]) => ({ key: g, name, value: number(gapTotal(view, g)), aside: SETS_ASIDE.has(g) ? notApplicableCount(view, 'total', g) : 0 }))} />
       {shown.length === 0 && !(setAside && notApplicableCount(view, 'total', gap) > 0) ? <p className="meta">{label} 항목이 없습니다.</p> : (
-        <table className="tbl stbl" aria-label="누락 점검">
-          <caption>{label}</caption>
-          <thead>
-            <tr>
-              <th scope="col">업무</th>
-              {shown.map((t) => <th key={t} scope="col">{typeLabel(t)}</th>)}
-              <th scope="col">합계</th>
-              {setAside && <th scope="col" className="sna">해당 없음</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const name = rowName(row)
-              const counts = shown.map((t) => gapCount(view, gap, t, row))
-              const na = setAside ? notApplicableCount(view, row, gap) : 0
-              const old = thenOf(view, row)
-              return (
-                <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
-                  <th scope="row">{name}</th>
-                  {shown.map((t, i) => (
-                    <td key={t} aria-label={`${name} ${label} ${typeLabel(t)}`}>
-                      <Count n={counts[i]} to={gapLink(t, gap, row, filter)} label={`${name} ${label} ${typeLabel(t)} ${counts[i]}`} />
-                      <Was old={old} now={counts[i]} then={(n) => gapCount(n, gap, t, row)} />
+        <div className="stblwrap">
+          <table className="tbl stbl" aria-label="누락 점검">
+            <caption>{label}</caption>
+            <thead>
+              <tr>
+                <th scope="col">업무</th>
+                {shown.map((t) => <th key={t} scope="col">{typeLabel(t)}</th>)}
+                <th scope="col">합계</th>
+                {setAside && <th scope="col" className="sna">해당 없음</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const name = rowName(row)
+                const counts = shown.map((t) => gapCount(view, gap, t, row))
+                const na = setAside ? notApplicableCount(view, row, gap) : 0
+                const old = thenOf(view, row)
+                return (
+                  <tr key={rowKey(row)} className={row === 'total' ? 'stotal' : undefined}>
+                    <th scope="row">{name}</th>
+                    {shown.map((t, i) => (
+                      <td key={t} aria-label={`${name} ${label} ${typeLabel(t)}`}>
+                        <Count n={counts[i]} to={gapLink(t, gap, row, filter)} label={`${name} ${label} ${typeLabel(t)} ${counts[i]}`} />
+                        <Was old={old} now={counts[i]} then={(n) => gapCount(n, gap, t, row)} />
+                      </td>
+                    ))}
+                    <td aria-label={`${name} ${label} 합계`}>
+                      {number(counts.reduce((a, b) => a + b, 0))}
+                      <Was old={old} now={counts.reduce((a, b) => a + b, 0)} then={(n) => sum(n, row)} />
                     </td>
-                  ))}
-                  <td aria-label={`${name} ${label} 합계`}>
-                    {number(counts.reduce((a, b) => a + b, 0))}
-                    <Was old={old} now={counts.reduce((a, b) => a + b, 0)} then={(n) => sum(n, row)} />
-                  </td>
-                  {setAside && (
-                    <td className="sna" aria-label={`${name} 해당 없음`}>
-                      <Count n={na} to={notApplicableLink(row, filter, gap)} label={`${name} 해당 없음 ${na}`} />
-                      <Was old={old} now={na} then={(n) => notApplicableCount(n, row, gap)} />
-                    </td>
-                  )}
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+                    {setAside && (
+                      <td className="sna" aria-label={`${name} 해당 없음`}>
+                        <Count n={na} to={notApplicableLink(row, filter, gap)} label={`${name} 해당 없음 ${na}`} />
+                        <Was old={old} now={na} then={(n) => notApplicableCount(n, row, gap)} />
+                      </td>
+                    )}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
       <p className="snote">
         {view.gapRules[gap]} {COUNT_NOTE}
