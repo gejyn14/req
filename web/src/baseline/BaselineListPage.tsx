@@ -4,6 +4,7 @@ import { api, ApiError } from '../api/http'
 import { resolveLinks } from '../api/links'
 import type { ResolvedTemplate } from '../api/types'
 import { useBiz } from '../biz/BizContext'
+import { BizTreeFilter } from '../biz/BizTree'
 import type { GridList } from '../grid/actions'
 import { ColumnMenu } from '../grid/ColumnMenu'
 import { buildColumns, ROW_NUM } from '../grid/columns'
@@ -36,7 +37,7 @@ export function BaselineListPage() {
   const { bid = '', type = '' } = useParams()
   const baselineId = Number(bid)
   const navigate = useNavigate()
-  const { project, bizId } = useBiz()
+  const { project, bizId, bizIn } = useBiz()
   const projectId = project?.id
   const notify = useNotify()
   const [meta, setMeta] = useState<Meta | null>(null)
@@ -95,7 +96,7 @@ export function BaselineListPage() {
   const cmp = useCompared(compare, { columns, view, items: data?.items ?? null, cells: ctx, rights: FROZEN_RIGHTS, childLabel })
   const shown = cmp.shown
   const rowsMemo = useState(createRowsMemo)[0]
-  const rctx = useMemo(() => (cmp.ctx ? { cells: cmp.ctx, bizId } : null), [cmp.ctx, bizId])
+  const rctx = useMemo(() => (cmp.ctx ? { cells: cmp.ctx, bizId, bizIn } : null), [cmp.ctx, bizId, bizIn])
   const rows = cmp.rows && cmp.listColumns && rctx ? rowsMemo(cmp.rows, cmp.listView, cmp.listColumns, rctx) : null
   const split = useMemo(() => (rows ? splitRows(rows) : null), [rows])
 
@@ -120,6 +121,8 @@ export function BaselineListPage() {
   const compared = comparing !== null ? cmp.rows?.find((i) => i.id === comparing) : undefined
 
   return (
+    <div className="listwrap">
+    <BizTreeFilter />
     <section className="listpage frozen" aria-label={`${typeMeta.label} (기준선)`}>
       <header className="listhead frozenbar">
         <h2>{typeMeta.label}</h2>
@@ -191,5 +194,6 @@ export function BaselineListPage() {
           }} />
       )}
     </section>
+    </div>
   )
 }

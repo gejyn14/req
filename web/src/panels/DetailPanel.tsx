@@ -11,6 +11,7 @@ import { BaselineCompare } from '../baseline/BaselineCompare'
 import { useBaselines } from '../baseline/useBaselines'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
+import { BizPath } from '../biz/BizTree'
 import { canResume } from '../compose/draft'
 import { FlowStrip } from '../flow/FlowStrip'
 import { mentionText } from '../flow/ProgressLine'
@@ -256,6 +257,7 @@ export function DetailPanel({
     <Root className={`detail ${mode}`} aria-label="항목 상세" tabIndex={-1} onKeyDown={onKeyDown} onPaste={onPaste}>
       <header className="dhead">
         <div className="dtitle">
+          <BizPath bizId={item?.bizId} />
           <Heading>
             <span className="tcode">{item?.code ?? ''}</span>
             {belong?.alias && <span className="talias" title="소속 번호">{belong.alias}</span>}

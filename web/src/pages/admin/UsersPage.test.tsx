@@ -206,8 +206,8 @@ describe('ProjectPage for a PM', () => {
     expect(screen.getByRole('button', { name: '업무 추가' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: '시스템 추가' })).toBeNull()
     expect((screen.getByRole('checkbox', { name: 'SU 사용' }) as HTMLInputElement).disabled).toBe(true)
-    expect((screen.getByRole('checkbox', { name: 'admin 수신 업무' }) as HTMLInputElement).disabled).toBe(true)
-    expect((screen.getByRole('checkbox', { name: 'park 수신 업무' }) as HTMLInputElement).disabled).toBe(false)
+    expect(within(table).queryByRole('combobox', { name: 'admin 업무 추가' }), 'a 관리자 account is left alone').toBeNull()
+    expect(within(table).getByRole('combobox', { name: 'park 업무 추가' })).toBeTruthy()
   })
 })
 

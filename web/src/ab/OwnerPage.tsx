@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { BatchResult } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
+import { BizPath } from '../biz/BizTree'
 import { WriteButton } from '../compose/WriteButton'
 import { canCreate } from '../permissions'
 import { ErrorNote, Loading } from '../ui/State'
@@ -54,6 +55,7 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
 
   return (
     <div className="page ownerpage">
+      <BizPath bizId={owner.bizId} />
       <header className="ohead">
         <h2><span className="tcode">{owner.code}</span> {owner.name}</h2>
         <span className="meta">{screen ? '화면' : '업무 규칙'}</span>

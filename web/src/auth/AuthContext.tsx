@@ -131,6 +131,11 @@ export function useSignedIn(): SessionUser | null {
   return useContext(AuthContext)?.user ?? null
 }
 
+/** The auth state, or null outside an AuthProvider (a part tested on its own). */
+export function useAuthMaybe(): AuthState | null {
+  return useContext(AuthContext)
+}
+
 export function useAuth(): AuthState {
   const ctx = useContext(AuthContext)
   if (!ctx) throw new Error('useAuth outside AuthProvider')

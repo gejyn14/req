@@ -66,7 +66,9 @@ export interface Marks {
 }
 
 export const homeApi = {
-  home: (projectId: number) => api.get<Home>(`/api/projects/${projectId}/home`),
+  /** `biz`: the 업무 picked on the page, each with those under it; none for the server's default (the user's own). */
+  home: (projectId: number, biz: readonly number[] = []) =>
+    api.get<Home>(`/api/projects/${projectId}/home${biz.length ? `?${biz.map((b) => `biz=${b}`).join('&')}` : ''}`),
   marks: (projectId: number) => api.get<Marks>(`/api/projects/${projectId}/marks`),
   /** 내 요구사항 진행 past the home's first 500: the next ones from `offset`. */
   myRequirements: (projectId: number, offset: number) => api.get<{ rows: HomeRow[] }>(`/api/projects/${projectId}/home/my-reqs?offset=${offset}`),

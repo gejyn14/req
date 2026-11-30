@@ -73,6 +73,20 @@ describe('computeRows', () => {
     expect(items(filtered(dates, { key: 'fields.due', op: 'lt', value: '2026-01-05' })).map((i) => i.id)).toEqual([2])
   })
 
+  it('an 업무 chosen in the tree shows its rows and those of the 업무 under it; several chosen show each', () => {
+    const tree = [
+      { id: 3, code: 'MG', name: '증거금', active: true, parentId: null },
+      { id: 5, code: 'MG-01', name: '통합증거금', active: true, parentId: 3 },
+      { id: 6, code: 'MG-01-01', name: '증거금 산출', active: true, parentId: 5 },
+      { id: 4, code: 'FD', name: '자금', active: true, parentId: null },
+    ]
+    const cells = { ...ctx.cells, bizList: tree }
+    const list = [gridItem(1, { bizId: 3 }), gridItem(2, { bizId: 6 }), gridItem(3, { bizId: 4 }), gridItem(4, { bizId: 5 })]
+    expect(items(computeRows(list, DEFAULT_VIEW, COLS, { cells, bizId: 3 })).map((i) => i.id)).toEqual([1, 2, 4])
+    expect(items(computeRows(list, DEFAULT_VIEW, COLS, { cells, bizId: 5 })).map((i) => i.id)).toEqual([2, 4])
+    expect(items(computeRows(list, DEFAULT_VIEW, COLS, { cells, bizId: null, bizIn: [5, 4] })).map((i) => i.id)).toEqual([2, 3, 4])
+  })
+
   it('the selected 업무 adds an implicit filter; 업무 없음 finds the items without one', () => {
     const list = [gridItem(1, { bizId: 3 }), gridItem(2, { bizId: null }), gridItem(3, { bizId: 4 })]
     expect(items(computeRows(list, DEFAULT_VIEW, COLS, { ...ctx, bizId: 3 })).map((i) => i.id)).toEqual([1])

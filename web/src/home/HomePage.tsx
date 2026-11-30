@@ -4,7 +4,8 @@ import { useVariant } from '../ab/useVariant'
 import { api, ApiError } from '../api/http'
 import type { ItemLabel, Role } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
-import { useBiz } from '../biz/BizContext'
+import { useBiz, type BizPick } from '../biz/BizContext'
+import { BizTreePicker, pickIds } from '../biz/BizTree'
 import { WriteButton } from '../compose/WriteButton'
 import { AskLink, ProgressLine } from '../flow/ProgressLine'
 import { listLink } from '../grid/listLink'
@@ -81,9 +82,14 @@ const LANDING: Partial<Record<Role, string>> = { PM: '/status' }
 /** `/`: 내 할 일 of the signed-in user in the current project, or the role's own first screen. */
 export function HomePage() {
   const { user } = useAuth()
-  const { project } = useBiz()
+  const { project, bizList, own } = useBiz()
   const socket = useSync()
   const b = useVariant() === 'B'
+  // The page's own 업무: the user's own until they pick another here.
+  const [pick, setPick] = useState<BizPick | undefined>(undefined)
+  const chosen: BizPick = pick !== undefined ? pick : own.length === 0 ? null : own.length === 1 ? own[0] : 'mine'
+  const biz = pickIds(chosen, own)
+  const picker = bizList.length > 0 ? <BizTreePicker value={chosen} onChange={setPick} /> : null
   const landing = user ? LANDING[user.role] : undefined
   if (landing) return <Navigate to={landing} replace />
   if (b) {
@@ -94,18 +100,25 @@ export function HomePage() {
           <SearchBox projectId={project?.id} label="화면과 요구사항 검색" shortcut={false} placeholder="화면 번호, 이름, 요청, 명세 검색" />
           {user?.role === 'BUSINESS' && <WriteButton className="lg" />}
         </div>
-        <HomeView projectId={project?.id} socket={socket} write={user?.role === 'BUSINESS' ? undefined : <WriteButton />} />
+        <HomeView projectId={project?.id} socket={socket} write={user?.role === 'BUSINESS' ? undefined : <WriteButton />} biz={biz} picker={picker} />
       </>
     )
   }
-  return <HomeView projectId={project?.id} socket={socket} write={<WriteButton />} />
+  return <HomeView projectId={project?.id} socket={socket} write={<WriteButton />} biz={biz} picker={picker} />
 }
 
 /**
  * The sections of the user's role, read again after bell pushes of the project (something changed for the user: the
  * bell's count changed) and when the tab comes back into view, at most once per 2 s (reloadGate).
  */
-export function HomeView({ projectId, socket, write }: { projectId: number | undefined; socket: InboxSocket | null; write?: ReactNode }) {
+export function HomeView({ projectId, socket, write, biz, picker }: {
+  projectId: number | undefined
+  socket: InboxSocket | null
+  write?: ReactNode
+  /** The 업무 picked on the page, each with those under it; none for the user's own. */
+  biz?: readonly number[]
+  picker?: ReactNode
+}) {
   const navigate = useNavigate()
   const b = useVariant() === 'B'
   const [home, setHome] = useState<Home | null>(null)
@@ -113,14 +126,15 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
   const [error, setError] = useState<string | null>(null)
   // Closed here: a reading of the home that started before the server heard of it does not bring it back.
   const [guideClosed, setGuideClosed] = useState(false)
+  const bizKey = (biz ?? []).join(',')
 
   const load = useCallback(() => {
     if (projectId === undefined) return
-    homeApi.home(projectId).then((h) => {
+    homeApi.home(projectId, bizKey ? bizKey.split(',').map(Number) : []).then((h) => {
       setHome(h)
       setError(null)
     }, (e) => setError(e instanceof ApiError ? e.message : '내 할 일을 불러오지 못했습니다. 새로 고쳐 보세요.'))
-  }, [projectId])
+  }, [projectId, bizKey])
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
   }, [])
@@ -153,6 +167,7 @@ export function HomeView({ projectId, socket, write }: { projectId: number | und
         <h2>내 할 일</h2>
         {write}
         <div className="grow" />
+        {picker}
         <OsNotifyToggle />
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}

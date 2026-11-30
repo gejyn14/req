@@ -437,6 +437,9 @@
 .gchoices li[aria-selected='true'] {
   font-weight: 600;
 }
+.gchoices li.add {
+  color: var(--accent);
+}
 .gchoices li.empty {
   color: var(--muted);
   cursor: default;

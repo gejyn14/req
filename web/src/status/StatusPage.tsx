@@ -15,7 +15,7 @@ import { seoulText } from '../time'
 import { PageTabs } from '../ui/PageTabs'
 import { ErrorNote, Loading } from '../ui/State'
 import { statusApi, type Numbers, type StatusView } from './api'
-import { BizPicker } from './BizPicker'
+import { BizPicker, reportBiz, writeReportBiz } from './BizPicker'
 import {
   buildOf, compareText, confirmRate, delta, docCounts, docLink, docTypes, doneRate, fileSafe, gapCount, gapLink, gapTotal,
   gapTypes, notApplicableCount, notApplicableLink, number, percent, readStatusFilter,
@@ -37,10 +37,10 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/
  * 기준선), every number of every table but the trend has that point's number and 증감 under it.
  */
 export function StatusPage() {
-  const { project, bizList } = useBiz()
+  const { project, own } = useBiz()
   const [params, write] = useAddressParams()
   const here = useLocation()
-  const filter = readStatusFilter(params)
+  const filter = { ...readStatusFilter(params), biz: reportBiz(params, own) }
   const key = writeStatusFilter(new URLSearchParams(), filter).toString()
   const [view, setView] = useState<StatusView | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -84,7 +84,7 @@ export function StatusPage() {
 
   return (
     <section className="page statuspage" aria-label="현황">
-      <PageTabs label="보고" pages={[{ to: '/status', label: '현황' }, { to: weeklyLink(null, filter.biz), label: '주간 보고' }]} />
+      <PageTabs label="보고" pages={[{ to: '/status', label: '현황' }, { to: weeklyLink(null, filter.biz, own.length > 0), label: '주간 보고' }]} />
       <header className="listhead">
         <h2>현황</h2>
         {view && <span className="meta" aria-label="기준 시각">{seoulText(view.at)} 기준</span>}
@@ -104,7 +104,7 @@ export function StatusPage() {
         <CopyLink what="이 현황" path={() => here.pathname + here.search} />
       </header>
       <form className="sfilters" role="search" aria-label="현황 필터" onSubmit={(e) => e.preventDefault()}>
-        <BizPicker bizList={bizList} chosen={filter.biz} onChange={(biz) => set({ biz })} />
+        <BizPicker chosen={filter.biz} onChange={(pick) => write((p) => writeReportBiz(p, pick, own), { replace: true })} />
         {(systemsShown(systems.length) || filter.system !== null) && (
           <label>현행 시스템
             <select className="sel sm" aria-label="현행 시스템" value={filter.system ?? ''}
@@ -575,6 +575,7 @@ const SERIES = [
 ] as const
 
 function Trend({ view, filter }: { view: StatusView; filter: StatusFilter }) {
+  const { own } = useBiz()
   const max = Math.max(1, ...view.trend.flatMap((w) => SERIES.map((s) => w[s.key])))
   const last = view.trend.length - 1
   return (
@@ -593,7 +594,7 @@ function Trend({ view, filter }: { view: StatusView; filter: StatusFilter }) {
                 </span>
               ))}
             </div>
-            <Link to={weeklyLink(w.monday, filter.biz)} title="이 주의 주간 보고">{i === last ? '이번 주' : shortDay(w.monday)}</Link>
+            <Link to={weeklyLink(w.monday, filter.biz, own.length > 0)} title="이 주의 주간 보고">{i === last ? '이번 주' : shortDay(w.monday)}</Link>
           </li>
         ))}
       </ul>

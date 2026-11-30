@@ -4,9 +4,10 @@ import { Link, useLocation, useParams } from 'react-router'
 import { analysisApi, deletableIds, DELETE, reviewableIds } from '../analysis/api'
 import { cursorBox, ProposalBar } from '../analysis/ProposalBar'
 import { api, ApiError } from '../api/http'
-import type { ItemLabel, ItemRef, ResolvedTemplate, SessionUser } from '../api/types'
+import type { ItemDto, ItemLabel, ItemRef, ResolvedTemplate, SessionUser } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
-import { useBiz } from '../biz/BizContext'
+import { useAddBiz, useBiz, type BizPick } from '../biz/BizContext'
+import { BizTreeFilter, pickName } from '../biz/BizTree'
 import { WriteButton } from '../compose/WriteButton'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
 import { CompareBar, useCompared, useListCompare } from '../baseline/ListCompare'
@@ -15,6 +16,7 @@ import { CopyLink } from '../CopyLink'
 import { documentPath } from '../docview/api'
 import { ConfirmDialog } from '../ui/Dialog'
 import { makeCellContext, refIds, withAnalysis, withAttachments, withChanges, withComments, withImpact, withNeed, withUsedChanges } from '../grid/cells'
+import type { ChoiceAdd } from '../grid/CellEditor'
 import { ColumnMenu, type AddColumn } from '../grid/ColumnMenu'
 import { AI_COUNT, buildColumns, ROW_NUM, USED_BY_TYPE, withUsedColumn, type ColumnDef } from '../grid/columns'
 import type { GridList } from '../grid/actions'
@@ -37,7 +39,7 @@ import { loadMeta, type Meta } from '../meta'
 import { CommentsPanel } from '../panels/CommentsPanel'
 import { DetailPanel } from '../panels/DetailPanel'
 import { DrawerEdge } from '../panels/DrawerEdge'
-import { listRights } from '../permissions'
+import { canAddBiz, listRights } from '../permissions'
 import { platform } from '../platform'
 import { ListStore, type CellKey, type ListSnapshot } from '../sync/ListStore'
 import { usePresence } from '../sync/presence'
@@ -97,19 +99,24 @@ export function ListPage() {
 
 function TypeList({ type }: { type: string }) {
   const { user } = useAuth()
-  const { project, bizId: barBizId, bizList } = useBiz()
+  const { project, bizId: barBizId, bizIn: barBizIn, bizList, newBiz, pick } = useBiz()
   // 내 것만, a link's status and a 현황 count's 업무, 현행 시스템 and 누락 kind live in the address (grid/listLink.ts): the
-  // list shows them over its view and never saves them into it. A 업무 picked in the top bar takes over from the address's.
+  // list shows them over its view and never saves them into it. A 업무 picked in the tree on the left takes over from the
+  // address's.
   const [scope, setScope] = useListScope()
   const bizId = listBizId(scope.biz, barBizId)
-  // The top bar reads its stored 업무 once the 업무 list arrives: that first value is not a pick.
-  const barSeen = useRef<number | null | undefined>(undefined)
+  // The rows of the 업무 the tree chose, each with those under it (the user's own when they have several).
+  const bizIn = scope.biz === null ? barBizIn : null
+  // Where a row made here goes: the 업무 chosen, else the user's only own one; none asks for it in the row's cell.
+  const newRowBiz = scope.biz === null ? newBiz : bizId
+  // The tree reads its stored 업무 once the 업무 list arrives: that first value is not a pick.
+  const barSeen = useRef<BizPick | undefined>(undefined)
   useEffect(() => {
     if (bizList.length === 0) return
     const before = barSeen.current
-    barSeen.current = barBizId
-    if (before !== undefined && before !== barBizId && scope.biz) setScope({ biz: null })
-  }, [barBizId, bizList.length, scope.biz, setScope])
+    barSeen.current = pick
+    if (before !== undefined && before !== pick && scope.biz) setScope({ biz: null })
+  }, [pick, bizList.length, scope.biz, setScope])
   const socket = useSync()
   const status = useSyncStatus(socket)
   const [meta, setMeta] = useState<Meta | null>(null)
@@ -186,7 +193,7 @@ function TypeList({ type }: { type: string }) {
   // A new item whose content is its document opens on 문서 once the server has given it its id.
   const createDocument = useCallback((name: string) => {
     if (!store) return
-    const op = store.applyBatch({ creates: [{ type, afterId: null, values: bizId === null ? { name } : { name, biz: bizId } }] })
+    const op = store.applyBatch({ creates: [{ type, afterId: null, values: newRowBiz === null ? { name } : { name, biz: newRowBiz } }] })
     const temp = op === null ? undefined : store.tempIdsOf(op)[0]
     if (temp === undefined) return
     const off = store.onTempMapped((t, real) => {
@@ -194,7 +201,7 @@ function TypeList({ type }: { type: string }) {
       off()
       if (real !== null) openDetail({ type, itemId: real, tab: null, traceKey: 0 })
     })
-  }, [store, type, bizId, openDetail])
+  }, [store, type, newRowBiz, openDetail])
   const onComment = useCallback((itemId: number, field: string | null) => {
     openDetail({ type, itemId, tab: 'comments', traceKey: 0, comment: { field, key: Date.now() } })
   }, [type, openDetail])
@@ -227,8 +234,8 @@ function TypeList({ type }: { type: string }) {
   // Rows created here: after the active row, under the selected 업무 (a child list's rows take their parent's), and under
   // the parent the address names.
   const list = useMemo<GridList | null>(
-    () => typeMeta ? { type: typeMeta.code, parent: typeMeta.kind === 'CHILD' ? scope.parent : null, child: typeMeta.kind === 'CHILD', bizId } : null,
-    [typeMeta, bizId, scope.parent],
+    () => typeMeta ? { type: typeMeta.code, parent: typeMeta.kind === 'CHILD' ? scope.parent : null, child: typeMeta.kind === 'CHILD', bizId: newRowBiz } : null,
+    [typeMeta, newRowBiz, scope.parent],
   )
   // What the user may change and add here: the grid shows the rest read-only (the server checks again).
   const rights = useMemo(() => (user && typeMeta ? listRights(user, typeMeta.code, typeMeta.signOff) : undefined), [user, typeMeta])
@@ -262,13 +269,33 @@ function TypeList({ type }: { type: string }) {
   const unreviewed = useMemo(() => [...snap.analysis.values()].some((m) => m.unreviewed), [snap.analysis])
   const deletions = useMemo(() => [...snap.analysis.values()].some((m) => m.proposals[DELETE] !== undefined), [snap.analysis])
   // 바뀐 행만 is a filter too: turning it on or off lets the pins go, as any other filter does.
-  const { pins, pin, hold } = usePins(store, [view.sort, cmp.listView.filters, view.groupBy, bizId, mine, type, gapRows])
+  const { pins, pin, hold } = usePins(store, [view.sort, cmp.listView.filters, view.groupBy, bizId, bizIn, mine, type, gapRows])
   const rowsMemo = useState(createRowsMemo)[0]
   const rowCells = useMemo(() => (ctx ? withChanges(ctx, cmp.index) : null), [ctx, cmp.index])
   const rctx = useMemo(
-    () => (rowCells && gapRows !== undefined ? { cells: rowCells, bizId, mine, pinned: pins, only: gapRows?.ids ?? null, parent: scope.parent } : null),
-    [rowCells, bizId, mine, pins, gapRows, scope.parent],
+    () => (rowCells && gapRows !== undefined
+      ? { cells: rowCells, bizId, bizIn, mine, pinned: pins, only: gapRows?.ids ?? null, parent: scope.parent } : null),
+    [rowCells, bizId, bizIn, mine, pins, gapRows, scope.parent],
   )
+  // A 업무 typed in a row's 업무 cell that the project lacks: added under the row's 업무 (the top with none), then set.
+  const addBiz = useAddBiz()
+  const addChoice = useCallback((col: ColumnDef, item: ItemDto, text: string): ChoiceAdd | null => {
+    if (col.key !== 'biz' || !addBiz) return null
+    if (bizList.some((b) => b.name.trim().toLowerCase() === text.toLowerCase())) return null
+    const parent = typeof item.bizId === 'number' ? item.bizId : null
+    if (!canAddBiz(user, parent)) return null
+    const under = parent === null ? '' : ` · ${bizList.find((b) => b.id === parent)?.name ?? ''} 아래`
+    return {
+      label: `'${text}' 업무 추가${under}`,
+      run: () => addBiz(text, parent).then(
+        (made) => ({ choice: made.name, value: made.code, local: made.id }),
+        (e: unknown) => {
+          notify(e instanceof ApiError ? e.message : '업무를 추가하지 못했습니다. 잠시 뒤 다시 해 보세요.')
+          return null
+        },
+      ),
+    }
+  }, [addBiz, bizList, user, notify])
   const viewRows = cmp.listColumns && cmp.rows && rctx ? rowsMemo(cmp.rows, cmp.listView, cmp.listColumns, rctx) : null
   const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
   // As wide as the grid draws its row number: the drawer leaves the grid room for it (app.css, DrawerEdge).
@@ -417,13 +444,16 @@ function TypeList({ type }: { type: string }) {
   if (!typeMeta) return <NotFound />
 
   return (
+    <div className="listwrap">
+    {!scope.parent && <BizTreeFilter />}
     <section className="listpage" aria-label={typeMeta.label} data-live={snap.live}>
       <header className="listhead">
         <h2>{typeMeta.label}</h2>
         {snap.loaded && (
           <span className="meta" aria-label="건수">
             {countLabel(split?.items.length ?? (cmp.rows ?? snap.items).length, (cmp.rows ?? snap.items).length, [
-              bizId !== null ? bizPart(bizList.find((b) => b.id === bizId)?.name ?? String(bizId)) : '',
+              scope.biz === null ? (pick === null ? '' : bizPart(pickName(bizList, pick)))
+                : bizId !== null ? bizPart(bizList.find((b) => b.id === bizId)?.name ?? String(bizId)) : '',
               mine !== null ? '내 것만' : '',
               gapRows?.label ?? '',
               scope.parent !== null ? '상위 항목' : '',
@@ -506,7 +536,7 @@ function TypeList({ type }: { type: string }) {
                   projectId, type: typeMeta.code, typeLabel: typeMeta.label, rows: split.items, columns: shown.columns,
                   compare: cmp.index && compare.against !== undefined ? { against: compare.against } : undefined,
                   conditions: listConditions({
-                    bar: scope.biz === null && biz ? biz.name : null, scope: scopeConditions(scope, scopeNames), scopeKeys: scopeKeys(scope),
+                    bar: scope.biz === null && pick !== null ? pickName(bizList, pick) : null, scope: scopeConditions(scope, scopeNames), scopeKeys: scopeKeys(scope),
                     filters: view.filters, columns: columns ?? [], items: snap.items, cells: ctx,
                   }),
                   whenSaved: () => socket?.whenSaved() ?? Promise.resolve(), unsaved: () => socket?.getStatus().unsaved ?? 0,
@@ -556,7 +586,7 @@ function TypeList({ type }: { type: string }) {
             groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cmp.ctx} commentCounts={snap.commentCounts}
             attachmentCounts={snap.attachmentCounts} impactCounts={snap.impactCounts} analysis={snap.analysis} store={store} list={list} rights={cmp.rights}
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
-            onCursor={onCursor} onOpenDetail={onOpenDetail} codeLinks={business} onComment={onComment} presence={marks} />
+            onCursor={onCursor} onOpenDetail={onOpenDetail} codeLinks={business} onComment={onComment} presence={marks} addChoice={addChoice} />
         )}
         {!trash && snap.analysis.size > 0 && columns && (
           <ProposalBar cursor={cursor} marks={snap.analysis} items={snap.byId} columns={columns} user={user ?? null} onDone={(text) => {
@@ -629,6 +659,7 @@ function TypeList({ type }: { type: string }) {
           }} />
       )}
     </section>
+    </div>
   )
 }
 

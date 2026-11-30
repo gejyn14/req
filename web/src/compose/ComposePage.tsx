@@ -7,6 +7,7 @@ import { api, ApiError } from '../api/http'
 import type { ItemDto, ResolvedTemplate } from '../api/types'
 import { attachmentApi } from '../attachments/api'
 import { useAuth } from '../auth/AuthContext'
+import { BizCombo } from '../biz/BizCombo'
 import { useBiz } from '../biz/BizContext'
 import { keyLabel, keymap } from '../keymap'
 import { loadMeta, type Meta } from '../meta'
@@ -105,7 +106,7 @@ function Composer({ openedId, entry, onCreated, onNew }: {
 }) {
   const { user } = useAuth()
   const notify = useNotify()
-  const { project, bizList, bizId: chosenBiz } = useBiz()
+  const { project, bizList, newBiz } = useBiz()
   const navigate = useNavigate()
   const projectId = project?.id
   const [opened] = useState(openedId)
@@ -184,8 +185,8 @@ function Composer({ openedId, entry, onCreated, onNew }: {
     }
   }, [opened, user, navigate])
 
-  // A new one starts in the 업무 picked above the lists, else the user's own first.
-  const defaultBiz = chosenBiz ?? user?.bizIds.find((b) => bizList.some((x) => x.id === b)) ?? null
+  // A new one starts in the 업무 chosen in the lists' tree, else the user's only own one; otherwise the form asks.
+  const defaultBiz = newBiz
   useEffect(() => {
     if (opened === null && loaded.current.itemId === null && saver.current?.itemId == null && draftRef.current.bizId === null && defaultBiz !== null) {
       update({ bizId: defaultBiz })
@@ -305,7 +306,6 @@ function Composer({ openedId, entry, onCreated, onNew }: {
   }
   const caption = (key: DraftKey) => helpOf(key, template)
   const mark = (key: DraftKey) => required(key, template) && <span className="req" aria-hidden="true"> *</span>
-  const bizChoices = bizList.filter((b) => b.id === draft.bizId || canCreate(user, TYPE, b.id))
   const status = refused !== null && draft === refused ? '저장하지 못했습니다'
     : autosaving || dirty ? '저장 중…' : savedAt ? `저장됨 · ${seoulText(savedAt).slice(11)}` : created ? '저장됨' : ''
 
@@ -347,14 +347,11 @@ function Composer({ openedId, entry, onCreated, onNew }: {
                 aria-invalid={flagged('name') || undefined} />
             </label>
             <div className="wrow">
-              <label className={flagged('bizId') ? 'wfield rejected' : 'wfield'}>
-                <span className="ilabel">업무{mark('bizId')}</span>
-                <select className="sel" value={draft.bizId ?? ''} aria-invalid={flagged('bizId') || undefined} aria-required={required('bizId', template)}
-                  onChange={(e) => update({ bizId: e.target.value === '' ? null : Number(e.target.value) })}>
-                  {draft.bizId === null && <option value="">업무 선택</option>}
-                  {bizChoices.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                </select>
-              </label>
+              <div className={flagged('bizId') ? 'wfield rejected' : 'wfield'}>
+                <span className="ilabel" aria-hidden="true">업무{mark('bizId')}</span>
+                <BizCombo bizList={bizList} value={draft.bizId} label="업무" allowed={(id) => canCreate(user, TYPE, id)}
+                  invalid={flagged('bizId')} required={required('bizId', template)} onChange={(id) => update({ bizId: id })} />
+              </div>
               {shows('dept', template) && (
                 <div className={flagged('dept') ? 'wfield rejected' : 'wfield'}>
                   <label className="ilabel" htmlFor="w-dept">요청 부서{mark('dept')}</label>

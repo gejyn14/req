@@ -4,6 +4,7 @@ import { ApiError, api } from '../../api/http'
 import { ROLES, type AdminUser, type CreatedUser, type Role } from '../../api/types'
 import { useAuth } from '../../auth/AuthContext'
 import { useBiz } from '../../biz/BizContext'
+import { indented } from '../../biz/tree'
 import { ConfirmDialog } from '../../ui/Dialog'
 import { toTsv } from '../../grid/tsv'
 import { can, canManageAccount, rolesFor } from '../../permissions'
@@ -156,7 +157,7 @@ export function UsersPage() {
           <span>업무</span>
           <select className="sel" value={form.bizId} onChange={(e) => setForm({ ...form, bizId: e.target.value })}>
             <option value="">고르지 않음</option>
-            {bizList.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            {bizList.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{indented(bizList, b)}</option>)}
           </select>
         </label>
         <button className="btn primary" type="submit" disabled={!form.login.trim()}>사용자 추가</button>

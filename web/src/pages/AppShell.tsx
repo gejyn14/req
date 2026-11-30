@@ -21,7 +21,7 @@ import { peekSide, setSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, toggleSide, u
 import { useRouteTitle } from '../ui/title'
 import { UserMenu } from './UserMenu'
 
-/** Top bar (brand, 업무 filter, user menu) and the left list menu around every signed-in page. */
+/** Top bar (brand, search, user menu) and the left list menu around every signed-in page; lists choose their 업무 on the left. */
 export function AppShell() {
   const { user } = useAuth()
   const location = useLocation()
@@ -33,7 +33,7 @@ export function AppShell() {
   if (user.mustChangePassword) return <Outlet />
 
   return (
-    <BizProvider own={user.bizIds}>
+    <BizProvider own={user.bizIds} userId={user.id}>
       <SyncProvider>
         <Shell />
       </SyncProvider>
@@ -307,7 +307,7 @@ function ListGroups({ meta, skip, admin, erd, asRequirement }: {
 
 function Shell() {
   const { user, logout } = useAuth()
-  const { project, bizList, bizId, setBiz } = useBiz()
+  const { project } = useBiz()
   usePageViews()
   useOsNotify(project?.id, useSync())
   useRouteTitle(useLocation().pathname)
@@ -327,11 +327,6 @@ function Shell() {
             <img src="/brand/kiwoom-symbol.svg" alt="" width={18} height={22} />
             <span className="appname">요구사항 관리</span>
           </Link>
-          <select className="sel" aria-label="업무" value={bizId ?? ''}
-            onChange={(e) => setBiz(e.target.value === '' ? null : Number(e.target.value))}>
-            <option value="">전체</option>
-            {bizList.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
         </div>
         <SearchBox projectId={project?.id} />
         <div className="grow" />

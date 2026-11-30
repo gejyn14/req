@@ -60,14 +60,6 @@ export function writeStatusFilter(params: URLSearchParams, change: Partial<Statu
   return next
 }
 
-/** A 업무 toggled in or out of the choice, kept in the menu's order. */
-export function toggleBiz(chosen: number[], bizId: number, order: number[]): number[] {
-  const next = new Set(chosen)
-  if (next.has(bizId)) next.delete(bizId)
-  else next.add(bizId)
-  return order.filter((b) => next.has(b))
-}
-
 /** A 현황 row: one 업무, or 합계 over what the filter chose. */
 export type Row = Place | 'total'
 
@@ -87,11 +79,12 @@ export function gapLink(type: string, gap: string, row: Row, filter: StatusFilte
   return listLink(type, { gap, biz: rowBiz(row, filter), system: filter.system })
 }
 
-/** The 주간 보고 of the week from `monday`, for the chosen 업무. */
-export function weeklyLink(monday: string | null, biz: number[]): string {
+/** The 주간 보고 of the week from `monday`, for the chosen 업무; `all`: 전체 over the user's own (BizPicker's biz=all). */
+export function weeklyLink(monday: string | null, biz: number[], all = false): string {
   const p = new URLSearchParams()
   if (monday) p.set('week', monday)
   biz.forEach((b) => p.append('biz', String(b)))
+  if (all && biz.length === 0) p.set('biz', 'all')
   const s = p.toString()
   return `/status/weekly${s ? `?${s}` : ''}`
 }

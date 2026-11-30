@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, api } from '../../api/http'
 import type { BizItem } from '../../biz/BizContext'
+import { indented } from '../../biz/tree'
 import { loadMeta, type Meta } from '../../meta'
 import { seoulText } from '../../time'
 import { ConfirmDialog } from '../../ui/Dialog'
@@ -150,7 +151,7 @@ export function CopyFromBiz({ projectId, target, bizList, onCopied }: Props) {
         <select className="sel" aria-label="복사해 올 업무" value={from} disabled={busy}
           onChange={(e) => { setNotice(''); setFrom(e.target.value === '' ? '' : Number(e.target.value)) }}>
           <option value="">고르기</option>
-          {bizList.filter((b) => b.id !== target).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          {bizList.filter((b) => b.id !== target).map((b) => <option key={b.id} value={b.id}>{indented(bizList, b)}</option>)}
         </select>
       </label>
       <p className="meta">숨긴 공통 칸과 추가한 칸을 그 업무와 같게 맞춥니다. 상태는 프로젝트 공통이라 복사하지 않습니다. 이 업무가 추가한 칸은 지우지 않습니다.</p>

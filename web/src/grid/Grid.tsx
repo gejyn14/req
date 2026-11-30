@@ -13,7 +13,7 @@ import { GridActions, whyReadOnly, type GridList, type GridStore } from './actio
 import { anchorSel, followIds, gridIndex, rowIndexOf, sameAnchor, toSel, type SelAnchor } from './anchor'
 import { withAnalysis, withAttachments, withComments, withImpact, type AnalysisMarks, type AttachmentCounts, type CellContext, type ImpactCounts } from './cells'
 import { commentTarget, type CommentCounts } from './commentMarks'
-import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, initialText, isChoiceKind, toEdit, type EditorKind } from './CellEditor'
+import { choicesFor, ChoiceList, currentChoices, editorKind, filterChoices, initialText, isChoiceKind, toEdit, type ChoiceAdd, type EditorKind } from './CellEditor'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { FillHandle, type Box } from './FillHandle'
 import { useFind } from './FindBar'
@@ -88,6 +88,8 @@ export interface GridProps {
   onComment?: (itemId: number, field: string | null) => void
   /** Where the others viewing the list are. */
   presence?: readonly PresenceMark[]
+  /** A choice typed that the cell's list lacks: how to add it here (an option, an 업무), or null where it cannot be added. */
+  addChoice?: (col: ColumnDef, item: ItemDto, text: string) => ChoiceAdd | null
   label?: string
   ref?: Ref<GridHandle>
 }
@@ -146,7 +148,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  */
 export function Grid({
   columns: given, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, rights, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
-  onCursor, onOpenDetail, codeLinks = false, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts, analysis,
+  onCursor, onOpenDetail, codeLinks = false, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts, analysis, addChoice,
 }: GridProps) {
   const counts = commentCounts ?? ctx.commentCounts
   const files = attachmentCounts ?? ctx.attachmentCounts
@@ -199,8 +201,8 @@ export function Grid({
   }, [])
   /** The edit whose row someone else deleted, its text kept; input meant for it goes nowhere (LostEdit.tsx). */
   const [lost, lostEdit] = useLostEdit()
-  const latest = useRef({ rows, dataCols, ix, ctx: cells, store, list, rights, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment })
-  latest.current = { rows, dataCols, ix, ctx: cells, store, list, rights, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment }
+  const latest = useRef({ rows, dataCols, ix, ctx: cells, store, list, rights, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment, addChoice })
+  latest.current = { rows, dataCols, ix, ctx: cells, store, list, rights, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment, addChoice }
   /** A cell that takes an editor: not a read-only column, and one the user may change. */
   const editable = (item: ItemDto, col: ColumnDef) => !col.readOnly && (latest.current.rights?.cell(item, col.key) ?? true)
   const realIdOf = (id: number) => latest.current.store.realIdOf(id)
@@ -442,6 +444,27 @@ export function Grid({
     return col ? filterChoices(choicesFor(col, latest.current.ctx), ed.filter) : []
   }
 
+  /** The line that adds what was typed, when the list lacks it exactly and the page may add it to this cell. */
+  const addFor = (ed: Editing, shown: string[]): ChoiceAdd | null => {
+    const text = ed.filter.trim()
+    const make = latest.current.addChoice
+    if (!text || !make || shown.some((c) => c.trim().toLowerCase() === text.toLowerCase())) return null
+    const col = latest.current.dataCols.find((c) => c.key === ed.key)
+    const idx = rowIndexOf(ed.itemId, latest.current.ix, realIdOf)
+    const item = idx === undefined ? undefined : latest.current.rows[idx]
+    return col && item && editable(item, col) ? make(col, item, text) : null
+  }
+
+  /** Adds the typed choice, then sets it: a multi cell keeps what was checked besides. */
+  const addPicked = (ed: Editing, add: ChoiceAdd) => {
+    endEdit()
+    void add.run().then((r) => {
+      if (!r) return
+      const value = ed.kind === 'multi' ? [...ed.checked, r.choice] : r.value
+      actions.commit([{ itemId: ed.itemId, field: ed.key, value, local: ed.kind === 'multi' ? value : r.local }])
+    })
+  }
+
   // ---- keyboard
 
   const onEditKey = (e: React.KeyboardEvent<HTMLTextAreaElement>, ed: Editing) => {
@@ -459,10 +482,14 @@ export function Grid({
     }
     if (isChoiceKind(ed.kind)) {
       const shown = shownChoices(ed)
+      const add = addFor(ed, shown)
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
-        const hi = Math.max(0, Math.min(shown.length - 1, ed.hi + (e.key === 'ArrowDown' ? 1 : -1)))
+        const hi = Math.max(0, Math.min(shown.length - (add ? 0 : 1), ed.hi + (e.key === 'ArrowDown' ? 1 : -1)))
         setEditing({ ...ed, hi })
+      } else if (e.key === 'Enter' && plain && add && ed.hi >= shown.length) {
+        e.preventDefault()
+        addPicked(ed, add)
       } else if (e.key === 'Enter' && plain) {
         e.preventDefault()
         commit()
@@ -789,6 +816,7 @@ export function Grid({
   }
   const editCol0 = editing ? dataCols[editCol] : undefined
   const choices = editing && editCol0 && isChoiceKind(editing.kind) ? filterChoices(choicesFor(editCol0, ctx), editing.filter) : null
+  const choiceAdd = editing && choices ? addFor(editing, choices) : null
 
   return (
     <div className="gridbox">
@@ -874,7 +902,8 @@ export function Grid({
             <ChoiceList choices={choices} highlighted={editing.hi} checked={editing.checked} multi={editing.kind === 'multi'}
               style={{ left: sinkLeft, top: sinkTop + rowHeight, minWidth: sinkWidth }}
               onHover={(hi) => setEditing({ ...editing, hi })}
-              onPick={(c) => (editing.kind === 'multi' ? toggle(c) : commit(c))} />
+              onPick={(c) => (editing.kind === 'multi' ? toggle(c) : commit(c))}
+              add={choiceAdd} onAdd={() => choiceAdd && addPicked(editing, choiceAdd)} />
           )}
         </div>
       </div>

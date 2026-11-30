@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { ItemDto } from '../api/types'
+import { pathLabel } from '../biz/tree'
 import type { CellEdit } from '../sync/ListStore'
 import { cellText, rawValue, type CellContext } from './cells'
 import type { ColumnDef } from './columns'
@@ -31,7 +32,7 @@ export const isChoiceKind = (k: EditorKind) => k === 'choice' || k === 'multi'
 const BOOL_CHOICES = ['예', '아니오']
 
 export function choicesFor(col: ColumnDef, ctx: CellContext): string[] {
-  if (col.key === 'biz') return ctx.bizList.map((b) => b.name)
+  if (col.key === 'biz') return ctx.bizList.map((b) => pathLabel(ctx.bizList, b.id))
   if (col.fieldType === 'BOOLEAN') return BOOL_CHOICES
   return col.choices ?? []
 }
@@ -49,6 +50,10 @@ export function editText(col: ColumnDef, item: ItemDto): string {
 
 /** The labels currently chosen in a choice cell. */
 export function currentChoices(col: ColumnDef, item: ItemDto, ctx: CellContext): string[] {
+  if (col.key === 'biz' && typeof item.bizId === 'number') {
+    const path = pathLabel(ctx.bizList, item.bizId)
+    if (path) return [path]
+  }
   const v = rawValue(col, item)
   if (Array.isArray(v)) return v.map(String)
   const t = cellText(col, item, ctx)
@@ -89,11 +94,21 @@ export function toEdit(col: ColumnDef, item: ItemDto, ctx: CellContext, input: {
   const choice = input.picked[0]
   if (choice === undefined || choice === before[0]) return null
   if (col.key === 'biz') {
-    const biz = ctx.bizList.find((b) => b.name === choice)
+    const biz = ctx.bizList.find((b) => pathLabel(ctx.bizList, b.id) === choice)
     return biz ? { ...base, value: biz.code, local: biz.id } : null
   }
   if (col.fieldType === 'BOOLEAN') return { ...base, value: choice === '예', local: choice === '예' }
   return { ...base, value: choice, local: choice }
+}
+
+/**
+ * A choice typed that a cell's list does not have, offered as its last line: an option of the field, or an 업무. `run`
+ * adds it and gives the edit that picks it, or null when it could not (and said why).
+ */
+export interface ChoiceAdd {
+  /** The line's text: "'값' 추가". */
+  label: string
+  run: () => Promise<{ choice: string; value: unknown; local: unknown } | null>
 }
 
 export interface ChoiceListProps {
@@ -104,10 +119,13 @@ export interface ChoiceListProps {
   style: React.CSSProperties
   onPick: (choice: string) => void
   onHover: (index: number) => void
+  /** The line after the choices (highlighted at index choices.length). */
+  add?: ChoiceAdd | null
+  onAdd?: () => void
 }
 
 /** The dropdown of a SELECT, MULTI_SELECT, BOOLEAN or 업무 cell; it never takes focus from the sink. */
-export function ChoiceList({ choices, highlighted, checked, multi, style, onPick, onHover }: ChoiceListProps) {
+export function ChoiceList({ choices, highlighted, checked, multi, style, onPick, onHover, add, onAdd }: ChoiceListProps) {
   const ref = useRef<HTMLUListElement>(null)
   useEffect(() => {
     ref.current?.children[highlighted]?.scrollIntoView({ block: 'nearest' })
@@ -115,7 +133,7 @@ export function ChoiceList({ choices, highlighted, checked, multi, style, onPick
   return (
     <ul ref={ref} className="gchoices" role="listbox" aria-multiselectable={multi || undefined} style={style}
       onMouseDown={(e) => e.preventDefault()}>
-      {choices.length === 0 && <li className="empty">일치하는 선택지가 없습니다.</li>}
+      {choices.length === 0 && !add && <li className="empty">일치하는 선택지가 없습니다.</li>}
       {choices.map((c, i) => (
         <li key={c} role="option" aria-selected={checked.includes(c)} className={i === highlighted ? 'hi' : undefined}
           onMouseEnter={() => onHover(i)} onClick={() => onPick(c)}>
@@ -123,6 +141,12 @@ export function ChoiceList({ choices, highlighted, checked, multi, style, onPick
           {c}
         </li>
       ))}
+      {add && (
+        <li role="option" aria-selected={false} className={choices.length === highlighted ? 'hi add' : 'add'}
+          onMouseEnter={() => onHover(choices.length)} onClick={onAdd}>
+          {add.label}
+        </li>
+      )}
     </ul>
   )
 }

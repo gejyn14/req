@@ -18,7 +18,7 @@ describe('HiddenLists', () => {
     const put = vi.spyOn(api, 'put').mockResolvedValue([])
     const reload = vi.fn().mockResolvedValue(undefined)
     const project = { id: 3, code: 'SWJ', name: '신원장', hiddenTypes: ['INTERFACE'] }
-    vi.spyOn(biz, 'useBiz').mockReturnValue({ project, bizList: [], bizId: null, setBiz: () => {}, reload })
+    vi.spyOn(biz, 'useBiz').mockReturnValue({ project, bizList: [], own: [], pick: null, setPick: () => {}, bizId: null, bizIn: null, newBiz: null, setBiz: () => {}, reload })
     render(<HiddenLists />)
     const unit = await screen.findByRole('checkbox', { name: '단위테스트 케이스' })
     expect(unit).toHaveProperty('checked', true)
