@@ -6,6 +6,7 @@ import { api, ApiError, setRedirect, setSignInAgain } from '../api/http'
 import type { SessionUser } from '../api/types'
 import { AppShell } from '../pages/AppShell'
 import { LoginPage } from '../pages/LoginPage'
+import { SignupPage } from '../pages/SignupPage'
 import { AuthProvider } from './AuthContext'
 
 const BIZ: SessionUser = { id: 7, login: 'biz1', displayName: '최현업', role: 'BUSINESS', roleLabel: '현업', bizIds: [], mustChangePassword: false, capabilities: [] }
@@ -58,6 +59,7 @@ function mount(at: string) {
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
           <Route element={<AppShell />}>
             <Route path="/lists/:type" element={<p>목록</p>} />
           </Route>
@@ -76,6 +78,25 @@ const signIn = () => {
   fireEvent.change(screen.getByLabelText('비밀번호'), { target: { value: 'pw' } })
   fireEvent.click(screen.getByRole('button', { name: '로그인' }))
 }
+
+describe('회원 가입', () => {
+  it('stays open with no session: it is for those with no account', async () => {
+    const calls = server({ 'GET /api/auth/me': [ended()] })
+    mount('/signup')
+    await waitFor(() => expect(calls).toContain('GET /api/auth/me'))
+    await act(async () => {})
+    expect(screen.getByTestId('at').textContent).toBe('/signup')
+    expect(screen.getByRole('heading', { name: '회원 가입' })).toBeTruthy()
+  })
+
+  it('a login whose request waits says so and stays on the login page', async () => {
+    server({ 'GET /api/auth/me': [ended()], 'POST /api/auth/login': [json(403, { code: 'SIGNUP_PENDING', message: '가입 승인을 기다리고 있습니다.' })] })
+    mount('/login')
+    signIn()
+    expect((await screen.findByRole('alert')).textContent).toBe('가입 승인을 기다리고 있습니다.')
+    expect(screen.getByTestId('at').textContent).toBe('/login')
+  })
+})
 
 describe('a link opened with no session', () => {
   it('goes to the login page with the address, which says it will come back', async () => {

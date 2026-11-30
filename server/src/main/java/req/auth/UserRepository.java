@@ -117,10 +117,11 @@ public class UserRepository {
                 .query(UserRepository::ref).list();
     }
 
+    /** The logins an account or a 회원 가입 request holds. */
     public Set<String> existingLogins(Set<String> logins) {
         if (logins.isEmpty()) return Set.of();
-        return jdbc.sql("select login from app_user where login = any (?)").param(logins.toArray(String[]::new))
-                .query(String.class).list().stream().collect(Collectors.toSet());
+        return jdbc.sql("select login from app_user where login = any (:l) union select login from signup_request where login = any (:l)")
+                .param("l", logins.toArray(String[]::new)).query(String.class).list().stream().collect(Collectors.toSet());
     }
 
     /** The 업무 ids assigned to the user. */
@@ -132,14 +133,18 @@ public class UserRepository {
         return jdbc.sql("select count(*) from app_user").query(Long.class).single() == 0;
     }
 
-    /** Returns the new id; a duplicate login raises DuplicateKeyException. */
+    /**
+     * Returns the new id; a login an account or a 회원 가입 request holds raises DuplicateKeyException (approving a
+     * request deletes it first, SignupService).
+     */
     public long insert(String login, String displayName, String department, String passwordHash, Role role,
             boolean mustChange) {
         return jdbc.sql("""
                 insert into app_user (login, display_name, department, password_hash, role, must_change_password)
-                values (?, ?, ?, ?, ?, ?) returning id""")
+                select ?, ?, ?, ?, ?, ? where not exists (select 1 from signup_request where login = ?) returning id""")
                 .param(login).param(displayName).param(department).param(passwordHash).param(role.name())
-                .param(mustChange).query(Long.class).single();
+                .param(mustChange).param(login).query(Long.class).optional()
+                .orElseThrow(() -> new org.springframework.dao.DuplicateKeyException("a signup request holds " + login));
     }
 
     public void updateProfile(long id, String displayName, String department, Role role, boolean active) {

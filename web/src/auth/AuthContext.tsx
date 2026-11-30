@@ -33,7 +33,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // the login page, and comes back to this address after it.
       if (signedIn.current) return new Promise<boolean>((resolve) => setAgain(() => resolve))
       setUser(null)
-      navigate(loginPath(here.current), { replace: true })
+      // 회원 가입 is a page for those with no account: it stays.
+      if (!here.current.startsWith('/signup')) navigate(loginPath(here.current), { replace: true })
       return Promise.resolve(false)
     })
   }, [navigate])

@@ -25,27 +25,37 @@ public class AuthController {
     public record LoginRequest(@NotBlank(message = "아이디를 입력하세요.") String login,
             @NotBlank(message = "비밀번호를 입력하세요.") String password) {}
 
+    /** 회원 가입: {@code role} is the role asked for. */
+    public record SignupRequest(@NotBlank(message = "아이디를 입력하세요.") String login,
+            @NotBlank(message = "이름을 입력하세요.") String displayName, String department,
+            @NotBlank(message = "비밀번호를 입력하세요.") String password, @NotBlank(message = "희망 역할을 고르세요.") String role) {}
+
     public record PasswordRequest(@NotBlank(message = "현재 비밀번호를 입력하세요.") String current,
             @NotBlank(message = "새 비밀번호를 입력하세요.") String next) {}
 
     private final AuthService auth;
+    private final SignupService signups;
+    private final UserRepository users;
     private final UserDirectory directory;
     private final AuditLog audit;
     private final SecurityContextRepository contextRepository;
 
-    public AuthController(AuthService auth, UserDirectory directory, AuditLog audit,
-            SecurityContextRepository contextRepository) {
+    public AuthController(AuthService auth, SignupService signups, UserRepository users, UserDirectory directory,
+            AuditLog audit, SecurityContextRepository contextRepository) {
         this.auth = auth;
+        this.signups = signups;
+        this.users = users;
         this.directory = directory;
         this.audit = audit;
         this.contextRepository = contextRepository;
     }
 
-    static Map<String, Object> userJson(UserPrincipal p) {
+    static Map<String, Object> userJson(UserPrincipal p, String department) {
         var m = new java.util.LinkedHashMap<String, Object>();
         m.put("id", p.id());
         m.put("login", p.login());
         m.put("displayName", p.displayName());
+        m.put("department", department);
         m.put("role", p.role().name());
         m.put("roleLabel", p.role().label());
         m.put("capabilities", p.role().capabilities().stream().map(Enum::name).toList());
@@ -63,7 +73,14 @@ public class AuthController {
                 List.of(new SimpleGrantedAuthority("ROLE_" + u.role().name()))));
         SecurityContextHolder.setContext(ctx);
         contextRepository.saveContext(ctx, req, res);
-        return Map.of("user", userJson(directory.principal(u.id())));
+        return Map.of("user", userJson(directory.principal(u.id()), u.department()));
+    }
+
+    /** 회원 가입, open like the login: a request for an admin to decide, never an account (SignupService). */
+    @PostMapping("/signup")
+    Map<String, Object> signup(@Valid @RequestBody SignupRequest body, HttpServletRequest req) {
+        signups.submit(body.login(), body.displayName(), body.department(), body.password(), body.role(), req.getRemoteAddr());
+        return Map.of();
     }
 
     @PostMapping("/logout")
@@ -77,7 +94,7 @@ public class AuthController {
 
     @GetMapping("/me")
     Map<String, Object> me(UserPrincipal me) {
-        return userJson(me);
+        return userJson(me, users.findById(me.id()).map(UserRepository.Row::department).orElse(""));
     }
 
     @PostMapping("/password")

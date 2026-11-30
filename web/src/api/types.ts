@@ -22,6 +22,8 @@ export interface SessionUser {
   id: number
   login: string
   displayName: string
+  /** 부서, shown on 내 계정. */
+  department?: string
   role: Role
   roleLabel: string
   bizIds: number[]
@@ -43,6 +45,17 @@ export interface AdminUser {
 }
 
 export type CreatedUser = AdminUser & { tempPassword: string }
+
+/** A 회원 가입 request waiting in 사용자 관리 (GET /api/admin/signups); `role` is the role asked for. */
+export interface SignupRequest {
+  id: number
+  login: string
+  displayName: string
+  department: string
+  role: Role
+  roleLabel: string
+  createdAt: string
+}
 
 export type FieldType = 'TEXT' | 'LONG_TEXT' | 'RICH_TEXT' | 'NUMBER' | 'DATE' | 'SELECT' | 'MULTI_SELECT' | 'USER' | 'BOOLEAN' | 'ITEM_REF'
 

@@ -4,6 +4,7 @@ import { ApiError } from '../api/http'
 import { useAuth } from '../auth/AuthContext'
 import { safeNext } from '../auth/next'
 import { ErrorNote } from '../ui/State'
+import { SignupLink } from './SignupPage'
 
 function untilText(until: unknown): string {
   if (typeof until !== 'string') return ''
@@ -88,6 +89,7 @@ export function LoginPage() {
         {error && <ErrorNote>{error}</ErrorNote>}
         <button className="btn primary" type="submit" disabled={busy || !id || !password}>로그인</button>
       </form>
+      <SignupLink />
     </main>
   )
 }
