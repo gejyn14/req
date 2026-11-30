@@ -109,7 +109,7 @@ final class SeedPlan {
 
     /**
      * The required fields filled, the last one left empty for 30% of the items whose type has any; never for a
-     * requirement ({@code whole}), which the 리허설 submits or sends for 확인요청 and the server refuses with one empty. The
+     * requirement ({@code whole}), which the load test submits or sends for 확인요청 and the server refuses with one empty. The
      * draw is made either way, so the rest of the plan is the same as before.
      */
     private Map<String, Object> fields(List<String> required, int i, boolean whole) {

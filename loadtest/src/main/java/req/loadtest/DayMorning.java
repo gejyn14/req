@@ -24,7 +24,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * R1's people beside the documents' ({@link DayDocs}): the composer, the busy morning's reads, the two ERDs, the IO lists
- * of the drawing 화면 and the documents' export. docs/perf/phase4.md 리허설 (R1) names each, who does it and how often.
+ * of the drawing 화면 and the documents' export. docs/perf/phase4.md 출시 시험 (R1) names each, who does it and how often.
  */
 final class DayMorning {
 

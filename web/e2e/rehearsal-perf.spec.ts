@@ -7,7 +7,7 @@ import { Drawing, FREE_KINDS, newElement, type BoundKind, type Draft } from '../
 import { apiAs, listTotal, loginAs, type ApiClient } from './support'
 
 /**
- * The launch rehearsal's browser probes (docs/perf/phase4.md 리허설 (R1)): a real Chromium on the rehearsal server while
+ * The launch rehearsal's browser probes (docs/perf/phase4.md 출시 시험 (R1)): a real Chromium on the rehearsal server while
  * LoadTest day1 runs the whole day beside it. LoadTest starts them once everyone has signed in (`--probe`), with
  * R1_PROBE naming the ids they need. They read the plan's documents and drawings as a VIEWER, so every byte the server
  * stores stays one LoadTest knows; what they write goes to 화면 the plan leaves alone. Run by hand:
@@ -212,7 +212,7 @@ test('probe 3: V4b under the day: 200 threads, keystroke to paint under 50 ms, a
     await expect(body(a)).toBeFocused()
     await a.keyboard.press('Shift+F2')
     const draft = notes(a).getByRole('region', { name: '새 문서 댓글' })
-    await draft.getByRole('textbox', { name: '새 댓글' }).fill(`리허설 확인 ${i + 1}`)
+    await draft.getByRole('textbox', { name: '새 댓글' }).fill(`부하 시험 확인 ${i + 1}`)
     await a.keyboard.press('ControlOrMeta+Enter')
     await expect(draft).toHaveCount(0)
   }
@@ -425,7 +425,7 @@ test('probe 6: 화면 그리기: a drawing open under 1 s while its 2 editors wo
   let rows = io.items.map((i) => i.id)
   if (rows.length < 60) {
     const r = (await admin.post(`/api/projects/${r1.project}/batch`, {
-      creates: Array.from({ length: 60 - rows.length }, (_, k) => ({ type: 'SCREEN_IO', parentId: screenId, values: { name: `리허설 항목 ${rows.length + k + 1}`, 'fields.io': '입력' } })),
+      creates: Array.from({ length: 60 - rows.length }, (_, k) => ({ type: 'SCREEN_IO', parentId: screenId, values: { name: `부하 시험 항목 ${rows.length + k + 1}`, 'fields.io': '입력' } })),
     })) as { createdIds: number[]; rejected: unknown[] }
     expect(r.rejected).toEqual([])
     rows = [...rows, ...r.createdIds]
