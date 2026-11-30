@@ -51,7 +51,8 @@ export function SignupPage() {
 
   if (sent) {
     return (
-      <main className="center-card">
+      <main className="center-card loginpage">
+        <img src="/brand/kiwoom-combination.svg" alt="키움증권" width={103} height={32} />
         <section className="card" aria-labelledby="signup-title">
           <h2 id="signup-title">회원 가입</h2>
           <p className="notice" role="status">{SENT}</p>
@@ -63,7 +64,8 @@ export function SignupPage() {
 
   const ready = form.login.trim() && form.displayName.trim() && form.password && form.again && form.role
   return (
-    <main className="center-card">
+    <main className="center-card loginpage">
+      <img src="/brand/kiwoom-combination.svg" alt="키움증권" width={103} height={32} />
       <form className="card" aria-labelledby="signup-title" onSubmit={submit}>
         <div className="brand">
           <span className="logo">req</span>
