@@ -146,7 +146,7 @@ public class StatusService {
         Then then = point == null ? null : then(projectId, scope, point);
         Instant at = clock.instant();
         // The trend's history read goes beside the gap lists' build, most of the time: one after the other, they took the
-        // 현황 to 558 ms at p95 in R1's launch day (docs/perf/phase4.md, 리허설).
+        // 현황 to 558 ms at p95 on the launch day of R1's 출시 시험 (docs/perf/phase4.md).
         CompletableFuture<List<Week>> trend = CompletableFuture.supplyAsync(() -> trend(projectId, scope, weeks, at), BESIDE);
         StatusNumbers n = numbers(projectId, scope, gapFacts(projectId));
         List<BuildReader.BuildCount> built = builds.byBiz(projectId, scope.bizIds(), scope.systemId()); // now only: no record keeps it

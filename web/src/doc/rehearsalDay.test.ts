@@ -9,7 +9,7 @@ import type { RichNode } from '../richtext/value'
 import { FIELD, readableCopy } from './readable'
 
 /**
- * The documents of the launch rehearsal (LoadTest day1, docs/perf/phase4.md 리허설 (R1)), made with the web app's own
+ * The documents of the launch rehearsal (LoadTest day1, docs/perf/phase4.md 출시 시험 (R1)), made with the web app's own
  * Yjs, schema, readable copy and markdown reader, so the server stores and relays what browsers would send:
  *
  * - each document's content as its owner writes it at setup (one update) and its readable copy;
