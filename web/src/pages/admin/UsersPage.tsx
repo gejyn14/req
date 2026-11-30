@@ -9,6 +9,7 @@ import { toTsv } from '../../grid/tsv'
 import { can, canManageAccount, rolesFor } from '../../permissions'
 import { platform } from '../../platform'
 import { ErrorNote } from '../../ui/State'
+import { SignupRequests } from './SignupRequests'
 import { matchesUser, ro } from './userSearch'
 
 /** An account made, or a password reset, on this visit: kept to hand over until the page is left (F44). */
@@ -112,6 +113,11 @@ export function UsersPage() {
       <h2>사용자 관리</h2>
       {error && <ErrorNote>{error}</ErrorNote>}
       {notice && <p className="notice" role="status">{notice}</p>}
+
+      <SignupRequests onApproved={(made) => void guard(async () => {
+        setNotice(`${made.login} 계정을 만들었습니다. 신청할 때 정한 비밀번호로 바로 로그인할 수 있습니다.`)
+        await load()
+      })} />
 
       <form className="inline-form" aria-label="사용자 추가" onSubmit={create}>
         <label className="field">

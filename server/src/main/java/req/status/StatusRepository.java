@@ -65,7 +65,7 @@ class StatusRepository {
      * <p>The window is written into the statement, not bound. Bound, PostgreSQL's generic plan (from a statement's sixth
      * run on) takes any window for a few hundred rows and looks up the item of each history row one by one. When most of
      * the history lies in the window, as in a project's first weeks, the 현황's 8 weeks took 136 ms that way against
-     * 41 ms planned for the window (docs/perf/phase4.md, 리허설).
+     * 41 ms planned for the window (docs/perf/phase4.md, R1 출시 시험).
      */
     List<Event> events(long projectId, Instant from, Instant to, Rows rows) {
         List<Event> out = new ArrayList<>();

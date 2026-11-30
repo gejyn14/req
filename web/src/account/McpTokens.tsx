@@ -80,8 +80,8 @@ export function McpTokens() {
   const off = list !== null && !list.enabled
 
   return (
-    <section className="card wide mcp" aria-labelledby="mcp-title">
-      <h2 id="mcp-title">AI 연결 (MCP)</h2>
+    <section className="card mcp" aria-labelledby="mcp-title">
+      <h3 id="mcp-title">AI 연결 (MCP)</h3>
       <p className="meta">
         Claude Code 같은 AI 도구가 내 권한으로 req를 읽고 씁니다. AI가 바꾼 내용은 내 이름으로 이력에 남고 AI로 표시됩니다. 토큰은 비밀번호처럼 다루고 남에게 주지 마세요.
       </p>

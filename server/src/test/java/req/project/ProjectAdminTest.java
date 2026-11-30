@@ -185,10 +185,13 @@ class ProjectAdminTest extends IntegrationTest {
     }
 
     @Test
-    void nonAdminCannotCreateBiz() {
-        TestSession ba = user(Role.BA);
-        long p = bootstrapId(ba);
-        assertThat(ba.post("/api/admin/projects/" + p + "/biz", Map.of("code", "X1", "name", "x")).status()).isEqualTo(403);
+    void noRoleWithoutAddBizCreatesBiz() {
+        for (Role role : List.of(Role.DEV, Role.BUSINESS, Role.VIEWER)) {
+            TestSession s = user(role);
+            long p = bootstrapId(s);
+            assertThat(s.post("/api/admin/projects/" + p + "/biz", Map.of("code", "X1", "name", "x")).status()).as("%s", role).isEqualTo(403);
+            assertThat(s.get("/api/admin/projects/" + p + "/biz").status()).as("%s", role).isEqualTo(403);
+        }
     }
 
     @Test

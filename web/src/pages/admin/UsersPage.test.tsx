@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../../api/http'
-import type { AdminUser } from '../../api/types'
+import type { AdminUser, SignupRequest } from '../../api/types'
 import { AuthProvider } from '../../auth/AuthContext'
 import { BizProvider } from '../../biz/BizContext'
 import { platform } from '../../platform'
@@ -17,11 +17,15 @@ const BIZ = [{ id: 3, code: 'SU', name: '수신 업무', active: true }, { id: 4
 
 const ADMIN_ME = {
   id: 1, login: 'admin', displayName: '관리자', role: 'ADMIN', roleLabel: '관리자', bizIds: [], mustChangePassword: false,
-  capabilities: ['USAGE', 'FEEDBACK', 'TAKE_BASELINE', 'DELETE_BASELINE', 'REGISTER_TEAM', 'STAFF_ACCOUNTS', 'PROJECT_SETTINGS'],
+  capabilities: ['USAGE', 'FEEDBACK', 'TAKE_BASELINE', 'DELETE_BASELINE', 'ADD_BIZ', 'REGISTER_TEAM', 'STAFF_ACCOUNTS', 'PROJECT_SETTINGS'],
 }
-const PM_ME = { id: 9, login: 'pm', displayName: '피엠', role: 'PM', roleLabel: 'PM', bizIds: [], mustChangePassword: false, capabilities: ['USAGE', 'TAKE_BASELINE', 'REGISTER_TEAM'] }
+const PM_ME = { id: 9, login: 'pm', displayName: '피엠', role: 'PM', roleLabel: 'PM', bizIds: [], mustChangePassword: false, capabilities: ['USAGE', 'TAKE_BASELINE', 'ADD_BIZ', 'REGISTER_TEAM'] }
 
-function answer(users: AdminUser[] = USERS, me: object = ADMIN_ME) {
+const ASKED: SignupRequest[] = [
+  { id: 7, login: 'new1', displayName: '새사람', department: '수신팀', role: 'BUSINESS', roleLabel: '현업', createdAt: '2026-11-30T01:00:00Z' },
+]
+
+function answer(users: AdminUser[] = USERS, me: object = ADMIN_ME, signups: SignupRequest[] = []) {
   return vi.spyOn(api, 'get').mockImplementation((async (path: string) => {
     if (path === '/api/auth/me') return me
     if (path === '/api/projects') return [{ id: 1, code: 'P', name: '프로젝트' }]
@@ -29,6 +33,7 @@ function answer(users: AdminUser[] = USERS, me: object = ADMIN_ME) {
     if (path === '/api/admin/projects/1/systems') return []
     if (path === '/api/admin/projects/1/user-biz') return { 2: [3] }
     if (path === '/api/admin/users') return users
+    if (path === '/api/admin/signups') return signups
     throw new Error(path)
   }) as typeof api.get)
 }
@@ -114,6 +119,63 @@ describe('UsersPage', () => {
     fireEvent.change(role, { target: { value: 'DEV' } })
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '바꾸기' }))
     await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/admin/users/2', { role: 'DEV' }))
+  })
+})
+
+describe('UsersPage 가입 신청', () => {
+  it('says when none waits', async () => {
+    show(<UsersPage />)
+    expect(await screen.findByText(/기다리는 가입 신청이 없습니다/)).toBeTruthy()
+  })
+
+  it('승인 starts from the role asked for, takes 업무, makes the account and lists it', async () => {
+    vi.restoreAllMocks()
+    const users = [...USERS]
+    const signups = [...ASKED]
+    answer(users, ADMIN_ME, signups)
+    const made = user(60, 'new1', '새사람', '수신팀', 'BA')
+    const post = vi.spyOn(api, 'post').mockImplementation((async () => {
+      signups.splice(0)
+      users.push(made)
+      return made
+    }) as typeof api.post)
+    show(<UsersPage />)
+    const table = await screen.findByRole('table', { name: '가입 신청' })
+    expect(within(table).getAllByRole('row')[1].textContent).toContain('새사람수신팀현업')
+    expect(screen.getByRole('heading', { name: '가입 신청 1건' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'new1 가입 승인' }))
+    const dialog = await screen.findByRole('dialog', { name: 'new1 가입 승인' })
+    expect((within(dialog).getByRole('combobox', { name: '역할' }) as HTMLSelectElement).value).toBe('BUSINESS')
+    fireEvent.change(within(dialog).getByRole('combobox', { name: '역할' }), { target: { value: 'BA' } })
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: '여신 업무' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '승인' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/admin/signups/7/approve', { role: 'BA', bizIds: [4] }))
+    expect((await screen.findByRole('status')).textContent).toContain('new1 계정을 만들었습니다.')
+    expect(await screen.findByText(/기다리는 가입 신청이 없습니다/)).toBeTruthy()
+    expect(within(screen.getByRole('table', { name: '사용자' })).getByText('new1')).toBeTruthy()
+  })
+
+  it('거절 asks first, then deletes the request', async () => {
+    vi.restoreAllMocks()
+    answer(USERS, ADMIN_ME, ASKED)
+    const post = vi.spyOn(api, 'post').mockResolvedValue({})
+    show(<UsersPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'new1 가입 거절' }))
+    const ask = screen.getByRole('alertdialog', { name: 'new1의 가입 신청을 거절할까요?' })
+    expect(post).not.toHaveBeenCalled()
+    fireEvent.click(within(ask).getByRole('button', { name: '거절' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/admin/signups/7/reject'))
+  })
+
+  it('a PM decides a request for a role that is not 관리자 or PM, and offers only those roles', async () => {
+    vi.restoreAllMocks()
+    answer(USERS, PM_ME, ASKED)
+    show(<UsersPage />)
+    const approve = (await screen.findByRole('button', { name: 'new1 가입 승인' })) as HTMLButtonElement
+    expect(approve.disabled).toBe(false)
+    fireEvent.click(approve)
+    const dialog = await screen.findByRole('dialog', { name: 'new1 가입 승인' })
+    expect(within(dialog).getAllByRole('option').map((o) => o.textContent)).toEqual(['BA', '개발자', '현업', '조회'])
   })
 })
 

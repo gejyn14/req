@@ -344,6 +344,16 @@ main {
 .brand .sel {
   max-width: 200px;
 }
+/* The top bar's 홈 link: the 키움증권 K symbol, then the req name. */
+.homelink {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+.homelink img {
+  display: block;
+}
 .logo {
   font-family: var(--font-code);
   font-weight: 500;
@@ -518,6 +528,14 @@ a.mitem {
   place-items: center;
   padding: 16px;
 }
+/* 로그인: the 키움증권 logo above the box, the two together in the middle of the page. */
+.loginpage {
+  align-content: center;
+  gap: 24px;
+}
+.loginpage > img {
+  display: block;
+}
 .card {
   width: min(380px, 100%);
   display: flex;
@@ -620,6 +638,16 @@ a.mitem {
 }
 .madeusers {
   margin-top: 12px;
+}
+/* 가입 신청 (admin/SignupRequests.tsx): the 회원 가입 requests waiting, above 사용자 추가. */
+.signups {
+  margin-top: 12px;
+}
+.signups .meta {
+  margin-top: 4px;
+}
+.signupacts .btn + .btn {
+  margin-left: 6px;
 }
 
 .copybiz caption {
@@ -3261,22 +3289,66 @@ dialog.dlg.full img {
   border-radius: var(--r-sm);
 }
 
-/* 내 계정 (account/AccountPage.tsx): the password card, then AI 연결 (MCP) wider below it. */
+/* 내 계정 (account/AccountPage.tsx): 내 정보, 비밀번호 변경 and AI 연결 (MCP), one column of one width at the left as
+   the other pages stand. A box inside keeps a size to type in, not the card's. */
 .account {
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: 16px;
-  padding: 24px 16px;
-}
-.account > .notice {
-  width: min(380px, 100%);
-}
-.card.wide {
   width: min(720px, 100%);
+}
+.account > .card {
+  width: auto;
+}
+.account .card .field {
+  max-width: 360px;
+}
+.account .card > .btn {
+  align-self: flex-start;
+}
+.myinfo {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 20px;
+  margin: 0;
+  font-size: 13px;
+}
+.myinfo dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+.myinfo dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .mcp .inline-form .field.grow {
   min-width: 220px;
+}
+/* 회원 가입 (pages/SignupPage.tsx): its link under the login box, and the way back under its own; the two stay together
+   in the middle. */
+.center-card:has(> .authlink) {
+  align-content: center;
+  gap: 12px;
+}
+.authlink {
+  font-size: 13px;
+  text-align: center;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.choices legend {
+  width: 100%;
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
 }
 .mcp-off {
   background: var(--surface-2);

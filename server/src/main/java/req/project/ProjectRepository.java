@@ -102,6 +102,11 @@ public class ProjectRepository {
                 .query(Integer.class).single();
     }
 
+    /** Adds one 업무 to those the user is assigned to. */
+    public void addUserBiz(long userId, long bizId) {
+        jdbc.sql("insert into user_biz (user_id, biz_id) values (?, ?) on conflict do nothing").param(userId).param(bizId).update();
+    }
+
     public void replaceUserBiz(long userId, Set<Long> bizIds) {
         jdbc.sql("delete from user_biz where user_id = ?").param(userId).update();
         if (bizIds.isEmpty()) return;

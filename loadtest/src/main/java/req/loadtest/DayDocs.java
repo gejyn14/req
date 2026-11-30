@@ -410,8 +410,8 @@ final class DayDocs {
                 CompletableFuture<Long> thread = CompletableFuture.supplyAsync(() -> {
                     String body = "이 부분은 처리 기준을 다시 확인해 주세요.";
                     if (mention > 0) {
-                        s.call("mention.picker", "GET", "/api/users?q=" + java.net.URLEncoder.encode("리허설", StandardCharsets.UTF_8), null);
-                        s.call("mention.picker", "GET", "/api/users?q=" + java.net.URLEncoder.encode("리허설 d1", StandardCharsets.UTF_8), null);
+                        s.call("mention.picker", "GET", "/api/users?q=" + java.net.URLEncoder.encode("부하 시험", StandardCharsets.UTF_8), null);
+                        s.call("mention.picker", "GET", "/api/users?q=" + java.net.URLEncoder.encode("부하 시험 d1", StandardCharsets.UTF_8), null);
                         body = "@[" + nameOf(mention) + "](user:" + mention + ") " + body;
                         causes.put("MENTION:" + doc, System.nanoTime());
                     }
@@ -562,7 +562,7 @@ final class DayDocs {
     }
 
     private String nameOf(long user) {
-        return names.getOrDefault(user, "리허설");
+        return names.getOrDefault(user, "부하 시험");
     }
 
     /** A VIEWER reading hot documents: one for 30 to 120 s, then another. */

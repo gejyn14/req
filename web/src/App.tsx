@@ -9,6 +9,7 @@ import { ItemPage } from './pages/ItemPage'
 import { ListPage } from './pages/ListPage'
 import { LoginPage } from './pages/LoginPage'
 import { PasswordPage } from './pages/PasswordPage'
+import { SignupPage } from './pages/SignupPage'
 import { TracePage } from './pages/TracePage'
 import { FeedbackPage } from './pages/admin/FeedbackPage'
 import { ProjectPage } from './pages/admin/ProjectPage'
@@ -42,6 +43,7 @@ export function App() {
     <AuthProvider>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/signup" element={<SignupPage />} />
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
           <Route path="/password" element={<PasswordPage />} />

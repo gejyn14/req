@@ -15,6 +15,7 @@ import req.common.ApiException;
 public class AuthService {
 
     private final UserRepository users;
+    private final SignupRepository signups;
     private final UserDirectory directory;
     private final PasswordEncoder encoder;
     private final PasswordPolicy policy;
@@ -24,10 +25,11 @@ public class AuthService {
     private final Duration lockFor;
     private volatile String dummyHash;
 
-    public AuthService(UserRepository users, UserDirectory directory, PasswordEncoder encoder, PasswordPolicy policy,
-            AuditLog audit, Clock clock, @Value("${req.security.lockout.max-failures:5}") int maxFailures,
+    public AuthService(UserRepository users, SignupRepository signups, UserDirectory directory, PasswordEncoder encoder,
+            PasswordPolicy policy, AuditLog audit, Clock clock, @Value("${req.security.lockout.max-failures:5}") int maxFailures,
             @Value("${req.security.lockout.minutes:15}") long lockoutMinutes) {
         this.users = users;
+        this.signups = signups;
         this.directory = directory;
         this.encoder = encoder;
         this.policy = policy;
@@ -37,12 +39,20 @@ public class AuthService {
         this.lockFor = Duration.ofMinutes(lockoutMinutes);
     }
 
-    /** Verifies the password and returns the user; throws BAD_CREDENTIALS (401) or LOCKED (423). Audits every outcome. */
+    /**
+     * Verifies the password and returns the user; throws BAD_CREDENTIALS (401), LOCKED (423) or, for a login a 회원 가입
+     * request holds, SIGNUP_PENDING (403). Audits every outcome.
+     */
     public UserRepository.Row authenticate(String login, String password, String ip) {
         String name = login == null ? "" : login.trim();
         var found = users.findByLogin(name);
         if (found.isEmpty()) {
-            encoder.matches(password, dummyHash()); // keep timing alike for unknown logins
+            // One hash either way, so timing tells nothing; only the requester's own password learns the request waits
+            var pending = signups.pendingHash(name);
+            if (encoder.matches(password, pending.orElseGet(this::dummyHash)) && pending.isPresent()) {
+                audit.record(null, name, "LOGIN_FAIL", Map.of("reason", "pending"), ip);
+                throw new ApiException(HttpStatus.FORBIDDEN, "SIGNUP_PENDING", "가입 승인을 기다리고 있습니다.");
+            }
             audit.record(null, name, "LOGIN_FAIL", Map.of("reason", "unknown"), ip);
             throw badCredentials();
         }

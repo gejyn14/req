@@ -1,11 +1,12 @@
 package req.auth;
 
+import java.nio.charset.StandardCharsets;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import req.common.ApiException;
 
-/** Minimum length, letters and digits both, and not equal to the login. */
+/** Minimum length, at most 72 bytes (all bcrypt reads), letters and digits both, and not equal to the login. */
 @Component
 public class PasswordPolicy {
 
@@ -18,6 +19,9 @@ public class PasswordPolicy {
     public void check(String password, String login) {
         if (password == null || password.length() < minLength) {
             throw fail("비밀번호는 " + minLength + "자 이상이어야 합니다.");
+        }
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw fail("비밀번호가 너무 깁니다. 영문 72자, 한글 24자 이하로 정하세요.");
         }
         boolean letter = password.chars().anyMatch(Character::isLetter);
         boolean digit = password.chars().anyMatch(Character::isDigit);

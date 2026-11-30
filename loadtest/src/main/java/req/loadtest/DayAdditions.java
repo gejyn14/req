@@ -15,7 +15,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * What R1 adds to U1's project before the documents are written (docs/perf/phase4.md, 리허설 (R1)), each over the API by
+ * What R1 adds to U1's project before the documents are written (docs/perf/phase4.md, 출시 시험 (R1)), each over the API by
  * the people who would make it: 16,000 more 화면 (a 20,000-row list), 300 프로세스명세서, 업무 3's 200 엔터티 with their
  * 관계, 업무 4's 500 테이블 with 10 컬럼 each and their 관계, 40 IO 항목 on each of the 20 drawing 화면, and 업무 3's 논리
  * ERD laid out. A step whose items exist is skipped, so a setup that stopped can run again.

@@ -4,7 +4,7 @@ import type { BaselineView } from '../baseline/api'
 
 export type Role = 'ADMIN' | 'PM' | 'BA' | 'DEV' | 'BUSINESS' | 'VIEWER'
 
-/** `staff`: a role with a power outside the items (req.auth.Role#staff); only STAFF_ACCOUNTS gives or takes one. */
+/** `staff`: a role with a power beyond ADD_BIZ (req.auth.Role#staff); only STAFF_ACCOUNTS gives or takes one. */
 export const ROLES: { value: Role; label: string; staff?: true }[] = [
   { value: 'ADMIN', label: '관리자', staff: true },
   { value: 'PM', label: 'PM', staff: true },
@@ -15,13 +15,16 @@ export const ROLES: { value: Role; label: string; staff?: true }[] = [
 ]
 
 /** A power outside the items (req.auth.Capability); the server's table gives each role its own. */
-export type Capability = 'USAGE' | 'FEEDBACK' | 'TAKE_BASELINE' | 'DELETE_BASELINE' | 'REGISTER_TEAM' | 'STAFF_ACCOUNTS' | 'PROJECT_SETTINGS'
+export type Capability = 'USAGE' | 'FEEDBACK' | 'TAKE_BASELINE' | 'DELETE_BASELINE' | 'ADD_BIZ' | 'REGISTER_TEAM' | 'STAFF_ACCOUNTS'
+  | 'PROJECT_SETTINGS'
 
 /** The signed-in user (GET /api/auth/me). */
 export interface SessionUser {
   id: number
   login: string
   displayName: string
+  /** 부서, shown on 내 계정. */
+  department?: string
   role: Role
   roleLabel: string
   bizIds: number[]
@@ -43,6 +46,17 @@ export interface AdminUser {
 }
 
 export type CreatedUser = AdminUser & { tempPassword: string }
+
+/** A 회원 가입 request waiting in 사용자 관리 (GET /api/admin/signups); `role` is the role asked for. */
+export interface SignupRequest {
+  id: number
+  login: string
+  displayName: string
+  department: string
+  role: Role
+  roleLabel: string
+  createdAt: string
+}
 
 export type FieldType = 'TEXT' | 'LONG_TEXT' | 'RICH_TEXT' | 'NUMBER' | 'DATE' | 'SELECT' | 'MULTI_SELECT' | 'USER' | 'BOOLEAN' | 'ITEM_REF'
 

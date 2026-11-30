@@ -73,9 +73,7 @@ public class UserService {
             Role role, Set<Long> bizIds, String ip) {
         requireOver(actor, role);
         String name = login.trim();
-        if (name.isEmpty() || name.length() > 50 || name.chars().anyMatch(Character::isWhitespace)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LOGIN", "아이디는 공백 없이 50자 이하여야 합니다.");
-        }
+        checkLogin(name);
         String temp = TempPasswords.generate();
         long id;
         try {
@@ -131,6 +129,13 @@ public class UserService {
     /** 업무 배정 of the account. */
     public void requireAssignable(UserPrincipal actor, long id) {
         requireOver(actor, find(id).role());
+    }
+
+    /** A login an account may have: no blanks, at most 50 characters. */
+    static void checkLogin(String name) {
+        if (name.isEmpty() || name.length() > 50 || name.chars().anyMatch(Character::isWhitespace)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LOGIN", "아이디는 공백 없이 50자 이하여야 합니다.");
+        }
     }
 
     /** May work on an account of these roles (before and after a change). */

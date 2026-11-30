@@ -27,6 +27,7 @@ import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.filter.OncePerRequestFilter;
 import req.auth.BoundedPasswordEncoder;
+import req.auth.Capability;
 import req.auth.Role;
 import req.auth.SessionUserFilter;
 import req.auth.UserDirectory;
@@ -34,8 +35,9 @@ import req.common.ApiErrorHandler;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Session-cookie security. Open: health, login, static files and SPA routes. Everything else under /api needs a
- * session; /api/admin needs a staff role ({@link Role#staff()}), and each of its handlers the capability it names.
+ * Session-cookie security. Open: health, login, 회원 가입, static files and SPA routes. Everything else under /api needs a
+ * session; /api/admin needs a staff role ({@link Role#staff()}), its 업무 pages {@link Capability#ADD_BIZ} instead, and each
+ * of its handlers the capability it names.
  * Failures are JSON, never redirects.
  */
 @Configuration(proxyBeanMethods = false)
@@ -43,6 +45,9 @@ import tools.jackson.databind.json.JsonMapper;
 public class SecurityConfig {
 
     private static final String[] STAFF = Arrays.stream(Role.values()).filter(Role::staff).map(Enum::name).toArray(String[]::new);
+    /** The roles that make 업무 (a BA, who is not staff, among them). */
+    private static final String[] ADD_BIZ = Arrays.stream(Role.values()).filter(r -> r.can(Capability.ADD_BIZ)).map(Enum::name)
+            .toArray(String[]::new);
 
     /**
      * bcrypt at strength 12, at most {@code req.security.password.hash-concurrency} hashes at once (0, the default: half
@@ -89,7 +94,8 @@ public class SecurityConfig {
                 .logout(l -> l.disable())
                 .requestCache(rc -> rc.disable())
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers("/actuator/health", "/actuator/health/**", "/api/auth/login").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/api/auth/login", "/api/auth/signup").permitAll()
+                        .requestMatchers("/api/admin/projects/*/biz", "/api/admin/projects/*/biz/*").hasAnyRole(ADD_BIZ)
                         .requestMatchers("/api/admin/**").hasAnyRole(STAFF)
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())

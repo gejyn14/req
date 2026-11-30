@@ -23,7 +23,7 @@ import java.util.function.Function;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The launch rehearsal (docs/perf/phase2.md, 리허설): all 500 people's first morning on U1's 50,050-item project.
+ * The launch rehearsal (docs/perf/phase2.md, 출시 시험): all 500 people's first morning on U1's 50,050-item project.
  *
  * <p>{@code --setup} (once per database) makes project {@value #PROJECT} with 10 업무 and 3 현행 시스템, and the cast: 200
  * 현업, 100 BA, 150 developers, 40 viewers and 10 admins, each but an admin in one 업무. Every item is created over the API
@@ -271,7 +271,7 @@ final class DayOne {
                 return;
             }
             long t0 = System.nanoTime();
-            project = admin.post("/api/admin/projects", Map.of("code", PROJECT, "name", "리허설")).ok().get("id").asLong();
+            project = admin.post("/api/admin/projects", Map.of("code", PROJECT, "name", "부하 시험")).ok().get("id").asLong();
             for (int i = 0; i < biz.length; i++) {
                 biz[i] = admin.post("/api/admin/projects/" + project + "/biz", Map.of("code", "B" + i, "name", "업무 " + i)).ok().get("id").asLong();
             }
@@ -308,7 +308,7 @@ final class DayOne {
                 Long id = existing.get(p.login());
                 String temp;
                 if (id == null) {
-                    JsonNode r = admin.post("/api/admin/users", Map.of("login", p.login(), "displayName", "리허설 " + p.login(), "department", "리허설",
+                    JsonNode r = admin.post("/api/admin/users", Map.of("login", p.login(), "displayName", "부하 시험 " + p.login(), "department", "부하 시험",
                             "role", p.role().name())).ok();
                     id = r.get("id").asLong();
                     temp = r.get("tempPassword").asString();
@@ -984,7 +984,7 @@ final class DayOne {
             private void baseline() {
                 if (!pause(o.duration().toMillis() / 2)) return;
                 log("run: %s takes a 기준선", person.login());
-                Client.Res r = s.call("baseline", "POST", path("/baselines"), Map.of("name", "리허설 " + LocalTime.now().withNano(0)));
+                Client.Res r = s.call("baseline", "POST", path("/baselines"), Map.of("name", "부하 시험 " + LocalTime.now().withNano(0)));
                 if (r.status() != 200) rec.error("기준선 answered " + r.status() + " " + r.json());
                 else log("run: 기준선 %d taken", r.json().path("id").asLong());
             }

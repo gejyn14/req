@@ -27,6 +27,15 @@ class PasswordPolicyTest {
     }
 
     @org.junit.jupiter.api.Test
+    void passwordsPastBcryptsSeventyTwoBytesAreRefusedNotHashed() {
+        policy.check("a1" + "x".repeat(70), "someone");
+        assertThatThrownBy(() -> policy.check("a1" + "x".repeat(71), "someone"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PASSWORD_POLICY"));
+        assertThatThrownBy(() -> policy.check("가1" + "나".repeat(24), "someone"))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PASSWORD_POLICY"));
+    }
+
+    @org.junit.jupiter.api.Test
     void passwordEqualToLoginIsRejected() {
         assertThatThrownBy(() -> policy.check("kim0000001", "kim0000001"))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("PASSWORD_POLICY"));
