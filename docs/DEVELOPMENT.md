@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - JDK 17+ to start Gradle. The build downloads Java 25 itself through the Gradle toolchain (foojay resolver), so the first build needs internet.
-- Node 25 and npm.
+- Node 26 LTS (26.13.1 or later) and npm. Node 25 is past its end of life.
 - A container runtime for Testcontainers (Docker or podman). No local PostgreSQL install is needed.
 
 ## Podman (Testcontainers)
