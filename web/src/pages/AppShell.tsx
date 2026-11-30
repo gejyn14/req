@@ -49,7 +49,7 @@ const DAILY: Partial<Record<Role, string[]>> = { BUSINESS: ['BIZ_REQ', 'BA_REQ']
 
 /** The pages of 관리, each shown to whoever holds its power. */
 const ADMIN_PAGES: { to: string; label: string; needs: Capability; icon: LucideIcon }[] = [
-  { to: '/admin/project', label: '프로젝트 관리', needs: 'REGISTER_TEAM', icon: FolderCog },
+  { to: '/admin/project', label: '프로젝트 관리', needs: 'ADD_BIZ', icon: FolderCog },
   { to: '/admin/templates', label: '템플릿 관리', needs: 'REGISTER_TEAM', icon: LayoutTemplate },
   { to: '/admin/users', label: '사용자 관리', needs: 'REGISTER_TEAM', icon: Users },
   { to: '/admin/usage', label: '사용 현황', needs: 'USAGE', icon: Activity },

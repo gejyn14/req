@@ -17,9 +17,9 @@ const BIZ = [{ id: 3, code: 'SU', name: '수신 업무', active: true }, { id: 4
 
 const ADMIN_ME = {
   id: 1, login: 'admin', displayName: '관리자', role: 'ADMIN', roleLabel: '관리자', bizIds: [], mustChangePassword: false,
-  capabilities: ['USAGE', 'FEEDBACK', 'TAKE_BASELINE', 'DELETE_BASELINE', 'REGISTER_TEAM', 'STAFF_ACCOUNTS', 'PROJECT_SETTINGS'],
+  capabilities: ['USAGE', 'FEEDBACK', 'TAKE_BASELINE', 'DELETE_BASELINE', 'ADD_BIZ', 'REGISTER_TEAM', 'STAFF_ACCOUNTS', 'PROJECT_SETTINGS'],
 }
-const PM_ME = { id: 9, login: 'pm', displayName: '피엠', role: 'PM', roleLabel: 'PM', bizIds: [], mustChangePassword: false, capabilities: ['USAGE', 'TAKE_BASELINE', 'REGISTER_TEAM'] }
+const PM_ME = { id: 9, login: 'pm', displayName: '피엠', role: 'PM', roleLabel: 'PM', bizIds: [], mustChangePassword: false, capabilities: ['USAGE', 'TAKE_BASELINE', 'ADD_BIZ', 'REGISTER_TEAM'] }
 
 function answer(users: AdminUser[] = USERS, me: object = ADMIN_ME) {
   return vi.spyOn(api, 'get').mockImplementation((async (path: string) => {

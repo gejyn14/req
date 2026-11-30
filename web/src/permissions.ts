@@ -21,6 +21,11 @@ export function canManageAccount(user: SessionUser | null | undefined, role: Rol
   return can(user, 'REGISTER_TEAM') && (can(user, 'STAFF_ACCOUNTS') || !ROLES.find((r) => r.value === role)?.staff)
 }
 
+/** May rename the 업무 (req.project.ProjectController): any by REGISTER_TEAM, else one the user is assigned to (a BA's own). */
+export function canRenameBiz(user: SessionUser | null | undefined, bizId: number): boolean {
+  return can(user, 'REGISTER_TEAM') || (can(user, 'ADD_BIZ') && !!user?.bizIds.includes(bizId))
+}
+
 /** The cells that place and track an item: a BA changes only these on a 현업 요구사항 someone else wrote (Permissions.TRIAGE). */
 export const TRIAGE: ReadonlySet<string> = new Set(['biz', 'system', 'status', 'owner'])
 

@@ -65,6 +65,7 @@ describe('help sections', () => {
     expect(text('list')).toContain('열 이름 옆의 ?')
     for (const w of ['확인요청 3일째', '대신하고']) expect(text('inbox'), w).toContain(w)
     for (const w of ['칸 설명은 칸마다 200자', '다시 알림에서는 며칠']) expect(text('admin'), w).toContain(w)
+    for (const w of ['관리자, PM, BA', 'BA가 업무를 만들면 그 BA가 바로 배정', '맡은 업무의 이름만']) expect(text('admin'), w).toContain(w)
   })
 
   it('every [shortcut] in a text names a keymap entry', () => {
