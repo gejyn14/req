@@ -12,6 +12,16 @@ import java.util.zip.GZIPInputStream
 import javax.inject.Inject
 import org.springframework.boot.gradle.tasks.bundling.BootJar
 
+buildscript {
+    dependencies {
+        constraints {
+            // Spring Boot's Gradle plugin brings commons-compress 1.27.1 and with it commons-lang3 3.16.0, which has a
+            // CVE. The build tools carried into the airgap must scan clean too.
+            classpath("org.apache.commons:commons-lang3:3.21.0")
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.spring.boot) apply false
 }
