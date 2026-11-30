@@ -3,6 +3,7 @@ package req.project;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,10 +14,12 @@ import org.springframework.web.bind.annotation.RestController;
 import req.auth.Capability;
 import req.auth.UserPrincipal;
 import req.auth.UserService;
+import req.common.ApiException;
 
 /**
- * Projects for every signed-in user. Under /api/admin: registering a team ({@link Capability#REGISTER_TEAM}: its 업무, and
- * who works in it) and the project's own settings ({@link Capability#PROJECT_SETTINGS}).
+ * Projects for every signed-in user. Under /api/admin: 업무 ({@link Capability#ADD_BIZ}), registering a team
+ * ({@link Capability#REGISTER_TEAM}: any 업무's name, and who works in it) and the project's own settings
+ * ({@link Capability#PROJECT_SETTINGS}).
  */
 @RestController
 public class ProjectController {
@@ -69,7 +72,7 @@ public class ProjectController {
     @PutMapping("/api/admin/projects/{p}/remind-days")
     Map<String, Object> remindDays(UserPrincipal me, @PathVariable long p, @RequestBody RemindDays body) {
         me.require(Capability.PROJECT_SETTINGS);
-        if (body.days() == null) throw new req.common.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "일수를 입력하세요.");
+        if (body.days() == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "일수를 입력하세요.");
         return Map.of("days", service.setRemindDays(p, body.days()));
     }
 
@@ -81,20 +84,27 @@ public class ProjectController {
 
     @GetMapping("/api/admin/projects/{p}/biz")
     List<BizView> biz(UserPrincipal me, @PathVariable long p) {
-        me.require(Capability.REGISTER_TEAM);
+        me.require(Capability.ADD_BIZ);
         return service.biz(p);
     }
 
+    /** One who does not register teams (a BA) is given the 업무 they make, so they write in it at once. */
     @PostMapping("/api/admin/projects/{p}/biz")
     BizView createBiz(UserPrincipal me, @PathVariable long p, @RequestBody CreateBiz body) {
-        me.require(Capability.REGISTER_TEAM);
-        return service.createBiz(p, body.code(), body.name());
+        me.require(Capability.ADD_BIZ);
+        return service.createBiz(p, body.code(), body.name(), me.role().can(Capability.REGISTER_TEAM) ? null : me.id());
     }
 
-    /** A 업무's name is the team's; whether it is in use is the project's. */
+    /**
+     * A 업무's name is the team's: any 업무 by {@link Capability#REGISTER_TEAM}, else only one the user is assigned to.
+     * Whether it is in use is the project's.
+     */
     @PatchMapping("/api/admin/projects/{p}/biz/{id}")
     BizView patchBiz(UserPrincipal me, @PathVariable long p, @PathVariable long id, @RequestBody PatchBiz body) {
-        me.require(body.active() == null ? Capability.REGISTER_TEAM : Capability.PROJECT_SETTINGS);
+        me.require(body.active() == null ? Capability.ADD_BIZ : Capability.PROJECT_SETTINGS);
+        if (!me.role().can(Capability.REGISTER_TEAM) && !me.bizIds().contains(id)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_YOUR_BIZ", "맡은 업무의 이름만 바꿀 수 있습니다.");
+        }
         return service.updateBiz(p, id, body.name(), body.active());
     }
 
