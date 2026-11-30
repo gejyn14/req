@@ -6,7 +6,8 @@ let noticeTimer
 window.render = (state) => {
   box.replaceChildren(
     ...state.tabs.map((t) => {
-      const name = t.title.trim() || t.path
+      // The page's title ends with the app's name (· 요구사항 관리, or · req from an older server): a tab needs only the page.
+      const name = t.title.replace(/ · (요구사항 관리|req)$/, '').trim() || t.path
       const tab = document.createElement('div')
       tab.className = 'tab'
       tab.setAttribute('role', 'tab')

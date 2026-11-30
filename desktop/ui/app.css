@@ -252,12 +252,10 @@ body.setup {
 .setup .brand img {
   display: block;
 }
-.setup .logo {
-  padding: 1px 8px;
-  border-radius: 4px;
-  background: var(--fg);
-  color: var(--bg);
-  font: 500 15px var(--font-code);
+.setup .appname {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--fg);
 }
 .setup h1 {
   margin: 0 0 6px;

@@ -28,6 +28,8 @@ use tauri::{
     Wry,
 };
 
+/// What people call the app: the window, the macOS menu and an empty tab say it.
+const APP_NAME: &str = "요구사항 관리";
 const WINDOW: &str = "main";
 const STRIP: &str = "strip";
 const SETUP: &str = "setup";
@@ -122,7 +124,7 @@ fn start(app: &AppHandle) -> tauri::Result<()> {
     // On Windows too: no system frame, and the strip draws the minimize, maximize and close buttons at its right end.
     #[cfg(not(target_os = "macos"))]
     let win = WindowBuilder::new(app, WINDOW).decorations(false).shadow(true);
-    let win = win.title("req");
+    let win = win.title(APP_NAME);
     let win = match window_place(app) {
         Some((at, size, max)) => win.inner_size(size.width, size.height).position(at.x, at.y).maximized(max),
         None => win.inner_size(1440.0, 900.0).center(),
@@ -404,7 +406,7 @@ fn render(app: &AppHandle) {
     }
     if let Ok(win) = window(app) {
         let _ = win.set_title(
-            if title.trim().is_empty() || title == "req" { "req".to_string() } else { format!("{title} - req") }
+            if title.trim().is_empty() { APP_NAME.to_string() } else { title }
                 .as_str(),
         );
     }
@@ -717,8 +719,8 @@ fn save_tabs(app: &AppHandle) {
 fn mac_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
     let server = MenuItemBuilder::with_id("server", "서버 주소 바꾸기…").build(app)?;
-    let quit = MenuItemBuilder::with_id("quit", "req 종료").accelerator("Cmd+Q").build(app)?;
-    let main = SubmenuBuilder::new(app, "req")
+    let quit = MenuItemBuilder::with_id("quit", "요구사항 관리 종료").accelerator("Cmd+Q").build(app)?;
+    let main = SubmenuBuilder::new(app, APP_NAME)
         .about(None)
         .separator()
         .item(&server)
