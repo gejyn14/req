@@ -16,7 +16,10 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  flex: 1;
+  flex: none;
+}
+.bnav > .btn {
+  margin-left: auto;
 }
 .bnav a {
   display: flex;
@@ -257,4 +260,38 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+/* B's menu groups: a quiet caption before 요구사항, and 산출물 as one button that opens its grouped menu. */
+.bnav .bgroup {
+  align-self: center;
+  padding-inline: 8px 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.bnav ul + ul {
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+.bnav .bmenu {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px 4px 12px;
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.bnav .bmenu:hover {
+  background: var(--surface-2);
+}
+.bnav .bmenu.active {
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-weight: 600;
 }

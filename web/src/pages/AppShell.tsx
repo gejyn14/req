@@ -1,6 +1,6 @@
-import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
-  Activity, AppWindow, Box, ChartColumn, ClipboardList, Ellipsis, FileCode, Flag,
+  Activity, AppWindow, Box, Boxes, ChartColumn, ChevronDown, ClipboardList, Ellipsis, FileCode, Flag,
   FlaskConical, FolderCog, House, LayoutTemplate, ListTodo, Menu, MessageCircle, MessageSquareText, Milestone, MonitorCog,
   Network, PanelLeftClose, PanelLeftOpen, Plug, Scale, Table, Users, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react'
@@ -15,6 +15,7 @@ import { loadMeta, type ItemKind, type Meta } from '../meta'
 import { useOsNotify } from '../notify/osNotify'
 import { OpsBanner } from '../ops/OpsBanner'
 import { SearchBox } from '../search/SearchBox'
+import { Popup } from '../ui/Popup'
 import { SyncProvider, useSync } from '../sync/SyncContext'
 import { peekSide, setSideWidth, SIDE_DEFAULT, SIDE_MAX, SIDE_MIN, toggleSide, useSide } from '../ui/sideState'
 import { useRouteTitle } from '../ui/title'
@@ -64,26 +65,75 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   ENTITY: Box, SCREEN: AppWindow, PROCESS: Workflow, PROGRAM: FileCode, INTERFACE: Plug, TABLE: Table, UNIT_TEST: FlaskConical, RULE: Scale,
 }
 
-/** B's short menu: where its people work. The lists open the same grid pages as A's. */
-const B_MENU: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
-  { to: '/', label: '홈', icon: House, end: true },
-  { to: '/lists/SCREEN', label: '화면', icon: AppWindow },
-  { to: '/lists/RULE', label: '업무 규칙', icon: Scale },
-  { to: '/lists/BIZ_REQ', label: '요청', icon: MessageSquareText },
-  { to: '/lists/BA_REQ', label: '명세', icon: ClipboardList },
-  { to: '/status', label: '현황', icon: ChartColumn },
+/** B's 요구사항: 화면 and 업무 규칙 sit here because 명세 are written in them. The lists open the same grid pages as A's. */
+const B_REQS: { to: string; label: string; icon: LucideIcon; type: string }[] = [
+  { to: '/lists/BIZ_REQ', label: '요청', icon: MessageSquareText, type: 'BIZ_REQ' },
+  { to: '/lists/SCREEN', label: '화면', icon: AppWindow, type: 'SCREEN' },
+  { to: '/lists/RULE', label: '업무 규칙', icon: Scale, type: 'RULE' },
+  { to: '/lists/BA_REQ', label: '명세', icon: ClipboardList, type: 'BA_REQ' },
+]
+
+/** B's 산출물, under one menu, grouped by what they describe in the order they are built. */
+const B_DELIVERABLES: { label: string; hint: string; items: { to: string; label: string; types: string[] }[] }[] = [
+  { label: '데이터', hint: '무엇을 저장하나', items: [
+    { to: '/lists/ENTITY', label: '엔터티', types: ['ENTITY'] },
+    { to: '/lists/TABLE', label: '테이블', types: ['TABLE'] },
+    { to: '/erd/logical', label: 'ERD', types: ['ENTITY', 'TABLE'] },
+  ] },
+  { label: '처리', hint: '어떻게 처리하나', items: [
+    { to: '/lists/PROCESS', label: '프로세스명세서', types: ['PROCESS'] },
+    { to: '/lists/PROGRAM', label: '프로그램', types: ['PROGRAM'] },
+  ] },
+  { label: '연계', hint: '다른 시스템과 무엇을 주고받나', items: [{ to: '/lists/INTERFACE', label: '인터페이스', types: ['INTERFACE'] }] },
+  { label: '테스트', hint: '어떻게 확인하나', items: [{ to: '/lists/UNIT_TEST', label: '단위테스트', types: ['UNIT_TEST'] }] },
 ]
 
 /** B's menu under the top bar; 전체 메뉴 opens A's full menu beside the page. */
-export function ShortNav({ full, onFull }: { full: boolean; onFull: () => void }) {
+export function ShortNav({ full, onFull, hidden = [] }: { full: boolean; onFull: () => void; hidden?: string[] }) {
+  const { pathname } = useLocation()
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const groups = B_DELIVERABLES
+    .map((g) => ({ ...g, items: g.items.filter((i) => i.types.some((t) => !hidden.includes(t))) }))
+    .filter((g) => g.items.length > 0)
+  const here = groups.some((g) => g.items.some((i) => pathname.startsWith(i.to.replace('/logical', ''))))
+  const close = () => setOpen(false)
   return (
     <nav className="bnav" aria-label="주 메뉴">
       <ul>
-        {B_MENU.map(({ to, label, icon: Icon, end }) => (
-          <li key={to}><NavLink to={to} end={end}><Icon />{label}</NavLink></li>
+        <li><NavLink to="/" end><House />홈</NavLink></li>
+      </ul>
+      <ul aria-label="요구사항">
+        <li className="bgroup" aria-hidden>요구사항</li>
+        {B_REQS.filter((r) => !hidden.includes(r.type)).map(({ to, label, icon: Icon }) => (
+          <li key={to}><NavLink to={to}><Icon />{label}</NavLink></li>
         ))}
       </ul>
+      {groups.length > 0 && (
+        <ul>
+          <li>
+            <button ref={button} type="button" className={here ? 'bmenu active' : 'bmenu'} aria-haspopup="menu" aria-expanded={open}
+              onClick={() => setOpen(!open)}><Boxes />산출물<ChevronDown /></button>
+          </li>
+        </ul>
+      )}
+      <ul>
+        <li><NavLink to="/status"><ChartColumn />현황</NavLink></li>
+      </ul>
       <button type="button" className="btn ghost sm" aria-expanded={full} onClick={onFull}><Menu />전체 메뉴</button>
+      {open && button.current && (
+        <Popup label="산출물" role="menu" anchor={button.current} width={280} trigger={button.current} className="colmenu" onClose={close}>
+          {groups.map((g, i) => (
+            <Fragment key={g.label}>
+              {i > 0 && <div className="msep" role="separator" />}
+              <div className="mgroup" role="presentation">{g.label}<span className="mhint"> · {g.hint}</span></div>
+              {g.items.map((it) => (
+                <Link key={it.to} role="menuitem" className="mitem" to={it.to} onClick={close}><span>{it.label}</span></Link>
+              ))}
+            </Fragment>
+          ))}
+        </Popup>
+      )}
     </nav>
   )
 }
@@ -272,7 +322,7 @@ function Shell() {
         <div className="grow" />
         <UserMenu name={user.displayName} role={user.roleLabel} projectId={project?.id} onLogout={() => void logout()} />
       </header>
-      {short && <ShortNav full={full} onFull={() => setFull(!full)} />}
+      {short && <ShortNav full={full} onFull={() => setFull(!full)} hidden={project?.hiddenTypes} />}
       {user.role === 'ADMIN' && <OpsBanner />}
       <div className="appbody">
         {(!short || full) && <SideNav role={user.role} capabilities={user.capabilities} hidden={project?.hiddenTypes} />}
