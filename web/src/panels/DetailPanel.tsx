@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { AnalysisStrip } from '../analysis/AnalysisStrip'
 import type { ItemMark } from '../analysis/api'
@@ -171,13 +171,18 @@ export function DetailPanel({
   const gone = snap.loaded && !item
   const Heading = mode === 'page' ? 'h2' : 'h3'
 
+  // A workflow type's 상태 is above, among its steps (FlowStrip), and moves only by its buttons: not a field here too.
+  const infoColumns = useMemo(
+    () => (columns && typeMeta?.workflow ? columns.filter((c) => c.key !== 'status') : columns),
+    [columns, typeMeta?.workflow],
+  )
   const body = () => {
     if (!snap.loaded) return <Loading />
     if (!item) return <ErrorNote>{snap.error ?? '삭제되었거나 없는 항목입니다.'}</ErrorNote>
     switch (current) {
       case 'info':
-        return columns && ctx
-          ? <InfoTab item={item} columns={columns} ctx={ctx} pending={snap.pending} rejected={snap.rejected} me={user ?? null}
+        return infoColumns && ctx
+          ? <InfoTab item={item} columns={infoColumns} ctx={ctx} pending={snap.pending} rejected={snap.rejected} me={user ?? null}
               onEdit={(edit) => store.applyBatch({ edits: [edit] })} ai={aiMark && aiFields?.itemId === itemId ? aiFields.fields : undefined}
               signOff={typeMeta?.signOff} />
           : <Loading />
