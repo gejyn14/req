@@ -4,7 +4,10 @@ import java.util.Set;
 import org.springframework.http.HttpStatus;
 import req.common.ApiException;
 
-/** The signed-in user as controllers see it. {@code bizIds} are the 업무 assigned to the user. */
+/**
+ * The signed-in user as controllers see it. {@code bizIds} are the 업무 the user works in: those assigned to them and every
+ * one under those (UserRepository#heldBizIds), so a check on one 업무 holds for an assignment above it.
+ */
 public record UserPrincipal(long id, String login, String displayName, Role role, Set<Long> bizIds,
         boolean mustChangePassword) {
 

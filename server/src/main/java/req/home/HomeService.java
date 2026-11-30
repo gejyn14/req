@@ -3,6 +3,7 @@ package req.home;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -19,6 +20,7 @@ import req.home.Home.Section;
 import req.home.HomeRepository.Rows;
 import req.inbox.Todo;
 import req.inbox.TodoService;
+import req.project.ProjectRepository;
 import req.template.TemplateService;
 
 /** Builds the 내 할 일 home: the sections of the user's role ({@link Home#LAYOUT}), each read as it is now. */
@@ -36,25 +38,36 @@ public class HomeService {
     private final Marks marks;
     private final Guide guide;
     private final TemplateService templates;
+    private final ProjectRepository projects;
 
-    public HomeService(HomeRepository repo, ProgressReader progress, TodoService todos, Marks marks, Guide guide, TemplateService templates) {
+    public HomeService(HomeRepository repo, ProgressReader progress, TodoService todos, Marks marks, Guide guide, TemplateService templates,
+            ProjectRepository projects) {
         this.repo = repo;
         this.progress = progress;
         this.todos = todos;
         this.marks = marks;
         this.guide = guide;
         this.templates = templates;
+        this.projects = projects;
     }
 
-    /** One snapshot, so the counts of one section agree with another's. */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Home home(UserPrincipal u, long projectId) {
+        return home(u, projectId, null);
+    }
+
+    /**
+     * One snapshot, so the counts of one section agree with another's. {@code biz}: the 업무 picked on the page (each with
+     * those under it) for 분석할 요구사항 and the 요구사항 totals; null or empty for the user's own 업무 and the whole project.
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Home home(UserPrincipal u, long projectId, List<Long> biz) {
         List<Key> keys = Home.LAYOUT.get(u.role());
         Todo todo = keys.contains(Key.CONFIRM) || keys.contains(Key.RECHECK) ? todos.todo(u, projectId) : null;
-        return new Home(u.role(), guide.shows(u.id()), keys.stream().map(k -> section(k, u, projectId, todo)).toList());
+        Set<Long> picked = biz == null || biz.isEmpty() ? null : projects.bizTree(projectId).withDescendants(biz);
+        return new Home(u.role(), guide.shows(u.id()), keys.stream().map(k -> section(k, u, projectId, todo, picked)).toList());
     }
 
-    private Section section(Key k, UserPrincipal u, long p, Todo todo) {
+    private Section section(Key k, UserPrincipal u, long p, Todo todo, Set<Long> picked) {
         return switch (k) {
             case FEEDBACK -> new Section(k, repo.newFeedback(), List.of(), List.of(), List.of());
             case CONFIRM -> {
@@ -64,7 +77,7 @@ public class HomeService {
             case TO_ANSWER -> rows(k, repo.toAnswer(u.id(), p, ROWS));
             case REJECTED -> rows(k, repo.rejected(u.id(), p, ROWS));
             case MY_REQS -> groups(k, repo.myRequirements(u.id(), p), page(progressRows(u.id(), p), 0));
-            case TO_ANALYZE -> rows(k, repo.submitted(u.role() == Role.ADMIN && u.bizIds().isEmpty() ? null : u.bizIds(), p, ROWS));
+            case TO_ANALYZE -> rows(k, repo.submitted(picked != null ? picked : u.role() == Role.ADMIN && u.bizIds().isEmpty() ? null : u.bizIds(), p, ROWS));
             case REVISION -> rows(k, repo.revisions(u.id(), p, ROWS));
             case MY_REQUESTS -> rows(k, repo.openRequests(u.id(), p, ROWS));
             case RECHECK -> new Section(k, todo.recheck().stream().mapToInt(Todo.Recheck::count).sum(), List.of(), List.of(),
@@ -83,7 +96,7 @@ public class HomeService {
                 Stream<Row> recent = m.recent().stream().limit(ROWS).map(x -> Row.of(x.item(), x.status(), null, x.at(), null, null));
                 yield new Section(k, m.pinned().size() + m.recent().size(), Stream.concat(pinned, recent).toList(), List.of(), List.of());
             }
-            case REQ_TOTALS -> groups(k, repo.requirementTotals(p), List.of());
+            case REQ_TOTALS -> groups(k, repo.requirementTotals(p, picked), List.of());
         };
     }
 

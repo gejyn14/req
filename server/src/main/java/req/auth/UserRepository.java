@@ -96,21 +96,23 @@ public class UserRepository {
      */
     public List<UserRef> searchActive(String q, Long itemId, boolean askable, int limit) {
         return jdbc.sql("""
-                with wrote as materialized (
+                with recursive wrote as materialized (
                   select owner_id as id from item where id = :item
                   union select h.changed_by from item_history h where h.item_id = :item
                     and not exists (select 1 from import_batch b where b.batch_id = h.batch_id)
                   union select d.user_id from doc_update d where d.item_id = :item
                   union select unnest(s.people) from doc_snapshot s where s.item_id = :item
                   union select c.author_id from comment_thread t join comment c on c.thread_id = t.id
-                    where t.item_id = :item and c.deleted_at is null)
+                    where t.item_id = :item and c.deleted_at is null),
+                above(id) as (
+                  select biz_id from item where id = :item and biz_id is not null
+                  union select b.parent_id from biz b join above a on b.id = a.id where b.parent_id is not null)
                 select u.id, u.login, u.display_name, u.department, u.active from app_user u
-                  left join item i on i.id = :item
                 where u.active and (not :askable or u.role <> all(:readers))
                   and (strpos(lower(u.login), lower(:q)) > 0 or strpos(lower(u.display_name), lower(:q)) > 0)
                 order by case
                   when u.id in (select id from wrote) then 0
-                  when exists (select 1 from user_biz b where b.user_id = u.id and b.biz_id = i.biz_id) then 1
+                  when exists (select 1 from user_biz b where b.user_id = u.id and b.biz_id in (select id from above)) then 1
                   else 2 end, u.display_name, u.id
                 limit :limit""")
                 .param("q", q).param("item", itemId, java.sql.Types.BIGINT).param("askable", askable).param("readers", Role.readers())
@@ -128,6 +130,15 @@ public class UserRepository {
     /** The 업무 ids assigned to the user. */
     public Set<Long> bizIds(long userId) {
         return Set.copyOf(jdbc.sql("select biz_id from user_biz where user_id = ?").param(userId).query(Long.class).list());
+    }
+
+    /** The 업무 the user works in: those assigned and every one under them. */
+    public Set<Long> heldBizIds(long userId) {
+        return Set.copyOf(jdbc.sql("""
+                with recursive held(id) as (
+                  select biz_id from user_biz where user_id = ?
+                  union select b.id from biz b join held h on b.parent_id = h.id)
+                select id from held""").param(userId).query(Long.class).list());
     }
 
     public boolean noUsers() {

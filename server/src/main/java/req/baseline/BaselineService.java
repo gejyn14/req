@@ -42,7 +42,9 @@ import req.item.ItemLabel;
 import req.link.LinkView;
 import req.meta.FieldType;
 import req.meta.ItemType;
+import req.project.BizTree;
 import req.project.ProjectCreatedEvent;
+import req.project.ProjectRepository;
 import req.template.FieldDef;
 import req.template.ResolvedTemplate;
 import req.template.RichText;
@@ -61,12 +63,14 @@ public class BaselineService {
 
     private final BaselineRepository repo;
     private final TemplateRepository templates;
+    private final ProjectRepository projects;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    BaselineService(BaselineRepository repo, TemplateRepository templates, ApplicationEventPublisher events, Clock clock) {
+    BaselineService(BaselineRepository repo, TemplateRepository templates, ProjectRepository projects, ApplicationEventPublisher events, Clock clock) {
         this.repo = repo;
         this.templates = templates;
+        this.projects = projects;
         this.events = events;
         this.clock = clock;
     }
@@ -96,6 +100,8 @@ public class BaselineService {
         if (biz != null && repo.bizOf(projectId, biz).size() != biz.size()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_BIZ", "이 프로젝트의 업무를 고르세요.");
         }
+        BizTree tree = projects.bizTree(projectId);
+        if (biz != null) biz = List.copyOf(tree.withDescendants(biz)); // an 업무's baseline keeps the 업무 under it
         long id;
         var at = clock.instant();
         try {
@@ -117,7 +123,7 @@ public class BaselineService {
         List<UserField> userFields = new ArrayList<>();
         frozen.forEach((type, t) -> t.fields().stream().filter(f -> f.type() == FieldType.USER).forEach(f -> userFields.add(new UserField(type, f.key()))));
         var names = new FrozenNames(repo.bizNames(projectId), repo.systemNames(projectId), repo.userNames(id, userFields));
-        repo.finish(id, items, links, documents, new BaselineLabels(names, frozen));
+        repo.finish(id, items, links, documents, new BaselineLabels(names, frozen, tree.parents()));
         events.publishEvent(new BaselineCreatedEvent(projectId, id, at, biz));
         log.info("baseline {} of project {}: items {} ms ({} rows), links {} ms ({} rows), documents {} ms ({}), labels {} ms", id, projectId,
                 ms(t0, t1), items, ms(t1, t2), links, ms(t2, t3), documents, ms(t3, System.nanoTime()));
@@ -253,9 +259,10 @@ public class BaselineService {
 
     @Transactional(readOnly = true)
     public ResolvedTemplate template(long projectId, long baselineId, ItemType type, Long bizId) {
-        FrozenTemplate t = labels(projectId, baselineId).templates().get(type);
+        BaselineLabels labels = labels(projectId, baselineId);
+        FrozenTemplate t = labels.templates().get(type);
         if (t == null) throw notFound("기준선에 이 목록의 템플릿이 없습니다.");
-        return t.resolve(type, bizId);
+        return t.resolve(type, labels.lineage(bizId));
     }
 
     /** The frozen names and templates of a baseline of the project; 404 for another project's. */
@@ -290,8 +297,9 @@ public class BaselineService {
         List<ItemLabel> refs = before == null ? List.of() : repo.labels(baselineId, refIds(List.of(before), t));
         ItemType childType = shown.type().child();
         FrozenTemplate ct = childType == null ? null : labels.templates().get(childType);
-        return new BaselineDiff(view, state, before, after, changed, t == null ? null : t.resolve(shown.type(), shown.bizId()), labels.names(), refs,
-                document, ct == null ? null : ct.resolve(childType, shown.bizId()), children, links);
+        List<Long> lineage = labels.lineage(shown.bizId());
+        return new BaselineDiff(view, state, before, after, changed, t == null ? null : t.resolve(shown.type(), lineage), labels.names(), refs,
+                document, ct == null ? null : ct.resolve(childType, lineage), children, links);
     }
 
     /**

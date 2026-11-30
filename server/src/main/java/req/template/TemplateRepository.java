@@ -169,6 +169,13 @@ public class TemplateRepository {
                 .param(templateId).param(bizId).query(String.class).list());
     }
 
+    /** What any of the 업무 hides. */
+    public Set<String> hidden(long templateId, java.util.Collection<Long> bizIds) {
+        if (bizIds.isEmpty()) return Set.of();
+        return Set.copyOf(jdbc.sql("select distinct field_key from template_hidden where template_id = ? and biz_id = any(?)")
+                .param(templateId).param(bizIds.toArray(Long[]::new)).query(String.class).list());
+    }
+
     public void replaceHidden(long templateId, long bizId, Set<String> keys) {
         jdbc.sql("delete from template_hidden where template_id = ? and biz_id = ?").param(templateId).param(bizId).update();
         for (String k : keys) {

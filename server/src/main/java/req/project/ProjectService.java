@@ -1,5 +1,6 @@
 package req.project;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
@@ -58,25 +59,115 @@ public class ProjectService implements BizAssigner {
     /** {@code member}: an account given the new 업무 in the same transaction (the BA who makes it), or null for none. */
     @Transactional
     public BizView createBiz(long projectId, String code, String name, Long member) {
+        return createBiz(projectId, null, null, code, name, member);
+    }
+
+    /** One 업무 to make and those under it, as an outline pasted in. A blank code is made from the parent's ({@link #nextCode}). */
+    public record NewBiz(String code, String name, List<NewBiz> children) {}
+
+    /** One 업무 under {@code parentId} (null: at the top) at {@code index} among its siblings (null: last). */
+    @Transactional
+    public BizView createBiz(long projectId, Long parentId, Integer index, String code, String name, Long member) {
+        return createTree(projectId, parentId, index, List.of(new NewBiz(code, name, List.of())), member).getFirst();
+    }
+
+    /**
+     * The outline's 업무, its first level under {@code parentId} at {@code index} (null: last). {@code member}: an account
+     * given each new 업무 at the top (a BA who makes one there); one under an 업무 they have is theirs already.
+     */
+    @Transactional
+    public List<BizView> createTree(long projectId, Long parentId, Integer index, List<NewBiz> nodes, Long member) {
         requireProject(projectId);
-        long id;
+        if (nodes == null || nodes.isEmpty()) throw invalid("추가할 업무를 입력하세요.");
+        repo.lockBiz(projectId);
+        String parentCode = parentId == null ? null : repo.bizById(projectId, parentId).orElseThrow(() -> notFound("업무를 찾을 수 없습니다.")).code();
+        Set<String> codes = repo.bizCodes(projectId);
+        List<Long> made = new ArrayList<>();
+        List<Long> top = new ArrayList<>();
         try {
-            id = repo.insertBiz(projectId, requireText(code, "업무 코드"), requireText(name, "업무 이름"));
+            for (NewBiz n : nodes) top.add(insert(projectId, parentId, parentCode, n, codes, made, sortKey(0)));
         } catch (DuplicateKeyException e) {
             throw duplicate("이미 있는 업무 코드입니다.");
         }
-        if (member != null) {
-            repo.addUserBiz(member, id);
+        List<Long> order = new ArrayList<>(repo.children(projectId, parentId).stream().map(BizView::id).filter(id -> !top.contains(id)).toList());
+        order.addAll(index == null ? order.size() : Math.clamp(index, 0, order.size()), top);
+        renumber(order, parentId);
+        if (member != null && parentId == null) {
+            for (long id : top) repo.addUserBiz(member, id);
             events.publishEvent(new BizAssigned(member));
             directory.invalidate(member);
+        }
+        if (parentId != null) directory.invalidateAll(); // those assigned above now hold the new ones too
+        return made.stream().map(id -> repo.bizById(projectId, id).orElseThrow()).toList();
+    }
+
+    private long insert(long projectId, Long parentId, String parentCode, NewBiz n, Set<String> codes, List<Long> made, String sortKey) {
+        String name = requireText(n.name(), "업무 이름");
+        String code = n.code() == null || n.code().isBlank() ? nextCode(parentCode, codes) : n.code().trim();
+        if (!codes.add(code)) throw duplicate("이미 있는 업무 코드입니다: " + code);
+        long id = repo.insertBiz(projectId, code, name, parentId, sortKey);
+        made.add(id);
+        int k = 0;
+        for (NewBiz c : n.children() == null ? List.<NewBiz>of() : n.children()) insert(projectId, id, code, c, codes, made, sortKey(++k));
+        return id;
+    }
+
+    /** A code not yet used: the parent's and a two-digit number (MG-01, MG-01-02), or B01 at the top. */
+    static String nextCode(String parentCode, Set<String> used) {
+        String prefix = parentCode == null ? "B" : parentCode + "-";
+        for (int n = 1; ; n++) {
+            String c = prefix + "%02d".formatted(n);
+            if (!used.contains(c)) return c;
+        }
+    }
+
+    /**
+     * Puts the 업무 under {@code parentId} (null: the top) at {@code index} among its siblings (null: last), with all it
+     * holds. 400 for a place under itself.
+     */
+    @Transactional
+    public BizView moveBiz(long projectId, long id, Long parentId, Integer index) {
+        repo.lockBiz(projectId);
+        repo.bizById(projectId, id).orElseThrow(() -> notFound("업무를 찾을 수 없습니다."));
+        if (parentId != null) {
+            repo.bizById(projectId, parentId).orElseThrow(() -> notFound("옮길 곳의 업무를 찾을 수 없습니다."));
+            if (repo.bizTree(projectId).lineage(parentId).contains(id)) throw invalid("업무를 그 아래 업무로 옮길 수 없습니다.");
+        }
+        List<Long> order = new ArrayList<>(repo.children(projectId, parentId).stream().map(BizView::id).filter(x -> x != id).toList());
+        order.add(index == null ? order.size() : Math.clamp(index, 0, order.size()), id);
+        renumber(order, parentId);
+        directory.invalidateAll(); // who holds it through an 업무 above changes
+        return repo.bizById(projectId, id).orElseThrow();
+    }
+
+    private void renumber(List<Long> order, Long parentId) {
+        int n = 0;
+        for (long id : order) repo.placeBiz(id, parentId, sortKey(++n));
+    }
+
+    private static String sortKey(int n) {
+        return "%08d".formatted(n * 1000);
+    }
+
+    /** {@code code}, {@code name} or {@code active} null: kept. 409 for a code another 업무 has. */
+    @Transactional
+    public BizView updateBiz(long projectId, long id, String code, String name, Boolean active) {
+        BizView b = repo.bizById(projectId, id).orElseThrow(() -> notFound("업무를 찾을 수 없습니다."));
+        try {
+            repo.updateBiz(id, code == null ? b.code() : requireText(code, "업무 코드"), name == null ? b.name() : requireText(name, "업무 이름"),
+                    active == null ? b.active() : active);
+        } catch (DuplicateKeyException e) {
+            throw duplicate("이미 있는 업무 코드입니다.");
         }
         return repo.bizById(projectId, id).orElseThrow();
     }
 
     public BizView updateBiz(long projectId, long id, String name, Boolean active) {
-        BizView b = repo.bizById(projectId, id).orElseThrow(() -> notFound("업무를 찾을 수 없습니다."));
-        repo.updateBiz(id, name == null ? b.name() : requireText(name, "업무 이름"), active == null ? b.active() : active);
-        return repo.bizById(projectId, id).orElseThrow();
+        return updateBiz(projectId, id, null, name, active);
+    }
+
+    public BizTree bizTree(long projectId) {
+        return repo.bizTree(projectId);
     }
 
     public List<SystemView> systems(long projectId) {
@@ -167,6 +258,10 @@ public class ProjectService implements BizAssigner {
 
     private static ApiException notFound(String message) {
         return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", message);
+    }
+
+    private static ApiException invalid(String message) {
+        return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", message);
     }
 
     private static ApiException duplicate(String message) {

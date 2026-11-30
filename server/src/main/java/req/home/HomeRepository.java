@@ -225,12 +225,14 @@ class HomeRepository {
                 .query((rs, n) -> Row.of(label(rs), rs.getString("status"), null, null, null, null)).list();
     }
 
-    /** The project's live 요구사항 by type and status. */
-    List<Group> requirementTotals(long projectId) {
-        return jdbc.sql("""
+    /** The project's live 요구사항 by type and status; of these 업무 only, unless null. */
+    List<Group> requirementTotals(long projectId, Collection<Long> bizIds) {
+        var q = jdbc.sql("""
                 select i.item_type, i.status, count(*)::int from item i
-                where i.project_id = ? and i.item_type in ('GOAL', 'BIZ_REQ', 'BA_REQ', 'IT_REQ') and i.deleted_at is null group by 1, 2""")
-                .param(projectId).query(HomeRepository::group).list();
+                where i.project_id = ? and i.item_type in ('GOAL', 'BIZ_REQ', 'BA_REQ', 'IT_REQ') and i.deleted_at is null %s
+                group by 1, 2""".formatted(bizIds == null ? "" : "and i.biz_id = any(?)")).param(projectId);
+        if (bizIds != null) q = q.param(bizIds.toArray(Long[]::new));
+        return q.query(HomeRepository::group).list();
     }
 
     /** A note that starts with {@code prefix} (the comment a flow action wrote) loses it. */
