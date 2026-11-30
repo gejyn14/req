@@ -34,7 +34,7 @@ import req.common.ApiErrorHandler;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Session-cookie security. Open: health, login, static files and SPA routes. Everything else under /api needs a
+ * Session-cookie security. Open: health, login, 회원 가입, static files and SPA routes. Everything else under /api needs a
  * session; /api/admin needs a staff role ({@link Role#staff()}), and each of its handlers the capability it names.
  * Failures are JSON, never redirects.
  */
@@ -89,7 +89,7 @@ public class SecurityConfig {
                 .logout(l -> l.disable())
                 .requestCache(rc -> rc.disable())
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers("/actuator/health", "/actuator/health/**", "/api/auth/login").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/api/auth/login", "/api/auth/signup").permitAll()
                         .requestMatchers("/api/admin/**").hasAnyRole(STAFF)
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
