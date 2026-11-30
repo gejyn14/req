@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ItemDto, Role, SessionUser } from './api/types'
-import { canCreate, canEdit, canEditCell, canMoveStatus, canRewrite, canSetAside, listRights, SIGNED_OFF } from './permissions'
+import { canCreate, canEdit, canEditCell, canMoveStatus, canRenameBiz, canRewrite, canSetAside, listRights, SIGNED_OFF } from './permissions'
 
 const ME = 7
 const BIZ = 100
@@ -11,6 +11,17 @@ const user = (role: Role, assigned = true): SessionUser =>
 const item = (type: string, mine: boolean, over: Partial<ItemDto> = {}): ItemDto => ({
   id: 1, type, code: 'C1', name: null, bizId: BIZ, systemId: null, origin: 'CURRENT', ownerId: null, status: null, parentId: null,
   sortKey: 'a', fields: {}, version: 1, createdBy: mine ? ME : 999, updatedBy: 1, updatedAt: '', ...over,
+})
+
+describe('canRenameBiz (ProjectController.patchBiz)', () => {
+  const as = (role: Role, capabilities: SessionUser['capabilities']) => ({ ...user(role), capabilities })
+  it('any 업무 to a REGISTER_TEAM holder, only an assigned one to a BA, none to the rest', () => {
+    expect(canRenameBiz(as('PM', ['ADD_BIZ', 'REGISTER_TEAM']), 999)).toBe(true)
+    expect(canRenameBiz(as('BA', ['ADD_BIZ']), BIZ)).toBe(true)
+    expect(canRenameBiz(as('BA', ['ADD_BIZ']), 999)).toBe(false)
+    expect(canRenameBiz(as('DEV', []), BIZ)).toBe(false)
+    expect(canRenameBiz(null, BIZ)).toBe(false)
+  })
 })
 
 // The rows of req.project.PermissionsTest: the two sides must agree.

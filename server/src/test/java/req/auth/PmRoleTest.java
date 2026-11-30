@@ -60,8 +60,8 @@ class PmRoleTest extends IntegrationTest {
         assertThat(me.path("role").asString()).isEqualTo("PM");
         assertThat(me.path("roleLabel").asString()).isEqualTo("PM");
         assertThat(me.path("capabilities").valueStream().map(JsonNode::asString).toList())
-                .containsExactlyInAnyOrder("USAGE", "TAKE_BASELINE", "REGISTER_TEAM");
-        assertThat(admin().get("/api/auth/me").json().path("capabilities").size()).as("a 관리자 holds every power").isEqualTo(7);
+                .containsExactlyInAnyOrder("USAGE", "TAKE_BASELINE", "ADD_BIZ", "REGISTER_TEAM");
+        assertThat(admin().get("/api/auth/me").json().path("capabilities").size()).as("a 관리자 holds every power").isEqualTo(8);
         assertThat(user(Role.VIEWER).get("/api/auth/me").json().path("capabilities")).isEmpty();
     }
 

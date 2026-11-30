@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,9 +19,9 @@ import req.support.TestResponse;
 import req.support.TestSession;
 
 /**
- * Every handler under /api/admin, with what a PM gets there (F46). A new handler fails this test until it is listed with
- * the PM's answer. Each probe is a request the handler refuses or answers without a lasting change to shared data: an
- * unknown id, a blank name, or this test's own project.
+ * Every handler under /api/admin, with what a PM gets there (F46), and the few a BA reaches. A new handler fails this test
+ * until it is listed with the PM's answer. Each probe is a request the handler refuses or answers without a lasting change
+ * to shared data: an unknown id, a blank name, or this test's own project.
  */
 class AdminRoutesTest extends IntegrationTest {
 
@@ -29,6 +30,9 @@ class AdminRoutesTest extends IntegrationTest {
 
     /** {@code pm}: a PM is let through (any answer but 403). */
     private record Probe(String method, String pattern, String url, Object body, boolean pm) {}
+
+    /** What a BA reaches: listing and making 업무 (ADD_BIZ). Renaming 업무 0 is refused, as it is no 업무 of theirs. */
+    private static final Set<String> BA_REACHES = Set.of("GET /api/admin/projects/{p}/biz", "POST /api/admin/projects/{p}/biz");
 
     private long p;
 
@@ -98,7 +102,7 @@ class AdminRoutesTest extends IntegrationTest {
     }
 
     @Test
-    void aPmReachesTeamRegistrationAndUsageOnly() {
+    void aPmReachesTeamRegistrationAndUsageOnly_aBaThe업무Only() {
         TestSession pm = user(Role.PM);
         TestSession admin = admin();
         TestSession ba = user(Role.BA);
@@ -106,7 +110,9 @@ class AdminRoutesTest extends IntegrationTest {
             int got = call(pm, pr).status();
             if (pr.pm()) assertThat(got).as("PM reaches %s %s", pr.method(), pr.pattern()).isNotEqualTo(403);
             else assertThat(got).as("PM is refused %s %s", pr.method(), pr.pattern()).isEqualTo(403);
-            assertThat(call(ba, pr).status()).as("BA is refused %s %s", pr.method(), pr.pattern()).isEqualTo(403);
+            int baGot = call(ba, pr).status();
+            if (BA_REACHES.contains(pr.method() + " " + pr.pattern())) assertThat(baGot).as("BA reaches %s %s", pr.method(), pr.pattern()).isNotEqualTo(403);
+            else assertThat(baGot).as("BA is refused %s %s", pr.method(), pr.pattern()).isEqualTo(403);
             // last: the 관리자's probe of a project-wide field changes it in this test's project
             assertThat(call(admin, pr).status()).as("관리자 reaches %s %s", pr.method(), pr.pattern()).isNotEqualTo(403);
         }

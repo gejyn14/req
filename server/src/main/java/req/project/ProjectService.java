@@ -52,13 +52,25 @@ public class ProjectService implements BizAssigner {
     }
 
     public BizView createBiz(long projectId, String code, String name) {
+        return createBiz(projectId, code, name, null);
+    }
+
+    /** {@code member}: an account given the new 업무 in the same transaction (the BA who makes it), or null for none. */
+    @Transactional
+    public BizView createBiz(long projectId, String code, String name, Long member) {
         requireProject(projectId);
+        long id;
         try {
-            return repo.bizById(projectId, repo.insertBiz(projectId, requireText(code, "업무 코드"), requireText(name, "업무 이름")))
-                    .orElseThrow();
+            id = repo.insertBiz(projectId, requireText(code, "업무 코드"), requireText(name, "업무 이름"));
         } catch (DuplicateKeyException e) {
             throw duplicate("이미 있는 업무 코드입니다.");
         }
+        if (member != null) {
+            repo.addUserBiz(member, id);
+            events.publishEvent(new BizAssigned(member));
+            directory.invalidate(member);
+        }
+        return repo.bizById(projectId, id).orElseThrow();
     }
 
     public BizView updateBiz(long projectId, long id, String name, Boolean active) {

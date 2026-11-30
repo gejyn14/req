@@ -92,9 +92,16 @@ describe('SideNav', () => {
 
   it('gives a PM the 관리 of registering a team and 사용 현황, and no 의견', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
-    render(<MemoryRouter><SideNav role="PM" capabilities={['USAGE', 'TAKE_BASELINE', 'REGISTER_TEAM']} /></MemoryRouter>)
+    render(<MemoryRouter><SideNav role="PM" capabilities={['USAGE', 'TAKE_BASELINE', 'ADD_BIZ', 'REGISTER_TEAM']} /></MemoryRouter>)
     const group = (await screen.findByRole('heading', { name: '관리' })).closest('section')!
     expect(within(group).getAllByRole('link').map((l) => l.textContent)).toEqual(['프로젝트 관리', '템플릿 관리', '사용자 관리', '사용 현황'])
+  })
+
+  it('gives a BA 프로젝트 관리 for its 업무, and no 템플릿 관리 or 사용자 관리', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(TEST_META)
+    render(<MemoryRouter><SideNav role="BA" capabilities={['ADD_BIZ']} /></MemoryRouter>)
+    const group = (await screen.findByRole('heading', { name: '관리' })).closest('section')!
+    expect(within(group).getAllByRole('link').map((l) => l.textContent)).toEqual(['프로젝트 관리'])
   })
 
   it('shows 관리 to no one without a power in it', async () => {

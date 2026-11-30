@@ -167,6 +167,11 @@ class PermissionsTest {
             "PM,PROJECT_SETTINGS,false",
             "PM,FEEDBACK,false",
             "BA,REGISTER_TEAM,false",
+            "BA,ADD_BIZ,true",
+            "PM,ADD_BIZ,true",
+            "DEV,ADD_BIZ,false",
+            "BUSINESS,ADD_BIZ,false",
+            "VIEWER,ADD_BIZ,false",
             "VIEWER,USAGE,false",
     })
     void requireRefusesAPowerTheRoleLacks(Role role, Capability c, boolean holds) {

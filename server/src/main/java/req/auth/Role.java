@@ -10,8 +10,8 @@ import java.util.Set;
  */
 public enum Role {
     ADMIN("관리자", true, EnumSet.allOf(Capability.class)),
-    PM("PM", false, EnumSet.of(Capability.USAGE, Capability.TAKE_BASELINE, Capability.REGISTER_TEAM)),
-    BA("BA", true, EnumSet.noneOf(Capability.class)),
+    PM("PM", false, EnumSet.of(Capability.USAGE, Capability.TAKE_BASELINE, Capability.ADD_BIZ, Capability.REGISTER_TEAM)),
+    BA("BA", true, EnumSet.of(Capability.ADD_BIZ)),
     DEV("개발자", true, EnumSet.noneOf(Capability.class)),
     BUSINESS("현업", true, EnumSet.noneOf(Capability.class)),
     VIEWER("조회", false, EnumSet.noneOf(Capability.class));
@@ -43,9 +43,12 @@ public enum Role {
         return capabilities;
     }
 
-    /** Holds a capability: opens /api/admin, and its account is a staff one ({@link Capability#STAFF_ACCOUNTS}). */
+    /**
+     * Holds a power beyond {@link Capability#ADD_BIZ}, which a BA holds too: opens /api/admin (its 업무 pages are open to
+     * ADD_BIZ as well), and its account is a staff one ({@link Capability#STAFF_ACCOUNTS}).
+     */
     public boolean staff() {
-        return !capabilities.isEmpty();
+        return capabilities.stream().anyMatch(c -> c != Capability.ADD_BIZ);
     }
 
     /** The names of the roles that only read items, for SQL ({@code role <> all(?)}). */
