@@ -12,7 +12,7 @@ import { WriteButton } from '../compose/WriteButton'
 import { AddColumnDialog } from '../grid/AddColumnDialog'
 import { CompareBar, useCompared, useListCompare } from '../baseline/ListCompare'
 import { useUsedChanges } from '../baseline/usedChanges'
-import { CopyLink } from '../CopyLink'
+import { absoluteUrl } from '../CopyLink'
 import { documentPath } from '../docview/api'
 import { ConfirmDialog } from '../ui/Dialog'
 import { makeCellContext, refIds, withAnalysis, withAttachments, withChanges, withComments, withImpact, withNeed, withUsedChanges } from '../grid/cells'
@@ -57,7 +57,7 @@ import { OWNER_TYPES, useOwned } from '../ab/useOwned'
 import type { SubRow } from '../grid/layout'
 import { searchList, searchWords } from '../grid/listSearch'
 import { FileMenu } from './FileMenu'
-import { ViewMenu } from './ViewMenu'
+import { FilterMenu } from './FilterMenu'
 import { canImport } from './import/model'
 import { NewDocumentItem } from './NewDocumentItem'
 import { useListSpot, useOpenDetail, type DetailTarget } from './openDetail'
@@ -278,6 +278,7 @@ function TypeList({ type }: { type: string }) {
   const { view: ownedView, setView } = lv
   const view = useMemo(() => scopedView(ownedView, scope), [ownedView, scope])
   const mine = scope.mine && user ? user.id : null
+  const mineLabel = `내 ${typeMeta?.label ?? '것'}`
   const childLabel = meta?.itemTypes.find((t) => t.parent === typeMeta?.code)?.label ?? null
   // A 문서화 미완료 list puts the cells to fill right after the frozen columns, and marks the empty ones.
   const need = gapRows?.required ?? null
@@ -437,6 +438,21 @@ function TypeList({ type }: { type: string }) {
     }
     setLinking(ids)
   }
+  // What to do with picked rows, on a bar over the grid's foot while rows are picked.
+  const [picked, setPicked] = useState(0)
+  const pickActions = [
+    analysed && reviewer && unreviewed && (
+      <button key="review" type="button" className="btn sm" disabled={reviewing} title="고른 행을 검토 완료로 바꿉니다." onClick={reviewSelected}>검토 완료</button>
+    ),
+    analysed && reviewer && deletions && (
+      <button key="delete" type="button" className="btn sm" title="고른 행 가운데 새 현행 분석에 없는 행을 휴지통으로 옮깁니다."
+        onClick={deleteSelected}>삭제 제안 받아들이기</button>
+    ),
+    reviewer && typeMeta?.kind !== 'REQUIREMENT' && (
+      <button key="link" type="button" className="btn sm" title="고른 행을 BA 요구사항이나 IT 요건 하나에 한 번에 연결합니다." onClick={linkSelected}>요구사항에 잇기</button>
+    ),
+  ].filter(Boolean)
+
   const linkTo = async (req: ItemRef, ids: number[]): Promise<string | null> => {
     try {
       const r = await api.post<{ linked: number }>(`/api/projects/${projectId}/gaps/link`, { reqId: req.id, itemIds: ids })
@@ -521,6 +537,7 @@ function TypeList({ type }: { type: string }) {
     system: (id) => systems.get(id) ?? String(id),
     gap: gapRows?.label ?? null,
     parent: (id) => refs.get(id)?.code ?? `#${id}`,
+    mine: mineLabel,
   }
   const here = useLocation()
 
@@ -547,7 +564,7 @@ function TypeList({ type }: { type: string }) {
             {countLabel(split?.items.length ?? (cmp.rows ?? snap.items).length, (cmp.rows ?? snap.items).length, [
               scope.biz === null ? (pick === null ? '' : bizPart(pickName(bizList, pick)))
                 : bizId !== null ? bizPart(bizList.find((b) => b.id === bizId)?.name ?? String(bizId)) : '',
-              mine !== null ? '내 것만' : '',
+              mine !== null ? mineLabel : '',
               gapRows?.label ?? '',
               scope.parent !== null ? '상위 항목' : '',
               cmp.listView.filters.length > 0 ? '필터' : '',
@@ -578,35 +595,32 @@ function TypeList({ type }: { type: string }) {
         )}
         <div className="tgroup" role="group" aria-label="보기 조건">
           <ScopeButtons scope={scope} onScope={setScope} names={scopeNames} />
-          {!business && (
-            <ViewMenu toggles={[
-              ...(snap.loaded && !trash ? [{
-                label: '기준선 비교', hint: '추가, 삭제, 변경 표시', title: '기준선과 비교해 추가, 삭제, 변경된 행을 표시합니다.', on: compare.on,
-                toggle: compare.on ? compare.stop : compare.start,
-              }] : []),
-              {
-                label: '영향확인 필요', hint: '다시 볼 행만', title: '다른 항목이 바뀌어 다시 볼 행만 봅니다.', on: impactOnly,
-                toggle: () => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED)),
+          <FilterMenu toggles={[
+            ...(!trash ? [{
+              label: mineLabel, hint: '내가 담당자이거나 만든 행', title: '내가 담당자이거나 만든 행만 봅니다.', on: scope.mine,
+              toggle: () => setScope({ mine: !scope.mine }),
+            }] : []),
+            ...(!business && !trash ? [{
+              label: '영향확인 필요', hint: '다시 볼 행', title: '다른 항목이 바뀌어 다시 볼 행만 봅니다.', on: impactOnly,
+              toggle: () => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED)),
+            }] : []),
+            ...(analysed && !trash && (snap.analysis.size > 0 || aiOnly) ? [{
+              label: 'AI 검토 전', hint: '현행 분석이 쓴 행', title: '현행 분석이 쓰고 아직 검토하지 않은 행만 봅니다.', on: aiOnly,
+              toggle: () => setView((v) => setFilter(v, AI_COUNT, aiOnly ? null : AI_UNREVIEWED)),
+            }] : []),
+            {
+              label: '삭제된 항목', hint: '휴지통', title: '휴지통에 있는 이 목록의 항목을 봅니다. 여기서 복원합니다.', on: trash,
+              toggle: () => {
+                if (!trash) presenceFocus(null) // the grid goes away without a blur
+                setTrash(!trash)
               },
-            ]} />
-          )}
-          {analysed && !trash && (snap.analysis.size > 0 || aiOnly) && (
-            <button type="button" className="btn" aria-pressed={aiOnly} title="현행 분석이 쓰고 아직 검토하지 않은 행만 봅니다."
-              onClick={() => setView((v) => setFilter(v, AI_COUNT, aiOnly ? null : AI_UNREVIEWED))}>AI 검토 전</button>
-          )}
+            },
+            ...(!business && snap.loaded && !trash ? [{
+              label: '기준선 비교', hint: '추가, 삭제, 변경 표시', title: '기준선과 비교해 추가, 삭제, 변경된 행을 표시합니다.', on: compare.on,
+              toggle: compare.on ? compare.stop : compare.start, sep: true,
+            }] : []),
+          ]} />
         </div>
-        {analysed && !trash && reviewer && unreviewed && (
-          <button type="button" className="btn" disabled={reviewing} title="고른 행을 검토 완료로 바꿉니다. 행 번호를 끌면 여러 행을 고릅니다."
-            onClick={reviewSelected}>검토 완료</button>
-        )}
-        {analysed && !trash && reviewer && deletions && (
-          <button type="button" className="btn" title="고른 행 가운데 새 현행 분석에 없는 행을 휴지통으로 옮깁니다. 행 번호를 끌면 여러 행을 고릅니다."
-            onClick={deleteSelected}>삭제 제안 받아들이기</button>
-        )}
-        {snap.loaded && !trash && reviewer && typeMeta.kind !== 'REQUIREMENT' && (
-          <button type="button" className="btn" title="고른 행을 BA 요구사항이나 IT 요건 하나에 한 번에 연결합니다. 행 번호를 끌면 여러 행을 고릅니다."
-            onClick={linkSelected}>요구사항에 잇기</button>
-        )}
         {snap.loaded && store && !trash && canAddRow && typeMeta.body === 'DOCUMENT' && <NewDocumentItem label={typeMeta.label} onCreate={createDocument} />}
         {/* A 현업 writes a requirement in 요구사항 쓰기, which shows the 비슷한 요구사항 first: no bare row beside it. */}
         {snap.loaded && store && !trash && canAddRow && !business && (
@@ -638,13 +652,16 @@ function TypeList({ type }: { type: string }) {
           )}
           <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="행을 세 줄까지 펼쳐 봅니다. 다시 누르면 한 줄로 봅니다."
             onClick={() => setView(toggleRowLines)}>세 줄</button>
-          <button type="button" className="btn" aria-pressed={trash} title="휴지통에 있는 이 목록의 항목을 봅니다. 여기서 복원합니다." onClick={() => {
-            if (!trash) presenceFocus(null) // the grid goes away without a blur
-            setTrash(!trash)
-          }}>삭제된 항목</button>
         </div>
-        <CopyLink className="btn" what="이 목록" path={() => shareLink(here.pathname, here.search, bizId)} />
         <FileMenu groups={[
+          {
+            label: '공유',
+            actions: [{
+              label: '링크 복사', hint: '같은 조건으로 열림', title: '이 목록의 주소를 복사합니다. 받은 사람도 같은 조건으로 봅니다.',
+              run: () => void platform.writeClipboardText(absoluteUrl(shareLink(here.pathname, here.search, bizId)))
+                .then(() => notify('링크를 복사했습니다.'), () => notify('링크를 복사하지 못했습니다.')),
+            }],
+          },
           {
             label: '내보내기',
             actions: [
@@ -711,7 +728,13 @@ function TypeList({ type }: { type: string }) {
             groups={split.groups} subRows={subRows} onOpenSub={onOpenSub} pending={snap.pending} rejected={snap.rejected} ctx={cmp.ctx} commentCounts={snap.commentCounts}
             attachmentCounts={snap.attachmentCounts} impactCounts={snap.impactCounts} analysis={snap.analysis} store={store} list={list} rights={cmp.rights}
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
-            onCursor={onCursor} onOpenDetail={onOpenDetail} codeLinks={business} onComment={onComment} presence={marks} addChoice={addChoice} />
+            onCursor={onCursor} onRowsPicked={setPicked} onOpenDetail={onOpenDetail} codeLinks={business} onComment={onComment} presence={marks} addChoice={addChoice} />
+        )}
+        {picked > 0 && !trash && snap.loaded && pickActions.length > 0 && (
+          <div className="selbar" role="region" aria-label="고른 행">
+            <span className="meta">고른 행</span>
+            {pickActions}
+          </div>
         )}
         {!trash && snap.analysis.size > 0 && columns && (
           <ProposalBar cursor={cursor} marks={snap.analysis} items={snap.byId} columns={columns} user={user ?? null} onDone={(text) => {

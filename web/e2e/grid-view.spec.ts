@@ -77,19 +77,21 @@ test('header sorts, the column menu filters and groups, and a saved view brings 
   // 숨기기, then a saved view of all of it.
   await (await openMenu(page, '현행 시스템')).getByRole('menuitem', { name: '숨기기' }).click()
   await expect(header(page, '현행 시스템')).toHaveCount(0)
-  await page.getByRole('button', { name: '새 보기' }).click()
-  await page.getByRole('textbox', { name: '보기 이름' }).fill(`${tag} 보기`)
+  await page.getByRole('button', { name: '기본 뷰' }).click()
+  await page.getByRole('menuitem', { name: '새 뷰 만들기' }).click()
+  await page.getByRole('textbox', { name: '뷰 이름' }).fill(`${tag} 보기`)
   await page.getByRole('button', { name: '만들기' }).click()
-  await expect(page.getByRole('combobox', { name: '보기' })).toHaveValue(/\d+/)
-  const viewId = Number(await page.getByRole('combobox', { name: '보기' }).inputValue())
+  await expect(page.getByRole('button', { name: `${tag} 보기` })).toBeVisible()
+  const viewId = ((await ba1.get(`/api/projects/${projectId}/views?type=SCREEN`)) as { id: number; name: string }[]).find((v) => v.name === `${tag} 보기`)!.id
 
-  // 기본 보기 shows every row again; picking the saved view, after a reload, brings the filter, sort and groups back.
-  await page.getByRole('combobox', { name: '보기' }).selectOption({ label: '기본 보기' })
+  // 기본 뷰 shows every row again; picking the saved view, after a reload, brings the filter, sort and groups back.
+  await page.getByRole('button', { name: `${tag} 보기` }).click()
+  await page.getByRole('menuitemradio', { name: '기본 뷰' }).click()
   await expect(page.getByLabel('건수')).not.toContainText('/')
   await expect(header(page, '현행 시스템')).toHaveCount(1)
   await page.reload()
-  await expect(page.getByRole('combobox', { name: '보기' })).toHaveValue('')
-  await page.getByRole('combobox', { name: '보기' }).selectOption({ label: `${tag} 보기` })
+  await page.getByRole('button', { name: '기본 뷰' }).click()
+  await page.getByRole('menuitemradio', { name: `${tag} 보기` }).click()
   await expect.poll(() => drawnNames(grid)).toEqual([
     '[작성중3건]', `${tag} 다`, `${tag} 나10`, `${tag} 나9`, '[검토중1건]', `${tag} 가`,
   ])

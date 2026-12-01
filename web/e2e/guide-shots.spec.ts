@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { apiAs, loginAs, viewMenu, type ApiClient } from './support'
+import { apiAs, loginAs, filterMenu, type ApiClient } from './support'
 
 /*
  * The pictures of 도움말's 상황별 안내 (web/src/help/guides.ts), taken from the app as it is today. Run it after a screen
@@ -176,10 +176,10 @@ test('개발자: 영향확인과 개발 명세', async ({ browser }) => {
   await page.keyboard.press('Escape')
 
   await list(page, 'PROGRAM')
-  await (await viewMenu(page, '영향확인 필요')).click()
+  await (await filterMenu(page, '영향확인 필요')).click()
   await expect(page.locator('header.listhead .viewcount')).toHaveText('1')
   // 보기 open again over the narrowed list: the item checked
-  const impact = await viewMenu(page, '영향확인 필요')
+  const impact = await filterMenu(page, '영향확인 필요')
   await expect(impact).toHaveAttribute('aria-checked', 'true')
   await shot(page, 'dev-impact', impact)
 

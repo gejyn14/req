@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { apiAs, type ApiClient, fileMenu, loginAs } from './support'
+import { apiAs, type ApiClient, fileMenu, loginAs, filterMenu } from './support'
 
 /**
  * Brief A1: a BA brings in a 현행 분석 for a test 업무, confirms two rows, edits one field of a third, then brings in an
@@ -114,8 +114,8 @@ test('a BA imports, sees the marks, confirms two rows and edits a field of a thi
   const grid = await openList(page)
   await expect(page.getByLabel('건수')).toHaveText(/(^| )4건( \(전체 [\d,]+건\))?$/)
   for (const n of [1, 2, 3, 4]) await expect(badge(grid, code(n))).toBeVisible()
-  await page.getByRole('button', { name: 'AI 검토 전' }).click()
-  await expect(page.getByRole('button', { name: 'AI 검토 전' })).toHaveAttribute('aria-pressed', 'true')
+  await (await filterMenu(page, 'AI 검토 전')).click()
+  await expect(page.getByLabel('건수')).toContainText('필터')
   await shot(page, 'a1-list-marks')
 
   // 검토 완료 of two selected rows: they lose the mark and leave the AI 검토 전 view, but the cursor's row stays where it
@@ -127,7 +127,7 @@ test('a BA imports, sees the marks, confirms two rows and edits a field of a thi
   await expect(grid.getByRole('row').filter({ hasText: code(1) })).toHaveCount(0)
   await expect(badge(grid, code(2))).toHaveCount(0)
   await expect(badge(grid, code(3))).toBeVisible()
-  await page.getByRole('button', { name: 'AI 검토 전' }).click()
+  await (await filterMenu(page, 'AI 검토 전')).click()
   await expect(grid.getByRole('row').filter({ hasText: code(1) })).toHaveCount(1)
   await expect(badge(grid, code(1))).toHaveCount(0)
   await expect(await cell(page, code(1), '구분')).toHaveText('현행')

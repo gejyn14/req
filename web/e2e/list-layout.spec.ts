@@ -160,7 +160,6 @@ async function headHolds(page: Page, what: string): Promise<void> {
     if (box) expect(box.x + box.width, `${what}: ${await el.textContent()}`).toBeLessThanOrEqual(edge + 0.5)
   }
   await expect(head.getByRole('button', { name: '파일', exact: true })).toBeInViewport({ ratio: 1 })
-  await expect(head.getByRole('button', { name: '링크 복사' })).toBeInViewport({ ratio: 1 })
 }
 
 const WIDE_GLYPHS = 'body, body * { letter-spacing: 0.1em !important; }'

@@ -32,6 +32,10 @@
   font-weight: 700;
   line-height: 18px;
 }
+/* 고른 행's bar (app.css) sits above a proposal when both show. */
+.listbody:has(> .propbar) > .selbar {
+  bottom: 64px;
+}
 /* 삭제 제안: what a newer analysis no longer has, for the BA to remove or keep. */
 .proptag.del {
   background: var(--bad-weak);

@@ -80,9 +80,9 @@ export async function fileMenu(page: Page, item: string): Promise<Locator> {
   return page.getByRole('menu', { name: '파일' }).getByRole('menuitem', { name: item, exact: true })
 }
 
-/** A list's 보기 menu item (기준선 비교, 영향확인 필요), the menu opened on the loaded list. */
-export async function viewMenu(page: Page, item: string): Promise<Locator> {
+/** A list's 필터 menu item (내 요청, 영향확인 필요, AI 검토 전, 삭제된 항목, 기준선 비교), the menu opened on the loaded list. */
+export async function filterMenu(page: Page, item: string): Promise<Locator> {
   await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
-  await page.locator('header.listhead').getByRole('button', { name: '보기', exact: true }).click()
-  return page.getByRole('menu', { name: '보기' }).getByRole('menuitemcheckbox', { name: item, exact: true })
+  await page.locator('header.listhead').getByRole('button', { name: '필터', exact: true }).click()
+  return page.getByRole('menu', { name: '필터' }).getByRole('menuitemcheckbox', { name: item, exact: true })
 }

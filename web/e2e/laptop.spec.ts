@@ -33,7 +33,7 @@ async function listHeadHeight(page: Page): Promise<number> {
   return Math.max(...boxes.map((b) => b.y + b.height)) - Math.min(...boxes.map((b) => b.y))
 }
 
-// 05: 기준선 비교 and 영향확인 필요 are under 보기, so a BA's list keeps one row beside the side menu. A 산출물 list
+// 05: 기준선 비교 and 영향확인 필요 are under 필터, so a BA's list keeps one row beside the side menu. A 산출물 list
 // (테이블: 요구사항에 잇기 too, and no 현행 분석 review buttons) fits from 1366; at 1280 it still takes a second row.
 for (const size of [{ width: 1280, height: 610 }, { width: 1366, height: 768 }]) {
   test(`at ${size.width}×${size.height} a BA's list toolbar is one row`, async ({ page }) => {
@@ -43,7 +43,7 @@ for (const size of [{ width: 1280, height: 610 }, { width: 1366, height: 768 }])
       await page.goto(`/lists/${type}`)
       await expect(page.locator('section.listpage[data-live="true"]')).toBeVisible()
       const head = page.locator('header.listhead')
-      await expect(head.getByRole('button', { name: '보기', exact: true })).toBeVisible()
+      await expect(head.getByRole('button', { name: '필터', exact: true })).toBeVisible()
       await expect(head.getByRole('button', { name: '행 추가' })).toBeVisible()
       expect(await listHeadHeight(page), `${type}: one row`).toBeLessThan(40)
     }

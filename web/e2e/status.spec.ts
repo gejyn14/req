@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
-import { apiAs, BASE_URL, loginAs, type ApiClient } from './support'
+import { apiAs, BASE_URL, loginAs, type ApiClient, filterMenu } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -66,7 +66,8 @@ test('ba1 filters the 현황 to one 업무, and a status count opens the list of
   await expect(grid.locator('[role=gridcell][data-col="code"]', { hasText: codes.h1 })).toBeVisible()
   await expect(page.getByLabel('건수')).toContainText(/ 1건 \(전체 /)
   await expect(page.getByRole('button', { name: `업무 ${here.name} 조건 지우기` })).toBeVisible()
-  await expect(page.getByRole('button', { name: '내 것만' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(await filterMenu(page, '내 요청')).toHaveAttribute('aria-checked', 'false')
+  await page.keyboard.press('Escape')
 
   // A 업무 picked in the top bar takes over from the link's; a link opened later still opens its own.
   const link = page.url()

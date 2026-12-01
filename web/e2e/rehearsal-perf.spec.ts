@@ -518,7 +518,7 @@ test('probe 8: a 기준선 of the whole project mid-day, three times: the 20,000
     await page.goto('/lists/SCREEN')
     await page.waitForFunction(() => performance.getEntriesByName('list:first-render').length > 0, null, { timeout: 30_000 })
     const at = load()
-    await page.locator('header.listhead').getByRole('button', { name: '보기', exact: true }).click()
+    await page.locator('header.listhead').getByRole('button', { name: '필터', exact: true }).click()
     opens.push(await page.evaluate(compareOpened))
     console.log(`probe 8: 기준선 비교 opened in ${opens.at(-1)!.toFixed(0)} ms (${await page.getByLabel('비교 결과').textContent()}; ${await page.getByLabel('건수').textContent()}), load ${at}`)
     // The heaviest compare: against the oldest baseline, whose rows the day has added to and changed most.

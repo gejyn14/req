@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { apiAs, loginAs, viewMenu, type ApiClient } from './support'
+import { apiAs, loginAs, filterMenu, type ApiClient } from './support'
 
 // K4: the PM sets this week's 현황 beside last week's, and a team freezes a 기준선 of its own 업무.
 test.describe.configure({ mode: 'serial' })
@@ -120,7 +120,7 @@ test('admin takes 현행 확정 of 업무 3 only; its 화면 list holds 업무 3
   await page.getByRole('combobox', { name: '업무' }).selectOption({ label: five.name })
   const grid = page.getByRole('grid', { name: '화면' })
   await expect(await cell(grid, 0, '화면ID')).toHaveText(`K4-5a-${t}`)
-  await (await viewMenu(page, '기준선 비교')).click()
+  await (await filterMenu(page, '기준선 비교')).click()
   const controls = page.getByRole('group', { name: '기준선 비교' })
   await controls.getByLabel('비교할 시점').selectOption(String(baseline.id))
   await expect(controls.getByLabel('비교 결과')).toContainText('기준선 밖')

@@ -19,6 +19,8 @@ export interface ScopeNames {
   gap: string | null
   /** The parent's code. */
   parent?: (id: number) => string
+  /** scope.mine in words: 내 요청, 내 명세. */
+  mine?: string
 }
 
 /** What a scope narrows the list to, in the chips' words (an export's file name and first row say the same). */
@@ -31,7 +33,7 @@ export function scopeConditions(scope: ListScope, names?: ScopeNames): string[] 
   if (scope.system !== null) out.push(`현행 시스템 ${names?.system(scope.system) ?? scope.system}`)
   if (scope.gap) out.push(names?.gap ?? '누락 점검')
   if (scope.parent !== null) out.push(`상위 항목 ${names?.parent?.(scope.parent) ?? scope.parent}`)
-  if (scope.mine) out.push('내 것만')
+  if (scope.mine) out.push(names?.mine ?? '내 것만')
   return out
 }
 
@@ -43,7 +45,7 @@ function Chip({ label, why, onClear }: { label: string; why: string; onClear: ()
   )
 }
 
-/** 내 것만, and what a link set while it holds: a click takes that part off. */
+/** What a link set, while it holds: a click takes that part off. 내 요청 (scope.mine) is under 필터. */
 export function ScopeButtons({ scope, onScope, names }: {
   scope: ListScope
   onScope: (change: Partial<ListScope>) => void
@@ -64,8 +66,6 @@ export function ScopeButtons({ scope, onScope, names }: {
       {scope.parent !== null && (
         <Chip label={`상위 항목 ${names?.parent?.(scope.parent) ?? scope.parent}`} why="문서의 IO 항목 표에서 넘어온 조건입니다." onClear={() => onScope({ parent: null })} />
       )}
-      <button type="button" className="btn scopebtn" aria-pressed={scope.mine} title="내가 담당자이거나 만든 행만"
-        onClick={() => onScope({ mine: !scope.mine })}>내 것만</button>
     </>
   )
 }

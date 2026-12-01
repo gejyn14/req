@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { apiAs, loginAs, type ApiClient } from './support'
+import { apiAs, loginAs, type ApiClient, filterMenu } from './support'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -45,9 +45,7 @@ test('Ctrl+- sends a row to 휴지통; 복원 brings it back at its old position
   await expect(await cell(page, 1, '화면명')).toHaveText(`휴지 다 ${t}`)
   await expect(page.getByText(new RegExp(`휴지 나 ${t}[을를] 휴지통으로 옮겼습니다`))).toBeVisible()
 
-  const toggle = page.getByRole('button', { name: '삭제된 항목', exact: true })
-  await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await (await filterMenu(page, '삭제된 항목')).click()
   const trash = page.getByRole('table', { name: '휴지통' })
   const row = trash.locator('tbody tr', { hasText: `휴지 나 ${t}` })
   await expect(row).toHaveCount(1)
@@ -55,8 +53,8 @@ test('Ctrl+- sends a row to 휴지통; 복원 brings it back at its old position
   await row.getByRole('button', { name: '복원' }).click()
   await expect(row).toHaveCount(0)
 
-  await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await (await filterMenu(page, '삭제된 항목')).click()
+  await expect(trash).toHaveCount(0)
   await expect(await cell(page, 0, '화면명')).toHaveText(`휴지 가 ${t}`)
   await expect(await cell(page, 1, '화면명')).toHaveText(`휴지 나 ${t}`)
   await expect(await cell(page, 2, '화면명')).toHaveText(`휴지 다 ${t}`)
@@ -70,7 +68,7 @@ test('복원 of a row whose code someone reused shows the DUPLICATE_CODE message
 
   await loginAs(page, 'ba1')
   await openScreens(page)
-  await page.getByRole('button', { name: '삭제된 항목', exact: true }).click()
+  await (await filterMenu(page, '삭제된 항목')).click()
   const row = page.getByRole('table', { name: '휴지통' }).locator('tbody tr', { hasText: code })
   await row.getByRole('button', { name: '복원' }).click()
   await expect(row.getByRole('alert')).toHaveText(`이미 있는 코드입니다: ${code}`)

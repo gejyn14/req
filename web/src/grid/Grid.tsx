@@ -74,6 +74,8 @@ export interface GridProps {
   frozen?: number
   /** The active cell (null: no rows) and whether the grid has the keyboard, on every change of either. */
   onCursor?: (cell: GridCursor | null, focused: boolean) => void
+  /** How many rows are picked, several or one whole by its number (0: none), on every change. */
+  onRowsPicked?: (count: number) => void
   /** keymap.openDetail / openDetailWindow on the active row. */
   onOpenDetail?: (itemId: number, inWindow: boolean) => void
   /** The code opens the row's 상세 (a link: a click opens it here, Ctrl+click in a new tab): a 현업's list, where they read. */
@@ -153,7 +155,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  */
 export function Grid({
   columns: given, rows, groups = NO_GROUPS, subRows = NO_SUBS, onOpenSub, pending, rejected, ctx, store, list, rights, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
-  onCursor, onOpenDetail, codeLinks = false, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts, analysis, addChoice,
+  onCursor, onRowsPicked, onOpenDetail, codeLinks = false, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts, analysis, addChoice,
 }: GridProps) {
   const counts = commentCounts ?? ctx.commentCounts
   const files = attachmentCounts ?? ctx.attachmentCounts
@@ -244,6 +246,16 @@ export function Grid({
   useEffect(() => {
     onCursorRef.current?.(cursorId !== null && cursorKey !== null ? { id: cursorId, key: cursorKey } : null, focused)
   }, [cursorId, cursorKey, focused])
+
+  // Rows picked, several or one whole by its number, for the list's bar of what to do with them (0: none).
+  const pickedRange = range(toSel(pos, ix))
+  const picked = ix.rowIds.length === 0 ? 0
+    : pickedRange.r2 > pickedRange.r1 || (pickedRange.c1 === 0 && pickedRange.c2 === bounds.cols - 1 && bounds.cols > 1) ? pickedRange.r2 - pickedRange.r1 + 1 : 0
+  const onRowsPickedRef = useRef(onRowsPicked)
+  onRowsPickedRef.current = onRowsPicked
+  useEffect(() => {
+    onRowsPickedRef.current?.(picked)
+  }, [picked])
 
   // The first paint that shows rows (Task 18 measures navigation → this mark).
   const marked = useRef(false)

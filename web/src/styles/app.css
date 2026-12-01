@@ -3435,6 +3435,32 @@ dialog.dlg.full img {
 }
 /* A list's own search box, beside its 건수 and 보기. */
 .listhead .listfind {
-  width: 140px;
+  flex: 1 1 160px;
+  min-width: 160px;
+  max-width: 420px;
   align-self: center;
+}
+/* 고른 행: what to do with rows picked by their numbers or by dragging, floating over the grid's foot so the rows never
+   move when it comes and goes. */
+.listbody:has(> .selbar) {
+  position: relative;
+}
+.selbar {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  z-index: 5;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+}
+.selbar .meta {
+  margin-right: 4px;
+  white-space: nowrap;
 }

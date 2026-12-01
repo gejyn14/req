@@ -714,6 +714,11 @@
   gap: 6px;
   padding: 2px 4px;
 }
+/* In a menu (필터, 뷰) the item keeps the menu's padding and starts at the left. */
+.mitem.mcheck {
+  align-items: flex-start;
+  padding: 5px 10px;
+}
 .mcheck .mlabel {
   flex: 1;
   overflow: hidden;

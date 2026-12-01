@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { apiAs, fileMenu, loginAs, viewMenu } from './support'
+import { apiAs, fileMenu, loginAs, filterMenu } from './support'
 
 async function openList(page: Page, type: string): Promise<void> {
   await page.goto(`/lists/${type}`)
@@ -17,7 +17,7 @@ async function headHeight(page: Page): Promise<number> {
 test.describe('at 1600×900', () => {
   test.use({ viewport: { width: 1600, height: 900 } })
 
-  test('a BA\'s list toolbar is one row of named controls; files are under 파일, 기준선 비교 and 영향확인 필요 under 보기', async ({ page }) => {
+  test('a BA\'s list toolbar is one row of named controls; 파일 holds the files and 링크 복사, 필터 the row filters and 기준선 비교', async ({ page }) => {
     await loginAs(page, 'ba1')
     for (const type of ['BA_REQ', 'BIZ_REQ', 'SCREEN']) {
       await openList(page, type)
@@ -26,24 +26,27 @@ test.describe('at 1600×900', () => {
       if (type === 'BA_REQ') expect(await headHeight(page), `${type}: one row`).toBeLessThan(40)
       for (const b of await head.getByRole('button').all()) expect((await b.textContent())?.trim(), `${type}: a word on every button`).not.toBe('')
       const view = head.getByRole('group', { name: '보기 전환' })
-      await expect(view.getByRole('button')).toHaveText(type === 'SCREEN' ? ['댓글', '명세·요청', '세 줄', '삭제된 항목'] : ['댓글', '세 줄', '삭제된 항목'])
+      await expect(view.getByRole('button')).toHaveText(type === 'SCREEN' ? ['댓글', '명세·요청', '세 줄'] : ['댓글', '세 줄'])
       await expect(head.getByRole('button', { name: '휴지통' })).toHaveCount(0)
     }
     await fileMenu(page, '엑셀 내보내기')
     const menu = page.getByRole('menu', { name: '파일' })
-    expect((await menu.getByRole('menuitem').allTextContents()).slice(0, 4))
-      .toEqual(['엑셀 내보내기 · 보이는 행과 열', '문서 내보내기 · .md + 그림 zip', '문서로 보기 · 인쇄', '엑셀 가져오기'])
+    expect((await menu.getByRole('menuitem').allTextContents()).slice(0, 5))
+      .toEqual(['링크 복사 · 같은 조건으로 열림', '엑셀 내보내기 · 보이는 행과 열', '문서 내보내기 · .md + 그림 zip', '문서로 보기 · 인쇄', '엑셀 가져오기'])
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
     await expect(page.getByRole('button', { name: '파일', exact: true })).toBeFocused()
 
-    await viewMenu(page, '기준선 비교')
-    const view = page.getByRole('menu', { name: '보기' })
-    await expect(view.getByRole('menuitemcheckbox')).toHaveText(['기준선 비교 · 추가, 삭제, 변경 표시', '영향확인 필요 · 다시 볼 행만'])
-    await expect(view.getByRole('menuitemcheckbox', { name: '기준선 비교' })).toBeFocused()
+    await filterMenu(page, '기준선 비교')
+    const view = page.getByRole('menu', { name: '필터' })
+    // The last list is 화면's; AI 검토 전 shows there once a 현행 분석 has marked a row.
+    expect((await view.getByRole('menuitemcheckbox').allTextContents()).filter((t) => !t.startsWith('AI 검토 전'))).toEqual([
+      '내 화면 · 내가 담당자이거나 만든 행', '영향확인 필요 · 다시 볼 행', '삭제된 항목 · 휴지통', '기준선 비교 · 추가, 삭제, 변경 표시',
+    ])
+    await expect(view.getByRole('menuitemcheckbox', { name: '내 화면' })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(view).toHaveCount(0)
-    await expect(page.getByRole('button', { name: '보기', exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: '필터', exact: true })).toBeFocused()
   })
 })
 
@@ -62,7 +65,7 @@ test('a 현업\'s list has their tools only, and the ID opens the row', async ({
     await openList(page, type)
     expect(await headHeight(page), `${type}: one row`).toBeLessThan(40)
     const head = page.locator('header.listhead')
-    for (const gone of ['보기', '기준선 비교', '영향확인 필요', '행 추가']) await expect(head.getByRole('button', { name: gone, exact: true })).toHaveCount(0)
+    for (const gone of ['기준선 비교', '영향확인 필요', '행 추가']) await expect(head.getByRole('button', { name: gone, exact: true })).toHaveCount(0)
     await expect(await fileMenu(page, '엑셀 내보내기')).toBeVisible()
     await expect(page.getByRole('menuitem', { name: '엑셀 가져오기' })).toHaveCount(0)
     await page.keyboard.press('Escape')
