@@ -51,6 +51,7 @@ import { useNotify, useSync, useSyncStatus } from '../sync/SyncContext'
 import { ErrorNote, Loading } from '../ui/State'
 import { useNames, useRefs } from '../useLookups'
 import { exportDocuments, exportList, listConditions } from './exportList'
+import { BulkScreens } from '../screen/BulkScreens'
 import { FileMenu } from './FileMenu'
 import { ViewMenu } from './ViewMenu'
 import { canImport } from './import/model'
@@ -401,6 +402,7 @@ function TypeList({ type }: { type: string }) {
   // 휴지통: the type's deleted items instead of the grid; ?deleted=1 opens on it (an item page's 휴지통 보기).
   const opened = useLocation()
   const [trash, setTrash] = useState(() => new URLSearchParams(opened.search).get('deleted') === '1')
+  const [bulkScreens, setBulkScreens] = useState(false)
 
   // The drawer's store: this list's own for an item of its type, else one for the item alone (never a second store
   // on this list).
@@ -603,6 +605,9 @@ function TypeList({ type }: { type: string }) {
               ...(!trash && !business && canImport(user, typeMeta) ? [{
                 label: '엑셀 가져오기', title: '엑셀 파일의 행으로 이 목록에 행을 추가하거나 고칩니다.', to: `/import?type=${encodeURIComponent(typeMeta.code)}`,
               }] : []),
+              ...(!trash && typeMeta.code === 'SCREEN' && projectId !== undefined && rights && bizList.some((b) => b.active && rights.create(b.id)) ? [{
+                label: 'HTML로 화면 만들기', hint: '여러 개', title: 'HTML 파일, 폴더, zip마다 화면을 하나씩 만들고 HTML을 첫 판으로 올립니다.', run: () => setBulkScreens(true),
+              }] : []),
               ...(analysed && !trash && reviewer && typeMeta.kind !== 'CHILD' ? [{
                 label: '현행 분석 가져오기', title: '현행 분석 파일(JSON 또는 ZIP)을 가져와 검토합니다.', to: '/analysis',
               }] : []),
@@ -615,6 +620,10 @@ function TypeList({ type }: { type: string }) {
         )}
       </header>
       {snap.loaded && !trash && <CompareBar compare={compare} at={null} />}
+      {bulkScreens && projectId !== undefined && rights && (
+        <BulkScreens projectId={projectId} choices={bizList.filter((b) => b.active && rights.create(b.id))} initialBiz={newRowBiz ?? null}
+          onClose={() => setBulkScreens(false)} />
+      )}
       {snap.error && <ErrorNote>{snap.error}</ErrorNote>}
       {snap.notice && noticeShown === snap.notice.at && <ErrorNote polite>{snap.notice.message}</ErrorNote>}
       <div className="listbody" style={{ '--rownum-w': `${rowNum}px` } as CSSProperties}>

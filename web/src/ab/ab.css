@@ -510,3 +510,38 @@
   overflow-wrap: anywhere;
   font-family: ui-monospace, Menlo, Consolas, monospace;
 }
+/* HTML로 화면 만들기 */
+.bulkbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.bulkbiz {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.bulktable {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 8px;
+}
+.bulktable th,
+.bulktable td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.bulktable td:first-child {
+  width: 28px;
+}
+.bulktable .inp {
+  width: 100%;
+}
+.bulklist {
+  margin: 0 0 10px;
+  padding-left: 18px;
+}
