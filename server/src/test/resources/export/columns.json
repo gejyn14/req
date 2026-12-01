@@ -116,7 +116,7 @@
     "forwardLabel" : "사용",
     "reverseLabel" : "사용처",
     "lateral" : false,
-    "pairs" : [ [ "SCREEN", "PROGRAM" ], [ "PROGRAM", "PROGRAM" ], [ "PROGRAM", "TABLE" ], [ "PROGRAM", "INTERFACE" ] ]
+    "pairs" : [ [ "SCREEN", "PROGRAM" ], [ "SCREEN", "PROCESS" ], [ "PROGRAM", "PROGRAM" ], [ "PROGRAM", "TABLE" ], [ "PROGRAM", "INTERFACE" ] ]
   }, {
     "code" : "MAPS",
     "forwardLabel" : "물리 테이블",
@@ -538,6 +538,9 @@
     }, {
       "key" : "link:REQ_ITEM:in",
       "label" : "관련 요구사항"
+    }, {
+      "key" : "link:USES:in",
+      "label" : "사용처"
     }, {
       "key" : "link:DESCRIBES:out",
       "label" : "구현 프로그램"
