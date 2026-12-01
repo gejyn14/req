@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { erdLink } from '../erd/erdLink'
 import type { DevSpec, ImpactReason, ItemDto, ItemLabel, ShownChange, SpecItem, SpecSection, SpecVia } from '../api/types'
 import { useSignedIn } from '../auth/AuthContext'
@@ -592,11 +592,10 @@ function Value({ col, item, m, blank }: { col: ColumnDef; item: ItemDto; m: Spec
 
 /** A document's 화면 그림 on the page: the drawing its readable copy came with, its IO 항목 as the page read them. */
 function SpecDrawing({ item, elements, m }: { item: ItemDto; elements: DrawingElement[] | undefined; m: SpecModel }) {
-  const navigate = useNavigate()
   const children = m.spec(item.id)?.children
   const rows = useMemo(() => new Map((children ?? []).map((r) => [r.id, r])), [children])
-  if (!elements) return <p className="meta">화면 그림은 화면의 그림 탭에서 봅니다.</p>
-  return <StoredDrawing elements={elements} screen={item} rows={rows} open={() => navigate(`/items/${item.id}?tab=drawing`)} />
+  if (!elements) return <p className="meta">화면 그림이 없습니다.</p>
+  return <StoredDrawing elements={elements} screen={item} rows={rows} />
 }
 
 /** A document's IO view on the page: the 화면's IO 항목 as the page read them. */

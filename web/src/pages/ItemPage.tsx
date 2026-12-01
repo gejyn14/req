@@ -38,8 +38,7 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const location = useLocation()
   const state = location.state as (Partial<ItemPageState> & { comment?: CommentCompose }) | null
   const opened = state?.comment
-  // Or by a comment hit of the search, or a notification of the bell (?tab=comments, ?tab=document), the drawing in a
-  // 화면설계서 (?tab=drawing), a 기준선 document (?tab=baseline), a change that flagged an item (?tab=history), or the tab the
+  // Or by a comment hit of the search, or a notification of the bell (?tab=comments, ?tab=document), a 기준선 document (?tab=baseline), a change that flagged an item (?tab=history), or the tab the
   // address kept (any tab: a tab picked writes itself there, so a reload or a copied address opens it again).
   const [params, setParams] = useSearchParams()
   const asked = params.get('tab')
@@ -47,7 +46,7 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   // A document hit of the search: its 문서 tab.
   const [tab, setTab] = useState<DetailTab | null>(opened || state?.tab === 'comments' || askedTab === 'comments' ? 'comments'
     : state?.tab === 'document' || askedTab === 'document' ? 'document' : askedTab ?? state?.tab ?? null)
-  // Every visit that asks, even to the URL already shown: the drawing in 문서 links to this page's own ?tab=drawing.
+  // Every visit that asks, even to the URL already shown.
   useEffect(() => {
     if (askedTab) setTab(askedTab)
   }, [askedTab, location.key])

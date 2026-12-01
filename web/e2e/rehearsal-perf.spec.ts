@@ -3,7 +3,6 @@ import { cpus, loadavg } from 'node:os'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import * as Y from 'yjs'
 import { encode } from '../src/doc/protocol'
-import { Drawing, FREE_KINDS, newElement, type BoundKind, type Draft } from '../src/drawing/model'
 import { apiAs, listTotal, loginAs, type ApiClient } from './support'
 
 /**
@@ -404,115 +403,6 @@ test('probe 5: 업무 3\'s 논리 ERD of 200 엔터티 while 3 people move boxes
   expect(Math.max(...runs.slice(1))).toBeLessThan(2_000)
   expect(pct(frames, 0.95)).toBeLessThan(33)
   await page.context().close()
-})
-
-test('probe 6: 화면 그리기: a drawing open under 1 s while its 2 editors work; a drag\'s frames under 33 ms; a move on another screen within 300 ms @perf', async ({ browser }) => {
-  const viewer = await person(browser, r1.viewer)
-  const opens: number[] = []
-  for (let i = 0; i < 4; i++) {
-    const id = r1.drawings[(i * 3) % r1.drawings.length]
-    const at = load()
-    await viewer.goto(`/items/${id}?tab=drawing`)
-    opens.push(await allShown(viewer, '.drawcanvas .react-flow__node', 80))
-    console.log(`probe 6: drawing ${id} open, every element shown ${opens.at(-1)!.toFixed(0)} ms, load ${at}`)
-  }
-  await viewer.context().close()
-
-  // the probe's own drawing on a 화면 the plan leaves alone: 60 IO 항목, their widgets and 90 free elements
-  const admin: ApiClient = await apiAs(r1.admin, r1.password)
-  const screenId = r1.free[1]
-  const io = (await admin.get(`/api/projects/${r1.project}/items?type=SCREEN_IO&parent=${screenId}`)) as { items: { id: number }[] }
-  let rows = io.items.map((i) => i.id)
-  if (rows.length < 60) {
-    const r = (await admin.post(`/api/projects/${r1.project}/batch`, {
-      creates: Array.from({ length: 60 - rows.length }, (_, k) => ({ type: 'SCREEN_IO', parentId: screenId, values: { name: `부하 시험 항목 ${rows.length + k + 1}`, 'fields.io': '입력' } })),
-    })) as { createdIds: number[]; rejected: unknown[] }
-    expect(r.rejected).toEqual([])
-    rows = [...rows, ...r.createdIds]
-  }
-  const a = await person(browser, r1.admin)
-  const url = `/items/${screenId}?tab=drawing`
-  await a.goto(url)
-  await expect(a.locator('.drawtab .docstatus')).toHaveText('저장됨', { timeout: 30_000 })
-  if ((await a.locator('.drawcanvas .react-flow__node').count()) < 150) {
-    const kinds: BoundKind[] = ['input', 'select', 'check', 'date', 'output']
-    const doc = new Y.Doc()
-    const drawing = new Drawing(doc)
-    const drafts: Draft[] = rows.slice(0, 60).map((item, k) => newElement(kinds[k % kinds.length], { x: 40 + (k % 3) * 420, y: 40 + Math.floor(k / 3) * 48 }, { item }))
-    for (let k = 0; k < 90; k++) drafts.push(newElement(FREE_KINDS[k % FREE_KINDS.length], { x: 1340 + (k % 3) * 520, y: 40 + Math.floor(k / 3) * 200 }))
-    drawing.add(drafts)
-    const frame = Array.from(encode.update(Y.encodeStateAsUpdate(doc)))
-    const acked = await a.evaluate(async ({ id, bytes }) => new Promise<boolean>((resolve) => {
-      const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws/doc/${id}`)
-      ws.binaryType = 'arraybuffer'
-      let sent = false
-      ws.onmessage = (e) => {
-        const first = new Uint8Array(e.data as ArrayBuffer)[0]
-        if (!sent) {
-          sent = true
-          ws.send(new Uint8Array(bytes))
-        } else if (first === 101) {
-          ws.close()
-          resolve(true)
-        }
-      }
-      ws.onerror = () => resolve(false)
-    }), { id: screenId, bytes: frame })
-    expect(acked).toBe(true)
-  }
-  await a.goto(url)
-  await allShown(a, '.drawcanvas .react-flow__node', 150)
-  await expect(a.locator('.drawtab .docstatus')).toHaveText('저장됨')
-  const region = a.getByRole('region', { name: '화면 그림' })
-  // the widget of the first IO 항목: its label is the 항목's name
-  const first = ((await admin.get(`/api/projects/${r1.project}/items?type=SCREEN_IO&parent=${screenId}`)) as { items: { id: number; name: string }[] })
-    .items.find((i) => i.id === rows[0])!.name
-  const node = region.locator('.react-flow__node').filter({ has: a.locator('.dw-label', { hasText: first }) }).first()
-  const box = (await node.locator('.dw').boundingBox())!
-  const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-  await startFrames(a)
-  let at = load()
-  await a.mouse.move(from.x, from.y)
-  await a.mouse.down()
-  for (let i = 1; i <= 40; i++) await a.mouse.move(from.x + i * 8, from.y + i * 5)
-  for (let i = 39; i >= 0; i--) await a.mouse.move(from.x + i * 8, from.y + i * 5)
-  await a.mouse.up()
-  const frames = await stopFrames(a)
-  console.log(`probe 6: drag frames ${fmt(frames)}, load ${at}`)
-
-  const b = await person(browser, r1.admin)
-  await b.goto(url)
-  await allShown(b, '.drawcanvas .react-flow__node', 150)
-  await node.locator('.dw').click()
-  const id = await node.getAttribute('data-id')
-  const lags: number[] = []
-  for (let i = 0; i < 6; i++) {
-    const was = await b.locator(`.drawcanvas .react-flow__node[data-id="${id}"]`).evaluate((e) => (e as HTMLElement).style.transform)
-    await b.evaluate(({ id, was }) => {
-      const w = window as unknown as { seen: Promise<number> }
-      const el = document.querySelector<HTMLElement>(`.drawcanvas .react-flow__node[data-id="${id}"]`)!
-      w.seen = new Promise((resolve) => {
-        const o = new MutationObserver(() => {
-          if (el.style.transform !== was) {
-            o.disconnect()
-            resolve(Date.now())
-          }
-        })
-        o.observe(el, { attributes: true, attributeFilter: ['style'] })
-      })
-    }, { id, was })
-    at = load()
-    const sent = Date.now()
-    await a.keyboard.press(i % 2 ? 'ArrowLeft' : 'ArrowRight')
-    lags.push((await b.evaluate(() => (window as unknown as { seen: Promise<number> }).seen)) - sent)
-    console.log(`probe 6: move to the other screen ${lags.at(-1)} ms, load ${at}`)
-    await a.waitForTimeout(150)
-  }
-  expect(Math.max(...opens.slice(1))).toBeLessThan(1_000)
-  expect(pct(frames, 0.95)).toBeLessThan(33)
-  expect(Math.max(...lags)).toBeLessThan(300)
-  await a.context().close()
-  await b.context().close()
 })
 
 test('probe 7: the 추적표 of the 50,050-item project: first rows under 2 s @perf', async ({ browser }) => {

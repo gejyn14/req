@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import type { Editor } from '@tiptap/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -82,12 +82,16 @@ function open(doc: Y.Doc) {
 const block = () => document.querySelector<HTMLElement>('[data-type="screenDrawing"]')
 
 describe('the drawing in a 화면설계서', () => {
-  it('goes in from the toolbar and draws the document’s own drawing live, rows as the list has them', async () => {
+  it('draws a document’s drawing block live, rows as the list has them, and the toolbar puts no new one in', async () => {
     const doc = new Y.Doc()
     const editor = open(doc)
-    fireEvent.click(await screen.findByRole('button', { name: '화면 그림 넣기' }))
+    await screen.findByRole('button', { name: 'IO 항목 넣기' })
+    expect(screen.queryByRole('button', { name: '화면 그림 넣기' })).toBeNull()
+    act(() => {
+      editor().commands.insertContent({ type: 'screenDrawing' })
+    })
     await waitFor(() => expect(block()).not.toBeNull())
-    expect(within(block()!).getByText(/아직 그린 것이 없습니다/)).toBeTruthy()
+    expect(within(block()!).getByText('그린 것이 없습니다.')).toBeTruthy()
 
     act(() => {
       new Drawing(doc).add([newElement('input', { x: 100, y: 50 }, { item: 11 }), { ...newElement('button', { x: 100, y: 100 }), text: '등록' } as Draft])
@@ -102,16 +106,5 @@ describe('the drawing in a 화면설계서', () => {
     expect(json.content?.map((n) => n.type)).toContain('screenDrawing')
     expect(JSON.stringify(json)).not.toContain('주문')
     expect(toMarkdown(json, { itemUrl: () => '', itemText: () => '', userName: () => '', ioTable: () => null }).markdown).toBe('')
-  })
-
-  it('a click on the drawing, or on its link, opens the 화면’s 그림 tab', async () => {
-    const doc = new Y.Doc()
-    open(doc)
-    fireEvent.click(await screen.findByRole('button', { name: '화면 그림 넣기' }))
-    await waitFor(() => expect(block()).not.toBeNull())
-    fireEvent.click(block()!.querySelector('.dwstage')!)
-    expect(screen.getByTestId('where').textContent).toBe('/items/5?tab=drawing')
-    fireEvent.click(within(block()!).getByRole('link', { name: '그림 탭에서 열기' }))
-    expect(screen.getByTestId('where').textContent).toBe('/items/5?tab=drawing')
   })
 })

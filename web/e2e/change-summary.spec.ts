@@ -163,46 +163,6 @@ test('같은 내용 모두 확인 clears dev1\'s 영향확인 of one change at o
   await d.context().close()
 })
 
-test('a 화면\'s 개발 명세 draws the 화면 그림 its 문서 holds', async ({ browser }) => {
-  const r = (await ba1.post(`/api/projects/${projectId}/batch`, { creates: [{ type: 'SCREEN', values: { name: `주문 등록 화면 ${t}`, biz: mgId } }] })) as {
-    createdIds: number[]
-  }
-  const screen = { id: r.createdIds[0], code: '' }
-  screen.code = ((await ba1.get(`/api/items/${screen.id}`)) as { code: string }).code
-  const a = await person(browser, 'ba1')
-  await a.goto(`/items/${screen.id}?tab=drawing`)
-  const region = a.getByRole('region', { name: '화면 그림' })
-  await expect(a.locator('.drawtab .docstatus')).toHaveText('저장됨')
-  const palette = a.getByRole('complementary', { name: '그림 요소' })
-  await palette.getByRole('button', { name: '입력칸', exact: true }).dragTo(region, { targetPosition: { x: 60, y: 60 } })
-  await palette.getByRole('button', { name: '버튼', exact: true }).dragTo(region, { targetPosition: { x: 60, y: 140 } })
-  await expect(region.locator('.react-flow__node')).toHaveCount(2)
-  await expect(a.locator('.drawtab .docstatus')).toHaveText('저장됨')
-  await a.getByRole('tab', { name: '문서' }).click()
-  const body = a.getByRole('textbox', { name: '문서' })
-  await body.click()
-  await a.keyboard.type('주문을 등록하는 화면입니다.')
-  await a.getByRole('button', { name: '화면 그림 넣기' }).click()
-  await expect(body.locator('[data-type="screenDrawing"] .dwat')).toHaveCount(2)
-  await expect(a.locator('.docstatus')).toHaveText('저장됨')
-  // the server asks an open editor for the readable copy a few seconds after the last edit; closing first loses it
-  await expect.poll(async () => JSON.stringify(((await ba1.get(`/api/items/${screen.id}/spec`)) as { documents: Record<number, unknown> }).documents[screen.id] ?? null),
-    { timeout: 15_000 }).toContain('screenDrawing')
-  await a.context().close()
-
-  const d = await person(browser, 'dev1')
-  await d.goto(`/items/${screen.id}/spec`)
-  const root = d.getByRole('region', { name: new RegExp(`^${screen.code} `) })
-  await expect(root.getByText(`${screen.code} 화면 그림 · 요소 2개`)).toBeVisible()
-  await expect(root.getByText('화면 그림은 화면의 그림 탭에서 봅니다.')).toHaveCount(0)
-  const toc = d.getByRole('navigation', { name: '목차' })
-  await expect(toc.getByRole('link')).toHaveText([screen.code, '문서', '그림'])
-  await toc.getByRole('link', { name: '그림' }).click()
-  await expect(root.getByText(`${screen.code} 화면 그림 · 요소 2개`)).toBeInViewport()
-  await d.screenshot({ path: shot('d1-spec-drawing-1440.png') })
-  await d.context().close()
-})
-
 test('the ERD says 불러오는 중 until its first boxes are drawn', async ({ browser }) => {
   const d = await person(browser, 'dev1')
   let release: () => void = () => {}

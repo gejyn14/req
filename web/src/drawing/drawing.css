@@ -1,100 +1,4 @@
-.drawtab {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 0;
-}
-.drawtools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
-}
-.drawbody {
-  display: grid;
-  grid-template-columns: 168px minmax(0, 1fr) 280px;
-  gap: 8px;
-  height: calc(100vh - 260px);
-  min-height: 520px;
-}
-.drawbody:not(:has(.drawpalette)) {
-  grid-template-columns: minmax(0, 1fr) 280px;
-}
-.drawcanvas {
-  position: relative;
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-}
-.draw-empty {
-  position: absolute;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  margin: 0;
-  padding: 4px 10px;
-  background: var(--surface);
-  border-radius: var(--r);
-  pointer-events: none;
-}
-.drawpalette,
-.drawside {
-  overflow: auto;
-  min-height: 0;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--surface);
-}
-.drawpalette h4,
-.drawside h4 {
-  margin: 4px 0 6px;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.drawkinds {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  margin-bottom: 8px;
-}
-.drawkind {
-  padding: 6px 4px;
-  font: inherit;
-  font-size: 12.5px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r);
-  background: var(--surface);
-  cursor: grab;
-}
-.drawkind:hover {
-  border-color: var(--accent);
-}
-.drawrows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.drawrows button {
-  width: 100%;
-  padding: 4px 6px;
-  font: inherit;
-  font-size: 12.5px;
-  text-align: left;
-  border: 0;
-  border-radius: var(--r);
-  background: none;
-  cursor: grab;
-}
-.drawrows button:hover {
-  background: var(--accent-weak);
-}
-.drawside .infoform {
-  margin-bottom: 8px;
-}
-
 /* A widget fills the box the canvas sized for it. */
-.drawcanvas .cbox,
 .drawpreview .dwat {
   width: 100%;
   height: 100%;
@@ -136,9 +40,6 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
   background: #fff;
-}
-.dw-field.dw-input {
-  justify-content: flex-start;
 }
 .dw.out .dw-field {
   border-style: dashed;

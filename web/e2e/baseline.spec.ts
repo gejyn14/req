@@ -118,20 +118,7 @@ async function person(browser: Browser, login: string): Promise<Page> {
   return page
 }
 
-const drawingRegion = (page: Page) => page.getByRole('region', { name: '화면 그림' })
-
-/** ba1 puts one more 버튼 on the 화면's drawing and waits until it is saved. */
-async function addButton(page: Page, screenId: number, buttons: number) {
-  await page.goto(`/items/${screenId}?tab=drawing`)
-  await expect(drawingRegion(page)).toBeVisible()
-  await expect(page.locator('.drawtab .docstatus')).toHaveText('저장됨')
-  await page.getByRole('complementary', { name: '그림 요소' }).getByRole('button', { name: '버튼', exact: true })
-    .dragTo(drawingRegion(page), { targetPosition: { x: 80, y: 60 + 60 * buttons } })
-  await expect(drawingRegion(page).locator('.react-flow__node')).toHaveCount(buttons + 1)
-  await expect(page.locator('.drawtab .docstatus')).toHaveText('저장됨')
-}
-
-test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after ba1 edits a paragraph, the drawing and a cell, the 화면 list against it marks 변경 on that row only and 기준선 비교 shows the paragraph and the cell; a 컬럼 widened and a link added mark its 테이블', async ({ browser }, info) => {
+test('a 기준선 (현행 확정) keeps a 화면\'s document; after ba1 edits a paragraph and a cell, the 화면 list against it marks 변경 on that row only and 기준선 비교 shows the paragraph and the cell; a 컬럼 widened and a link added mark its 테이블', async ({ browser }, info) => {
   const t = Date.now()
   const here = (await admin.post(`/api/admin/projects/${projectId}/biz`, { code: `B${t}`, name: `기준선 문서 ${t}` })) as { id: number }
   const ba1Id = ((await ba1.get('/api/auth/me')) as { id: number }).id
@@ -158,16 +145,12 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     const after = `kq${t}b`
     const search = async (word: string) => ((await ba1.get(`/api/projects/${projectId}/documents/search?q=${word}`)) as unknown[]).length
 
-    // 1. ba1 draws a 버튼 and writes the 화면설계서: a paragraph and the drawing; the word typed last is in the readable copy.
-    await addButton(a, id, 0)
-    await a.getByRole('tab', { name: '문서' }).click()
+    // 1. ba1 writes the 화면설계서: a paragraph; the word typed last is in the readable copy.
+    await a.goto(`/items/${id}?tab=document`)
     await expect(a.locator('.docstatus')).toHaveText('저장됨')
     const body = a.getByRole('textbox', { name: '문서' })
     await body.click()
     await a.keyboard.type('계좌번호로 조회한다.')
-    await a.keyboard.press('Enter')
-    await a.getByRole('button', { name: '화면 그림 넣기' }).click()
-    await expect(body.locator('[data-type="screenDrawing"] .dwat')).toHaveCount(1)
     await body.locator('p', { hasText: '계좌번호로' }).click()
     await a.keyboard.press('End')
     await a.keyboard.type(` ${before}`)
@@ -188,9 +171,8 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     expect(baseline.documentCount).toBeGreaterThanOrEqual(1)
     await m.screenshot({ path: info.outputPath('baselines-stages-1440.png'), fullPage: true })
 
-    // 3. ba1 adds a 버튼 to the drawing, a sentence to the paragraph, and renames the 화면.
-    await addButton(a, id, 1)
-    await a.getByRole('tab', { name: '문서' }).click()
+    // 3. ba1 adds a sentence to the paragraph and renames the 화면.
+    await a.goto(`/items/${id}?tab=document`)
     await expect(a.locator('.docstatus')).toHaveText('저장됨')
     await body.locator('p', { hasText: '계좌번호로' }).click()
     await a.keyboard.press('End')
@@ -211,7 +193,7 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     await expect(controls.getByLabel('비교 결과')).toHaveText('변경 1 · 추가 0 · 삭제 0')
     const grid = m.getByRole('grid', { name: '화면' })
     await expect(await cell(grid, 0, '비교')).toHaveText('변경')
-    await expect(await cell(grid, 0, '바뀐 곳')).toHaveText('화면명, 문서, 그림')
+    await expect(await cell(grid, 0, '바뀐 곳')).toHaveText('화면명, 문서')
     await expect(await cell(grid, 0, '화면명')).toHaveClass(/\bchg\b/)
     await expect(await cell(grid, 1, '비교')).toHaveText('')
     await controls.getByRole('button', { name: '바뀐 행만' }).click()
@@ -220,7 +202,7 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     await expect(await cell(grid, 0, '화면명')).toHaveText(`고객 계좌 조회 ${t}`)
     await m.screenshot({ path: info.outputPath('list-compare-1440.png') })
 
-    // 5. 기준선 비교 in its detail: the cell then and now, the paragraph, and the drawing.
+    // 5. 기준선 비교 in its detail: the cell then and now, and the paragraph.
     await (await cell(grid, 0, '화면명')).click()
     await m.keyboard.press('ControlOrMeta+Enter')
     const drawer = m.getByRole('region', { name: '항목 상세' })
@@ -235,10 +217,9 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     await expect(edit.locator('.bkind')).toHaveText('문단')
     await expect(edit.locator('del')).toHaveText(`계좌번호로 조회한다. ${before}`)
     await expect(edit.locator('ins')).toHaveText(`계좌번호로 조회한다. ${before} 고객번호로도 조회한다 ${after}`)
-    await expect(doc.getByText('그림이 바뀌었습니다.')).toBeVisible()
     await m.screenshot({ path: info.outputPath('baseline-compare-document-1440.png') })
 
-    // 6. The document as the 기준선 keeps it: read only, the paragraph then, the drawing with its one 버튼.
+    // 6. The document as the 기준선 keeps it: read only, the paragraph then.
     await doc.getByRole('link', { name: '기준선 문서 보기' }).click()
     await expect(m).toHaveURL(new RegExp(`/baselines/${baseline.id}/items/${id}$`))
     const kept = m.getByRole('textbox', { name: '문서 (기준선)' })
@@ -246,7 +227,6 @@ test('a 기준선 (현행 확정) keeps a 화면\'s document and drawing; after 
     await expect(kept).not.toContainText(after)
     await expect(kept).toHaveAttribute('contenteditable', 'false')
     await expect(m.getByText(`기준선 · ${name} · 현행 확정`)).toBeVisible()
-    await expect(kept.locator('.drawpreview .dwat')).toHaveCount(1)
     await m.screenshot({ path: info.outputPath('baseline-document-1440.png') })
 
     // 7. The 테이블 list against the 기준선: its row 변경 for the 컬럼 and the link, and its 기준선 비교 names both.

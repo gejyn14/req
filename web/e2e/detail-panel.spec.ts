@@ -82,7 +82,7 @@ test('정보 edits in the drawer go through the list store into the grid', async
   await expect(grid.locator('[role=gridcell][data-r="0"][data-col="name"]')).toHaveText('바뀐 상세 엔터티')
 })
 
-test('a 화면 row opens the 화면\'s page, with 그림 among its tabs; 하위 항목 adds a 화면 IO 항목 the flat list shows under its parent', async ({ page }) => {
+test('a 화면 row opens the 화면\'s page, with no 그림 among its tabs; 하위 항목 adds a 화면 IO 항목 the flat list shows under its parent', async ({ page }) => {
   const code = `DP${Date.now()}`
   const id = await topScreen({ code, name: '상세 화면' })
   await loginAs(page, 'ba1')
@@ -94,7 +94,7 @@ test('a 화면 row opens the 화면\'s page, with 그림 among its tabs; 하위 
   const drawer = page.getByRole('region', { name: '항목 상세' })
   await expect(drawer.getByRole('heading', { level: 2 })).toContainText(code)
   await expect(drawer.getByRole('tab', { name: '정보' })).toHaveAttribute('aria-selected', 'true')
-  await expect(drawer.getByRole('tab', { name: '그림' })).toBeVisible()
+  await expect(drawer.getByRole('tab', { name: '그림' })).toHaveCount(0)
 
   const name = drawer.getByLabel('화면명', { exact: true })
   await expect(name).toHaveValue('상세 화면')
@@ -174,7 +174,7 @@ test('back from a 화면\'s page returns to the list with the same filter, sort,
   await expect(page).toHaveURL(/\/items\/\d+$/)
   const detail = page.getByRole('region', { name: '항목 상세' })
   await expect(detail.locator('.dname')).toHaveText(picked)
-  await expect(detail.getByRole('tab', { name: '그림' })).toBeVisible()
+  await expect(detail.getByRole('tab', { name: '하위 항목' })).toBeVisible()
 
   await page.goBack()
   await expect(grid).toHaveAttribute('data-active', '34:name')
