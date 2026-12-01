@@ -84,6 +84,26 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /**
+     * 화면 HTML's files: open to anyone holding a version's path, with no session read or made. They set their own
+     * frame-ancestors and caching (ScreenHtmlController), so the screen page may show them in its frame.
+     */
+    @Bean
+    @Order(2)
+    SecurityFilterChain screenHtmlFilterChain(HttpSecurity http) throws Exception {
+        http.securityMatcher("/screen-html/**")
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .securityContext(sc -> sc.securityContextRepository(new RequestAttributeSecurityContextRepository()))
+                .formLogin(f -> f.disable())
+                .httpBasic(b -> b.disable())
+                .logout(l -> l.disable())
+                .requestCache(rc -> rc.disable())
+                .headers(h -> h.frameOptions(f -> f.disable()).cacheControl(c -> c.disable()))
+                .authorizeHttpRequests(a -> a.anyRequest().permitAll());
+        return http.build();
+    }
+
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository contextRepository,
             UserDirectory directory, JsonMapper json) throws Exception {

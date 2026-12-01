@@ -12,6 +12,7 @@ import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
@@ -100,6 +101,24 @@ public class TestSession {
         out.writeBytes(head.getBytes(StandardCharsets.UTF_8));
         out.writeBytes(content);
         out.writeBytes(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        return exchange("POST", path, HttpRequest.BodyPublishers.ofByteArray(out.toByteArray()),
+                "multipart/form-data; boundary=" + boundary, true);
+    }
+
+    /** One part of a multipart upload; without a file name it is a plain field. */
+    public record Part(String name, String fileName, byte[] content) {}
+
+    public TestResponse upload(String path, List<Part> parts) {
+        String boundary = "----req" + UUID.randomUUID();
+        var out = new ByteArrayOutputStream();
+        for (Part part : parts) {
+            String head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + part.name() + "\""
+                    + (part.fileName() == null ? "\r\n\r\n" : "; filename=\"" + part.fileName() + "\"\r\nContent-Type: application/octet-stream\r\n\r\n");
+            out.writeBytes(head.getBytes(StandardCharsets.UTF_8));
+            out.writeBytes(part.content());
+            out.writeBytes("\r\n".getBytes(StandardCharsets.UTF_8));
+        }
+        out.writeBytes(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
         return exchange("POST", path, HttpRequest.BodyPublishers.ofByteArray(out.toByteArray()),
                 "multipart/form-data; boundary=" + boundary, true);
     }
