@@ -15,6 +15,19 @@ req speaks the Model Context Protocol at `/mcp`, so an AI assistant (Claude Code
    Other clients take the address `https://<req server>/mcp` and the header `Authorization: Bearer <token>`.
 4. **폐기** stops a token at once. The list shows when each token was last used, at most five minutes stale.
 
+### Claude Desktop
+
+A custom connector in Claude Desktop does not work for req: Anthropic's cloud makes that connection, so it cannot reach a
+server inside the company network or an address with its own port such as `:8080`. Claude Desktop reaches req through a desktop extension
+instead, which runs on the person's PC with the Node that Claude Desktop ships, so nothing else is installed.
+
+- `mcpb/` holds it: `manifest.json` and `server/bridge.js`, which passes each message from Claude Desktop to `/mcp` with
+  the token. It has no dependencies.
+- `mcpb/build.sh <out.mcpb> [server address] [ca.crt]` packs it. The address fills in 서버 주소 at install. A CA shipped
+  in the file is trusted along with the PC's own store, for a server whose certificate an in-house CA signed.
+- A person double-clicks the `.mcpb` (or Settings → Extensions → Install Extension), enters 서버 주소 and the token, and
+  turns it on. The tools then show under the extension in a new chat.
+
 A token acts as its person, with exactly their role and 업무. A token also stops when its person is deactivated, and it is refused while that person must change their password.
 
 ## What the AI can do

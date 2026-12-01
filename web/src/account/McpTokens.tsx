@@ -83,7 +83,7 @@ export function McpTokens() {
     <section className="card mcp" aria-labelledby="mcp-title">
       <h3 id="mcp-title">AI 연결 (MCP)</h3>
       <p className="meta">
-        Claude Code 같은 AI 도구가 내 권한으로 이 시스템을 읽고 씁니다. AI가 바꾼 내용은 내 이름으로 이력에 남고 AI로 표시됩니다. 토큰은 비밀번호처럼 다루고 남에게 주지 마세요.
+        Claude 데스크톱 앱이나 Claude Code 같은 AI 도구가 내 권한으로 이 시스템을 읽고 씁니다. AI가 바꾼 내용은 내 이름으로 이력에 남고 AI로 표시됩니다. 토큰은 비밀번호처럼 다루고 남에게 주지 마세요.
       </p>
       {off && <p className="meta mcp-off" role="status">관리자가 이 서버의 AI 연결을 껐습니다. 새 토큰을 만들 수 없고 있던 토큰도 다시 켤 때까지 쉽니다.</p>}
       <form className="inline-form" onSubmit={create}>
@@ -132,6 +132,7 @@ function MadeToken({ token, name }: { token: string; name: string }) {
       <CopyRow label="Claude Code 연결 명령" value={command} />
       <CopyRow label="주소" value={mcpUrl()} />
       <CopyRow label="토큰" value={token} />
+      <p className="meta">Claude 데스크톱 앱은 관리자가 나눠 준 확장 파일(req.mcpb)을 두 번 눌러 설치하고 서버 주소와 토큰을 넣습니다.</p>
       <p className="meta">다른 AI 도구는 주소와 함께 Authorization 머리글에 Bearer와 토큰을 넣습니다.</p>
     </div>
   )
