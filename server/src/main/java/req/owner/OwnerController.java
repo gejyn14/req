@@ -2,7 +2,9 @@ package req.owner;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import req.meta.ItemType;
 
 /** 소속 over REST. Reading is open to everyone signed in, as every item read is; it is set with the batch (ownerItem, ownerPart). */
 @RestController
@@ -12,6 +14,18 @@ public class OwnerController {
 
     public OwnerController(OwnerService owners) {
         this.owners = owners;
+    }
+
+    /** The 명세 and 요청 under every 화면 ({@code type=SCREEN}) or 업무 규칙 ({@code type=RULE}), for their list. */
+    @GetMapping("/api/projects/{p}/owners/requirements")
+    OwnerService.Owned owned(@PathVariable long p, @RequestParam String type) {
+        ItemType t;
+        try {
+            t = ItemType.valueOf(type);
+        } catch (IllegalArgumentException e) {
+            t = null;
+        }
+        return owners.owned(p, t);
     }
 
     /** A 화면 or 업무 규칙's page: its components, its 명세, the other 명세 that touch it, its 요청. */

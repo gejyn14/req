@@ -18,9 +18,9 @@ import { ROW_NUM, type ColumnDef } from './columns'
 import { FillHandle, type Box } from './FillHandle'
 import { useFind } from './FindBar'
 import { LostEdit, useLostEdit } from './LostEdit'
-import { GroupRow, Row } from './GridRow'
+import { GroupRow, Row, SubLine } from './GridRow'
 import { headerRect, HeaderRow, type HeaderControls } from './HeaderRow'
-import { displayRows, rowNumWidth, scrollLeftFor, useGridLayout } from './layout'
+import { displayRows, rowNumWidth, scrollLeftFor, useGridLayout, type SubRow } from './layout'
 import { attachPastedImage, pastedImage } from './pasteImage'
 import type { CreatedRow } from './pins'
 import { PresenceLayer, type PresenceMark } from './PresenceLayer'
@@ -34,6 +34,7 @@ import './grid.css'
 export const ROW_HEIGHTS = { 1: 32, 3: 72 } as const
 const HEADER_HEIGHT = 32
 const NO_GROUPS: readonly GroupHeader[] = []
+const NO_SUBS: readonly SubRow[] = []
 const LONG_TEXT_HEIGHT = 120
 
 export interface GridProps {
@@ -43,6 +44,10 @@ export interface GridProps {
   rows: ItemDto[]
   /** A grouped view's headers, each above item row `at`; they are drawn, never selected. */
   groups?: readonly GroupHeader[]
+  /** Read-only lines under rows (a 화면's 명세 and 요청), in order of `at`; drawn, never selected. */
+  subRows?: readonly SubRow[]
+  /** A sub row's code clicked: opens that item. */
+  onOpenSub?: (id: number, type: string) => void
   pending: ReadonlyMap<CellKey, unknown>
   rejected: ReadonlyMap<CellKey, CellError>
   ctx: CellContext
@@ -147,7 +152,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: 
  * and the first syllable is kept.
  */
 export function Grid({
-  columns: given, rows, groups = NO_GROUPS, pending, rejected, ctx, store, list, rights, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
+  columns: given, rows, groups = NO_GROUPS, subRows = NO_SUBS, onOpenSub, pending, rejected, ctx, store, list, rights, sorted = false, notify, rowLines = 1, header, onCreated, frozen = 2,
   onCursor, onOpenDetail, codeLinks = false, onComment, presence = NO_MARKS, label, ref, commentCounts, attachmentCounts, impactCounts, analysis, addChoice,
 }: GridProps) {
   const counts = commentCounts ?? ctx.commentCounts
@@ -165,7 +170,7 @@ export function Grid({
   const scrollRef = useRef<HTMLDivElement>(null)
   const sinkRef = useRef<HTMLTextAreaElement>(null)
   const rowHeight = ROW_HEIGHTS[rowLines]
-  const disp = useMemo(() => displayRows(rows.length, groups), [rows.length, groups])
+  const disp = useMemo(() => displayRows(rows.length, groups, subRows), [rows.length, groups, subRows])
   const { lead, dataCols, offsets, totalWidth, contentWidth, frozenCount, frozenWidth, rowV, colV } = useGridLayout(scrollRef, columns, disp.count, rowHeight, frozen)
   const bounds: Bounds = { rows: rows.length, cols: dataCols.length }
 
@@ -870,10 +875,15 @@ export function Grid({
           {rows.length === 0 && <p className="gempty meta">항목이 없습니다.</p>}
           {rowV.getVirtualItems().map((vr) => {
             const at = disp.at(vr.index)
-            if (at < 0) {
+            if (at < 0 && -1 - at < groups.length) {
               const g = groups[-1 - at]
               return <GroupRow key={`g:${g.key}`} group={g} ariaRow={vr.index + 2} top={HEADER_HEIGHT + vr.start} height={rowHeight}
                 width={totalWidth} colCount={columns.length} />
+            }
+            if (at < 0) {
+              const s = subRows[-1 - at - groups.length]
+              return <SubLine key={`s:${s.key}`} sub={s} ariaRow={vr.index + 2} top={HEADER_HEIGHT + vr.start} height={rowHeight}
+                width={totalWidth} colCount={columns.length} indent={lead > 0 ? columns[0].width : 0} onOpen={onOpenSub} />
             }
             const r = at
             const inRows = r >= rng.r1 && r <= rng.r2

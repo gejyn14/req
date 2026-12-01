@@ -484,6 +484,22 @@ describe('Grid', () => {
     expect(store.applied.at(-1)?.edits).toEqual([{ itemId: 2, field: 'name', value: 'x' }, { itemId: 3, field: 'name', value: 'y' }])
   })
 
+  it("a 화면's 명세 and 요청 sit under its row: keys pass them by, and a code opens the item", () => {
+    sizeGrids(1200, 400)
+    const rows = [gridItem(1, { name: 'a' }), gridItem(2, { name: 'b' })]
+    const sub = (at: number, id: number, tag: string) => ({ key: `${at}:${id}`, at, id, type: tag === '명세' ? 'BA_REQ' : 'BIZ_REQ', tag, code: `S-${id}`, name: `이름${id}`, status: '작성중', who: '김민준' })
+    const onOpenSub = vi.fn()
+    const { grid, key } = renderWith(rows, { subRows: [sub(1, 7, '명세'), sub(1, 8, '요청')], onOpenSub })
+    const drawn = [...grid.querySelectorAll('[role=row]')].slice(1) as HTMLElement[]
+    expect(drawn.map((r) => (r.classList.contains('gsub') ? r.textContent : r.querySelector('[data-col=name]')?.textContent)))
+      .toEqual(['a', '명세S-7이름7작성중김민준', '요청S-8이름8작성중김민준', 'b'])
+    key('ArrowRight')
+    key('ArrowDown')
+    expect(grid.dataset.active).toBe('1:name')
+    fireEvent.click(screen.getByRole('link', { name: 'S-8' }))
+    expect(onOpenSub).toHaveBeenCalledWith(8, 'BIZ_REQ')
+  })
+
   it('Alt+ArrowDown opens the active column\'s menu; a header click sorts, Shift+click adds a key', () => {
     sizeGrids(1200, 400)
     const header = { sort: [], filters: [], groupBy: null, onResize: vi.fn(), onReorder: vi.fn(), onSort: vi.fn(), onMenu: vi.fn() }

@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { analysisApi, deletableIds, DELETE, reviewableIds } from '../analysis/api'
 import { cursorBox, ProposalBar } from '../analysis/ProposalBar'
@@ -52,6 +52,10 @@ import { ErrorNote, Loading } from '../ui/State'
 import { useNames, useRefs } from '../useLookups'
 import { exportDocuments, exportList, listConditions } from './exportList'
 import { BulkScreens } from '../screen/BulkScreens'
+import type { UnderRow } from '../ab/api'
+import { OWNER_TYPES, useOwned } from '../ab/useOwned'
+import type { SubRow } from '../grid/layout'
+import { searchList, searchWords } from '../grid/listSearch'
 import { FileMenu } from './FileMenu'
 import { ViewMenu } from './ViewMenu'
 import { canImport } from './import/model'
@@ -68,6 +72,17 @@ const noSubscribe = () => () => {}
 const emptySnapshot = () => EMPTY
 const NOTICE_MS = 6000
 const NO_IDS: number[] = []
+const NO_SUBS: SubRow[] = []
+const underText = (u: UnderRow) => [u.alias ?? '', u.code, u.name ?? '', u.status ?? '', u.assignee ?? ''].join('\n')
+const subsKey = (type: string) => `req.list.subs.${type}`
+/** Whether a 화면 or 업무 규칙 list shows the 명세 and 요청 under each row: on until the user turns it off there. */
+function subsShown(type: string): boolean {
+  try {
+    return localStorage.getItem(subsKey(type)) !== '0'
+  } catch {
+    return true
+  }
+}
 const IMPACT = 'count:impact'
 /** 영향확인 필요: a plain filter on 영향, so saved views, sort and export treat it as any other. */
 const IMPACT_NEEDED: Filter = { key: IMPACT, op: 'gt', value: 0 }
@@ -211,6 +226,15 @@ function TypeList({ type }: { type: string }) {
   const [comments, setComments] = useState(false)
 
   const gapRows = useGapRows(projectId, scope.gap, typeMeta?.code)
+  // The list's own search box: rows whose code, name or a shown cell holds every word (and, on a 화면 or 업무 규칙 list,
+  // rows with a 명세 or 요청 under them that does).
+  const [query, setQuery] = useState('')
+  const q = useDeferredValue(query)
+  const words = useMemo(() => searchWords(q), [q])
+  // A 화면 or 업무 규칙 list shows the 명세 and 요청 written under each row.
+  const ownerList = OWNER_TYPES.has(type)
+  const [subsOn, setSubsOn] = useState(() => subsShown(type))
+  const owned = useOwned(projectId, ownerList && subsOn ? type : null)
   const needOf = gapRows?.required?.of
   // The cells' lookups and link index; comment, attachment and 영향확인 counts join them apart (withComments, withAttachments,
   // withImpact), so a counts change neither rebuilds the index nor plans the view again (createRowsMemo, unless the view
@@ -271,13 +295,23 @@ function TypeList({ type }: { type: string }) {
   const unreviewed = useMemo(() => [...snap.analysis.values()].some((m) => m.unreviewed), [snap.analysis])
   const deletions = useMemo(() => [...snap.analysis.values()].some((m) => m.proposals[DELETE] !== undefined), [snap.analysis])
   // 바뀐 행만 is a filter too: turning it on or off lets the pins go, as any other filter does.
-  const { pins, pin, hold } = usePins(store, [view.sort, cmp.listView.filters, view.groupBy, bizId, bizIn, mine, type, gapRows])
+  const { pins, pin, hold } = usePins(store, [view.sort, cmp.listView.filters, view.groupBy, bizId, bizIn, mine, type, gapRows, q])
+  const found = useMemo(
+    () => (words.length && snap.loaded && cmp.listColumns && cells
+      ? searchList(words, snap.items, cmp.listColumns, cells, owned.byOwner, underText) : null),
+    [words, snap.loaded, snap.items, cmp.listColumns, cells, owned.byOwner],
+  )
+  const only = useMemo(() => {
+    const gap = gapRows?.ids ?? null
+    if (!found) return gap
+    return gap ? new Set([...found.ids].filter((id) => gap.has(id))) : found.ids
+  }, [gapRows, found])
   const rowsMemo = useState(createRowsMemo)[0]
   const rowCells = useMemo(() => (ctx ? withChanges(ctx, cmp.index) : null), [ctx, cmp.index])
   const rctx = useMemo(
     () => (rowCells && gapRows !== undefined
-      ? { cells: rowCells, bizId, bizIn, mine, pinned: pins, only: gapRows?.ids ?? null, parent: scope.parent } : null),
-    [rowCells, bizId, bizIn, mine, pins, gapRows, scope.parent],
+      ? { cells: rowCells, bizId, bizIn, mine, pinned: pins, only, parent: scope.parent } : null),
+    [rowCells, bizId, bizIn, mine, pins, gapRows, only, scope.parent],
   )
   // A 업무 typed in a row's 업무 cell that the project lacks: added under the row's 업무 (the top with none), then set.
   const addBiz = useAddBiz()
@@ -317,6 +351,22 @@ function TypeList({ type }: { type: string }) {
   }, [addBiz, bizList, user, notify, projectId, typeMeta])
   const viewRows = cmp.listColumns && cmp.rows && rctx ? rowsMemo(cmp.rows, cmp.listView, cmp.listColumns, rctx) : null
   const split = useMemo(() => (viewRows ? splitRows(viewRows) : null), [viewRows])
+  // The 명세 and 요청 under each row shown: a row kept by some of them alone shows just those.
+  const subRows = useMemo(() => {
+    const by = owned.byOwner
+    if (!split || !ownerList || !subsOn || !by) return NO_SUBS
+    const out: SubRow[] = []
+    split.items.forEach((it, r) => {
+      for (const u of found?.under.get(it.id) ?? by.get(it.id) ?? []) {
+        out.push({
+          key: `${it.id}:${u.id}`, at: r + 1, id: u.id, type: u.type, tag: u.type === 'BA_REQ' ? '명세' : '요청',
+          code: u.alias ?? u.code, name: u.name, status: u.status, who: u.assignee,
+        })
+      }
+    })
+    return out
+  }, [split, ownerList, subsOn, owned.byOwner, found])
+  const onOpenSub = useCallback((itemId: number, t: string) => openDetail({ type: t, itemId, tab: null, traceKey: 0 }), [openDetail])
   // As wide as the grid draws its row number: the drawer leaves the grid room for it (app.css, DrawerEdge).
   const rowNum = useMemo(
     () => rowNumWidth(split?.items ?? [], snap.commentCounts, snap.impactCounts, snap.analysis),
@@ -501,12 +551,24 @@ function TypeList({ type }: { type: string }) {
               gapRows?.label ?? '',
               scope.parent !== null ? '상위 항목' : '',
               cmp.listView.filters.length > 0 ? '필터' : '',
+              words.length > 0 ? '찾기' : '',
             ].filter(Boolean))}
           </span>
         )}
         {projectId !== undefined && user && (
           <ViewPicker key={typeMeta.code} projectId={projectId} type={typeMeta.code} user={user} biz={biz} bizList={bizList} viewId={lv.viewId}
             view={ownedView} onPick={lv.pick} notify={notify} />
+        )}
+        {snap.loaded && !trash && (
+          <input type="search" className="inp listfind" placeholder={`${typeMeta.label}에서 찾기`} aria-label={`${typeMeta.label}에서 찾기`}
+            title={ownerList && subsOn ? 'ID, 이름, 보이는 칸에서 찾습니다. 아래에 펼친 명세와 요청도 찾습니다.' : 'ID, 이름, 보이는 칸에서 찾습니다. 낱말을 띄어 쓰면 모두 들어 있는 행만 남습니다.'}
+            value={query} onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && query) {
+                e.preventDefault()
+                setQuery('')
+              }
+            }} />
         )}
         <div className="grow" />
         {others.length > 0 && (
@@ -561,6 +623,19 @@ function TypeList({ type }: { type: string }) {
         {(exporting ?? exportingDocs) !== null && <span className="meta" role="status">{exporting ?? exportingDocs}</span>}
         <div className="tgroup seg" role="group" aria-label="보기 전환">
           <button type="button" className="btn" aria-pressed={comments} title="열린 댓글을 목록 옆에 봅니다." onClick={() => setComments(!comments)}>댓글</button>
+          {ownerList && !trash && (
+            <button type="button" className="btn" aria-pressed={subsOn}
+              title={`${type === 'SCREEN' ? '화면' : '규칙'}마다 그 아래에 쓴 명세와 요청을 펼쳐 봅니다. 다시 누르면 접습니다.`}
+              onClick={() => {
+                const on = !subsOn
+                setSubsOn(on)
+                try {
+                  localStorage.setItem(subsKey(type), on ? '1' : '0')
+                } catch {
+                  // the choice lasts this visit only
+                }
+              }}>명세·요청</button>
+          )}
           <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="행을 세 줄까지 펼쳐 봅니다. 다시 누르면 한 줄로 봅니다."
             onClick={() => setView(toggleRowLines)}>세 줄</button>
           <button type="button" className="btn" aria-pressed={trash} title="휴지통에 있는 이 목록의 항목을 봅니다. 여기서 복원합니다." onClick={() => {
@@ -633,7 +708,7 @@ function TypeList({ type }: { type: string }) {
           <TrashView store={store} label={typeMeta.label} rights={rights} />
         ) : (
           <Grid key={type} ref={grid} label={typeMeta.label} columns={shown.columns} frozen={shown.frozen} rows={split.items}
-            groups={split.groups} pending={snap.pending} rejected={snap.rejected} ctx={cmp.ctx} commentCounts={snap.commentCounts}
+            groups={split.groups} subRows={subRows} onOpenSub={onOpenSub} pending={snap.pending} rejected={snap.rejected} ctx={cmp.ctx} commentCounts={snap.commentCounts}
             attachmentCounts={snap.attachmentCounts} impactCounts={snap.impactCounts} analysis={snap.analysis} store={store} list={list} rights={cmp.rights}
             sorted={view.sort.length > 0 || view.groupBy != null} rowLines={view.rowLines} header={header} onCreated={pin} notify={notify}
             onCursor={onCursor} onOpenDetail={onOpenDetail} codeLinks={business} onComment={onComment} presence={marks} addChoice={addChoice} />
@@ -681,6 +756,7 @@ function TypeList({ type }: { type: string }) {
             onOpen={(ref, comment) => openDetail({ type: ref.type, itemId: ref.id, tab: comment ? 'comments' : null, traceKey: 0, comment })}
             onClose={() => {
               setDrawer(null)
+              owned.reload()
               grid.current?.focus()
             }} />
         )}

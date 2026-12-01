@@ -9,6 +9,7 @@ import { CellContent, isEmpty, rawValue, type CellContext } from './cells'
 import { rowTotal, type ItemCommentCounts } from './commentMarks'
 import { ROW_NUM, type ColumnDef } from './columns'
 import { contains } from './selection'
+import type { SubRow } from './layout'
 import type { GroupHeader } from './viewModel'
 
 export interface RowProps {
@@ -134,6 +135,30 @@ export function GroupRow({ group, ariaRow, top, height, width, colCount }: {
       <div role="gridcell" aria-colspan={colCount} className="ggcell">
         <span className="glabel">{group.label}</span>
         <span className="gcount">{group.count.toLocaleString('ko-KR')}건</span>
+      </div>
+    </div>
+  )
+}
+
+/** A line under a row (a 화면's 명세 or 요청): its code opens it; not a cell, so selection, keys and find pass it by. */
+export function SubLine({ sub, ariaRow, top, height, width, colCount, indent, onOpen }: {
+  sub: SubRow; ariaRow: number; top: number; height: number; width: number; colCount: number
+  /** The row number's width: the line starts under the code. */
+  indent: number
+  onOpen?: (id: number, type: string) => void
+}) {
+  return (
+    <div role="row" aria-rowindex={ariaRow} className="grw gsub" data-sub={sub.id} style={{ top, height, width }}>
+      <div role="gridcell" aria-colspan={colCount} className="gscell" style={{ paddingLeft: indent + 8 }}>
+        <span className="gstag">{sub.tag}</span>
+        <a className="gscode" href={`/items/${sub.id}`} onClick={(e) => {
+          if (!onOpen || e.ctrlKey || e.metaKey || e.shiftKey) return
+          e.preventDefault()
+          onOpen(sub.id, sub.type)
+        }}>{sub.code}</a>
+        <span className="gsname">{sub.name || '(이름 없음)'}</span>
+        {sub.status && <span className="gsmeta">{sub.status}</span>}
+        {sub.who && <span className="gsmeta">{sub.who}</span>}
       </div>
     </div>
   )

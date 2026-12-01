@@ -41,6 +41,14 @@ public class OwnerService {
     /** The 명세 refined from one 요청 (REFINES), each with its own 소속; the web groups them by it. */
     public record Split(List<Spec> specs) {}
 
+    /**
+     * A 명세 or 요청 written under a 화면 or 업무 규칙, for that owner's list: {@code ownerItemId} is the owner, {@code assignee}
+     * the 담당자's name.
+     */
+    public record Under(long id, ItemType type, String code, String alias, String name, String status, long ownerItemId, String assignee) {}
+
+    public record Owned(List<Under> rows) {}
+
     private final JdbcClient jdbc;
 
     public OwnerService(JdbcClient jdbc) {
@@ -105,6 +113,30 @@ public class OwnerService {
                    and s.id in (select l.to_id from link l where l.link_type = 'REFINES' and l.from_id = ?)
                  order by o.code nulls last, s.owner_seq, s.code""")
                 .param(requestId).query(OwnerService::spec).list());
+    }
+
+    /**
+     * The live 명세 and 요청 written under every live item of {@code ownerType} (SCREEN or RULE) of the project: by owner,
+     * 명세 first by number, then 요청. A list of 화면 or 업무 규칙 shows them under each row.
+     */
+    @Transactional(readOnly = true)
+    public Owned owned(long projectId, ItemType ownerType) {
+        if (ownerType != ItemType.SCREEN && ownerType != ItemType.RULE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TYPE", "화면이나 업무 규칙만 고를 수 있습니다.");
+        }
+        return new Owned(jdbc.sql("""
+                select s.id, s.item_type, s.code, s.owner_seq, o.code as owner_code, s.name, s.status, s.owner_item_id, u.display_name
+                from item s join item o on o.id = s.owner_item_id and o.deleted_at is null and o.item_type = ?
+                left join app_user u on u.id = s.owner_id
+                where s.project_id = ? and s.item_type in ('BA_REQ', 'BIZ_REQ') and s.deleted_at is null
+                order by s.owner_item_id, case when s.item_type = 'BA_REQ' then 0 else 1 end, s.owner_seq nulls last, s.id""")
+                .param(ownerType.name()).param(projectId)
+                .query((rs, n) -> {
+                    Integer seq = rs.getObject("owner_seq", Integer.class);
+                    return new Under(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"),
+                            seq == null ? null : Alias.of(rs.getString("owner_code"), seq), rs.getString("name"), rs.getString("status"),
+                            rs.getLong("owner_item_id"), rs.getString("display_name"));
+                }).list());
     }
 
     private static Spec spec(ResultSet rs, int n) throws SQLException {

@@ -3433,3 +3433,8 @@ dialog.dlg.full img {
   font-family: var(--font-code);
   font-size: 12px;
 }
+/* A list's own search box, beside its 건수 and 보기. */
+.listhead .listfind {
+  width: 140px;
+  align-self: center;
+}

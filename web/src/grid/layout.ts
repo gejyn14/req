@@ -115,23 +115,44 @@ export function scrollLeftFor(offsets: number[], frozenCount: number, ci: number
   return offsets[s] - fw
 }
 
-/** The rows the grid draws: item rows with the group headers of a grouped view between them. */
+/**
+ * A read-only line under an item row (a 화면's 명세 and 요청), drawn above item row `at`: right under row `at - 1`,
+ * before a group header that starts at `at`. Selection, keys and find pass it by.
+ */
+export interface SubRow {
+  key: string
+  at: number
+  id: number
+  type: string
+  /** What it is beside the row: 명세 or 요청. */
+  tag: string
+  code: string
+  name: string | null
+  status: string | null
+  /** 담당자. */
+  who: string | null
+}
+
+/** The rows the grid draws: item rows with the group headers of a grouped view and the lines under rows between them. */
 export interface DisplayRows {
   count: number
   /** The drawn row of item row `r`; `r` = the item count gives the end. */
   displayOf(r: number): number
-  /** What drawn row `d` shows: an item row index, or `-1 - g` for group header `g`. */
+  /** What drawn row `d` shows: an item row index, `-1 - g` for group header `g`, `-1 - groups - s` for sub row `s`. */
   at(d: number): number
 }
 
-export function displayRows(itemCount: number, groups: readonly GroupHeader[]): DisplayRows {
-  if (!groups.length) return { count: itemCount, displayOf: (r) => r, at: (d) => d }
-  const count = itemCount + groups.length
+/** `subs` are in order of `at`, as `groups` are. */
+export function displayRows(itemCount: number, groups: readonly GroupHeader[], subs: readonly SubRow[] = []): DisplayRows {
+  if (!groups.length && !subs.length) return { count: itemCount, displayOf: (r) => r, at: (d) => d }
+  const count = itemCount + groups.length + subs.length
   const dOf = new Int32Array(itemCount + 1)
   const at = new Int32Array(count)
   let d = 0
   let g = 0
+  let s = 0
   for (let r = 0; r <= itemCount; r++) {
+    while (s < subs.length && subs[s].at === r) at[d++] = -1 - groups.length - s++
     while (g < groups.length && groups[g].at === r) at[d++] = -1 - g++
     dOf[r] = d
     if (r < itemCount) at[d++] = r

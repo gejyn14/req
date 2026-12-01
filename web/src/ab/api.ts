@@ -50,7 +50,22 @@ export interface Belong {
   parts: OwnerRef[]
 }
 
+/** GET /api/projects/{p}/owners/requirements: a 명세 or 요청 written under a 화면 or 업무 규칙 (req.owner.OwnerService.Under). */
+export interface UnderRow {
+  id: number
+  type: string
+  code: string
+  alias: string | null
+  name: string | null
+  status: string | null
+  ownerItemId: number
+  /** 담당자's name. */
+  assignee: string | null
+}
+
 export const ownerApi = {
+  owned: (projectId: number, type: string) =>
+    api.get<{ rows: UnderRow[] }>(`/api/projects/${projectId}/owners/requirements?type=${encodeURIComponent(type)}`),
   page: (projectId: number, ownerId: number) => api.get<OwnerPageData>(`/api/projects/${projectId}/owners/${ownerId}`),
   belong: (projectId: number, itemId: number) => api.get<Belong>(`/api/projects/${projectId}/items/${itemId}/belong`),
   split: (projectId: number, requestId: number) => api.get<{ specs: SpecRow[] }>(`/api/projects/${projectId}/requests/${requestId}/specs`),

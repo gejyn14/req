@@ -159,4 +159,24 @@ class OwnerTest extends IntegrationTest {
         assertThat(owners.split(p, request).specs()).extracting(OwnerPage.Spec::id).containsExactly(mine);
         assertThat(owners.belong(p, mine).parts()).extracting(OwnerService.Ref::id).containsExactly(io);
     }
+
+    @Test
+    void aListOf화면ShowsThe명세And요청UnderEach_명세FirstByNumber() {
+        long second = create(ItemType.BA_REQ, Map.of("ownerItem", screen, "name", "둘째"));
+        long first = create(ItemType.BA_REQ, Map.of("ownerItem", screen, "name", "첫째"));
+        edit(second, "ownerItem", otherScreen);
+        edit(second, "ownerItem", screen);
+        long request = create(ItemType.BIZ_REQ, Map.of("ownerItem", screen));
+        long ruled = create(ItemType.BA_REQ, Map.of("ownerItem", rule));
+        long gone = create(ItemType.BA_REQ, Map.of("ownerItem", otherScreen));
+        apply(new Batch(List.of(), List.of(), List.of(gone), List.of(), List.of()));
+
+        List<OwnerService.Under> rows = owners.owned(p, ItemType.SCREEN).rows();
+        assertThat(rows).extracting(OwnerService.Under::id).containsExactly(first, second, request);
+        assertThat(rows).extracting(OwnerService.Under::ownerItemId).containsOnly(screen);
+        // 둘째 came first, then left and came back: it is numbered after 첫째.
+        assertThat(rows).extracting(OwnerService.Under::alias).containsExactly("TMP-SCR-12-02", "TMP-SCR-12-03", null);
+        assertThat(owners.owned(p, ItemType.RULE).rows()).extracting(OwnerService.Under::id).containsExactly(ruled);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> owners.owned(p, ItemType.BA_REQ)).hasMessageContaining("화면이나 업무 규칙");
+    }
 }

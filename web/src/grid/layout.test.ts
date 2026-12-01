@@ -9,6 +9,14 @@ describe('displayRows', () => {
     expect([0, 1, 2, 3].map(d.displayOf)).toEqual([1, 2, 4, 5])
   })
 
+  it('draws the lines under a row right after it, before the next group header', () => {
+    const sub = (at: number, id: number) => ({ key: String(id), at, id, type: 'BA_REQ', tag: '명세', code: `S${id}`, name: null, status: null, who: null })
+    const d = displayRows(3, [{ key: 'b', label: 'B', count: 1, at: 2 }], [sub(1, 7), sub(2, 8), sub(3, 9)])
+    expect(d.count).toBe(7)
+    expect(Array.from({ length: 7 }, (_, i) => d.at(i))).toEqual([0, -2, 1, -3, -1, 2, -4])
+    expect([0, 1, 2, 3].map(d.displayOf)).toEqual([0, 2, 5, 7])
+  })
+
   it('without groups is the identity', () => {
     const d = displayRows(4, [])
     expect([d.count, d.at(2), d.displayOf(3)]).toEqual([4, 2, 3])
