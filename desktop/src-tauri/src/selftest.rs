@@ -69,6 +69,15 @@ pub fn start(app: &AppHandle) {
                         let _ = win.close();
                     }
                 }
+                "visible" => {
+                    let v = app.get_window(WINDOW).and_then(|w| w.is_visible().ok());
+                    eprintln!("VISIBLE {v:?}");
+                }
+                "link" => match tauri::Url::parse(rest) {
+                    Ok(url) => super::open_links(&app, vec![url]),
+                    Err(e) => eprintln!("STEP bad link {e}"),
+                },
+                "find" => super::find(&app),
                 "state" => {
                     let t = tabs(&app);
                     for x in &t.list {

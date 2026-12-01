@@ -62,15 +62,23 @@ export function SearchBox({ projectId, label = '검색', shortcut = true, placeh
 
   useEffect(() => {
     if (!shortcut) return
-    const onKey = (e: KeyboardEvent) => {
-      if (!matches(e, keymap.search)) return
-      e.preventDefault()
+    const focus = () => {
       if (document.activeElement !== input.current && document.activeElement instanceof HTMLElement) from.current = document.activeElement
       input.current?.focus()
       input.current?.select()
     }
+    const onKey = (e: KeyboardEvent) => {
+      if (!matches(e, keymap.search)) return
+      e.preventDefault()
+      focus()
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // The desktop app's global shortcut, pressed in another program.
+    window.addEventListener('req:search', focus)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('req:search', focus)
+    }
   }, [shortcut])
 
   const rows = useMemo<Row[]>(() => {

@@ -8,10 +8,11 @@ import { platform, type NotifyPermission } from '../platform'
 
 const KEY = 'req.osNotify'
 
-/** The user turned 브라우저 알림 on in this browser. */
+/** The user turned 브라우저 알림 on in this browser. The desktop app has them on until turned off. */
 export function osNotifyOn(): boolean {
   try {
-    return localStorage.getItem(KEY) === '1'
+    const v = localStorage.getItem(KEY)
+    return v === null ? platform.isDesktop : v === '1'
   } catch {
     return false
   }
@@ -20,7 +21,7 @@ export function osNotifyOn(): boolean {
 export function setOsNotifyOn(on: boolean): void {
   try {
     if (on) localStorage.setItem(KEY, '1')
-    else localStorage.removeItem(KEY)
+    else localStorage.setItem(KEY, '0')
   } catch {
     // storage blocked: the choice lasts until the page closes
   }
@@ -56,7 +57,9 @@ export function useOsNotify(projectId: number | undefined, socket: InboxSocket |
     if (!socket || projectId === undefined) return
     return socket.on('inbox', (m) => {
       const n = m.note
-      if (m.project !== projectId || !n || !platform.pageHidden() || !osNotifyOn() || platform.notifyPermission() !== 'granted') return
+      // The desktop app decides for itself: only while its window is in the background.
+      const away = platform.isDesktop || platform.pageHidden()
+      if (m.project !== projectId || !n || !away || !osNotifyOn() || platform.notifyPermission() !== 'granted') return
       platform.notify(n.summary, `${n.item.code} ${n.item.name ?? ''}`.trim(), {
         tag: `req-note-${n.id}`,
         onClick: () => {
@@ -104,7 +107,7 @@ export function OsNotifyToggle() {
   return (
     <div className="osnotify">
       <label>
-        <input type="checkbox" checked={on} disabled={cannot} onChange={(e) => void change(e.target.checked)} /> 브라우저 알림 받기
+        <input type="checkbox" checked={on} disabled={cannot} onChange={(e) => void change(e.target.checked)} /> {platform.isDesktop ? 'PC 알림 받기' : '브라우저 알림 받기'}
       </label>
     </div>
   )

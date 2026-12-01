@@ -1,5 +1,5 @@
 // Runs at the start of every page in the app, the server's pages included. The server's origin may call only the
-// tab_key, print_page and badge commands, so this is all it can do through the app.
+// tab_key, print_page, badge and os_notify commands, so this is all it can do through the app.
 (function () {
   if (window.top !== window) return
   var mac = /Mac/.test(navigator.platform)

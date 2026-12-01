@@ -8,7 +8,7 @@
 mod selftest;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fs, io,
     net::TcpStream,
     path::{Path, PathBuf},
@@ -27,12 +27,17 @@ use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, Rect, RunEvent, Url, Webview, WebviewUrl, Window, WindowEvent,
     Wry,
 };
+use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
 
 /// What people call the app: the window, the macOS menu and an empty tab say it.
 const APP_NAME: &str = "요구사항 관리";
 const WINDOW: &str = "main";
 const STRIP: &str = "strip";
 const SETUP: &str = "setup";
+#[cfg(windows)]
+const TRAY: &str = "tray";
 const STRIP_HEIGHT: f64 = 40.0;
 /// Where the macOS window buttons sit in the strip: their left edge, and a top inset that centres them on the tabs.
 #[cfg(target_os = "macos")]
@@ -69,6 +74,8 @@ struct Tabs {
     downloads: HashMap<String, PathBuf>,
     /// The unread notifications each tab's page reports.
     unread: HashMap<u32, u32>,
+    /// The notes already shown as OS notifications; every tab of the user reports each one.
+    notified: VecDeque<String>,
 }
 
 fn tabs(app: &AppHandle) -> MutexGuard<'_, Tabs> {
@@ -81,10 +88,29 @@ fn label(id: u32) -> String {
 
 fn main() {
     let builder = tauri::Builder::default()
+        // Starting the app again (a req:// link, the Start menu) brings the running one forward; the link itself
+        // reaches it through the deep-link plugin.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| bring_forward(app)))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _, e| {
+                    if e.state == ShortcutState::Pressed {
+                        find(app);
+                    }
+                })
+                .build(),
+        )
         .manage(Mutex::new(Tabs::default()))
-        .invoke_handler(tauri::generate_handler![tab_key, print_page, badge, strip, server_get, server_set])
+        .invoke_handler(tauri::generate_handler![tab_key, print_page, badge, os_notify, strip, server_get, server_set])
         .setup(|app| {
             start(app.handle())?;
+            links(app.handle());
+            // Another program may hold the keys already; the app works without them.
+            let _ = app.global_shortcut().register(find_key());
+            #[cfg(windows)]
+            tray(app.handle())?;
             #[cfg(all(debug_assertions, target_os = "macos"))]
             selftest::start(app.handle());
             Ok(())
@@ -95,19 +121,115 @@ fn main() {
             let app = app.clone();
             thread::spawn(move || show_setup(&app));
         }
-        "quit" => {
-            save_window(app);
-            save_tabs(app);
-            app.exit(0);
-        }
+        "quit" => quit(app),
         _ => {}
     });
-    builder.build(tauri::generate_context!()).expect("req").run(|app, event| {
-        if let RunEvent::ExitRequested { .. } = event {
+    builder.build(tauri::generate_context!()).expect("req").run(|app, event| match event {
+        RunEvent::ExitRequested { .. } => {
             save_window(app);
             save_tabs(app);
         }
+        // The Dock icon of a running app whose window was closed.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => bring_forward(app),
+        _ => {}
     });
+}
+
+/// Ctrl+Alt+K (⌃⌥K on a Mac), from any program: the app in front, in the search box of the tab in view.
+fn find_key() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyK)
+}
+
+fn quit(app: &AppHandle) {
+    save_window(app);
+    save_tabs(app);
+    app.exit(0);
+}
+
+/// The window back in front: from the tray, the Dock, a second start of the app, a link or the shortcut.
+fn bring_forward(app: &AppHandle) {
+    if let Ok(w) = window(app) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn find(app: &AppHandle) {
+    bring_forward(app);
+    let active = tabs(app).active;
+    if let Some(view) = active.and_then(|id| app.get_webview(&label(id))) {
+        let _ = view.set_focus();
+        let _ = view.eval("window.dispatchEvent(new Event('req:search'))");
+    }
+}
+
+/// `req://<path>` opens that page of the server in a new tab, for example `req://items/123`.
+fn links(app: &AppHandle) {
+    // The installer registers the scheme too; this also covers an app copied rather than installed.
+    #[cfg(windows)]
+    let _ = app.deep_link().register_all();
+    let handle = app.clone();
+    app.deep_link().on_open_url(move |e| open_links(&handle, e.urls()));
+    if let Ok(Some(urls)) = app.deep_link().get_current() {
+        open_links(app, urls);
+    }
+}
+
+fn open_links(app: &AppHandle, urls: Vec<Url>) {
+    let app = app.clone();
+    // Not on the event loop's thread: a webview made there waits on that same loop on Windows.
+    thread::spawn(move || {
+        bring_forward(&app);
+        let Some(server) = tabs(&app).server.clone() else { return };
+        for page in urls.iter().filter_map(|u| page_of(&server, u)) {
+            let _ = open_tab(&app, page, None);
+        }
+    });
+}
+
+/// The server page a req:// link names, or nothing if it would lead anywhere else.
+fn page_of(server: &Url, link: &Url) -> Option<Url> {
+    if link.scheme() != "req" {
+        return None;
+    }
+    let rest = link.as_str()["req:".len()..].trim_start_matches(['/', '\\']);
+    let page = server.join(&format!("/{rest}")).ok()?;
+    (page.origin() == server.origin()).then_some(page)
+}
+
+/// The tray icon on Windows, where a closed window leaves no taskbar button: click or 열기 to bring the window back,
+/// 종료 to end the app.
+#[cfg(windows)]
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::{
+        menu::{Menu, MenuItem},
+        tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    };
+    let menu = Menu::with_items(
+        app,
+        &[&MenuItem::with_id(app, "open", "열기", true, None::<&str>)?, &MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?],
+    )?;
+    let mut tray = TrayIconBuilder::with_id(TRAY)
+        .tooltip(APP_NAME)
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id().as_ref() {
+            "open" => bring_forward(app),
+            "quit" => quit(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                bring_forward(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
 }
 
 fn start(app: &AppHandle) -> tauri::Result<()> {
@@ -160,9 +282,14 @@ fn start(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
         }
-        WindowEvent::CloseRequested { .. } => {
+        // Closing keeps the app running so that notifications still arrive: in the tray on Windows, the Dock on a Mac.
+        WindowEvent::CloseRequested { api, .. } => {
             save_window(&handle);
             save_tabs(&handle);
+            api.prevent_close();
+            if let Ok(w) = window(&handle) {
+                let _ = w.hide();
+            }
         }
         _ => {}
     });
@@ -546,10 +673,35 @@ fn show_badge(app: &AppHandle, before: u32) -> tauri::Result<()> {
         let dot = red_dot();
         win.set_overlay_icon((count > 0).then(|| tauri::image::Image::new(&dot, 16, 16)))?;
     }
+    #[cfg(windows)]
+    if let Some(tray) = app.tray_by_id(TRAY) {
+        let tip = if count > 0 { format!("{APP_NAME} · 읽지 않은 알림 {count}건") } else { APP_NAME.to_string() };
+        tray.set_tooltip(Some(tip))?;
+    }
     if count > before && !win.is_focused()? {
         win.request_user_attention(Some(tauri::UserAttentionType::Informational))?;
     }
     Ok(())
+}
+
+/// An OS notification for a page: the web's own Notification is refused in the app's webviews. Only while the window
+/// is in the background, and once per note however many tabs report it.
+#[tauri::command]
+async fn os_notify(app: AppHandle, title: String, body: String, tag: String) -> Result<(), String> {
+    if window(&app).and_then(|w| w.is_focused()).unwrap_or(false) {
+        return Ok(());
+    }
+    {
+        let mut t = tabs(&app);
+        if t.notified.contains(&tag) {
+            return Ok(());
+        }
+        if t.notified.len() >= 200 {
+            t.notified.pop_front();
+        }
+        t.notified.push_back(tag);
+    }
+    app.notification().builder().title(title).body(body).show().map_err(|e| e.to_string())
 }
 
 #[cfg(target_os = "windows")]
@@ -645,7 +797,8 @@ fn use_server(app: &AppHandle, server: &Url) {
         .webviews(["tab-*"])
         .permission("allow-tab-key")
         .permission("allow-print-page")
-        .permission("allow-badge");
+        .permission("allow-badge")
+        .permission("allow-os-notify");
     let _ = app.add_capability(capability);
 }
 
