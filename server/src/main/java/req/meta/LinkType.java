@@ -65,7 +65,7 @@ public enum LinkType {
     }
 
     private static List<Pair> usesPairs() {
-        return List.of(new Pair(ItemType.SCREEN, ItemType.PROGRAM), new Pair(ItemType.PROGRAM, ItemType.PROGRAM),
+        return List.of(new Pair(ItemType.SCREEN, ItemType.PROGRAM), new Pair(ItemType.SCREEN, ItemType.PROCESS), new Pair(ItemType.PROGRAM, ItemType.PROGRAM),
                 new Pair(ItemType.PROGRAM, ItemType.TABLE), new Pair(ItemType.PROGRAM, ItemType.INTERFACE));
     }
 

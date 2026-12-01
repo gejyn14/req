@@ -85,7 +85,15 @@ public class OwnerService {
                 .param(ownerId)
                 .query((rs, n) -> new Request(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getObject(5, Long.class)))
                 .list();
-        return new OwnerPage(owner, parts, specs, others, requests);
+        List<OwnerPage.Use> uses = owner.type() != ItemType.SCREEN ? List.of() : jdbc.sql("""
+                select l.id, t.id, t.item_type, t.code, t.name, t.status from link l join item t on t.id = l.to_id and t.deleted_at is null
+                where l.from_id = ? and l.link_type = 'USES' and t.item_type in ('PROCESS', 'PROGRAM')
+                order by case when t.item_type = 'PROCESS' then 0 else 1 end, t.code""")
+                .param(ownerId)
+                .query((rs, n) -> new OwnerPage.Use(rs.getLong(1), rs.getLong(2), ItemType.valueOf(rs.getString(3)), rs.getString(4),
+                        rs.getString(5), rs.getString(6)))
+                .list();
+        return new OwnerPage(owner, parts, specs, others, requests, uses);
     }
 
     /** 404 when the item is missing, deleted or of another project. */

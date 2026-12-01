@@ -20,6 +20,7 @@ const page: OwnerPageData = {
   specs: [spec(1, 'SCR-1-01', '현행', null), spec(2, 'SCR-1-02', '신규', 11), spec(3, 'SCR-1-03', '변경', null)],
   others: [spec(4, 'RULE-1-01', '현행', null, { ownerItemId: 20, ownerType: 'RULE', ownerCode: 'RULE-1', ownerName: '증거금' })],
   requests: [{ id: 5, code: 'REQ-H-5', name: '수량 칸', status: '제출', partId: 11 }],
+  uses: [{ linkId: 30, id: 31, type: 'PROCESS', code: 'PRC-1', name: '주문 접수', status: '작성중' }],
 }
 
 describe('OwnerPage', () => {
@@ -28,6 +29,7 @@ describe('OwnerPage', () => {
       if (path === '/api/projects/7/owners/10') return page
       if (path === '/api/items/10/screen-html') return { canUpload: false, versions: [] }
       if (path === '/api/items/10/screen-pins' || path === '/api/items/10/comments') return []
+      if (path.startsWith('/api/projects/7/search')) return { items: [], comments: [], documents: [] }
       throw new Error(`unexpected GET ${path}`)
     })
   })
@@ -54,5 +56,23 @@ describe('OwnerPage', () => {
     expect(screen.getByRole('link', { name: '상세 정보' }).getAttribute('href')).toBe('/items/10?view=detail')
     fireEvent.click(screen.getByRole('button', { name: /수량/ }))
     expect(screen.getByRole('link', { name: '요청 쓰기' }).getAttribute('href')).toBe('/write?owner=10&part=11')
+  })
+
+  it("shows the 화면's 프로세스 and 프로그램, takes one off, and makes a new one by name, linked", async () => {
+    const del = vi.spyOn(api, 'del').mockResolvedValue({ ok: true })
+    const post = vi.spyOn(api, 'post').mockImplementation(async (path: string) =>
+      (path === '/api/projects/7/batch' ? { createdIds: [40], rejected: [], changed: [] } : { id: 41 }))
+    open()
+    const uses = await screen.findByRole('region', { name: '이 화면의 프로세스와 프로그램' })
+    expect(within(uses).getByRole('link').textContent).toBe('PRC-1주문 접수')
+    fireEvent.click(within(uses).getByRole('button', { name: 'PRC-1 빼기' }))
+    await vi.waitFor(() => expect(del).toHaveBeenCalledWith('/api/links/30'))
+    fireEvent.change(within(uses).getByRole('combobox', { name: '종류' }), { target: { value: 'PROGRAM' } })
+    fireEvent.change(within(uses).getByRole('combobox', { name: '연결할 프로그램' }), { target: { value: '주문 저장' } })
+    const make = within(uses).getByRole('button', { name: '새로 만들기' }) as HTMLButtonElement
+    await vi.waitFor(() => expect(make.disabled).toBe(false))
+    fireEvent.click(make)
+    await vi.waitFor(() => expect(post).toHaveBeenCalledWith('/api/links', { type: 'USES', fromId: 10, toId: 40, attrs: {} }))
+    expect(post.mock.calls[0]).toEqual(['/api/projects/7/batch', { creates: [{ type: 'PROGRAM', values: { name: '주문 저장', biz: 3 } }] }])
   })
 })

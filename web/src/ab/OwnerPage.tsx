@@ -12,6 +12,7 @@ import { canWrite } from '../compose/draft'
 import { ErrorNote, Loading } from '../ui/State'
 import { ownerApi, type OwnerPageData, type SpecRow } from './api'
 import { SpecLine } from './Belonging'
+import { ScreenUses } from './ScreenUses'
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '요청을 처리하지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
@@ -109,6 +110,7 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
               {data.parts.length === 0 && <p className="meta">화면 IO 항목이 없습니다. 상세 정보의 하위 항목에서 넣습니다.</p>}
             </section>
           )}
+          {screen && <ScreenUses projectId={projectId} data={data} editable={editsScreen} onChanged={load} />}
           <div className="omain">
             <div className="ofilter">
               <label>

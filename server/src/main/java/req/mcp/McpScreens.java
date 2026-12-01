@@ -95,6 +95,8 @@ class McpScreens {
         if (!page.others().isEmpty()) out.put("otherSpecs", page.others().stream().map(s -> spec(s, page)).toList());
         out.put("requests", page.requests().stream().map(r -> obj("id", r.id(), "code", r.code(), "name", r.name() == null ? "" : r.name(),
                 "status", r.status(), "part", partCode(page, r.partId()))).toList());
+        if (!page.uses().isEmpty()) out.put("uses", page.uses().stream().map(x -> obj("id", x.id(), "type", x.type().name(), "code", x.code(),
+                "name", x.name() == null ? "" : x.name())).toList());
         if (!page.parts().isEmpty()) out.put("parts", page.parts().stream().map(x -> obj("id", x.id(), "code", x.code(), "name", x.name())).toList());
         out.put("openComments", onScreen.stream().filter(t -> t.resolvedAt() == null).map(t -> {
             var m = new LinkedHashMap<String, Object>();

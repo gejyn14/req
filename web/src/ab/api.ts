@@ -39,6 +39,8 @@ export interface OwnerPageData {
   others: SpecRow[]
   /** The 요청 written under it. */
   requests: { id: number; code: string; name: string | null; status: string; partId: number | null }[]
+  /** A 화면's 프로세스 and 프로그램 (its 사용 links), 프로세스 first; none for an 업무 규칙. */
+  uses: { linkId: number; id: number; type: string; code: string; name: string | null; status: string | null }[]
 }
 
 /** GET /api/projects/{p}/items/{id}/belong: one requirement's 소속, alias, 구분, and the components it may be pinned to. */

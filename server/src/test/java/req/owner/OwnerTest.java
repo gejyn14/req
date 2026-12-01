@@ -156,6 +156,7 @@ class OwnerTest extends IntegrationTest {
         assertThat(page.others()).extracting(OwnerPage.Spec::id, OwnerPage.Spec::ownerItemId, OwnerPage.Spec::kind)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple(ruled, rule, SpecKind.CURRENT));
         assertThat(page.requests()).extracting(OwnerPage.Request::id).containsExactly(request);
+        assertThat(page.uses()).isEmpty();
         assertThat(owners.split(p, request).specs()).extracting(OwnerPage.Spec::id).containsExactly(mine);
         assertThat(owners.belong(p, mine).parts()).extracting(OwnerService.Ref::id).containsExactly(io);
     }
@@ -178,5 +179,21 @@ class OwnerTest extends IntegrationTest {
         assertThat(rows).extracting(OwnerService.Under::alias).containsExactly("TMP-SCR-12-02", "TMP-SCR-12-03", null);
         assertThat(owners.owned(p, ItemType.RULE).rows()).extracting(OwnerService.Under::id).containsExactly(ruled);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> owners.owned(p, ItemType.BA_REQ)).hasMessageContaining("화면이나 업무 규칙");
+    }
+
+    @Test
+    void a화면UsesItsProcessesAndPrograms_shownOnItsPageProcessesFirst() {
+        long program = create(ItemType.PROGRAM, Map.of("name", "계좌 조회 프로그램"));
+        long process = create(ItemType.PROCESS, Map.of("name", "계좌 조회"));
+        long gone = create(ItemType.PROGRAM, Map.of("name", "지운 프로그램"));
+        links.add(ba, LinkType.USES, screen, program, Map.of());
+        long processLink = links.add(ba, LinkType.USES, screen, process, Map.of()).id();
+        links.add(ba, LinkType.USES, screen, gone, Map.of());
+        apply(new Batch(List.of(), List.of(), List.of(gone), List.of(), List.of()));
+
+        assertThat(owners.page(p, screen).uses()).extracting(OwnerPage.Use::id, OwnerPage.Use::type)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(process, ItemType.PROCESS), org.assertj.core.groups.Tuple.tuple(program, ItemType.PROGRAM));
+        assertThat(owners.page(p, screen).uses().getFirst().linkId()).isEqualTo(processLink);
+        assertThat(owners.page(p, rule).uses()).isEmpty();
     }
 }

@@ -327,7 +327,8 @@ public class McpTools {
         add("get_screen", "화면 HTML 읽기", """
                 A 화면 and its interactive HTML as its page shows them: the versions (판, newest first), the pins (핀) numbered as \
                 the page numbers them, each with the CSS selector of the element it is on and the 요청, 명세 or comment it holds, the \
-                화면's 명세 and the 요청 that came to it, its 화면 요소, the open comments, and the source of one file of one version \
+                화면's 명세 and the 요청 that came to it, its 화면 요소, the 프로세스 and 프로그램 it uses (`uses`, linked with link_items \
+                USES from the 화면), the open comments, and the source of one file of one version \
                 (default: the newest version's first page). A long file comes in parts: read on with offset = nextOffset. Use it to \
                 write 명세 and 요청 from what the HTML does, or to write the next version from the 명세, 요청 and comments.""",
                 schema(itemProps(p("version", "integer", "The version (판) to read. Default: the newest."),

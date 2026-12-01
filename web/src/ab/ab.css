@@ -245,6 +245,20 @@
 .oadd .inp {
   flex: 1 1 240px;
 }
+.oadd .picker {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+/* A 화면's 프로세스 or 프로그램: which of the two, before its code. */
+.utag {
+  flex: none;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--muted);
+  background: var(--surface-2);
+  border-radius: var(--r-sm);
+}
 
 /* 사용 현황's 화면 A/B 사용: the period. */
 .uperiod {

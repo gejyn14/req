@@ -50,7 +50,7 @@ Every tool goes through the services the screens call. Permissions, value checks
 | `delete_item` | Moves an item to the 휴지통 |
 | `link_items` / `unlink_items` | 연결 추가 and 연결 삭제 |
 | `add_comment` | A new thread on the row or a field, or a reply; can mark the thread 해결 |
-| `get_screen` | A 화면's HTML versions, its pins with their CSS selectors, its 명세, 요청, 화면 요소 and open comments, and one file's source (long files in parts) |
+| `get_screen` | A 화면's HTML versions, its pins with their CSS selectors, its 명세, 요청, 화면 요소, the 프로세스 and 프로그램 it uses, and open comments, and one file's source (long files in parts) |
 | `upload_screen_html` | A new version of a 화면's HTML from text files written whole (`html` for one page, or `files`) |
 | `pin_on_screen` / `unpin_screen` | Pins a 요청, 명세 or new comment on an element found by a CSS selector; takes a pin off |
 | `diff_screen_html` | One file's changes between two versions, as `diff -u` writes them |
