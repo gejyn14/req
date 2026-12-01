@@ -6,6 +6,7 @@ import { ErrorNote, Loading } from '../ui/State'
 import { droppedFiles, pageUrl, screenHtmlApi, type PathedFile, type ScreenHtmlList } from './api'
 import { frameName, keepFrameStore } from './frameStore'
 import { PIN_COLOR, pinKind, type Pins } from './pins'
+import { VersionDiff } from './VersionDiff'
 
 /** The width screens are drawn for (company PCs: Edge at 1440 px); 맞춤 scales that down to the space there is. */
 const DESIGN_WIDTH = 1440
@@ -42,6 +43,7 @@ export function ScreenHtml({ itemId, aside, pins, panel }: {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [comparing, setComparing] = useState(false)
   const frame = useRef<HTMLIFrameElement>(null)
   const box = useRef<HTMLDivElement>(null)
   // Each page the frame loads; the pins go to it again.
@@ -244,6 +246,7 @@ export function ScreenHtml({ itemId, aside, pins, panel }: {
               새 창
             </a>
             <span className="meta">파일 {version.files}개 · {fileSize(version.size)}</span>
+            {data.versions.length > 1 && <button type="button" className="btn ghost sm" onClick={() => setComparing(true)}>판 비교</button>}
           </>
         ) : (
           <span className="meta">화면 HTML이 아직 없습니다.</span>
@@ -268,6 +271,7 @@ export function ScreenHtml({ itemId, aside, pins, panel }: {
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
       {note && <p className="meta" role="status">{note}</p>}
+      {comparing && version && <VersionDiff itemId={itemId} versions={data.versions} to={version.version} onClose={() => setComparing(false)} />}
       {panel}
       <div className={`shtmlbox${fit ? ' fit' : ''}${picking ? ' picking' : ''}`} ref={box}>
         {src ? (

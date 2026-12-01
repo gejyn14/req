@@ -465,3 +465,48 @@
   border-radius: 4px;
   font-weight: 600;
 }
+/* 판 비교 */
+.vdiffbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.vdiff {
+  max-height: 65vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  font-size: 12px;
+}
+.vhead {
+  padding: 2px 8px;
+  background: var(--grey-weak);
+  color: var(--muted);
+}
+.vline {
+  display: grid;
+  grid-template-columns: 44px 44px 16px 1fr;
+}
+.vline.add {
+  background: var(--ok-weak);
+}
+.vline.del {
+  background: var(--bad-weak);
+}
+.vno {
+  padding-right: 6px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+.vmark {
+  text-align: center;
+  user-select: none;
+}
+.vline code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}

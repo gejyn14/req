@@ -336,16 +336,18 @@ public class McpTools {
                         p("source", "boolean", "false: leave the file's source out (default true)."))), true, false, this::screen);
 
         add("upload_screen_html", "화면 HTML 올리기", """
-                Adds a new version (판) of a 화면's HTML, as 파일 올리기 on its page does. `html`: one page, saved as index.html. \
-                `files`: several text files, each {path, content} (HTML, CSS, JS, JSON, SVG); the shallowest index.html is shown \
-                first. Write every file whole. The page runs sandboxed and loads nothing from outside, so keep its CSS and JS in its \
-                own files. Earlier versions stay. To make a new 화면 first, create_item with type SCREEN.""",
+                Adds a new version (판) of a 화면's HTML, as 파일 올리기 on its page does. `html`: one page, saved under the name \
+                of the newest version's first page (index.html for a first version). `files`: several text files, each {path, \
+                content} (HTML, CSS, JS, JSON, SVG). The shallowest index.html is shown first. Write every file whole. The page \
+                runs sandboxed and loads nothing from outside, so keep its CSS and JS in its own files. Pins find their element by \
+                CSS selector on a page of the same name in every version: keep the ids of the elements they are on. Earlier \
+                versions stay. To make a new 화면 first, create_item with type SCREEN.""",
                 schema(itemProps(p("html", "string", "One page's whole HTML."),
                         p("files", "array", "Several files, each {path, content}.", obj("type", "object")))), false, false, this::uploadScreen);
 
         add("pin_on_screen", "화면에 핀 꽂기", """
                 Pins a 요청 or 명세 (targetId or targetCode), or a new comment (comment), on one element of a 화면's HTML, as 핀 \
-                꽂기 on its page does. `selector`: a CSS selector that finds the element in the page (an #id is best; get_screen \
+                꽂기 on its page does. `selector`: a CSS selector that finds the element in the page (an #id is best, and get_screen \
                 shows the source). fx, fy: where in the element, 0 to 1 (default its middle). version and page default to the \
                 newest version's first page. A 요청 or 명세 already pinned on the 화면 moves to the new spot.""",
                 schema(itemProps(p("selector", "string", "CSS selector of the element."), p("targetId", "integer", "The 요청 or 명세 to pin."),
@@ -847,7 +849,7 @@ public class McpTools {
     private Object uploadScreen(Context ctx, Args a) {
         McpReads.Place place = screenPlace(a);
         Map<String, String> files = new LinkedHashMap<>();
-        if (a.optStr("html") != null) files.put("index.html", a.str("html"));
+        if (a.optStr("html") != null) files.put(screens.pageName(ctx.user(), place.id()), a.str("html"));
         for (Map<String, Object> f : a.maps("files")) {
             Object path = f.get("path"), content = f.get("content");
             if (!(path instanceof String ps) || ps.isBlank() || !(content instanceof String cs)) {

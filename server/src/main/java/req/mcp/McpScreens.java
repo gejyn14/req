@@ -138,6 +138,12 @@ class McpScreens {
         return out;
     }
 
+    /** The name one page given alone is saved under: the newest version's first page, so its pins stay on it. */
+    String pageName(UserPrincipal u, long screenId) {
+        List<ScreenHtmlService.Version> vs = html.list(u, screenId).versions();
+        return vs.isEmpty() ? "index.html" : vs.getFirst().entry();
+    }
+
     /** A new version from the files written whole; the response names its number and the files left out. */
     Map<String, Object> upload(UserPrincipal u, String baseUrl, long screenId, Map<String, String> files) {
         ScreenHtmlService.Uploaded up = html.uploadTexts(u, screenId, files);

@@ -63,3 +63,36 @@ export async function droppedFiles(items: DataTransferItemList): Promise<PathedF
   for (const e of entries) await walk(e, '')
   return out
 }
+
+/** One line of a diff (req.screen.ScreenDiff.Line): ' ' in both, '-' only in the older, '+' only in the newer. */
+export interface DiffLine {
+  k: ' ' | '-' | '+'
+  /** Its line number in the older and the newer version, 0 where it has none. */
+  a: number
+  b: number
+  t: string
+}
+
+export interface DiffHunk {
+  fromStart: number
+  fromCount: number
+  toStart: number
+  toCount: number
+  lines: DiffLine[]
+}
+
+export interface ScreenDiff {
+  from: number
+  to: number
+  path: string
+  fromMissing: boolean
+  toMissing: boolean
+  added: number
+  removed: number
+  hunks: DiffHunk[]
+}
+
+export const screenDiffApi = {
+  diff: (itemId: number, from: number, to: number, path: string) =>
+    api.get<ScreenDiff>(`/api/items/${itemId}/screen-html/diff?from=${from}&to=${to}&path=${encodeURIComponent(path)}`),
+}
