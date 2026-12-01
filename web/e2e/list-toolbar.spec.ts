@@ -13,8 +13,9 @@ async function headHeight(page: Page): Promise<number> {
   return Math.max(...boxes.map((b) => b.y + b.height)) - Math.min(...boxes.map((b) => b.y))
 }
 
-test.describe('at 1440×900', () => {
-  test.use({ viewport: { width: 1440, height: 900 } })
+// The list's own search box takes about 150 px, so at 1440 a BA's toolbar beside the 업무 tree takes a second row.
+test.describe('at 1600×900', () => {
+  test.use({ viewport: { width: 1600, height: 900 } })
 
   test('a BA\'s list toolbar is one row of named controls; files are under 파일, 기준선 비교 and 영향확인 필요 under 보기', async ({ page }) => {
     await loginAs(page, 'ba1')
@@ -25,7 +26,7 @@ test.describe('at 1440×900', () => {
       if (type === 'BA_REQ') expect(await headHeight(page), `${type}: one row`).toBeLessThan(40)
       for (const b of await head.getByRole('button').all()) expect((await b.textContent())?.trim(), `${type}: a word on every button`).not.toBe('')
       const view = head.getByRole('group', { name: '보기 전환' })
-      await expect(view.getByRole('button')).toHaveText(['댓글', '세 줄', '삭제된 항목'])
+      await expect(view.getByRole('button')).toHaveText(type === 'SCREEN' ? ['댓글', '명세·요청', '세 줄', '삭제된 항목'] : ['댓글', '세 줄', '삭제된 항목'])
       await expect(head.getByRole('button', { name: '휴지통' })).toHaveCount(0)
     }
     await fileMenu(page, '엑셀 내보내기')
@@ -54,7 +55,8 @@ test('a 현업\'s list has their tools only, and the ID opens the row', async ({
   await biz1.post(`/api/projects/${projectId}/batch`, { moves: [{ itemId: id, afterId: null }] })
   const code = ((await biz1.get(`/api/items/${id}`)) as { code: string }).code
 
-  await page.setViewportSize({ width: 1280, height: 610 })
+  // With the search box a 현업's toolbar is one row from 1440; at 1280 it takes two.
+  await page.setViewportSize({ width: 1440, height: 610 })
   await loginAs(page, 'biz1')
   for (const type of ['BIZ_REQ', 'BA_REQ']) {
     await openList(page, type)
