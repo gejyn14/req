@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { ApiError } from '../api/http'
 import { fileSize } from '../attachments/api'
 import { seoulMonthDay, seoulText } from '../time'
-import { ErrorNote } from '../ui/State'
+import { ErrorNote, Loading } from '../ui/State'
 import { droppedFiles, pageUrl, screenHtmlApi, type PathedFile, type ScreenHtmlList } from './api'
+import { PIN_COLOR, pinKind, type Pins } from './pins'
 
 /** The width screens are drawn for (company PCs: Edge at 1440 px); 맞춤 scales that down to the space there is. */
 const DESIGN_WIDTH = 1440
@@ -14,9 +15,15 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '화면 H
 
 /**
  * 화면 HTML: the screen's pages as the LLM made them, running (clicks, popups) in a sandboxed frame, with the version
- * and page to show, and uploading a new version from files, a folder or a zip, picked or dropped.
+ * and page to show, and uploading a new version from files, a folder or a zip, picked or dropped. With `pins`, the
+ * frame draws the screen's pins on the page showing and picks spots for new ones; `panel` goes above the frame.
  */
-export function ScreenHtml({ itemId, aside }: { itemId: number; aside?: { shown: boolean; toggle: () => void } }) {
+export function ScreenHtml({ itemId, aside, pins, panel }: {
+  itemId: number
+  aside?: { shown: boolean; toggle: () => void }
+  pins?: Pins
+  panel?: ReactNode
+}) {
   const [data, setData] = useState<ScreenHtmlList | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [at, setAt] = useState<number | null>(null)
@@ -30,31 +37,114 @@ export function ScreenHtml({ itemId, aside }: { itemId: number; aside?: { shown:
   const [dragging, setDragging] = useState(false)
   const frame = useRef<HTMLIFrameElement>(null)
   const box = useRef<HTMLDivElement>(null)
+  // Each page the frame loads; the pins go to it again.
+  const [loads, setLoads] = useState(0)
+  // A pin opened on another page or version: the page to open, then the pin to scroll to once it has loaded.
+  const nextPage = useRef<string | null>(null)
+  const nextFocus = useRef<number | null>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
 
   const load = useCallback(() => screenHtmlApi.list(itemId).then(setData, (e) => setError(errorText(e))), [itemId])
   useEffect(() => {
     void load()
   }, [load])
+  const setReady = pins?.setReady
+  useEffect(() => setReady?.(!!data?.versions.length), [setReady, data])
 
   const version = data?.versions.find((v) => v.version === at) ?? data?.versions[0] ?? null
   useEffect(() => {
-    setSrc(version ? pageUrl(version, version.entry) : null)
-    setShown(version?.entry ?? null)
+    const page = nextPage.current ?? version?.entry ?? null
+    nextPage.current = null
+    setSrc(version && page !== null ? pageUrl(version, page) : null)
+    setShown(page)
   }, [version])
 
-  // The frame says which page it shows as people follow its links.
+  const post = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ ...m, req: 'screen-html' }, '*')
+
+  // The frame says which page it shows as people follow its links, the spot clicked while picking, and a pin's hover
+  // or click. The page's own scripts can post the same, so each is taken only for what it may do.
+  const onSpot = pins?.onSpot
+  const picking = pins?.picking ?? null
+  const pinsRef = useRef(pins)
+  pinsRef.current = pins
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow) return
-      const m = e.data as { req?: string; type?: string; page?: string } | null
+      const m = e.data as Record<string, unknown> | null
       if (m?.req !== 'screen-html') return
-      if (m.type === 'page' && typeof m.page === 'string') setShown(m.page)
+      const p = pinsRef.current
+      if (m.type === 'page' && typeof m.page === 'string') {
+        setShown(m.page)
+        setLoads((n) => n + 1)
+      }
       if (m.type === 'drag') setDragging(true)
+      if (m.type === 'pin' && p && (m.id === null || typeof m.id === 'number')) {
+        if (m.act === 'hover') p.setHover(m.id as number | null)
+        if (m.act === 'click' && m.id !== null) p.show(m.id as number)
+      }
+      if (m.type === 'cancel' && p) p.pick(null)
+      if (m.type === 'spot' && picking && version && onSpot && typeof m.page === 'string' && typeof m.x === 'number' && typeof m.y === 'number') {
+        const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+        void onSpot({ version: version.version, page: m.page, selector: typeof m.selector === 'string' ? m.selector : null, fx: num(m.fx), fy: num(m.fy), x: m.x, y: m.y })
+      }
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [])
+  }, [picking, version, onSpot])
+
+  useEffect(() => {
+    if (!picking) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && pinsRef.current?.pick(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [picking])
+
+  // The pins on the page showing, with only their number and color: the page's scripts can read what the frame gets.
+  const drawn = useMemo(() => {
+    if (!pins || !version || shown === null) return []
+    const out = pins.pins.filter((p) => p.page === shown).map((p) => ({
+      id: p.id, n: String(pins.numbers.get(p.id)), color: PIN_COLOR[pinKind(p)], selector: p.selector, fx: p.fx, fy: p.fy, x: p.x, y: p.y,
+      old: p.version !== version.version,
+    }))
+    const s = pins.spot
+    if (s && s.page === shown && s.version === version.version) out.push({ id: -1, n: '+', color: '#495057', selector: s.selector, fx: s.fx, fy: s.fy, x: s.x, y: s.y, old: false })
+    return out
+  }, [pins, version, shown])
+  const lit = pins ? (pins.spot ? -1 : pins.hover ?? pins.selected) : null
+  useEffect(() => {
+    post({ type: 'pins', pins: drawn, active: lit })
+  }, [drawn, lit, loads])
+  useEffect(() => {
+    post({ type: 'pick', on: picking !== null })
+  }, [picking, loads])
+
+  // Opening a pin: its page (in this version if it has it, else the version it was placed on), then scrolled to it.
+  const focus = pins?.focus
+  useEffect(() => {
+    if (!focus || !data || !version) return
+    const pin = pinsRef.current?.pins.find((p) => p.id === focus.id)
+    if (!pin) return
+    if (pin.page === shown) {
+      post({ type: 'focus', id: pin.id })
+      return
+    }
+    nextFocus.current = pin.id
+    const target = version.pages.includes(pin.page) ? version : data.versions.find((v) => v.version === pin.version)
+    if (!target) return
+    if (target === version) {
+      setSrc(pageUrl(version, pin.page))
+      setOpened((n) => n + 1)
+    } else {
+      nextPage.current = pin.page
+      setAt(target.version)
+    }
+  }, [focus])
+  useEffect(() => {
+    const id = nextFocus.current
+    if (id === null || !drawn.some((d) => d.id === id)) return
+    nextFocus.current = null
+    post({ type: 'focus', id })
+  }, [drawn, loads])
 
   useLayoutEffect(() => {
     const el = box.current
@@ -100,7 +190,7 @@ export function ScreenHtml({ itemId, aside }: { itemId: number; aside?: { shown:
     await send(await droppedFiles(e.dataTransfer.items))
   }
 
-  if (!data) return <section className="shtml">{error ? <ErrorNote>{error}</ErrorNote> : <p className="meta">화면을 불러오는 중입니다.</p>}</section>
+  if (!data) return <section className="shtml">{error ? <ErrorNote>{error}</ErrorNote> : <Loading />}</section>
 
   const scale = fit && size.width > 0 ? Math.min(1, size.width / DESIGN_WIDTH) : 1
   const frameStyle = fit
@@ -137,6 +227,11 @@ export function ScreenHtml({ itemId, aside }: { itemId: number; aside?: { shown:
           <span className="meta">화면 HTML이 아직 없습니다.</span>
         )}
         <div className="grow" />
+        {pins && version && (
+          <button type="button" className="btn ghost sm" aria-pressed={pins.picking?.for === 'new'} onClick={() => pins.pick(pins.picking ? null : { for: 'new' })}>
+            핀 꽂기
+          </button>
+        )}
         {aside && (
           <button type="button" className="btn ghost sm" aria-pressed={!aside.shown} onClick={aside.toggle}>
             {aside.shown ? '목록 접기' : '목록 펴기'}
@@ -151,7 +246,8 @@ export function ScreenHtml({ itemId, aside }: { itemId: number; aside?: { shown:
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
       {note && <p className="meta" role="status">{note}</p>}
-      <div className={`shtmlbox${fit ? ' fit' : ''}`} ref={box}>
+      {panel}
+      <div className={`shtmlbox${fit ? ' fit' : ''}${picking ? ' picking' : ''}`} ref={box}>
         {src ? (
           <iframe ref={frame} key={`${src} ${opened}`} src={src} title="화면 HTML" sandbox={SANDBOX} style={frameStyle} />
         ) : (

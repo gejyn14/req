@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ApiError } from '../api/http'
 import type { ItemDto, SessionUser } from '../api/types'
@@ -124,9 +124,10 @@ export function SplitSpecs({ projectId, requestId, again }: { projectId: number;
 }
 
 /** One 명세: its alias (else its code), name, 구분 and status; it opens the 명세. */
-export function SpecLine({ s, owner }: { s: SpecRow; owner?: boolean }) {
+export function SpecLine({ s, owner, pin, lit }: { s: SpecRow; owner?: boolean; pin?: ReactNode; lit?: boolean }) {
   return (
-    <li>
+    <li className={lit ? 'pinlit' : undefined} data-item={s.id}>
+      {pin}
       <Link to={`/items/${s.id}`} className="srow">
         <span className="tcode">{s.alias ?? s.code}</span>
         {s.alias && <span className="meta">{s.code}</span>}

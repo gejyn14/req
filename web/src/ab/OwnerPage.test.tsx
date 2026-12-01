@@ -27,6 +27,7 @@ describe('OwnerPage', () => {
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/api/projects/7/owners/10') return page
       if (path === '/api/items/10/screen-html') return { canUpload: false, versions: [] }
+      if (path === '/api/items/10/screen-pins' || path === '/api/items/10/comments') return []
       throw new Error(`unexpected GET ${path}`)
     })
   })

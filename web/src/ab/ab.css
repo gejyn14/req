@@ -347,6 +347,86 @@
 .shtmlbar .sel {
   max-width: 260px;
 }
+.shtmlbox.picking {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Pins: a numbered dot in its kind's color (요청, 명세, 댓글), the bar above the frame, and the rows they light. */
+.pinbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent-weak);
+  font-size: 13px;
+}
+.pinbar .srow {
+  flex: 0 1 auto;
+}
+.pinform {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+.pinform .inp {
+  flex: 1 1 240px;
+}
+.pinkinds {
+  display: flex;
+  gap: 2px;
+}
+.pindot {
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 2px solid #fff;
+  border-radius: 11px;
+  color: #fff;
+  font: 600 12px/18px inherit;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.pindot.on {
+  box-shadow: 0 0 0 2px var(--fg);
+}
+.pinadd {
+  flex: none;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px dashed var(--line);
+  border-radius: 11px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.pinadd:hover,
+.pinadd[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.srows li.pinlit,
+.pinthread.on {
+  background: var(--accent-weak);
+}
+.pinthread {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 4px;
+  border-radius: 6px;
+}
+.pinthread > :last-child {
+  flex: 1;
+  min-width: 0;
+}
 .shtmlbox {
   position: relative;
   flex: 1;

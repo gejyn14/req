@@ -6,7 +6,9 @@ import { useAuth } from '../auth/AuthContext'
 import { BizPath } from '../biz/BizTree'
 import { WriteButton } from '../compose/WriteButton'
 import { ScreenHtml } from '../screen/ScreenHtml'
-import { canCreate } from '../permissions'
+import { PinBadge, PinBar, PinnedComments, usePins } from '../screen/pins'
+import { canCreate, canEdit } from '../permissions'
+import { canWrite } from '../compose/draft'
 import { ErrorNote, Loading } from '../ui/State'
 import { ownerApi, type OwnerPageData, type SpecRow } from './api'
 import { SpecLine } from './Belonging'
@@ -29,6 +31,13 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
   const [part, setPart] = useState<number | null>(null)
   const [kind, setKind] = useState<KindFilter>('전체')
   const [aside, setAside] = useState(true)
+  const pins = usePins(data?.owner.type === 'SCREEN' ? ownerId : null)
+  // A pin opened on the screen brings its row into view.
+  useEffect(() => {
+    if (pins.selected === null) return
+    const pin = pins.pins.find((p) => p.id === pins.selected)
+    if (pin?.itemId != null) document.querySelector(`[data-item="${pin.itemId}"]`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [pins.selected, pins.pins])
 
   const load = useCallback(() => {
     ownerApi.page(projectId, ownerId).then((d) => {
@@ -54,6 +63,12 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
   const partName = data.parts.find((p) => p.id === part)?.name ?? null
   const mayAdd = !!user && canCreate(user, 'BA_REQ', owner.bizId)
   const writeTo = `/write?owner=${owner.id}${part !== null ? `&part=${part}` : ''}`
+  const editsScreen = !!user && canEdit(user, 'SCREEN', owner.bizId, -1)
+  const lit = (id: number) => {
+    const p = pins.ofItem.get(id)
+    return !!p && (pins.hover === p.id || pins.selected === p.id)
+  }
+  const specPin = (s: SpecRow) => screen && <PinBadge pins={pins} itemId={s.id} label={`명세 ${s.alias ?? s.code}`} mayPlace={editsScreen || mayAdd} />
 
   return (
     <div className={`page ownerpage${screen ? ' wide' : ''}`}>
@@ -69,7 +84,10 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
       </header>
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className={`obody${screen ? ' withhtml' : ''}${screen && !aside ? ' noside' : ''}`}>
-        {screen && <ScreenHtml itemId={owner.id} aside={{ shown: aside, toggle: () => setAside(!aside) }} />}
+        {screen && (
+          <ScreenHtml itemId={owner.id} aside={{ shown: aside, toggle: () => setAside(!aside) }} pins={pins}
+            panel={<PinBar projectId={projectId} data={data} pins={pins} onChanged={load} />} />
+        )}
         <div className="oside">
           {screen && (
             <section className="osec oparts" aria-label="화면 요소">
@@ -107,13 +125,13 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
               </header>
               {mayAdd && <AddSpec projectId={projectId} ownerId={owner.id} bizId={owner.bizId} part={part} partName={partName} onAdded={load} />}
               {specs.length === 0 ? <p className="meta">{part === null && kind === '전체' ? '아직 명세가 없습니다.' : '조건에 맞는 명세가 없습니다.'}</p> : (
-                <ul className="srows">{specs.map((s) => <SpecLine key={s.id} s={s} />)}</ul>
+                <ul className="srows">{specs.map((s) => <SpecLine key={s.id} s={s} pin={specPin(s)} lit={lit(s.id)} />)}</ul>
               )}
             </section>
             <section className="osec" aria-label={`${here}에 영향을 주는 다른 명세`}>
               <header className="osechead"><h3>{here}에 영향을 주는 다른 명세 <span className="hcount">{others.length}</span></h3></header>
               {others.length === 0 ? <p className="meta">다른 곳에 쓴 명세 가운데 {here}이나 화면 요소에 연결된 것이 없습니다.</p> : (
-                <ul className="srows">{others.map((s) => <SpecLine key={s.id} s={s} owner />)}</ul>
+                <ul className="srows">{others.map((s) => <SpecLine key={s.id} s={s} owner pin={specPin(s)} lit={lit(s.id)} />)}</ul>
               )}
             </section>
             <section className="osec" aria-label={`${here}에 들어온 요청`}>
@@ -125,7 +143,8 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
               {data.requests.length === 0 ? <p className="meta">들어온 요청이 없습니다.</p> : (
                 <ul className="srows">
                   {data.requests.map((r) => (
-                    <li key={r.id}>
+                    <li key={r.id} className={lit(r.id) ? 'pinlit' : undefined} data-item={r.id}>
+                      {screen && <PinBadge pins={pins} itemId={r.id} label={`요청 ${r.code}`} mayPlace={editsScreen || canWrite(user)} />}
                       <Link to={`/items/${r.id}`} className="srow"><span className="tcode">{r.code}</span><span className="sname">{r.name}</span></Link>
                       {r.status && <span className="tstatus">{r.status}</span>}
                     </li>
@@ -133,6 +152,7 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
                 </ul>
               )}
             </section>
+            {screen && <PinnedComments projectId={projectId} data={data} pins={pins} />}
           </div>
         </div>
       </div>
