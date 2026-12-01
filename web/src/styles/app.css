@@ -149,8 +149,7 @@ html[data-shell='desktop'] .top .sidetoggle {
   margin: 0;
   padding: 0;
 }
-.side a,
-.sidemore > summary {
+.side a {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -174,22 +173,6 @@ html[data-shell='desktop'] .top .sidetoggle {
   background: var(--accent-weak);
   color: var(--accent);
   font-weight: 600;
-}
-.sidemore {
-  margin-top: 14px;
-}
-.sidemore > summary {
-  cursor: pointer;
-  min-height: 30px;
-  padding: 4px 8px;
-  font-size: 14px;
-  color: var(--muted);
-}
-.sidemore > summary:hover {
-  color: var(--fg);
-}
-.sidemore > section {
-  margin-top: 10px;
 }
 main {
   flex: 1;

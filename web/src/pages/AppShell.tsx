@@ -1,13 +1,13 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import {
-  Activity, AppWindow, Box, Boxes, ChartColumn, ChevronDown, ClipboardList, Ellipsis, FileCode, Flag,
-  FlaskConical, FolderCog, House, LayoutTemplate, ListTodo, MessageCircle, MessageSquareText, Milestone, MonitorCog,
+  Activity, AppWindow, Box, Boxes, ChartColumn, ChevronDown, ClipboardList, FileCode, Flag,
+  FlaskConical, FolderCog, House, LayoutTemplate, MessageCircle, MessageSquareText, Milestone, MonitorCog,
   Network, PanelLeftClose, PanelLeftOpen, Plug, Scale, Table, Users, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
 import '../ab/ab.css'
 import { usePageViews } from '../ab/pageViews'
-import type { Capability, Role } from '../api/types'
+import type { Capability } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { loginPath } from '../auth/next'
 import { BizProvider, useBiz } from '../biz/BizContext'
@@ -47,8 +47,6 @@ const LIST_GROUPS: { title: string; kind: ItemKind }[] = [
   { title: '산출물', kind: 'DELIVERABLE' },
 ]
 
-/** The lists a role works in every day, under 내 할 일; the rest fold under 더 보기. A role not here sees them all. */
-const DAILY: Partial<Record<Role, string[]>> = { BUSINESS: ['BIZ_REQ', 'BA_REQ'], DEV: ['BA_REQ', 'SCREEN', 'PROGRAM', 'TABLE'] }
 
 /** The pages of 관리, each shown to whoever holds its power. */
 const ADMIN_PAGES: { to: string; label: string; needs: Capability; icon: LucideIcon }[] = [
@@ -207,43 +205,20 @@ function SideResize({ width }: { width: number }) {
   )
 }
 
-/** The lists by group, labelled from /api/meta, then the 관리 pages the user may open; a 현업's few lists first and the rest folded. */
-export function SideNav({ role, capabilities = [], hidden = [], variantB = false }: {
-  role: Role
+/** The lists by group, labelled from /api/meta, then the 관리 pages the user may open. Every role sees them all. */
+export function SideNav({ capabilities = [], hidden = [], variantB = false }: {
   capabilities?: Capability[]
   hidden?: string[]
   /** B lists 화면 and 업무 규칙 under 요구사항, where its 명세 are written (ab/variant.ts). */
   variantB?: boolean
 }) {
   const [meta, setMeta] = useState<Meta | null>(null)
-  const { pathname } = useLocation()
   useEffect(() => {
     loadMeta().then(setMeta, () => {})
   }, [])
-  const daily = DAILY[role]?.filter((c) => !hidden.includes(c))
   const admin = ADMIN_PAGES.filter((a) => capabilities.includes(a.needs))
   const { folded, width, peek } = useSide()
-  const lists = <ListGroups meta={meta} skip={[...(daily ?? []), ...hidden]} admin={admin} asRequirement={variantB ? B_OWNERS : []} erd={!(hidden.includes('ENTITY') && hidden.includes('TABLE'))} />
-  const inFolded = daily !== undefined && /^\/(lists|trace-matrix|erd|status|baselines|admin)\b/.test(pathname) && !daily.some((c) => pathname === `/lists/${c}`)
-  let body: ReactNode = lists
-  if (daily) {
-    body = (
-      <>
-        <section>
-          <ul>
-            <Entry to="/" end icon={ListTodo}>내 할 일</Entry>
-            {daily.map((code) => (
-              <Entry key={code} to={`/lists/${code}`} icon={TYPE_ICONS[code] ?? ClipboardList}>{meta?.itemTypes.find((t) => t.code === code)?.label ?? ''}</Entry>
-            ))}
-          </ul>
-        </section>
-        <details className="sidemore" open={inFolded}>
-          <summary title="더 보기"><Ellipsis /><span className="navlabel">더 보기</span></summary>
-          {lists}
-        </details>
-      </>
-    )
-  }
+  const body = <ListGroups meta={meta} skip={hidden} admin={admin} asRequirement={variantB ? B_OWNERS : []} erd={!(hidden.includes('ENTITY') && hidden.includes('TABLE'))} />
   const cls = ['side', folded && 'folded', folded && peek && 'peek'].filter(Boolean).join(' ')
   return (
     <>
@@ -335,7 +310,7 @@ function Shell() {
       {short && <ShortNav hidden={project?.hiddenTypes} />}
       {user.role === 'ADMIN' && <OpsBanner />}
       <div className="appbody">
-        <SideNav role={user.role} capabilities={user.capabilities} hidden={project?.hiddenTypes} variantB={short} />
+        <SideNav capabilities={user.capabilities} hidden={project?.hiddenTypes} variantB={short} />
         <main id="main" tabIndex={-1}>
           <Outlet />
         </main>
