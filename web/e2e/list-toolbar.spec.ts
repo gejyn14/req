@@ -26,7 +26,7 @@ test.describe('at 1600×900', () => {
       if (type === 'BA_REQ') expect(await headHeight(page), `${type}: one row`).toBeLessThan(40)
       for (const b of await head.getByRole('button').all()) expect((await b.textContent())?.trim(), `${type}: a word on every button`).not.toBe('')
       const view = head.getByRole('group', { name: '보기 전환' })
-      await expect(view.getByRole('button')).toHaveText(type === 'SCREEN' ? ['댓글', '명세·요청', '세 줄'] : ['댓글', '세 줄'])
+      await expect(view.getByRole('button')).toHaveText(type === 'SCREEN' ? ['댓글', '명세·요청', '행 높이 맞춤'] : ['댓글', '행 높이 맞춤'])
       await expect(head.getByRole('button', { name: '휴지통' })).toHaveCount(0)
     }
     await fileMenu(page, '엑셀 내보내기')

@@ -650,8 +650,8 @@ function TypeList({ type }: { type: string }) {
                 }
               }}>명세·요청</button>
           )}
-          <button type="button" className="btn" aria-pressed={view.rowLines === 3} title="행을 세 줄까지 펼쳐 봅니다. 다시 누르면 한 줄로 봅니다."
-            onClick={() => setView(toggleRowLines)}>세 줄</button>
+          <button type="button" className="btn" aria-pressed={view.rowLines === 'fit'} title="행 높이를 칸의 내용에 맞춰 늘립니다. 긴 칸은 열 줄까지 봅니다. 다시 누르면 한 줄로 봅니다."
+            onClick={() => setView(toggleRowLines)}>행 높이 맞춤</button>
         </div>
         <FileMenu groups={[
           {

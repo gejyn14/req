@@ -516,13 +516,17 @@ describe('Grid', () => {
     expect(screen.getByRole('columnheader', { name: '화면명' })).toBe(name)
   })
 
-  it('줄 높이 3 draws every row 72px high, its cells wrapping up to three lines', () => {
+  it('행 높이 맞춤 makes a row as tall as its longest cell and draws the next row under it', () => {
     sizeGrids(1200, 400)
-    const { grid } = renderWith([gridItem(1, { name: '긴 이름' })], { rowLines: 3 })
-    expect(grid.dataset.lines).toBe('3')
-    const row = grid.querySelector('.grw') as HTMLElement
-    expect(row.style.height).toBe('72px')
-    expect(row.querySelector('[data-col=name] .gtx')?.textContent).toBe('긴 이름')
+    const long = '아주 긴 화면 이름이 여러 줄에 걸쳐 나온다'
+    const { grid } = renderWith([gridItem(1, { name: long }), gridItem(2, { name: '짧음' })], { rowLines: 'fit' })
+    expect(grid.dataset.lines).toBe('fit')
+    const [first, second] = [...grid.querySelectorAll<HTMLElement>('.grw')]
+    const tall = parseFloat(first.style.height)
+    expect(tall).toBeGreaterThan(32)
+    expect(second.style.height).toBe('32px')
+    expect(parseFloat(second.style.top) - parseFloat(first.style.top)).toBe(tall)
+    expect(first.querySelector('[data-col=name] .gtx')?.textContent).toBe(long)
   })
 
   it('Mod+F searches the selection; Enter goes to the next match; Mod+H and 모두 바꾸기 send one batch', async () => {

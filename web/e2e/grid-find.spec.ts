@@ -161,9 +161,9 @@ test('ba1 adds 결재 단계 with 증거금 selected; dev1 in 증거금 sees it 
   await b.context().close()
 })
 
-test('세 줄 shows up to three lines a row, and the list keeps it', async ({ page }) => {
+test('행 높이 맞춤 makes a row as tall as its text, shown whole, and the list keeps it', async ({ page }) => {
   const tag = `줄${Date.now()}`
-  const long = `${tag} ${'아주 긴 화면 이름 '.repeat(12).trim()}`
+  const long = `${tag} ${'아주 긴 화면 이름 '.repeat(8).trim()}`
   await createTop([{ name: long }])
   await loginAs(page, 'ba1')
   await openScreens(page)
@@ -171,17 +171,16 @@ test('세 줄 shows up to three lines a row, and the list keeps it', async ({ pa
   const name = await cell(page, 0, '화면명')
   await expect(name).toHaveText(long)
   expect(Math.round((await name.boundingBox())!.height)).toBe(32)
-  const toggle = page.getByRole('button', { name: '세 줄', exact: true })
+  const toggle = page.getByRole('button', { name: '행 높이 맞춤', exact: true })
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
-  await expect.poll(async () => Math.round((await name.boundingBox())!.height)).toBe(72)
+  await expect.poll(async () => Math.round((await name.boundingBox())!.height)).toBeGreaterThan(32)
   const text = name.locator('.gtx')
-  const lines = await text.evaluate((el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)))
-  expect(lines).toBe(3)
-  expect(await text.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true) // the rest is cut
+  expect(await text.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'the whole name shows').toBe(true)
+  expect(await text.evaluate((el) => el.getBoundingClientRect().bottom <= el.parentElement!.getBoundingClientRect().bottom + 1)).toBe(true)
 
   await page.reload()
-  await expect(page.getByRole('button', { name: '세 줄', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect.poll(async () => Math.round((await (await cell(page, 0, '화면명')).boundingBox())!.height)).toBe(72)
+  await expect(page.getByRole('button', { name: '행 높이 맞춤', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(async () => Math.round((await (await cell(page, 0, '화면명')).boundingBox())!.height)).toBeGreaterThan(32)
 })

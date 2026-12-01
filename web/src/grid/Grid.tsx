@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import type { ItemDto } from '../api/types'
+import { ROW_H, rowFitHeight, textMeasure } from './rowFit'
 import { attachmentApi } from '../attachments/api'
 import { LeaveDoneDialog, leavesDone } from '../flow/LeaveDoneDialog'
 import { isImeKey, keymap, matches } from '../keymap'
@@ -31,7 +32,6 @@ import type { GroupHeader } from './viewModel'
 import './grid.css'
 
 /** 줄 높이: every row of a list has the same height, one line or up to three. */
-export const ROW_HEIGHTS = { 1: 32, 3: 72 } as const
 const HEADER_HEIGHT = 32
 const NO_GROUPS: readonly GroupHeader[] = []
 const NO_SUBS: readonly SubRow[] = []
@@ -64,8 +64,8 @@ export interface GridProps {
   sorted?: boolean
   /** Short messages: cells undo left alone, a paste too large, what 모두 바꾸기 changed. */
   notify?: Notify
-  /** 줄 높이: 1 line (32px) or up to 3 (72px). */
-  rowLines?: 1 | 3
+  /** 행 높이: 1 line (32px), or 'fit': each row as tall as its longest cell, up to rowFit.FIT_LINES lines. */
+  rowLines?: 1 | 'fit'
   /** Sort, filter, resize, reorder and the column menu; without it the header is plain. */
   header?: HeaderControls
   /** Rows this grid created (행 추가, a paste past the end), for the list to pin under its view (see pins.ts). */
@@ -171,9 +171,40 @@ export function Grid({
   )
   const scrollRef = useRef<HTMLDivElement>(null)
   const sinkRef = useRef<HTMLTextAreaElement>(null)
-  const rowHeight = ROW_HEIGHTS[rowLines]
   const disp = useMemo(() => displayRows(rows.length, groups, subRows), [rows.length, groups, subRows])
-  const { lead, dataCols, offsets, totalWidth, contentWidth, frozenCount, frozenWidth, rowV, colV } = useGridLayout(scrollRef, columns, disp.count, rowHeight, frozen)
+  // 행 높이 맞춤: each item row's height from its cells' text in the grid's font, every column counted, drawn or not;
+  // group headers and sub rows keep one line. A row is worked out again only when it, the columns or ctx change.
+  const fit = rowLines === 'fit'
+  const [font, setFont] = useState<string | null>(null)
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (!fit || !el) return
+    const cs = getComputedStyle(el)
+    setFont(`${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`)
+  }, [fit])
+  const measure = useMemo(() => (fit ? textMeasure(font ?? '13px sans-serif') : null), [fit, font])
+  const fitted = useMemo(() => new WeakMap<ItemDto, number>(), [measure, columns, ctx])
+  const heights = useMemo(() => {
+    if (!measure) return null
+    const size: number[] = new Array(disp.count)
+    const tops: number[] = new Array(disp.count + 1)
+    tops[0] = 0
+    for (let d = 0; d < disp.count; d++) {
+      const at = disp.at(d)
+      let h = ROW_H
+      if (at >= 0) {
+        const item = rows[at]
+        h = fitted.get(item) ?? rowFitHeight(item, columns, ctx, measure)
+        fitted.set(item, h)
+      }
+      size[d] = h
+      tops[d + 1] = tops[d] + h
+    }
+    return { size, tops }
+  }, [measure, fitted, disp, rows, columns, ctx])
+  const sizeOf = (d: number) => (heights ? heights.size[d] ?? ROW_H : ROW_H)
+  const topOf = (d: number) => (heights ? heights.tops[Math.min(d, disp.count)] : d * ROW_H)
+  const { lead, dataCols, offsets, totalWidth, contentWidth, frozenCount, frozenWidth, rowV, colV } = useGridLayout(scrollRef, columns, disp.count, sizeOf, heights, frozen)
   const bounds: Bounds = { rows: rows.length, cols: dataCols.length }
 
   // The selection is held by item id and column key: in a live list rows move under the user (others insert and
@@ -208,8 +239,9 @@ export function Grid({
   }, [])
   /** The edit whose row someone else deleted, its text kept; input meant for it goes nowhere (LostEdit.tsx). */
   const [lost, lostEdit] = useLostEdit()
-  const latest = useRef({ rows, dataCols, ix, ctx: cells, store, list, rights, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment, addChoice })
-  latest.current = { rows, dataCols, ix, ctx: cells, store, list, rights, sorted, notify, onCreated, bounds, rowHeight, onOpenDetail, onComment, addChoice }
+  const geom = { disp, sizeOf, topOf }
+  const latest = useRef({ rows, dataCols, ix, ctx: cells, store, list, rights, sorted, notify, onCreated, bounds, geom, onOpenDetail, onComment, addChoice })
+  latest.current = { rows, dataCols, ix, ctx: cells, store, list, rights, sorted, notify, onCreated, bounds, geom, onOpenDetail, onComment, addChoice }
   /** A cell that takes an editor: not a read-only column, and one the user may change. */
   const editable = (item: ItemDto, col: ColumnDef) => !col.readOnly && (latest.current.rights?.cell(item, col.key) ?? true)
   const realIdOf = (id: number) => latest.current.store.realIdOf(id)
@@ -277,8 +309,10 @@ export function Grid({
   const ensureVisible = (cell: Cell) => {
     const el = scrollRef.current
     if (!el) return
-    const rh = latest.current.rowHeight
-    const top = disp.displayOf(cell.r) * rh
+    const g = latest.current.geom
+    const d = g.disp.displayOf(cell.r)
+    const top = g.topOf(d)
+    const rh = g.sizeOf(d)
     const viewH = el.clientHeight - HEADER_HEIGHT
     if (top < el.scrollTop) el.scrollTop = top
     else if (top + rh > el.scrollTop + viewH) el.scrollTop = top + rh - viewH
@@ -563,7 +597,7 @@ export function Grid({
       select(moveTo(s0, to, e.shiftKey, b))
     } else if ((e.key === 'PageDown' || e.key === 'PageUp') && !e.altKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault()
-      const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight ?? 0) - HEADER_HEIGHT) / latest.current.rowHeight) - 1)
+      const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight ?? 0) - HEADER_HEIGHT) / ROW_H) - 1)
       moveBy(e.key === 'PageDown' ? page : -page, 0, e.shiftKey)
     } else if (matches(ne, keymap.openDetail) || matches(ne, keymap.openDetailWindow)) {
       e.preventDefault()
@@ -702,8 +736,22 @@ export function Grid({
   const rowDrag = useRowDrag({
     scrollRef,
     headerHeight: HEADER_HEIGHT,
-    rowHeight: () => latest.current.rowHeight,
-    rowCount: () => latest.current.rows.length,
+    rowAt: (y) => {
+      const { geom: g, rows: all } = latest.current
+      let lo = 0
+      let hi = g.disp.count
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1
+        if (g.topOf(mid) <= y) lo = mid
+        else hi = mid - 1
+      }
+      const b = lo < g.disp.count && y - g.topOf(lo) > g.sizeOf(lo) / 2 ? lo + 1 : lo
+      for (let d = b; d < g.disp.count; d++) {
+        const at = g.disp.at(d)
+        if (at >= 0) return at
+      }
+      return all.length
+    },
     onDrop: (r1, r2, at) => actions.moveRows(r1, r2, at),
   })
 
@@ -801,7 +849,8 @@ export function Grid({
     [frozenCount, colIdxKey],
   )
   const scrollLeft = colV.scrollOffset ?? 0
-  const rowTop = (r: number) => HEADER_HEIGHT + disp.displayOf(r) * rowHeight
+  const rowTop = (r: number) => HEADER_HEIGHT + topOf(disp.displayOf(r))
+  const rowSize = (r: number) => sizeOf(disp.displayOf(r))
 
   /** Where a range of data cells is drawn in the scroll content; null when its right edge is under the frozen columns. */
   const boxOf = (g: Range): Box | null => {
@@ -811,7 +860,7 @@ export function Grid({
     const left = x(l, l)
     const right = x(r, r + 1)
     if (r >= frozenCount && right < scrollLeft + frozenWidth) return null
-    return { left, top: rowTop(g.r1), width: right - left, height: rowTop(g.r2) + rowHeight - rowTop(g.r1) }
+    return { left, top: rowTop(g.r1), width: right - left, height: rowTop(g.r2) + rowSize(g.r2) - rowTop(g.r1) }
   }
   const cellAtPoint = (x: number, y: number): Cell | null => {
     const el = document.elementFromPoint(x, y)
@@ -829,7 +878,7 @@ export function Grid({
     left: sinkLeft,
     top: sinkTop,
     width: sinkWidth,
-    minHeight: editing?.kind === 'longtext' ? LONG_TEXT_HEIGHT : rowHeight,
+    minHeight: editing?.kind === 'longtext' ? LONG_TEXT_HEIGHT : rowSize(editRow),
   }
   const editCol0 = editing ? dataCols[editCol] : undefined
   const choices = editing && editCol0 && isChoiceKind(editing.kind) ? filterChoices(choicesFor(editCol0, ctx), editing.filter) : null
@@ -868,7 +917,7 @@ export function Grid({
       <div ref={scrollRef} className="grid" role="grid" aria-label={label} aria-rowcount={disp.count + 1} aria-colcount={columns.length}
         data-active={rows[cur.focus.r] ? `${cur.focus.r}:${dataCols[cur.focus.c]?.key ?? ''}` : ''} data-movable={!sorted || undefined}
         data-lines={rowLines}
-        style={{ '--row-h': `${rowHeight}px`, '--frozen-w': `${frozenWidth}px` } as React.CSSProperties}
+        style={{ '--frozen-w': `${frozenWidth}px` } as React.CSSProperties}
         onMouseDown={onMouseDown} onMouseOver={onMouseOver} onDoubleClick={onDoubleClick}
         onClickCapture={(e) => {
           if (quietChip.current && (e.target as HTMLElement).closest('.chip')) e.stopPropagation()
@@ -889,18 +938,18 @@ export function Grid({
             const at = disp.at(vr.index)
             if (at < 0 && -1 - at < groups.length) {
               const g = groups[-1 - at]
-              return <GroupRow key={`g:${g.key}`} group={g} ariaRow={vr.index + 2} top={HEADER_HEIGHT + vr.start} height={rowHeight}
+              return <GroupRow key={`g:${g.key}`} group={g} ariaRow={vr.index + 2} top={HEADER_HEIGHT + vr.start} height={vr.size}
                 width={totalWidth} colCount={columns.length} />
             }
             if (at < 0) {
               const s = subRows[-1 - at - groups.length]
-              return <SubLine key={`s:${s.key}`} sub={s} ariaRow={vr.index + 2} top={HEADER_HEIGHT + vr.start} height={rowHeight}
+              return <SubLine key={`s:${s.key}`} sub={s} ariaRow={vr.index + 2} top={HEADER_HEIGHT + vr.start} height={vr.size}
                 width={totalWidth} colCount={columns.length} indent={lead > 0 ? columns[0].width : 0} onOpen={onOpenSub} />
             }
             const r = at
             const inRows = r >= rng.r1 && r <= rng.r2
             return (
-              <Row key={rows[r].id} item={rows[r]} r={r} ariaRow={vr.index + 2} top={HEADER_HEIGHT + vr.start} height={rowHeight} width={totalWidth}
+              <Row key={rows[r].id} item={rows[r]} r={r} ariaRow={vr.index + 2} top={HEADER_HEIGHT + vr.start} height={vr.size} width={totalWidth}
                 columns={columns} colIdx={colIdx} frozenCount={frozenCount} offsets={offsets} lead={lead}
                 selC1={inRows && multiCell ? rng.c1 : -1} selC2={inRows && multiCell ? rng.c2 : -1} rowSel={inRows}
                 curC={r === cur.focus.r ? cur.focus.c : -1} pending={pending} rejected={rejected} found={find.found} lines={rowLines} ctx={ctx} rights={rights}
@@ -922,7 +971,7 @@ export function Grid({
           )}
           {editing && choices && (
             <ChoiceList choices={choices} highlighted={editing.hi} checked={editing.checked} multi={editing.kind === 'multi'}
-              style={{ left: sinkLeft, top: sinkTop + rowHeight, minWidth: sinkWidth }}
+              style={{ left: sinkLeft, top: sinkTop + rowSize(editRow), minWidth: sinkWidth }}
               onHover={(hi) => setEditing({ ...editing, hi })}
               onPick={(c) => (editing.kind === 'multi' ? toggle(c) : commit(c))}
               add={choiceAdd} onAdd={() => choiceAdd && addPicked(editing, choiceAdd)} />

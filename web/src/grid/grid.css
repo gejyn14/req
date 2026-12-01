@@ -179,7 +179,7 @@
   top: 0;
   height: 100%;
   padding: 0 8px;
-  line-height: calc(var(--row-h, 32px) - 1px);
+  line-height: 31px;
   background: var(--surface);
   border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -340,13 +340,16 @@
   font-family: var(--font-code);
   font-size: 12px;
 }
-/* 줄 높이 3: up to three lines, the rest cut with an ellipsis. */
-.grid[data-lines='3'] .gcell {
+/* 행 높이 맞춤: cells wrap; the row is as tall as its longest cell (rowFit.ts), the rest cut with an ellipsis. */
+.grid[data-lines='fit'] .gcell {
   padding-top: 5px;
   line-height: 20px;
   white-space: normal;
 }
-.grid[data-lines='3'] .gcell.grn {
+.grid[data-lines='fit'] .gtx {
+  word-break: keep-all;
+}
+.grid[data-lines='fit'] .gcell.grn {
   align-items: flex-start;
   line-height: 31px;
   padding-top: 0;
@@ -354,8 +357,8 @@
 .gcell .gtx {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 10;
+  line-clamp: 10;
   overflow: hidden;
   white-space: pre-line;
   overflow-wrap: anywhere;

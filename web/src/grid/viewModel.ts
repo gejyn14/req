@@ -37,8 +37,8 @@ export interface ViewState {
   sort: SortKey[]
   filters: Filter[]
   groupBy: string | null
-  /** 줄 높이: 1 = 32px rows, 3 = 72px rows showing up to three lines. */
-  rowLines: 1 | 3
+  /** 행 높이: 1 = every row one line (32px), 'fit' = each row as tall as its longest cell (행 높이 맞춤). */
+  rowLines: 1 | 'fit'
 }
 
 export const DEFAULT_VIEW: ViewState = { columns: [], frozen: 2, sort: [], filters: [], groupBy: null, rowLines: 1 }
@@ -258,7 +258,7 @@ export function setGroup(view: ViewState, key: string | null): ViewState {
 }
 
 export function toggleRowLines(view: ViewState): ViewState {
-  return { ...view, rowLines: view.rowLines === 3 ? 1 : 3 }
+  return { ...view, rowLines: view.rowLines === 'fit' ? 1 : 'fit' }
 }
 
 /** A stored or shared view as far as it is valid; the rest takes the defaults. */
@@ -292,7 +292,8 @@ export function normalizeView(raw: unknown): ViewState {
     sort,
     filters,
     groupBy: typeof o.groupBy === 'string' && o.groupBy !== '' ? o.groupBy : null,
-    rowLines: o.rowLines === 3 ? 3 : 1,
+    // A view saved with 세 줄 (3), before 행 높이 맞춤, opens fitted.
+    rowLines: o.rowLines === 'fit' || o.rowLines === 3 ? 'fit' : 1,
   }
 }
 

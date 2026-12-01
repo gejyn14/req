@@ -443,7 +443,7 @@ svg.lucide {
   align-items: center;
   gap: 4px;
 }
-/* 보기 (댓글, 세 줄, 삭제된 항목): toggles of how the list shows, joined into one control, set apart by a line. */
+/* 보기 전환 (댓글, 명세·요청, 행 높이 맞춤): toggles of how the list shows, joined into one control, set apart by a line. */
 .tgroup.seg {
   flex-wrap: nowrap;
   gap: 0;

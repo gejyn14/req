@@ -34,8 +34,8 @@ export interface RowProps {
   rejected: ReadonlyMap<CellKey, CellError>
   /** Cells 찾기 found, by item id and column key. */
   found: ReadonlySet<CellKey> | null
-  /** 줄 높이 3: up to three lines per cell. */
-  lines: 1 | 3
+  /** 행 높이 맞춤: cells wrap, as many lines as the row's height gives them. */
+  lines: 1 | 'fit'
   ctx: CellContext
   /** What the user may change: a cell they may not looks like a read-only column's. Without it, everything. */
   rights?: ListRights
@@ -115,7 +115,7 @@ export const Row = memo(function Row(p: RowProps) {
         data-r={p.r} data-c={c} data-col={col.key} data-cmt={cmt || undefined}
         title={rej?.message ?? (proposal !== undefined ? `현행 분석 제안: ${proposalText(proposal)}` : cmt ? `열린 댓글 ${cmt}개` : (readOnly && p.rights?.why?.(p.item)) || undefined)}
         className={cls.join(' ')} style={style}>
-        {p.lines === 3 ? <div className="gtx">{content}</div> : content}
+        {p.lines === 'fit' ? <div className="gtx">{content}</div> : content}
       </div>
     )
   }

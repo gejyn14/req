@@ -3,8 +3,8 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 export interface RowDragOptions {
   scrollRef: RefObject<HTMLDivElement | null>
   headerHeight: number
-  rowHeight: () => number
-  rowCount: () => number
+  /** The row the dragged rows would land before at `y` px under the header (the row count: after the last). */
+  rowAt: (y: number) => number
   /** Rows r1..r2 dropped before row `insertAt` (the row count = after the last row). */
   onDrop: (r1: number, r2: number, insertAt: number) => void
 }
@@ -26,11 +26,11 @@ export function useRowDrag(o: RowDragOptions) {
   const start = (r1: number, r2: number) => {
     let at: number | null = null
     const move = (ev: MouseEvent) => {
-      const { scrollRef, headerHeight, rowHeight, rowCount } = latest.current
+      const { scrollRef, headerHeight, rowAt } = latest.current
       const el = scrollRef.current
       if (!el) return
       const y = ev.clientY - el.getBoundingClientRect().top + el.scrollTop - headerHeight
-      at = Math.max(0, Math.min(rowCount(), Math.round(y / rowHeight())))
+      at = rowAt(y)
       setDrop({ r1, r2, at })
     }
     const up = () => {

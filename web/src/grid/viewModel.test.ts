@@ -373,7 +373,7 @@ describe('view state', () => {
     expect(normalizeView(null)).toEqual(DEFAULT_VIEW)
     expect(normalizeView({ rowLines: 3, frozen: 1, groupBy: 'status', sort: [{ key: 'name', dir: 'up' }, { key: 'code', dir: 'desc' }],
       filters: [{ key: 'biz', op: 'empty' }, { key: 'name', op: 'regex' }], columns: [{ key: 'name', width: 5000, hidden: 'yes' }, 7] }))
-      .toEqual({ rowLines: 3, frozen: 1, groupBy: 'status', sort: [{ key: 'code', dir: 'desc' }], filters: [{ key: 'biz', op: 'empty' }],
+      .toEqual({ rowLines: 'fit', frozen: 1, groupBy: 'status', sort: [{ key: 'code', dir: 'desc' }], filters: [{ key: 'biz', op: 'empty' }],
         columns: [{ key: 'name', width: 1200, hidden: false }] })
   })
 })

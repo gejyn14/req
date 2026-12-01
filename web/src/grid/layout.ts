@@ -1,5 +1,5 @@
 import { defaultRangeExtractor, useVirtualizer, type Range as VRange } from '@tanstack/react-virtual'
-import { useCallback, useLayoutEffect, useMemo, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useMemo, type RefObject, useRef } from 'react'
 import type { ItemDto } from '../api/types'
 import type { AnalysisMarks, ImpactCounts } from './cells'
 import { ROW_NUM, type ColumnDef } from './columns'
@@ -38,7 +38,10 @@ export function rowNumWidth(rows: readonly ItemDto[], comments: CommentCounts, i
  * not selectable; `frozenCount` counts it, so the frozen columns are `columns[0 .. frozenCount)`. `rowCount` counts the
  * rows drawn: item rows and group headers.
  */
-export function useGridLayout(scrollRef: RefObject<HTMLDivElement | null>, columns: ColumnDef[], rowCount: number, rowHeight: number, frozen: number) {
+export function useGridLayout(scrollRef: RefObject<HTMLDivElement | null>, columns: ColumnDef[], rowCount: number, rowSize: (i: number) => number,
+  sizesKey: unknown, frozen: number) {
+  const sizeRef = useRef(rowSize)
+  sizeRef.current = rowSize
   const lead = columns[0]?.key === ROW_NUM ? 1 : 0
   const dataCols = useMemo(() => columns.slice(lead), [columns, lead])
   const offsets = useMemo(() => {
@@ -51,7 +54,7 @@ export function useGridLayout(scrollRef: RefObject<HTMLDivElement | null>, colum
   const rowV = useVirtualizer({
     count: rowCount,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => rowHeight,
+    estimateSize: (i) => sizeRef.current(i),
     overscan: 8,
   })
   // Frozen columns stay rendered however far the list scrolls right.
@@ -69,7 +72,7 @@ export function useGridLayout(scrollRef: RefObject<HTMLDivElement | null>, colum
     rangeExtractor,
   })
   const widthsKey = columns.map((c) => c.width).join(',')
-  useLayoutEffect(() => rowV.measure(), [rowV, rowHeight])
+  useLayoutEffect(() => rowV.measure(), [rowV, sizesKey])
   useLayoutEffect(() => colV.measure(), [colV, widthsKey])
 
   const totalWidth = offsets[offsets.length - 1]
