@@ -37,12 +37,18 @@ Every tool goes through the services the screens call. Permissions, value checks
 | `delete_item` | Moves an item to the 휴지통 |
 | `link_items` / `unlink_items` | 연결 추가 and 연결 삭제 |
 | `add_comment` | A new thread on the row or a field, or a reply; can mark the thread 해결 |
+| `get_screen` | A 화면's HTML versions, its pins with their CSS selectors, its 명세, 요청, 화면 요소 and open comments, and one file's source (long files in parts) |
+| `upload_screen_html` | A new version of a 화면's HTML from text files written whole (`html` for one page, or `files`) |
+| `pin_on_screen` / `unpin_screen` | Pins a 요청, 명세 or new comment on an element found by a CSS selector; takes a pin off |
+| `diff_screen_html` | One file's changes between two versions, as `diff -u` writes them |
+
+`create_item` and `update_item` take 소속 (the code of the 화면 or 업무 규칙 a 요청 or 명세 belongs to) and 화면 요소 (a 화면 IO 항목's code). `get_item` shows them as `belongsTo`. The screens call 현업 요구사항 요청 and BA 요구사항 명세, and `get_context` says so (`shownAs`).
 
 A write that changes an item's cells checks, under the item's row lock, that the item is still at the `version` the AI read. If someone changed it meanwhile, nothing is written, and the AI is told to read the item again.
 
 Changes appear in 이력 under the person's name, with **AI** beside the 작업 (history cause `MCP`). Links and comments do not carry the mark, because their history has no cause column: they read as the person's own.
 
-Not offered through MCP: writing a co-edited document (the 문서 tab), files, 기준선, 영향확인 확인, restoring from the 휴지통, and anything under 관리.
+Not offered through MCP: writing a co-edited document (the 문서 tab), attached files, 기준선, 영향확인 확인, restoring from the 휴지통, and anything under 관리.
 
 ## Turning it off
 

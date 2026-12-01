@@ -227,7 +227,8 @@ class McpTest extends IntegrationTest {
         List<String> names = new java.util.ArrayList<>();
         tools.forEach(t -> names.add(t.path("name").asString()));
         assertThat(names).containsExactly("get_context", "describe_type", "search", "list_items", "get_item", "get_links", "get_spec",
-                "get_comments", "create_item", "update_item", "change_status", "delete_item", "link_items", "unlink_items", "add_comment");
+                "get_comments", "create_item", "update_item", "change_status", "delete_item", "link_items", "unlink_items", "add_comment",
+                "get_screen", "upload_screen_html", "pin_on_screen", "unpin_screen", "diff_screen_html");
         tools.forEach(t -> {
             assertThat(t.path("description").asString()).isNotBlank();
             assertThat(t.path("inputSchema").path("type").asString()).isEqualTo("object");
@@ -284,6 +285,47 @@ class McpTest extends IntegrationTest {
         assertThat(threads.path("threads").path(0).path("threadId").asLong()).isEqualTo(thread.path("threadId").asLong());
         assertThat(threads.path("threads").path(0).path("comments").path(0).path("body").asString()).isEqualTo("화면유형을 확인해 주세요.");
         assertThat(ok(call(token, "search", Map.of("projectId", p, "query", "전표"))).path("items").path(0).path("id").asLong()).isEqualTo(s);
+    }
+
+    @Test
+    void anAiReadsAScreensHtml_writesAndPinsItsSpecs_thenWritesTheNextVersionAndComparesThem() {
+        String token = token(member(Role.BA));
+        long s = screen(token, "MY자산 통합 조회");
+        String code = ok(call(token, "get_item", Map.of("itemId", s))).path("code").asString();
+        assertThat(ok(call(token, "get_screen", Map.of("itemId", s))).path("note").asString()).contains("upload_screen_html");
+
+        String v1 = "<!doctype html>\n<title>조회</title>\n<input id=\"acct\">\n<button id=\"f8\">조회</button>\n";
+        JsonNode up = ok(call(token, "upload_screen_html", Map.of("itemId", s, "html", v1)));
+        assertThat(up.path("version").asInt()).isEqualTo(1);
+        assertThat(up.path("entry").asString()).isEqualTo("index.html");
+        assertThat(ok(call(token, "get_screen", Map.of("code", code, "projectId", p))).path("shown").path("source").asString()).isEqualTo(v1);
+
+        long spec = ok(call(token, "create_item", Map.of("projectId", p, "type", "BA_REQ",
+                "values", Map.of("name", "계좌번호로 조회", "biz", bizCode, "소속", code)))).path("id").asLong();
+        assertThat(ok(call(token, "get_item", Map.of("itemId", spec))).path("belongsTo").path("to").path("id").asLong()).isEqualTo(s);
+        assertThat(ok(call(token, "pin_on_screen", Map.of("itemId", s, "selector", "#acct", "targetId", spec))).path("no").asInt()).isEqualTo(1);
+        ok(call(token, "pin_on_screen", Map.of("itemId", s, "selector", "#f8", "comment", "F8 키로도 조회되나요?")));
+
+        JsonNode around = ok(call(token, "get_screen", Map.of("itemId", s, "source", false)));
+        assertThat(around.path("specs").path(0).path("id").asLong()).isEqualTo(spec);
+        assertThat(around.path("pins").path(0).path("selector").asString()).isEqualTo("#acct");
+        assertThat(around.path("pins").path(0).path("item").path("kind").asString()).isEqualTo("명세");
+        assertThat(around.path("pins").path(1).path("comment").path("first").asString()).contains("F8 키로도 조회되나요?");
+        assertThat(around.path("openComments").path(0).path("pinNo").asInt()).isEqualTo(2);
+        assertThat(around.path("shown").has("source")).isFalse();
+
+        String v2 = v1.replace("<button id=\"f8\">조회</button>", "<button id=\"f8\" title=\"F8\">조회</button>\n<p id=\"msg\"></p>");
+        JsonNode second = ok(call(token, "upload_screen_html", Map.of("itemId", s,
+                "files", List.of(Map.of("path", "index.html", "content", v2), Map.of("path", "app.css", "content", "p { margin: 0 }")))));
+        assertThat(second.path("version").asInt()).isEqualTo(2);
+        JsonNode diff = ok(call(token, "diff_screen_html", Map.of("itemId", s, "from", 1, "to", 2)));
+        assertThat(diff.path("added").asInt()).isEqualTo(2);
+        assertThat(diff.path("removed").asInt()).isEqualTo(1);
+        assertThat(diff.path("diff").asString()).contains("-<button id=\"f8\">조회</button>", "+<p id=\"msg\"></p>");
+        assertThat(ok(call(token, "get_screen", Map.of("itemId", s, "path", "app.css"))).path("shown").path("source").asString()).isEqualTo("p { margin: 0 }");
+
+        Res refused = call(token(member(Role.BUSINESS)), "upload_screen_html", Map.of("itemId", s, "html", "<p>x</p>"));
+        assertThat(refused.isError()).as("a 현업 does not write a 화면").isTrue();
     }
 
     @Test

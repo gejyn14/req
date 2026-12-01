@@ -1,10 +1,12 @@
 package req.screen;
 
+import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.text.Normalizer;
@@ -117,30 +119,59 @@ public class ScreenHtmlService {
                     }
                 }
             }
-            List<Incoming> all = withoutCommonFolder(new ArrayList<>(in.values()));
-            String entry = entry(all).orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "NO_HTML",
-                    "HTML 파일이 없습니다. .html 파일이나 그것을 담은 zip을 올려 주세요."));
-            Version v = tx.execute(status -> {
-                repo.lockScreen(itemId);
-                screen(itemId); // deleted meanwhile?
-                Instant now = clock.instant();
-                int version = repo.nextVersion(itemId);
-                long id = repo.insertVersion(itemId, version, token(), entry, u.id(), now);
-                for (Incoming x : all) {
-                    repo.touchBlob(x.blob().sha256(), x.blob().size(), now);
-                    repo.insertFile(id, x.path(), x.blob().sha256(), x.contentType(), x.blob().size());
-                    try {
-                        blobs.keep(x.blob());
-                    } catch (IOException e) {
-                        throw storeFailed(e);
-                    }
-                }
-                return versions(itemId).getFirst();
-            });
-            return new Uploaded(v, skipped);
+            return store(u, itemId, in, skipped);
         } finally {
             in.values().forEach(x -> blobs.discard(x.blob()));
         }
+    }
+
+    /**
+     * A new version from text files given whole, path to content, as an AI writes them through MCP: as {@link #upload}
+     * of those files.
+     */
+    public Uploaded uploadTexts(UserPrincipal u, long itemId, Map<String, String> files) {
+        screen(itemId);
+        if (!items.canRewrite(u, itemId)) throw Permissions.forbidden();
+        Map<String, Incoming> in = new LinkedHashMap<>();
+        List<String> skipped = new ArrayList<>();
+        Budget budget = new Budget(maxSize.toBytes());
+        try {
+            for (Map.Entry<String, String> f : files.entrySet()) {
+                byte[] bytes = (f.getValue() == null ? "" : f.getValue()).getBytes(StandardCharsets.UTF_8);
+                try {
+                    take(f.getKey(), () -> new ByteArrayInputStream(bytes), in, skipped, budget);
+                } catch (IOException e) {
+                    throw storeFailed(e);
+                }
+            }
+            return store(u, itemId, in, skipped);
+        } finally {
+            in.values().forEach(x -> blobs.discard(x.blob()));
+        }
+    }
+
+    private Uploaded store(UserPrincipal u, long itemId, Map<String, Incoming> in, List<String> skipped) {
+        List<Incoming> all = withoutCommonFolder(new ArrayList<>(in.values()));
+        String entry = entry(all).orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "NO_HTML",
+                "HTML 파일이 없습니다. .html 파일이나 그것을 담은 zip을 올려 주세요."));
+        Version v = tx.execute(status -> {
+            repo.lockScreen(itemId);
+            screen(itemId); // deleted meanwhile?
+            Instant now = clock.instant();
+            int version = repo.nextVersion(itemId);
+            long id = repo.insertVersion(itemId, version, token(), entry, u.id(), now);
+            for (Incoming x : all) {
+                repo.touchBlob(x.blob().sha256(), x.blob().size(), now);
+                repo.insertFile(id, x.path(), x.blob().sha256(), x.contentType(), x.blob().size());
+                try {
+                    blobs.keep(x.blob());
+                } catch (IOException e) {
+                    throw storeFailed(e);
+                }
+            }
+            return versions(itemId).getFirst();
+        });
+        return new Uploaded(v, skipped);
     }
 
     public Versions list(UserPrincipal u, long itemId) {
@@ -153,6 +184,42 @@ public class ScreenHtmlService {
         String p = path.isEmpty() ? repo.entry(token).orElse("") : clean(path).orElse("");
         if (p.isEmpty()) return Optional.empty();
         return repo.file(token, p).map(f -> new Served(blobs.path(f.sha256()), f.contentType()));
+    }
+
+    /** One file of a version: its path, type and size in bytes. */
+    public record FileInfo(String path, String contentType, long size) {}
+
+    /** The files of one version of the screen's HTML, in path order. */
+    public List<FileInfo> files(long itemId, int version) {
+        return repo.files(row(itemId, version).id());
+    }
+
+    /** The bytes of one file of a version ({@code ""}: its first page); empty when the version has no such file. */
+    public Optional<byte[]> read(long itemId, int version, String path) {
+        Optional<Served> f = open(row(itemId, version).token(), path == null ? "" : path);
+        if (f.isEmpty()) return Optional.empty();
+        try {
+            return Optional.of(Files.readAllBytes(f.get().path()));
+        } catch (IOException e) {
+            log.error("Could not read a screen's HTML file", e);
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "READ_FAILED", "파일을 읽지 못했습니다.");
+        }
+    }
+
+    /** The line diff of one file between two versions; a file only one of them has diffs against nothing. */
+    public ScreenDiff.Result diff(long itemId, int from, int to, String path) {
+        screen(itemId);
+        String p = path == null || path.isBlank() ? row(itemId, to).entry() : clean(path).orElse("");
+        String a = read(itemId, from, p).map(b -> new String(b, StandardCharsets.UTF_8)).orElse(null);
+        String b = read(itemId, to, p).map(x -> new String(x, StandardCharsets.UTF_8)).orElse(null);
+        if (a == null && b == null) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "두 판 모두에 없는 파일입니다: " + p);
+        return ScreenDiff.of(from, to, p, a, b);
+    }
+
+    private ScreenHtmlRepository.VersionRow row(long itemId, int version) {
+        screen(itemId);
+        return repo.versions(itemId).stream().filter(r -> r.version() == version).findFirst()
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "화면 HTML의 " + version + "판이 없습니다."));
     }
 
     private List<Version> versions(long itemId) {

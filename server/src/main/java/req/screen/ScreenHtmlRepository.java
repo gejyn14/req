@@ -69,6 +69,12 @@ class ScreenHtmlRepository {
                 .list();
     }
 
+    /** Every file of a version, in path order. */
+    List<ScreenHtmlService.FileInfo> files(long htmlId) {
+        return jdbc.sql("select path, content_type, size from screen_html_file where html_id = ? order by path").param(htmlId)
+                .query((rs, n) -> new ScreenHtmlService.FileInfo(rs.getString("path"), rs.getString("content_type"), rs.getLong("size"))).list();
+    }
+
     /** The HTML pages of a version, in path order. */
     List<String> pages(long htmlId) {
         return jdbc.sql("select path from screen_html_file where html_id = ? and content_type = 'text/html' order by path")

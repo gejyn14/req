@@ -56,6 +56,13 @@ public class ScreenHtmlController {
         return screens.list(u, id);
     }
 
+    /** The line diff of one file ({@code path}; blank: the newer version's first page) between two versions. */
+    @GetMapping("/api/items/{id}/screen-html/diff")
+    ScreenDiff.Result diff(@PathVariable long id, @RequestParam int from, @RequestParam int to,
+            @RequestParam(value = "path", required = false) String path) {
+        return screens.diff(id, from, to, path);
+    }
+
     /**
      * A file of a version, to anyone holding its path: the frame that shows it is sandboxed, so it has no origin and
      * sends no session. The sandbox comes with the file too, so opened on its own it still cannot reach req, and it may

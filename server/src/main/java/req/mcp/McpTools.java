@@ -92,7 +92,8 @@ public class McpTools {
             Rules the screens keep: the status of 현업/BA 요구사항 moves only by 진행 actions (change_status with `action`). A 산출물 \
             moves into 작성완료 only with every 필수 칸 filled, and out of it only with a `reason`. Every change is saved at once, \
             others see it live, and the item's 이력 records it as this person, marked as made through AI. Answer the person in \
-            Korean, with item codes. get_item gives each item's address in req.""";
+            Korean, with item codes. get_item gives each item's address in req.
+            The screens call 현업 요구사항 요청 and BA 요구사항 명세: say 요청 and 명세 to the person. A 명세 or 요청 belongs to (소속)             a 화면 or an 업무 규칙: create_item takes it as 소속 (its code). A 화면 carries interactive HTML, in versions (판), with             pins (핀) on its elements that hold its 요청, 명세 and comments: get_screen reads it all, upload_screen_html adds a             version, pin_on_screen pins, diff_screen_html compares two versions.""";
 
     public record Context(UserPrincipal user, String baseUrl) {}
 
@@ -116,12 +117,13 @@ public class McpTools {
     private final DevSpecService specs;
     private final WorkflowService workflow;
     private final McpReads reads;
+    private final McpScreens screens;
     private final JsonMapper json;
     private final Map<String, Tool> tools = new LinkedHashMap<>();
 
     McpTools(ItemService items, HistoryService history, TemplateService templates, ProjectService projects, SearchService search, DocService docs,
             LinkService links, TraceService traces, CommentService comments, DevSpecService specs, WorkflowService workflow, McpReads reads,
-            JsonMapper json) {
+            McpScreens screens, JsonMapper json) {
         this.items = items;
         this.history = history;
         this.templates = templates;
@@ -134,6 +136,7 @@ public class McpTools {
         this.specs = specs;
         this.workflow = workflow;
         this.reads = reads;
+        this.screens = screens;
         this.json = json;
         register();
     }
@@ -265,8 +268,9 @@ public class McpTools {
 
         add("create_item", "항목 만들기", """
                 Creates one item, as 행 추가 on its list does. `values` is keyed by field: code, name, biz (업무 code or name), \
-                system (현행 시스템 name), owner (담당자 login or name), or a template field by its key (describe_type) or label. \
-                A blank code gets the automatic code. Without biz the item takes your first 업무. A child row (화면 IO 항목, \
+                system (현행 시스템 name), owner (담당자 login or name), 소속 (for a 요청 or 명세: the code of the 화면 or 업무 \
+                규칙 it belongs to), 화면 요소 (a 화면 IO 항목 of that 화면, by code), or a template field by its key (describe_type) or \
+                label. A blank code gets the automatic code. Without biz the item takes your first 업무. A child row (화면 IO 항목, \
                 컬럼, …) needs parentId. 현업/BA 요구사항 start at 작성중. Permissions and value rules apply as on the screen: a \
                 refused field comes back with its reason while the rest is saved.""",
                 schema(props(type(), p("values", "object", "Field values by key or label."), p("parentId", "integer", "The parent of a child row."),
@@ -319,6 +323,45 @@ public class McpTools {
                 schema(itemProps(p("body", "string", "The comment, up to 10,000 characters."), p("field", "string", "A field to comment on."),
                         p("threadId", "integer", "Reply in this thread."), p("resolve", "boolean", "Mark the thread 해결 after posting.")), "body"),
                 false, false, this::comment);
+
+        add("get_screen", "화면 HTML 읽기", """
+                A 화면 and its interactive HTML as its page shows them: the versions (판, newest first), the pins (핀) numbered as \
+                the page numbers them, each with the CSS selector of the element it is on and the 요청, 명세 or comment it holds, the \
+                화면's 명세 and the 요청 that came to it, its 화면 요소, the open comments, and the source of one file of one version \
+                (default: the newest version's first page). A long file comes in parts: read on with offset = nextOffset. Use it to \
+                write 명세 and 요청 from what the HTML does, or to write the next version from the 명세, 요청 and comments.""",
+                schema(itemProps(p("version", "integer", "The version (판) to read. Default: the newest."),
+                        p("path", "string", "A file of that version, from `files`. Default: its first page."),
+                        p("offset", "integer", "Characters of the file to skip (nextOffset)."),
+                        p("source", "boolean", "false: leave the file's source out (default true)."))), true, false, this::screen);
+
+        add("upload_screen_html", "화면 HTML 올리기", """
+                Adds a new version (판) of a 화면's HTML, as 파일 올리기 on its page does. `html`: one page, saved as index.html. \
+                `files`: several text files, each {path, content} (HTML, CSS, JS, JSON, SVG); the shallowest index.html is shown \
+                first. Write every file whole. The page runs sandboxed and loads nothing from outside, so keep its CSS and JS in its \
+                own files. Earlier versions stay. To make a new 화면 first, create_item with type SCREEN.""",
+                schema(itemProps(p("html", "string", "One page's whole HTML."),
+                        p("files", "array", "Several files, each {path, content}.", obj("type", "object")))), false, false, this::uploadScreen);
+
+        add("pin_on_screen", "화면에 핀 꽂기", """
+                Pins a 요청 or 명세 (targetId or targetCode), or a new comment (comment), on one element of a 화면's HTML, as 핀 \
+                꽂기 on its page does. `selector`: a CSS selector that finds the element in the page (an #id is best; get_screen \
+                shows the source). fx, fy: where in the element, 0 to 1 (default its middle). version and page default to the \
+                newest version's first page. A 요청 or 명세 already pinned on the 화면 moves to the new spot.""",
+                schema(itemProps(p("selector", "string", "CSS selector of the element."), p("targetId", "integer", "The 요청 or 명세 to pin."),
+                        p("targetCode", "string", "Instead of targetId."), p("comment", "string", "A new comment to pin instead."),
+                        p("version", "integer", null), p("page", "string", null), p("fx", "number", null), p("fy", "number", null)), "selector"),
+                false, false, this::pinScreen);
+
+        add("unpin_screen", "화면 핀 빼기", """
+                Takes a pin off a 화면 by the pinId get_screen gave. The 요청, 명세 or comment it held stays.""",
+                schema(props(p("pinId", "integer", null)), "pinId"), false, true, this::unpinScreen);
+
+        add("diff_screen_html", "화면 HTML 판 비교", """
+                The changes of one file of a 화면's HTML between two versions (판), as diff -u writes them, with the counts of lines \
+                added and removed. path defaults to the newer version's first page.""",
+                schema(itemProps(p("from", "integer", "The older version."), p("to", "integer", "The newer version."),
+                        p("path", "string", null)), "from", "to"), true, false, this::diffScreen);
     }
 
     private void add(String name, String title, String description, Map<String, Object> schema, boolean readOnly, boolean destructive, Handler h) {
@@ -352,6 +395,8 @@ public class McpTools {
             var m = new LinkedHashMap<String, Object>();
             m.put("type", t.name());
             m.put("label", t.label());
+            if (t == ItemType.BIZ_REQ) m.put("shownAs", "요청");
+            if (t == ItemType.BA_REQ) m.put("shownAs", "명세");
             m.put("kind", kind(t));
             if (t.parent() != null) m.put("parent", t.parent().name());
             if (t.child() != null) m.put("child", t.child().name());
@@ -391,6 +436,10 @@ public class McpTools {
             core.add(obj("key", "biz", "label", "업무", "note", "업무 code or name"));
             core.add(obj("key", "system", "label", "현행 시스템", "note", "현행 시스템 name"));
             core.add(obj("key", "owner", "label", "담당자", "note", "login or name"));
+        }
+        if (t == ItemType.BIZ_REQ || t == ItemType.BA_REQ) {
+            core.add(obj("key", "소속", "label", "소속", "note", "code of the 화면 or 업무 규칙 it belongs to"));
+            core.add(obj("key", "화면 요소", "label", "화면 요소", "note", "code of a 화면 IO 항목 of that 화면"));
         }
         out.put("core", core);
         List<Object> fields = new ArrayList<>();
@@ -539,6 +588,13 @@ public class McpTools {
         if (it.ownerId() != null) out.put("owner", obj("id", it.ownerId(), "name", names.getOrDefault(it.ownerId(), "")));
         if (it.parentId() != null) {
             items.labels(p, List.of(it.parentId())).stream().findFirst().ifPresent(r -> out.put("parent", ref(r)));
+        }
+        if (it.ownerItemId() != null) {
+            var belong = new LinkedHashMap<String, Object>();
+            items.labels(p, List.of(it.ownerItemId())).stream().findFirst().ifPresent(r -> belong.put("to", ref(r)));
+            if (it.ownerSeq() != null) belong.put("seq", it.ownerSeq());
+            if (it.ownerPartId() != null) items.labels(p, List.of(it.ownerPartId())).stream().findFirst().ifPresent(r -> belong.put("part", ref(r)));
+            out.put("belongsTo", belong);
         }
         out.put("createdBy", names.getOrDefault(it.createdBy(), ""));
         out.put("updatedBy", names.getOrDefault(it.updatedBy(), ""));
@@ -774,6 +830,54 @@ public class McpTools {
         return obj("itemId", place.id(), "threads", out);
     }
 
+    // ---- 화면 HTML
+
+    private McpReads.Place screenPlace(Args a) {
+        McpReads.Place place = live(place(a));
+        if (place.type() != ItemType.SCREEN) throw new ToolError("화면이 아닙니다: " + place.type().label() + ". 화면의 itemId나 code를 넣으세요.");
+        return place;
+    }
+
+    private Object screen(Context ctx, Args a) {
+        Long v = a.optLong("version");
+        return screens.read(ctx.user(), ctx.baseUrl(), screenPlace(a), v == null ? null : v.intValue(), a.optStr("path"),
+                a.intIn("offset", 0, 0, Integer.MAX_VALUE), a.bool("source", true));
+    }
+
+    private Object uploadScreen(Context ctx, Args a) {
+        McpReads.Place place = screenPlace(a);
+        Map<String, String> files = new LinkedHashMap<>();
+        if (a.optStr("html") != null) files.put("index.html", a.str("html"));
+        for (Map<String, Object> f : a.maps("files")) {
+            Object path = f.get("path"), content = f.get("content");
+            if (!(path instanceof String ps) || ps.isBlank() || !(content instanceof String cs)) {
+                throw new ToolError("files의 각 항목은 {path, content}입니다. 둘 다 글자로 넣으세요.");
+            }
+            files.put(ps.strip(), cs);
+        }
+        if (files.isEmpty()) throw new ToolError("html이나 files를 넣으세요.");
+        return screens.upload(ctx.user(), ctx.baseUrl(), place.id(), files);
+    }
+
+    private Object pinScreen(Context ctx, Args a) {
+        McpReads.Place place = screenPlace(a);
+        Long target = a.optLong("targetId");
+        if (target == null && a.optStr("targetCode") != null) target = live(byCode(place.projectId(), a.str("targetCode").strip(), null)).id();
+        Long v = a.optLong("version");
+        return screens.pin(ctx.user(), place.id(), target, a.optStr("comment"), v == null ? null : v.intValue(), a.optStr("page"),
+                a.str("selector").strip(), a.optDouble("fx"), a.optDouble("fy"), 0, 0);
+    }
+
+    private Object unpinScreen(Context ctx, Args a) {
+        screens.unpin(ctx.user(), a.longValue("pinId"));
+        return obj("removed", a.longValue("pinId"));
+    }
+
+    private Object diffScreen(Context ctx, Args a) {
+        McpReads.Place place = screenPlace(a);
+        return screens.diff(place.id(), (int) a.longValue("from"), (int) a.longValue("to"), a.optStr("path"));
+    }
+
     // ---- writes
 
     private Object create(Context ctx, Args a) {
@@ -787,6 +891,7 @@ public class McpTools {
                 : addresses(t, templates.resolve(p, t, null), raw).get("biz") instanceof String b && !b.isBlank() ? bizIdOrNull(p, b) : null;
         ResolvedTemplate tpl = templates.resolve(p, t, biz);
         Map<String, Object> values = addresses(t, tpl, raw);
+        belongingIds(p, values);
         BatchResult r = items.applyWithCause(ctx.user(), p, new Batch(List.of(new NewItem(t, parentId, null, values)), List.of(), List.of(), List.of(), List.of()),
                 CAUSE);
         Long id = r.createdIds().isEmpty() ? null : r.createdIds().getFirst();
@@ -809,6 +914,7 @@ public class McpTools {
         ItemDto it = items.get(place.id());
         ResolvedTemplate tpl = templates.resolve(place.projectId(), it.type(), it.bizId());
         Map<String, Object> values = addresses(it.type(), tpl, a.map("values"));
+        belongingIds(place.projectId(), values);
         if (values.isEmpty()) throw new ToolError("values에 바꿀 칸을 넣으세요.");
         if (values.containsKey("status")) throw new ToolError("상태는 change_status로 바꿉니다.");
         List<FieldEdit> edits = values.entrySet().stream().map(e -> new FieldEdit(it.id(), e.getKey(), blankToNull(e.getValue()))).toList();
@@ -937,6 +1043,13 @@ public class McpTools {
         return out;
     }
 
+    /** 소속 and 화면 요소 given by code become the item ids the batch takes. */
+    private void belongingIds(long p, Map<String, Object> values) {
+        for (String k : List.of("ownerItem", "ownerPart")) {
+            if (values.get(k) instanceof String s && !s.isBlank() && !s.strip().matches("\\d{1,18}")) values.put(k, live(byCode(p, s.strip(), null)).id());
+        }
+    }
+
     private static String rejections(ResolvedTemplate tpl, List<Rejection> rejected) {
         return rejected.stream().map(x -> (x.field() == null ? "" : label(tpl, x.field()) + ": ") + x.message() + hint(x.code()) + " (" + x.code() + ")")
                 .collect(Collectors.joining("\n"));
@@ -1042,7 +1155,8 @@ public class McpTools {
     private static final Map<String, String> CORE = Map.ofEntries(Map.entry("code", "code"), Map.entry("코드", "code"),
             Map.entry("name", "name"), Map.entry("이름", "name"), Map.entry("biz", "biz"), Map.entry("업무", "biz"),
             Map.entry("system", "system"), Map.entry("현행 시스템", "system"), Map.entry("origin", "origin"), Map.entry("구분", "origin"),
-            Map.entry("owner", "owner"), Map.entry("담당자", "owner"), Map.entry("status", "status"), Map.entry("상태", "status"));
+            Map.entry("owner", "owner"), Map.entry("담당자", "owner"), Map.entry("status", "status"), Map.entry("상태", "status"),
+            Map.entry("ownerItem", "ownerItem"), Map.entry("소속", "ownerItem"), Map.entry("ownerPart", "ownerPart"), Map.entry("화면 요소", "ownerPart"));
 
     /** Values keyed by the batch's addresses ({@link #address}). */
     private static Map<String, Object> addresses(ItemType type, ResolvedTemplate tpl, Map<String, Object> raw) {
@@ -1267,6 +1381,30 @@ public class McpTools {
             Map<String, Object> v = optMap(k);
             if (v == null) throw new ToolError(k + "가 필요합니다. 칸 키나 이름마다 값을 넣은 객체입니다.");
             return v;
+        }
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> maps(String k) {
+            Object v = m.get(k);
+            if (v == null) return List.of();
+            if (!(v instanceof Collection<?> c)) throw new ToolError(k + "는 객체의 배열입니다.");
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Object x : c) {
+                if (!(x instanceof Map<?, ?> map)) throw new ToolError(k + "의 각 항목은 객체입니다.");
+                out.add((Map<String, Object>) map);
+            }
+            return out;
+        }
+
+        Double optDouble(String k) {
+            Object v = m.get(k);
+            if (v == null) return null;
+            if (v instanceof Number n) return n.doubleValue();
+            try {
+                return Double.parseDouble(String.valueOf(v).strip());
+            } catch (NumberFormatException e) {
+                throw new ToolError(k + "는 숫자입니다: " + v);
+            }
         }
 
         @SuppressWarnings("unchecked")
