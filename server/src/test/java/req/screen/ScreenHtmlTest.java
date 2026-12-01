@@ -113,6 +113,34 @@ class ScreenHtmlTest extends IntegrationTest {
         assertThat(noPage.json().path("code").asString()).isEqualTo("NO_HTML");
     }
 
+    @Test
+    void aRequirementHasOneSpotThatMoves_aCommentGetsItsOwn_andPinsComeOff() {
+        admin().upload("/api/items/" + screen + "/screen-html", List.of(new Part("file", "index.html", "<p id=find>x</p>".getBytes(StandardCharsets.UTF_8))));
+        TestResponse made = admin().post("/api/projects/" + p + "/batch", Map.of("creates", List.of(
+                Map.of("type", "BIZ_REQ", "values", Map.of("name", "조회 버튼을 옮겨 주세요", "biz", biz, "ownerItem", screen)))));
+        long request = made.json().path("createdIds").get(0).asLong();
+        String pins = "/api/items/" + screen + "/screen-pins";
+        Map<String, Object> spot = Map.of("version", 1, "page", "index.html", "selector", "#find", "fx", 0.5, "fy", 0.5, "x", 100, "y", 200);
+        assertThat(admin().put(pins + "/items/" + request, spot).status()).isEqualTo(200);
+        TestResponse moved = admin().put(pins + "/items/" + request, Map.of("version", 1, "page", "index.html", "x", 300, "y", 40));
+        assertThat(moved.json().path("selector").isNull()).as("a spot without an element is its coordinates").isTrue();
+        TestResponse comment = admin().post(pins + "/comments", Map.of("spot", spot, "body", "이 버튼 글자가 작습니다"));
+        assertThat(comment.json().path("thread").path("comments").get(0).path("body").asString()).isEqualTo("이 버튼 글자가 작습니다");
+
+        var list = admin().get(pins).json();
+        assertThat(list.size()).isEqualTo(2);
+        assertThat(list.get(0).path("itemType").asString()).isEqualTo("BIZ_REQ");
+        assertThat(list.get(0).path("x").asDouble()).isEqualTo(300);
+        assertThat(list.get(1).path("threadId").asLong()).isEqualTo(comment.json().path("thread").path("id").asLong());
+        assertThat(admin().get("/api/items/" + screen + "/comments").json().size()).as("the thread is the screen's").isEqualTo(1);
+
+        assertThat(user(Role.BA).put(pins + "/items/" + request, spot).status()).isEqualTo(403);
+        assertThat(admin().put(pins + "/items/" + request, Map.of("version", 1, "page", "../x.html", "x", 1, "y", 1)).status()).isEqualTo(400);
+        assertThat(admin().put(pins + "/items/" + request, Map.of("version", 9, "page", "index.html", "x", 1, "y", 1)).status()).isEqualTo(404);
+        assertThat(admin().delete("/api/screen-pins/" + list.get(0).path("id").asLong(), null).status()).isEqualTo(200);
+        assertThat(admin().get(pins).json().size()).isEqualTo(1);
+    }
+
     private long create(String type) {
         TestResponse made = admin().post("/api/projects/" + p + "/batch",
                 Map.of("creates", List.of(Map.of("type", type, "values", Map.of("name", type + " 하나", "biz", biz)))));
