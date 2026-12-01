@@ -86,7 +86,7 @@ public class ScreenHtmlController {
 
     private static String policy(String base) {
         return String.join("; ",
-                "sandbox allow-scripts allow-forms allow-modals allow-popups",
+                "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads",
                 "default-src 'none'",
                 "script-src " + base + " 'unsafe-inline' 'unsafe-eval'",
                 "style-src " + base + " 'unsafe-inline'",

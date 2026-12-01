@@ -2,7 +2,150 @@
 // so the screen page cannot look inside it. By message this tells it which page is showing, when files are dragged
 // over it, the spot clicked while it picks one, and a pin hovered or clicked; it draws the pins the screen page sends.
 // It never receives what a pin holds, only its number and color, since the page's own scripts can read anything here.
+
+// With no origin the browser refuses the page localStorage, sessionStorage and cookies, and a page that reads them as it
+// starts stops there. These stand in. They ride in window.name while the frame moves between the screen's pages, and
+// localStorage also goes to the screen page, which keeps it for this screen in this browser and opens the frame with it
+// next time (frameStore.ts), as a browser keeps a site's storage.
 (function () {
+  var NAME = 'req-store:'
+  var LIMIT = 1000000
+  var kept = { l: Object.create(null), s: Object.create(null), c: Object.create(null) }
+  if (String(window.name).indexOf(NAME) === 0) {
+    try {
+      var got = JSON.parse(window.name.slice(NAME.length))
+      Object.keys(kept).forEach(function (w) {
+        var from = got && got[w]
+        if (from && typeof from === 'object') {
+          Object.keys(from).forEach(function (k) {
+            if (typeof from[k] === 'string') kept[w][k] = from[k]
+          })
+        }
+      })
+    } catch (e) {}
+  }
+
+  var sending = null
+  function send() {
+    clearTimeout(sending)
+    sending = null
+    if (window.parent !== window) window.parent.postMessage({ req: 'screen-html', type: 'storage', data: JSON.stringify(kept.l) }, '*')
+  }
+  function changed(w) {
+    try {
+      window.name = NAME + JSON.stringify(kept)
+    } catch (e) {}
+    if (w === 'l' && !sending) sending = setTimeout(send, 200)
+  }
+  addEventListener('pagehide', function () {
+    if (sending) send()
+  })
+
+  function size(data) {
+    var n = 0
+    for (var k in data) n += k.length + data[k].length
+    return n
+  }
+  function storage(w) {
+    var data = kept[w]
+    var api = {
+      getItem: function (k) {
+        k = String(k)
+        return k in data ? data[k] : null
+      },
+      setItem: function (k, v) {
+        k = String(k)
+        v = String(v)
+        var had = k in data
+        var before = data[k]
+        data[k] = v
+        if (size(data) > LIMIT) {
+          if (had) data[k] = before
+          else delete data[k]
+          throw new DOMException("Failed to execute 'setItem' on 'Storage': the quota has been exceeded.", 'QuotaExceededError')
+        }
+        changed(w)
+      },
+      removeItem: function (k) {
+        k = String(k)
+        if (!(k in data)) return
+        delete data[k]
+        changed(w)
+      },
+      clear: function () {
+        for (var k in data) delete data[k]
+        changed(w)
+      },
+      key: function (i) {
+        var keys = Object.keys(data)
+        return i >= 0 && i < keys.length ? keys[i] : null
+      },
+    }
+    // Pages also write storage.key = value and read storage.key.
+    return new Proxy(api, {
+      get: function (t, p) {
+        if (p === 'length') return Object.keys(data).length
+        if (typeof p === 'symbol' || p in t) return t[p]
+        return p in data ? data[p] : undefined
+      },
+      set: function (t, p, v) {
+        api.setItem(p, v)
+        return true
+      },
+      deleteProperty: function (t, p) {
+        api.removeItem(p)
+        return true
+      },
+      has: function (t, p) {
+        return p in data || p in t
+      },
+      ownKeys: function () {
+        return Object.keys(data)
+      },
+      getOwnPropertyDescriptor: function (t, p) {
+        return p in data ? { value: data[p], writable: true, enumerable: true, configurable: true } : undefined
+      },
+    })
+  }
+  ;[['localStorage', 'l'], ['sessionStorage', 's']].forEach(function (s) {
+    try {
+      window[s[0]].getItem('')
+      return
+    } catch (e) {}
+    try {
+      Object.defineProperty(window, s[0], { value: storage(s[1]), configurable: true, enumerable: true })
+    } catch (e) {}
+  })
+
+  try {
+    void document.cookie
+  } catch (e) {
+    var jar = kept.c
+    try {
+      Object.defineProperty(document, 'cookie', {
+        configurable: true,
+        get: function () {
+          return Object.keys(jar).map(function (k) { return k ? k + '=' + jar[k] : jar[k] }).join('; ')
+        },
+        set: function (v) {
+          var parts = String(v).split(';')
+          var eq = parts[0].indexOf('=')
+          var name = eq < 0 ? '' : parts[0].slice(0, eq).trim()
+          var gone = parts.slice(1).some(function (p) {
+            var a = p.trim().toLowerCase()
+            if (a.indexOf('max-age=') === 0) return Number(a.slice(8)) <= 0
+            return a.indexOf('expires=') === 0 && Date.parse(p.trim().slice(8)) <= Date.now()
+          })
+          if (gone) delete jar[name]
+          else jar[name] = parts[0].slice(eq + 1).trim()
+          changed('c')
+        },
+      })
+    } catch (e) {}
+  }
+})()
+
+;(function () {
   if (window.parent === window) return
   var base = location.pathname.replace(/^(.*\/screen-html\/[0-9a-f]{32}\/).*$/, '$1')
   function post(m) {

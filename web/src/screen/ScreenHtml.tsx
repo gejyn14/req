@@ -1,15 +1,22 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from 'react'
 import { ApiError } from '../api/http'
 import { fileSize } from '../attachments/api'
 import { seoulMonthDay, seoulText } from '../time'
 import { ErrorNote, Loading } from '../ui/State'
 import { droppedFiles, pageUrl, screenHtmlApi, type PathedFile, type ScreenHtmlList } from './api'
+import { frameName, keepFrameStore } from './frameStore'
 import { PIN_COLOR, pinKind, type Pins } from './pins'
 
 /** The width screens are drawn for (company PCs: Edge at 1440 px); 맞춤 scales that down to the space there is. */
 const DESIGN_WIDTH = 1440
-/** What the frame runs: scripts, forms and popups, but never with req's origin, so it cannot reach req. */
-const SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups'
+/** What the frame runs: scripts, forms, popups and downloads, but never with req's origin, so it cannot reach req. */
+const SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-downloads'
+
+/** The frame, named with the screen's storage as it opens (frameStore); a new key opens it with what is kept by then. */
+function Frame({ itemId, ...props }: ComponentProps<'iframe'> & { itemId: number }) {
+  const [name] = useState(() => frameName(itemId))
+  return <iframe name={name} {...props} />
+}
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '화면 HTML을 불러오지 못했습니다. 잠시 뒤 다시 해 보세요.')
 
@@ -78,6 +85,7 @@ export function ScreenHtml({ itemId, aside, pins, panel }: {
         setLoads((n) => n + 1)
       }
       if (m.type === 'drag') setDragging(true)
+      if (m.type === 'storage') keepFrameStore(itemId, m.data)
       if (m.type === 'pin' && p && (m.id === null || typeof m.id === 'number')) {
         if (m.act === 'hover') p.setHover(m.id as number | null)
         if (m.act === 'click' && m.id !== null) p.show(m.id as number)
@@ -90,7 +98,7 @@ export function ScreenHtml({ itemId, aside, pins, panel }: {
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [picking, version, onSpot])
+  }, [picking, version, onSpot, itemId])
 
   useEffect(() => {
     if (!picking) return
@@ -220,7 +228,21 @@ export function ScreenHtml({ itemId, aside, pins, panel }: {
               <option value="fit">{DESIGN_WIDTH} 맞춤</option>
               <option value="full">칸 너비</option>
             </select>
-            <a className="btn ghost sm" href={src ?? undefined} target="_blank" rel="noopener noreferrer">새 창</a>
+            <a
+              className="btn ghost sm"
+              href={src ?? undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                // Named like the frame, so the page opens there with this screen's storage too.
+                const name = frameName(itemId)
+                if (!src || !name) return
+                e.preventDefault()
+                window.open(src, name, 'noopener,noreferrer')
+              }}
+            >
+              새 창
+            </a>
             <span className="meta">파일 {version.files}개 · {fileSize(version.size)}</span>
           </>
         ) : (
@@ -249,7 +271,7 @@ export function ScreenHtml({ itemId, aside, pins, panel }: {
       {panel}
       <div className={`shtmlbox${fit ? ' fit' : ''}${picking ? ' picking' : ''}`} ref={box}>
         {src ? (
-          <iframe ref={frame} key={`${src} ${opened}`} src={src} title="화면 HTML" sandbox={SANDBOX} style={frameStyle} />
+          <Frame ref={frame} key={`${src} ${opened}`} itemId={itemId} src={src} title="화면 HTML" sandbox={SANDBOX} style={frameStyle} />
         ) : (
           <div className="shtmlempty">
             <p>LLM이 만든 화면 HTML을 올리면 여기서 바로 눌러 볼 수 있습니다.</p>
