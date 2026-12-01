@@ -26,6 +26,7 @@ describe('OwnerPage', () => {
   beforeEach(() => {
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/api/projects/7/owners/10') return page
+      if (path === '/api/items/10/screen-html') return { canUpload: false, versions: [] }
       throw new Error(`unexpected GET ${path}`)
     })
   })
@@ -48,7 +49,7 @@ describe('OwnerPage', () => {
     fireEvent.change(screen.getByRole('combobox', { name: '구분' }), { target: { value: '전체' } })
     const others = screen.getByRole('region', { name: '이 화면에 영향을 주는 다른 명세' })
     expect(within(others).getByText('RULE-1 증거금')).toBeTruthy()
-    expect(screen.getByText('사내 화면 툴이 들어오면 화면 그림이 여기에 나옵니다.')).toBeTruthy()
+    expect(await screen.findByText('LLM이 만든 화면 HTML을 올리면 여기서 바로 눌러 볼 수 있습니다.')).toBeTruthy()
     expect(screen.getByRole('link', { name: '상세 정보' }).getAttribute('href')).toBe('/items/10?view=detail')
     fireEvent.click(screen.getByRole('button', { name: /수량/ }))
     expect(screen.getByRole('link', { name: '요청 쓰기' }).getAttribute('href')).toBe('/write?owner=10&part=11')

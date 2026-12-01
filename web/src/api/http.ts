@@ -157,6 +157,8 @@ export const api = {
   },
   /** POST of raw bytes (a gzip file the page made) as the body; resolves to the parsed JSON. */
   postBlob: <T>(path: string, body: Blob) => request<T>('POST', path, undefined, body),
+  /** Multipart upload of a form the caller filled (several files, fields beside them). */
+  uploadForm: <T>(path: string, form: FormData) => request<T>('POST', path, undefined, form),
   /** Multipart upload of one file; resolves to the parsed JSON, or a Blob when the response is a file. */
   upload: <T>(path: string, file: File, field = 'file') => {
     const form = new FormData()

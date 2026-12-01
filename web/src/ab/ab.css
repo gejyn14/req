@@ -292,3 +292,90 @@
   color: var(--accent);
   font-weight: 600;
 }
+
+/* 화면 HTML on the left of a screen's page, its 명세 and 요청 on the right; both fill the window and scroll apart. */
+.ownerpage.wide {
+  max-width: none;
+}
+.oside {
+  display: contents;
+}
+.obody.withhtml {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  align-items: start;
+}
+.obody.withhtml.noside {
+  grid-template-columns: minmax(0, 1fr);
+}
+.obody.withhtml.noside .oside {
+  display: none;
+}
+.obody.withhtml .oparts {
+  flex: none;
+}
+.obody.withhtml .oside {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+}
+.shtml {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  height: calc(100vh - 140px);
+  min-height: 420px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 8px;
+}
+.shtmlbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.shtmlbar .sel {
+  max-width: 260px;
+}
+.shtmlbox {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.shtmlbox.fit {
+  overflow: hidden;
+}
+.shtmlbox iframe {
+  display: block;
+  border: 0;
+  transform-origin: 0 0;
+  background: #fff;
+}
+.shtmlempty {
+  padding: 48px 24px;
+  text-align: center;
+}
+.shtmldrop {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--accent-weak);
+  border: 2px dashed var(--accent);
+  border-radius: 4px;
+  font-weight: 600;
+}

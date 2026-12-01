@@ -5,6 +5,7 @@ import type { BatchResult } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { BizPath } from '../biz/BizTree'
 import { WriteButton } from '../compose/WriteButton'
+import { ScreenHtml } from '../screen/ScreenHtml'
 import { canCreate } from '../permissions'
 import { ErrorNote, Loading } from '../ui/State'
 import { ownerApi, type OwnerPageData, type SpecRow } from './api'
@@ -27,6 +28,7 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
   const [error, setError] = useState<string | null>(null)
   const [part, setPart] = useState<number | null>(null)
   const [kind, setKind] = useState<KindFilter>('전체')
+  const [aside, setAside] = useState(true)
 
   const load = useCallback(() => {
     ownerApi.page(projectId, ownerId).then((d) => {
@@ -54,7 +56,7 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
   const writeTo = `/write?owner=${owner.id}${part !== null ? `&part=${part}` : ''}`
 
   return (
-    <div className="page ownerpage">
+    <div className={`page ownerpage${screen ? ' wide' : ''}`}>
       <BizPath bizId={owner.bizId} />
       <header className="ohead">
         <h2><span className="tcode">{owner.code}</span> {owner.name}</h2>
@@ -66,70 +68,72 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
         <Link className="btn ghost sm" to={`/items/${owner.id}/spec`}>개발 명세</Link>
       </header>
       {error && <ErrorNote>{error}</ErrorNote>}
-      <div className="obody">
-        {screen && (
-          <section className="osec oparts" aria-label="화면 요소">
-            <h3>화면 요소</h3>
-            <p className="meta">사내 화면 툴이 들어오면 화면 그림이 여기에 나옵니다.</p>
-            <ul className="opartlist">
-              <li>
-                <button type="button" className="btn ghost sm" aria-pressed={part === null} onClick={() => setPart(null)}>
-                  화면 전체 <span className="hcount">{data.specs.length}</span>
-                </button>
-              </li>
-              {data.parts.map((p) => (
-                <li key={p.id}>
-                  <button type="button" className="btn ghost sm" aria-pressed={part === p.id} onClick={() => setPart(part === p.id ? null : p.id)}>
-                    {p.name || p.code} <span className="hcount">{p.specs}</span>
+      <div className={`obody${screen ? ' withhtml' : ''}${screen && !aside ? ' noside' : ''}`}>
+        {screen && <ScreenHtml itemId={owner.id} aside={{ shown: aside, toggle: () => setAside(!aside) }} />}
+        <div className="oside">
+          {screen && (
+            <section className="osec oparts" aria-label="화면 요소">
+              <h3>화면 요소</h3>
+              <ul className="opartlist">
+                <li>
+                  <button type="button" className="btn ghost sm" aria-pressed={part === null} onClick={() => setPart(null)}>
+                    화면 전체 <span className="hcount">{data.specs.length}</span>
                   </button>
                 </li>
-              ))}
-            </ul>
-            {data.parts.length === 0 && <p className="meta">화면 IO 항목이 없습니다. 상세 정보의 하위 항목에서 넣습니다.</p>}
-          </section>
-        )}
-        <div className="omain">
-          <div className="ofilter">
-            <label>
-              <span className="ilabel">구분</span>
-              <select className="sel" value={kind} onChange={(e) => setKind(e.target.value as KindFilter)}>
-                {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-              </select>
-            </label>
-          </div>
-          <section className="osec" aria-label={`${here}의 명세`}>
-            <header className="osechead">
-              <h3>{here}의 명세 <span className="hcount">{specs.length}</span></h3>
-              {partName && <span className="meta">{partName}만</span>}
-            </header>
-            {mayAdd && <AddSpec projectId={projectId} ownerId={owner.id} bizId={owner.bizId} part={part} partName={partName} onAdded={load} />}
-            {specs.length === 0 ? <p className="meta">{part === null && kind === '전체' ? '아직 명세가 없습니다.' : '조건에 맞는 명세가 없습니다.'}</p> : (
-              <ul className="srows">{specs.map((s) => <SpecLine key={s.id} s={s} />)}</ul>
-            )}
-          </section>
-          <section className="osec" aria-label={`${here}에 영향을 주는 다른 명세`}>
-            <header className="osechead"><h3>{here}에 영향을 주는 다른 명세 <span className="hcount">{others.length}</span></h3></header>
-            {others.length === 0 ? <p className="meta">다른 곳에 쓴 명세 가운데 {here}이나 화면 요소에 연결된 것이 없습니다.</p> : (
-              <ul className="srows">{others.map((s) => <SpecLine key={s.id} s={s} owner />)}</ul>
-            )}
-          </section>
-          <section className="osec" aria-label={`${here}에 들어온 요청`}>
-            <header className="osechead">
-              <h3>{here}에 들어온 요청 <span className="hcount">{data.requests.length}</span></h3>
-              <div className="grow" />
-              <WriteButton to={writeTo} />
-            </header>
-            {data.requests.length === 0 ? <p className="meta">들어온 요청이 없습니다.</p> : (
-              <ul className="srows">
-                {data.requests.map((r) => (
-                  <li key={r.id}>
-                    <Link to={`/items/${r.id}`} className="srow"><span className="tcode">{r.code}</span><span className="sname">{r.name}</span></Link>
-                    {r.status && <span className="tstatus">{r.status}</span>}
+                {data.parts.map((p) => (
+                  <li key={p.id}>
+                    <button type="button" className="btn ghost sm" aria-pressed={part === p.id} onClick={() => setPart(part === p.id ? null : p.id)}>
+                      {p.name || p.code} <span className="hcount">{p.specs}</span>
+                    </button>
                   </li>
                 ))}
               </ul>
-            )}
-          </section>
+              {data.parts.length === 0 && <p className="meta">화면 IO 항목이 없습니다. 상세 정보의 하위 항목에서 넣습니다.</p>}
+            </section>
+          )}
+          <div className="omain">
+            <div className="ofilter">
+              <label>
+                <span className="ilabel">구분</span>
+                <select className="sel" value={kind} onChange={(e) => setKind(e.target.value as KindFilter)}>
+                  {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+                </select>
+              </label>
+            </div>
+            <section className="osec" aria-label={`${here}의 명세`}>
+              <header className="osechead">
+                <h3>{here}의 명세 <span className="hcount">{specs.length}</span></h3>
+                {partName && <span className="meta">{partName}만</span>}
+              </header>
+              {mayAdd && <AddSpec projectId={projectId} ownerId={owner.id} bizId={owner.bizId} part={part} partName={partName} onAdded={load} />}
+              {specs.length === 0 ? <p className="meta">{part === null && kind === '전체' ? '아직 명세가 없습니다.' : '조건에 맞는 명세가 없습니다.'}</p> : (
+                <ul className="srows">{specs.map((s) => <SpecLine key={s.id} s={s} />)}</ul>
+              )}
+            </section>
+            <section className="osec" aria-label={`${here}에 영향을 주는 다른 명세`}>
+              <header className="osechead"><h3>{here}에 영향을 주는 다른 명세 <span className="hcount">{others.length}</span></h3></header>
+              {others.length === 0 ? <p className="meta">다른 곳에 쓴 명세 가운데 {here}이나 화면 요소에 연결된 것이 없습니다.</p> : (
+                <ul className="srows">{others.map((s) => <SpecLine key={s.id} s={s} owner />)}</ul>
+              )}
+            </section>
+            <section className="osec" aria-label={`${here}에 들어온 요청`}>
+              <header className="osechead">
+                <h3>{here}에 들어온 요청 <span className="hcount">{data.requests.length}</span></h3>
+                <div className="grow" />
+                <WriteButton to={writeTo} />
+              </header>
+              {data.requests.length === 0 ? <p className="meta">들어온 요청이 없습니다.</p> : (
+                <ul className="srows">
+                  {data.requests.map((r) => (
+                    <li key={r.id}>
+                      <Link to={`/items/${r.id}`} className="srow"><span className="tcode">{r.code}</span><span className="sname">{r.name}</span></Link>
+                      {r.status && <span className="tstatus">{r.status}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
         </div>
       </div>
     </div>
