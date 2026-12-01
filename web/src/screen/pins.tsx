@@ -294,8 +294,7 @@ export function PinnedComments({ projectId, data, pins }: { projectId: number; d
         return (
           <div key={t.id} className={`pinthread${pins.hover === pin.id || pins.selected === pin.id ? ' on' : ''}`}
             onMouseEnter={() => pins.setHover(pin.id)} onMouseLeave={() => pins.setHover(null)}>
-            <PinDot pins={pins} pin={pin} />
-            <ThreadCard thread={t} anchor={`화면 ${pins.numbers.get(pin.id)}번`} meId={user?.id ?? null}
+            <ThreadCard thread={t} anchor={`화면 ${pins.numbers.get(pin.id)}번`} marker={<PinDot pins={pins} pin={pin} />} meId={user?.id ?? null}
               mayResolve={mayResolve || t.createdBy === user?.id} users={users} onChanged={() => void reload()} />
           </div>
         )

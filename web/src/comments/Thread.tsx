@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/http'
 import { attachmentApi } from '../attachments/api'
 import { CommentFiles } from '../attachments/FileList'
@@ -33,13 +33,15 @@ export interface ThreadCardProps {
   onChanged: () => void
   /** Opened to answer it (the one open thread 질문 N names): its reply box open and focused. */
   answer?: boolean
+  /** Shown instead of the anchor's label, such as a screen pin's numbered dot; `anchor` still names the card. */
+  marker?: ReactNode
 }
 
 /**
  * One thread: its comments in order (a deleted one as 삭제된 댓글입니다), 해결 / 다시 열기 for who may, a reply composer, and
  * 수정 and 삭제 on the reader's own comments. A refusal shows here.
  */
-export function ThreadCard({ thread, anchor, gone = false, meId, mayResolve, users, onChanged, answer = false }: ThreadCardProps) {
+export function ThreadCard({ thread, anchor, gone = false, meId, mayResolve, users, onChanged, answer = false, marker }: ThreadCardProps) {
   const [replying, setReplying] = useState(answer)
   const [error, setError] = useState<string | null>(null)
   const resolved = thread.resolvedAt !== null
@@ -59,26 +61,34 @@ export function ThreadCard({ thread, anchor, gone = false, meId, mayResolve, use
     }
   }
 
+  // The first comment's line heads the card: what the thread is on, who started it, and the thread's own actions.
+  const head = (
+    <>
+      {marker ?? <span className="canchor">{anchor}</span>}
+      {resolved && <span className="tstatus">해결됨</span>}
+    </>
+  )
+  const threadActions = (
+    <>
+      <span className="soft"><CopyLink className="btn ghost sm" what="이 댓글" path={() => threadPath(thread.item.id, thread.id)} /></span>
+      {mayResolve && (
+        <button type="button" className="btn ghost sm"
+          onClick={() => void run(() => (resolved ? commentApi.reopen(thread.id) : commentApi.resolve(thread.id)))}>
+          {resolved ? '다시 열기' : '해결'}
+        </button>
+      )}
+    </>
+  )
+  const quote = thread.anchor && (gone ? (
+    <p className="cquote gone"><del>{thread.anchor.quote}</del> <span className="meta">원문이 지워졌습니다</span></p>
+  ) : <p className="cquote">{thread.anchor.quote}</p>)
+
   return (
     <article ref={card} id={threadAnchor(thread.id)} className={`cthread${resolved ? ' resolved' : ''}`} aria-label={`댓글 스레드 · ${anchor}`}>
-      <header className="cthead">
-        <span className="canchor">{anchor}</span>
-        {resolved && <span className="tstatus">해결됨</span>}
-        <span className="grow" />
-        <CopyLink className="btn ghost sm" what="이 댓글" path={() => threadPath(thread.item.id, thread.id)} />
-        {mayResolve && (
-          <button type="button" className="btn ghost sm"
-            onClick={() => void run(() => (resolved ? commentApi.reopen(thread.id) : commentApi.resolve(thread.id)))}>
-            {resolved ? '다시 열기' : '해결'}
-          </button>
-        )}
-      </header>
-      {thread.anchor && (gone ? (
-        <p className="cquote gone"><del>{thread.anchor.quote}</del> <span className="meta">원문이 지워졌습니다</span></p>
-      ) : <p className="cquote">{thread.anchor.quote}</p>)}
       <ol className="ccomments">
-        {thread.comments.map((c) => (
-          <CommentRow key={c.id} comment={c} own={c.authorId === meId} users={users} itemId={thread.item.id} onChanged={onChanged} />
+        {thread.comments.map((c, i) => (
+          <CommentRow key={c.id} comment={c} own={c.authorId === meId} users={users} itemId={thread.item.id} onChanged={onChanged}
+            {...(i === 0 ? { lead: head, actions: threadActions, quote } : {})} />
         ))}
       </ol>
       {error && <ErrorNote>{error}</ErrorNote>}
@@ -90,14 +100,16 @@ export function ThreadCard({ thread, anchor, gone = false, meId, mayResolve, use
             onChanged()
           }} />
       ) : (
-        <button type="button" className="btn ghost sm" onClick={() => setReplying(true)}>답글</button>
+        <button type="button" className="btn ghost sm creply" onClick={() => setReplying(true)}>답글</button>
       ))}
     </article>
   )
 }
 
-function CommentRow({ comment: c, own, users, itemId, onChanged }: {
+function CommentRow({ comment: c, own, users, itemId, onChanged, lead, actions, quote }: {
   comment: CommentView; own: boolean; users: ReadonlyMap<number, string>; itemId: number; onChanged: () => void
+  /** The first comment only: the thread's anchor before the author, its actions after, and the quoted words below. */
+  lead?: ReactNode; actions?: ReactNode; quote?: ReactNode
 }) {
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -112,17 +124,22 @@ function CommentRow({ comment: c, own, users, itemId, onChanged }: {
     return null
   }
   return (
-    <li className="ccomment" data-comment={c.id}>
+    <li className={`ccomment${lead ? '' : ' creplyrow'}`} data-comment={c.id}>
       <div className="cmeta">
+        {lead}
         <span className="who">{users.get(c.authorId) ?? `#${c.authorId}`}</span>
         <span className="meta">{seoulText(c.createdAt)}{c.editedAt && !c.deleted ? ' · 수정됨' : ''}</span>
-        {own && !c.deleted && !editing && (
-          <span className="cactions">
-            <button type="button" className="btn ghost sm" onClick={() => setEditing(true)}>수정</button>
-            <button type="button" className="btn ghost sm" onClick={() => setDeleting(true)}>삭제</button>
-          </span>
-        )}
+        <span className="cactions">
+          {own && !c.deleted && !editing && (
+            <span className="soft">
+              <button type="button" className="btn ghost sm" onClick={() => setEditing(true)}>수정</button>
+              <button type="button" className="btn ghost sm" onClick={() => setDeleting(true)}>삭제</button>
+            </span>
+          )}
+          {actions}
+        </span>
       </div>
+      {quote}
       {c.deleted || c.body === null ? (
         <p className="cbody deleted">삭제된 댓글입니다</p>
       ) : editing ? (

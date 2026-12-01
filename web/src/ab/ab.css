@@ -417,15 +417,21 @@
   background: var(--accent-weak);
 }
 .pinthread {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  padding: 4px;
+  margin: 0 -8px;
+  padding: 0 8px;
   border-radius: 6px;
 }
-.pinthread > :last-child {
-  flex: 1;
-  min-width: 0;
+.pinthread + .pinthread {
+  border-top: 1px solid var(--line);
+}
+.pinthread .cthread {
+  border: 0;
+  border-radius: 0;
+  padding: 10px 0;
+  background: none;
+}
+.pinthread .cthread.resolved {
+  opacity: 0.7;
 }
 .shtmlbox {
   position: relative;

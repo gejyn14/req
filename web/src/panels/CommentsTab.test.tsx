@@ -102,7 +102,7 @@ describe('CommentsTab', () => {
     routeGets({ '/api/items/5/comments': at, '/api/users': USERS })
     render(<CommentsTab item={ITEM} columns={COLS} watch={watcher().watch} projectId={1} me={ME} openAt="name" />)
     await screen.findByText('이름은 무엇인가요?')
-    expect(screen.getAllByRole('article').map((a) => a.textContent?.match(/[가-힣 ]+요\?/)?.[0])).toEqual(['이름은 무엇인가요?', '이름 길이는요?'])
+    expect(screen.getAllByRole('article').map((a) => within(a).getByText(/요\?$/).textContent)).toEqual(['이름은 무엇인가요?', '이름 길이는요?'])
     expect(screen.getByText(/의 열린 질문/).textContent).toBe('화면명의 열린 질문 2개만 봅니다. 모든 댓글 보기')
     fireEvent.click(screen.getByRole('button', { name: '모든 댓글 보기' }))
     expect(screen.getAllByRole('article')).toHaveLength(4)
