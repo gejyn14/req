@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type Pointer
 import {
   Activity, AppWindow, Box, Boxes, ChartColumn, ChevronDown, ClipboardList, FileCode, Flag,
   FlaskConical, FolderCog, House, LayoutTemplate, MessageCircle, MessageSquareText, Milestone, MonitorCog,
-  Network, PanelLeftClose, PanelLeftOpen, Plug, Scale, Table, Users, Waypoints, Workflow, type LucideIcon,
+  Network, PanelLeftClose, PanelLeftOpen, Plug, Presentation, Scale, Table, Users, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
 import '../ab/ab.css'
@@ -106,6 +106,7 @@ export function ShortNav({ hidden = [] }: { hidden?: string[] }) {
       </ul>
       <ul aria-label="요구사항">
         <li className="bgroup" aria-hidden>요구사항</li>
+        <li><NavLink to="/decks"><Presentation />기획서</NavLink></li>
         {B_REQS.filter((r) => !hidden.includes(r.type)).map(({ to, label, icon: Icon }) => (
           <li key={to}><NavLink to={to}><Icon />{label}</NavLink></li>
         ))}

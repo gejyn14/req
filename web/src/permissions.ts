@@ -190,3 +190,9 @@ export function listRights(user: SessionUser, type: string, signOff?: string | n
     why: (item) => closedBySignOff(user, item, signOff) ? SIGNED_OFF : null,
   }
 }
+
+/** A 기획서 (PPT) or its next version in a 업무 (Permissions.canUploadDeck): ADMIN, or a BA or 현업 assigned to that 업무. */
+export function canUploadDeck(user: SessionUser, bizId: number | null): boolean {
+  if (user.role === 'ADMIN') return true
+  return (user.role === 'BA' || user.role === 'BUSINESS') && bizId != null && user.bizIds.includes(bizId)
+}

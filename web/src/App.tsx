@@ -36,6 +36,8 @@ const ErdPage = lazyChunk(() => import('./erd/ErdPage').then((m) => ({ default: 
 // 현행 분석 가져오기 is a BA's now and then.
 const AnalysisPage = lazyChunk(() => import('./analysis/AnalysisPage').then((m) => ({ default: m.AnalysisPage })))
 // 요구사항 쓰기 is the 현업's page; the other roles seldom open it.
+const DecksPage = lazyChunk(() => import('./deck/DecksPage').then((m) => ({ default: m.DecksPage })))
+const DeckPage = lazyChunk(() => import('./deck/DeckPage').then((m) => ({ default: m.DeckPage })))
 const ComposePage = lazyChunk(() => import('./compose/ComposePage').then((m) => ({ default: m.ComposePage })))
 
 export function App() {
@@ -59,6 +61,8 @@ export function App() {
           <Route path="/baselines" element={<StaleChunkBoundary><Suspense fallback={null}><BaselinesPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/baselines/:bid/lists/:type" element={<StaleChunkBoundary><Suspense fallback={null}><BaselineListPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/baselines/:bid/items/:id" element={<StaleChunkBoundary><Suspense fallback={null}><BaselineDocumentPage /></Suspense></StaleChunkBoundary>} />
+          <Route path="/decks" element={<StaleChunkBoundary><Suspense fallback={null}><DecksPage /></Suspense></StaleChunkBoundary>} />
+          <Route path="/decks/:id" element={<StaleChunkBoundary><Suspense fallback={null}><DeckPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/items/:id" element={<ItemPage />} />
           <Route path="/items/:id/trace" element={<TracePage />} />
           <Route path="/notes/:id" element={<LinkedNotePage />} />

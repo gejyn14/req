@@ -5,7 +5,7 @@ import { HELP, helpLink } from './sections'
 describe('help sections', () => {
   it('cover every screen, each with an anchor of its own', () => {
     expect(HELP.map((s) => s.title)).toEqual([
-      '내 할 일', '요구사항 쓰기', '목록', '상세', '연결 보기', '요구사항추적표', '개발 명세', 'ERD', '화면 HTML', '현황과 주간 보고', '기준선', '엑셀 가져오기·내보내기', '현행 분석 가져오기', '현행 분석 파일 형식', '알림',
+      '내 할 일', '요구사항 쓰기', '목록', '상세', '연결 보기', '요구사항추적표', '개발 명세', 'ERD', '화면 HTML', '기획서', '현황과 주간 보고', '기준선', '엑셀 가져오기·내보내기', '현행 분석 가져오기', '현행 분석 파일 형식', '알림',
       '의견 보내기', 'AI 연결 (MCP)', '관리',
     ])
     expect(new Set(HELP.map((s) => s.id)).size).toBe(HELP.length)

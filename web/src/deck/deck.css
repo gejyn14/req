@@ -1,0 +1,198 @@
+/* 기획서: the list of PPT files and one file's slides */
+.decks,
+.deck {
+  position: relative;
+}
+.deckshead h2 {
+  margin: 0 0 4px;
+}
+.decksup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 0;
+}
+.decksup .field {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.deckempty {
+  color: var(--muted);
+  margin: 24px 0;
+}
+.decklist {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+}
+.deckcard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+}
+.deckcard:hover {
+  border-color: var(--accent);
+}
+.deckcard:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.deckcard .deckthumb {
+  aspect-ratio: 16 / 9;
+}
+.decktitle {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deckthumb {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+.deckthumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.deckbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.deckbar h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.deckbar .grow {
+  flex: 1;
+}
+.deckmeta {
+  margin: 6px 0 8px;
+}
+.deckconfirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.deckconfirm .danger {
+  color: var(--bad);
+}
+.deckbody {
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  gap: 12px;
+  height: calc(100vh - 190px);
+  min-height: 360px;
+}
+.deckthumbs {
+  list-style: none;
+  margin: 0;
+  padding: 2px 6px 2px 2px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.deckthumbs button {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  align-items: start;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  color: var(--muted);
+  text-align: right;
+}
+.deckthumbs button .deckthumb {
+  border-width: 2px;
+  border-color: var(--line);
+}
+.deckthumbs button:hover .deckthumb {
+  border-color: var(--line-strong);
+}
+.deckthumbs button[aria-current='true'] {
+  color: var(--fg);
+  font-weight: 600;
+}
+.deckthumbs button[aria-current='true'] .deckthumb {
+  border-color: var(--accent);
+}
+.deckthumbs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.deckthumbs button.hidden .deckthumb {
+  opacity: 0.45;
+}
+.deckno {
+  font-size: 12px;
+  padding-top: 2px;
+}
+.deckstage {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  container-type: size;
+}
+/* As large as the stage allows at the slide's own shape (--ratio: width / height), the caption's line kept below. */
+.deckslide {
+  display: grid;
+  place-items: center;
+  width: min(100cqw, (100cqh - 26px) * var(--ratio));
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 18%);
+}
+.deckslide img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.deckwait {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 8px;
+  text-align: center;
+}
+.deckdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: var(--accent-weak);
+  border: 2px dashed var(--accent);
+  border-radius: 4px;
+  font-weight: 600;
+}
