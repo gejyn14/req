@@ -9,7 +9,7 @@ const user = (role: Role, assigned = true): SessionUser =>
   ({ id: ME, login: 'u', displayName: '사용자', role, roleLabel: role, bizIds: assigned ? [BIZ] : [], mustChangePassword: false, capabilities: [] })
 
 const item = (type: string, mine: boolean, over: Partial<ItemDto> = {}): ItemDto => ({
-  id: 1, type, code: 'C1', name: null, bizId: BIZ, systemId: null, origin: 'CURRENT', ownerId: null, status: null, parentId: null,
+  id: 1, type, code: 'C1', name: null, bizId: BIZ, systemId: null, origin: 'CURRENT', ownerId: null, ownerIds: [], status: null, parentId: null,
   sortKey: 'a', fields: {}, version: 1, createdBy: mine ? ME : 999, updatedBy: 1, updatedAt: '', ...over,
 })
 
@@ -35,8 +35,13 @@ describe('canEdit (Permissions.canEdit)', () => {
     ['PM', 'BIZ_REQ', true, true, false],
     ['PM', 'GOAL', true, true, false],
     ['BUSINESS', 'BIZ_REQ', false, true, true],
-    ['BUSINESS', 'BIZ_REQ', true, false, false],
-    ['BUSINESS', 'SCREEN', true, true, false],
+    ['BUSINESS', 'BIZ_REQ', true, false, true],
+    ['BUSINESS', 'BIZ_REQ', false, false, false],
+    ['BUSINESS', 'BA_REQ', true, false, true],
+    ['BUSINESS', 'SCREEN', true, false, true],
+    ['BUSINESS', 'RULE', true, false, true],
+    ['BUSINESS', 'SCREEN', false, false, false],
+    ['BUSINESS', 'PROGRAM', true, false, false],
     ['BA', 'GOAL', false, false, true],
     ['BA', 'SCREEN', true, false, true],
     ['BA', 'SCREEN', false, false, false],
@@ -78,27 +83,29 @@ describe('canSetAside (Permissions.canSetAside): 해당 없음 by the item’s �
   })
 })
 
-describe('canEditCell (Permissions.canEditCell): a BA keeps a 현업 요구사항 someone else wrote as written', () => {
+describe('canEditCell (Permissions.canEditCell): a 요청 or 명세 is rewritten by its writer and its 담당자, triaged by the rest', () => {
   it.each([
-    ['BA', 'BIZ_REQ', false, 'biz', true],
-    ['BA', 'BIZ_REQ', false, 'system', true],
-    ['BA', 'BIZ_REQ', false, 'status', true],
-    ['BA', 'BIZ_REQ', false, 'owner', true],
-    ['BA', 'BIZ_REQ', false, 'name', false],
-    ['BA', 'BIZ_REQ', false, 'code', false],
-    ['BA', 'BIZ_REQ', false, 'origin', false],
-    ['BA', 'BIZ_REQ', false, 'fields.content', false],
-    ['BA', 'BIZ_REQ', true, 'name', true],
-    ['BA', 'BIZ_REQ', true, 'fields.content', true],
-    ['BA', 'BA_REQ', false, 'name', true],
-    ['BA', 'SCREEN', false, 'fields.menu_path', true],
-    ['ADMIN', 'BIZ_REQ', false, 'name', true],
-    ['BUSINESS', 'BIZ_REQ', true, 'name', true],
-    ['BUSINESS', 'BIZ_REQ', false, 'status', false],
-    ['DEV', 'BIZ_REQ', false, 'status', false],
-    ['VIEWER', 'BIZ_REQ', true, 'status', false],
-  ] as const)('%s %s mine=%s %s -> %s', (role, type, mine, field, expected) => {
-    expect(canEditCell(user(role), item(type, mine), field)).toBe(expected)
+    ['BA', 'BIZ_REQ', false, false, 'biz', true],
+    ['BA', 'BIZ_REQ', false, false, 'status', true],
+    ['BA', 'BIZ_REQ', false, false, 'owner', true],
+    ['BA', 'BIZ_REQ', false, false, 'name', false],
+    ['BA', 'BIZ_REQ', false, false, 'origin', false],
+    ['BA', 'BIZ_REQ', false, false, 'fields.content', false],
+    ['BA', 'BA_REQ', false, false, 'name', false],
+    ['BA', 'BIZ_REQ', true, false, 'name', true],
+    ['BA', 'BIZ_REQ', false, true, 'fields.content', true],
+    ['BA', 'BA_REQ', false, true, 'name', true],
+    ['BUSINESS', 'BA_REQ', false, true, 'name', true],
+    ['BUSINESS', 'BIZ_REQ', true, false, 'name', true],
+    ['BUSINESS', 'BIZ_REQ', false, false, 'status', true],
+    ['BA', 'SCREEN', false, false, 'fields.menu_path', true],
+    ['BUSINESS', 'SCREEN', false, false, 'name', true],
+    ['ADMIN', 'BIZ_REQ', false, false, 'name', true],
+    ['DEV', 'BIZ_REQ', false, true, 'name', false],
+    ['DEV', 'BIZ_REQ', false, false, 'status', false],
+    ['VIEWER', 'BIZ_REQ', true, true, 'status', false],
+  ] as const)('%s %s mine=%s owner=%s %s -> %s', (role, type, mine, owner, field, expected) => {
+    expect(canEditCell(user(role), item(type, mine, { ownerIds: owner ? [5, ME] : [5] }), field)).toBe(expected)
   })
 
   it('a row this client is still creating is the user’s own, in the 업무 the server will give it', () => {
@@ -113,17 +120,21 @@ describe('canEditCell (Permissions.canEditCell): a BA keeps a 현업 요구사�
 
 describe('canRewrite (Permissions.canRewrite): delete and files', () => {
   it.each([
-    ['BA', 'BIZ_REQ', false, false],
-    ['BA', 'BIZ_REQ', true, true],
-    ['BA', 'BA_REQ', false, true],
-    ['BA', 'SCREEN', false, true],
-    ['ADMIN', 'BIZ_REQ', false, true],
-    ['BUSINESS', 'BIZ_REQ', true, true],
-    ['BUSINESS', 'BIZ_REQ', false, false],
-    ['DEV', 'SCREEN', false, true],
-    ['VIEWER', 'SCREEN', true, false],
-  ] as const)('%s %s mine=%s -> %s', (role, type, mine, expected) => {
-    expect(canRewrite(user(role), type, BIZ, mine ? ME : 999)).toBe(expected)
+    ['BA', 'BIZ_REQ', false, false, false],
+    ['BA', 'BIZ_REQ', true, false, true],
+    ['BA', 'BIZ_REQ', false, true, true],
+    ['BA', 'BA_REQ', false, false, false],
+    ['BA', 'BA_REQ', false, true, true],
+    ['BA', 'SCREEN', false, false, true],
+    ['ADMIN', 'BIZ_REQ', false, false, true],
+    ['BUSINESS', 'BIZ_REQ', true, false, true],
+    ['BUSINESS', 'BIZ_REQ', false, false, false],
+    ['BUSINESS', 'BA_REQ', false, true, true],
+    ['BUSINESS', 'PROGRAM', false, true, false],
+    ['DEV', 'SCREEN', false, false, true],
+    ['VIEWER', 'SCREEN', true, true, false],
+  ] as const)('%s %s mine=%s owner=%s -> %s', (role, type, mine, owner, expected) => {
+    expect(canRewrite(user(role), type, BIZ, mine ? ME : 999, owner ? [ME] : [])).toBe(expected)
   })
 })
 
@@ -133,7 +144,10 @@ describe('canCreate (Permissions.canCreate)', () => {
     ['VIEWER', 'SCREEN', true, false],
     ['BUSINESS', 'BIZ_REQ', false, true],
     ['BUSINESS', 'BIZ_REQ', true, true],
-    ['BUSINESS', 'SCREEN', true, false],
+    ['BUSINESS', 'SCREEN', true, true],
+    ['BUSINESS', 'BA_REQ', true, true],
+    ['BUSINESS', 'SCREEN', false, false],
+    ['BUSINESS', 'PROGRAM', true, false],
     ['BA', 'GOAL', false, true],
     ['BA', 'SCREEN', false, false],
     ['BA', 'SCREEN', true, true],
@@ -177,7 +191,8 @@ describe('listRights', () => {
     expect(ba.cell(item('BIZ_REQ', true, { id: -100 }), 'link:REFINES:in')).toBe(false)
     const biz = listRights(user('BUSINESS'), 'BIZ_REQ')
     expect(biz.cell(item('BIZ_REQ', true), 'link:REFINES:in')).toBe(true)
-    expect(biz.cell(item('BIZ_REQ', false), 'link:REFINES:in')).toBe(false)
+    expect(biz.cell(item('BIZ_REQ', false), 'link:REFINES:in')).toBe(true) // a 현업 links the 업무's 요청 too (2026-12-03)
+    expect(listRights(user('BUSINESS', false), 'BIZ_REQ').cell(item('BIZ_REQ', false), 'link:REFINES:in')).toBe(false)
     expect(listRights(user('VIEWER'), 'SCREEN').cell(item('SCREEN', true), 'link:REQ_ITEM:in')).toBe(false)
   })
 })

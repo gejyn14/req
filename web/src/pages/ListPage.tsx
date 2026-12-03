@@ -289,7 +289,7 @@ function TypeList({ type }: { type: string }) {
   const aiOnly = view.filters.some((f) => f.key === AI_COUNT && f.op === 'gt' && f.value === 0)
   const analysed = !!columns?.some((c) => c.key === AI_COUNT)
   const reviewer = user?.role === 'ADMIN' || user?.role === 'BA'
-  // A 현업's list holds their own tools only, as their side menu does: no 보기 (기준선 비교, 영향확인 필요), 행 추가 or 엑셀 가져오기.
+  // A 현업 has no 기준선 비교, and writes a 요청 in 요구사항 쓰기, which shows the 비슷한 요청 first.
   const business = user?.role === 'BUSINESS'
   // A BA or 개발자 with no 업무 adds nothing here; say why rather than leave the 행 추가 button out silently.
   const noBiz = !!user && (user.role === 'BA' || user.role === 'DEV') && user.bizIds.length === 0 && type !== 'GOAL'
@@ -600,7 +600,7 @@ function TypeList({ type }: { type: string }) {
               label: mineLabel, hint: '내가 담당자이거나 만든 행', title: '내가 담당자이거나 만든 행만 봅니다.', on: scope.mine,
               toggle: () => setScope({ mine: !scope.mine }),
             }] : []),
-            ...(!business && !trash ? [{
+            ...(!trash ? [{
               label: '영향확인 필요', hint: '다시 볼 행', title: '다른 항목이 바뀌어 다시 볼 행만 봅니다.', on: impactOnly,
               toggle: () => setView((v) => setFilter(v, IMPACT, impactOnly ? null : IMPACT_NEEDED)),
             }] : []),
@@ -622,8 +622,7 @@ function TypeList({ type }: { type: string }) {
           ]} />
         </div>
         {snap.loaded && store && !trash && canAddRow && typeMeta.body === 'DOCUMENT' && <NewDocumentItem label={typeMeta.label} onCreate={createDocument} />}
-        {/* A 현업 writes a requirement in 요구사항 쓰기, which shows the 비슷한 요구사항 first: no bare row beside it. */}
-        {snap.loaded && store && !trash && canAddRow && !business && (
+        {snap.loaded && store && !trash && canAddRow && !(business && type === 'BIZ_REQ') && (
           <button type="button" className="btn" onClick={() => grid.current?.insertRow()}><Plus />행 추가</button>
         )}
         {snap.loaded && !trash && !canAddRow && noBiz && (
@@ -694,7 +693,7 @@ function TypeList({ type }: { type: string }) {
           {
             label: '가져오기',
             actions: [
-              ...(!trash && !business && canImport(user, typeMeta) ? [{
+              ...(!trash && !(business && type === 'BIZ_REQ') && canImport(user, typeMeta) ? [{
                 label: '엑셀 가져오기', title: '엑셀 파일의 행으로 이 목록에 행을 추가하거나 고칩니다.', to: `/import?type=${encodeURIComponent(typeMeta.code)}`,
               }] : []),
               ...(!trash && typeMeta.code === 'SCREEN' && projectId !== undefined && rights && bizList.some((b) => b.active && rights.create(b.id)) ? [{

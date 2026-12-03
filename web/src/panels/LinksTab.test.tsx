@@ -167,7 +167,7 @@ describe('LinksTab', () => {
     })
 
     it('one who may not make the other end is not offered it', () => {
-      mount(gridItem(5, { type: 'BIZ_REQ', bizId: 3 }), testUser(9, 'BUSINESS'), made(42, 'BA_REQ', ''))
+      mount(gridItem(5, { type: 'BIZ_REQ', bizId: 3 }), testUser(9, 'BUSINESS', [4]), made(42, 'BA_REQ', ''))
       expect(screen.queryByRole('button', { name: 'BA 요구사항 만들기' })).toBeNull()
     })
   })

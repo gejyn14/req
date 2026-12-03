@@ -12,7 +12,7 @@ import { AttachmentsTab } from './AttachmentsTab'
 
 /** A 현업 요구사항 in 업무 3 that biz1 (8) wrote. */
 const ITEM: ItemDto = {
-  id: 5, type: 'BIZ_REQ', code: 'REQ-H-5', name: '증거금 요구', bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, status: '작성중',
+  id: 5, type: 'BIZ_REQ', code: 'REQ-H-5', name: '증거금 요구', bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, ownerIds: [], status: '작성중',
   parentId: null, sortKey: 'a', fields: {}, version: 1, createdBy: 8, updatedBy: 8, updatedAt: '2026-11-24T00:00:00Z',
 }
 const USERS = [

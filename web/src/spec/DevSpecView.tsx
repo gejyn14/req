@@ -256,8 +256,8 @@ interface AskTarget {
   field: string | null
   /** The field's label, for the title; null for the item. */
   label: string | null
-  /** Who hears of a new thread without @: the item's 담당 and the one who made it. */
-  ownerId: number | null
+  /** Who hears of a new thread without @: the item's 담당자 and the one who made it. */
+  ownerIds: readonly number[]
   createdBy: number
 }
 
@@ -265,7 +265,7 @@ const AskContext = createContext<((t: AskTarget) => void) | null>(null)
 
 const askName = (t: AskTarget) => `${t.code}${t.label ? ` ${t.label}` : ''} 질문`
 
-const askOf = (item: ItemDto) => ({ itemId: item.id, code: item.code, ownerId: item.ownerId, createdBy: item.createdBy })
+const askOf = (item: ItemDto) => ({ itemId: item.id, code: item.code, ownerIds: item.ownerIds ?? [], createdBy: item.createdBy })
 
 /**
  * 질문: starts a comment thread on the item or the field, from the page (F27). Where threads are open already it says how
@@ -285,7 +285,7 @@ function Ask({ target, open }: { target: AskTarget; open: number }) {
 /** The question as a new comment thread: the item's owner and creator hear of it, as of any new thread. */
 function AskDialog({ target, onClose, onAsked }: { target: AskTarget; onClose: () => void; onAsked: () => void }) {
   const me = useSignedIn()
-  const heardByMeOnly = me !== null && (target.ownerId === me.id || target.createdBy === me.id)
+  const heardByMeOnly = me !== null && (target.ownerIds.includes(me.id) || target.createdBy === me.id)
   return (
     <Dialog title={askName(target)} onClose={onClose}>
       <p className="meta">

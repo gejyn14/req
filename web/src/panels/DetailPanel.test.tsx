@@ -21,7 +21,7 @@ vi.mock('../doc/DocTab', () => ({
 }))
 
 const ITEM: ItemDto = {
-  id: 5, type: 'SCREEN', code: 'SCR-5', name: '주문 화면', bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, status: '작성중',
+  id: 5, type: 'SCREEN', code: 'SCR-5', name: '주문 화면', bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, ownerIds: [], status: '작성중',
   parentId: null, sortKey: 'a', fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
 }
 const ME: SessionUser = { id: 8, login: 'ba1', displayName: '김민준', role: 'BA', roleLabel: 'BA', bizIds: [3], mustChangePassword: false, capabilities: [] }

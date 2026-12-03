@@ -23,6 +23,7 @@ const META: metaModule.Meta = {
 const item = (id: number, type: string, code: string, over: Partial<ItemDto> = {}): ItemDto => ({
   id, type, code, name: `${code} 이름`, bizId: MG, systemId: null, origin: 'CURRENT', ownerId: null, status: '작성중', parentId: null,
   sortKey: 'a', fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z', ...over,
+  ownerIds: over.ownerIds ?? (over.ownerId != null ? [over.ownerId] : []),
 })
 const field = (key: string, label: string, type: FieldDef['type']): FieldDef => ({ key, label, type, options: {}, required: false, bizId: null })
 const template = (type: string, fields: FieldDef[], statuses = ['작성중']): ResolvedTemplate => ({ type, version: 1, statuses, fields })

@@ -27,7 +27,8 @@ export interface RawCell {
  */
 export function domainOf(col: ColumnDef): string | null {
   if (col.key === 'biz' || col.key === 'system') return col.key
-  if (col.key === 'owner' || col.fieldType === 'USER') return 'user'
+  if (col.key === 'owner') return 'owners' // a list of users: into a single-user column it goes as names
+  if (col.fieldType === 'USER') return 'user'
   if (col.fieldType === 'ITEM_REF') return 'item'
   if (col.fieldType === 'MULTI_SELECT') return 'multi'
   if (col.fieldType === 'RICH_TEXT') return 'rich'

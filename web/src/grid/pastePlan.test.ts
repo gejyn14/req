@@ -101,15 +101,15 @@ describe('planPaste', () => {
   })
 
   it('a copy from this app pastes ids into columns of the same kind and text elsewhere', () => {
-    const raw = [[{ domain: 'user', value: 5 }, { domain: 'system', value: 2 }]]
+    const raw = [[{ domain: 'owners', value: [5] }, { domain: 'system', value: 2 }]]
     const intoSame = planPaste({ r1: 0, r2: 0, c1: 5, c2: 5 }, [['김민준', 'WINGS+']], COLS, ROWS, { ...CTX, raw })
-    expect(intoSame.edits).toEqual([{ itemId: 10, field: 'owner', value: 5 }, { itemId: 10, field: 'status', value: 'WINGS+' }])
+    expect(intoSame.edits).toEqual([{ itemId: 10, field: 'owner', value: [5] }, { itemId: 10, field: 'status', value: 'WINGS+' }])
     const intoText = planPaste({ r1: 0, r2: 0, c1: 7, c2: 7 }, [['김민준', 'WINGS+']], COLS, ROWS, { ...CTX, raw })
     expect(intoText.edits).toEqual([{ itemId: 10, field: 'fields.menu_path', value: '김민준' }, { itemId: 10, field: 'fields.job_no', value: 'WINGS+' }])
   })
 
   it('domainOf groups the columns whose values are ids or lists', () => {
-    expect(COLS.map(domainOf)).toEqual([null, null, 'biz', 'system', null, 'user', null, null, null])
+    expect(COLS.map(domainOf)).toEqual([null, null, 'biz', 'system', null, 'owners', null, null, null])
     expect(domainOf(col('fields.who', { fieldType: 'USER' }))).toBe('user')
     expect(domainOf(col('fields.ref', { fieldType: 'ITEM_REF' }))).toBe('item')
     expect(domainOf(col('fields.fn', { fieldType: 'MULTI_SELECT' }))).toBe('multi')

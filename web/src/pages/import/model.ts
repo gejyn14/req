@@ -42,7 +42,8 @@ export function bizChoices(user: SessionUser | null | undefined, list: BizItem[]
     case 'ADMIN':
       return list
     case 'BUSINESS':
-      return type === 'BIZ_REQ' ? list : []
+      if (type === 'BIZ_REQ') return list
+      return ['BA_REQ', 'SCREEN', 'SCREEN_IO', 'RULE'].includes(type) ? list.filter((b) => user.bizIds.includes(b.id)) : []
     case 'BA':
       return type === 'GOAL' ? list : list.filter((b) => user.bizIds.includes(b.id))
     case 'DEV':

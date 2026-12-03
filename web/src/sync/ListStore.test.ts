@@ -136,7 +136,7 @@ class FakeApi {
 
 function item(over: Partial<ItemDto> & { id: number }): ItemDto {
   return {
-    type: 'SCREEN', code: `SCR-${over.id}`, name: `화면 ${over.id}`, bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null,
+    type: 'SCREEN', code: `SCR-${over.id}`, name: `화면 ${over.id}`, bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, ownerIds: [],
     status: '작성중', parentId: null, sortKey: `a${over.id}`, fields: {}, version: 1, createdBy: 9, updatedBy: 9, updatedAt: '2026-11-24T00:00:00Z',
     ...over,
   }

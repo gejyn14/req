@@ -73,7 +73,10 @@ export interface ItemDto {
   bizId: number | null
   systemId: number | null
   origin: string
+  /** The first 담당자 (ownerIds[0]), for what still names one. */
   ownerId: number | null
+  /** Every 담당자, in the order they were named. */
+  ownerIds: number[]
   status: string | null
   parentId: number | null
   sortKey: string

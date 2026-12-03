@@ -122,4 +122,4 @@ export const canWrite = (u: SessionUser | null | undefined) => !!u && canCreate(
 
 /** May go on writing this one in the composer: a 현업 요구사항 at 작성중 whose text the user may change. */
 export const canResume = (u: SessionUser | null | undefined, it: ItemDto) =>
-  !!u && it.type === TYPE && it.status === DRAFT_STATUS && canRewrite(u, it.type, it.bizId, it.createdBy)
+  !!u && it.type === TYPE && it.status === DRAFT_STATUS && canRewrite(u, it.type, it.bizId, it.createdBy, it.ownerIds ?? [])

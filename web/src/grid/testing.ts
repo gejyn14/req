@@ -151,6 +151,7 @@ export function gridItem(id: number, over: Partial<ItemDto> = {}): ItemDto {
   return {
     id, type: 'SCREEN', code: `C${id}`, name: null, bizId: null, systemId: null, origin: 'CURRENT', ownerId: null, status: null,
     parentId: null, sortKey: `a${id}`, fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '', ...over,
+    ownerIds: over.ownerIds ?? (over.ownerId != null ? [over.ownerId] : []),
   }
 }
 

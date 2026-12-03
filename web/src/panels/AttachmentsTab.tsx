@@ -47,7 +47,7 @@ export function AttachmentsTab({ item, projectId, watch, me, ref }: AttachmentsT
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
   const reload = useCallback(() => setTick((n) => n + 1), [])
-  const writer = me !== null && canRewrite(me, item.type, item.bizId, item.createdBy)
+  const writer = me !== null && canRewrite(me, item.type, item.bizId, item.createdBy, item.ownerIds ?? [])
   const mayRemove = (a: AttachmentView) => writer || a.uploadedBy === me?.id
   const asked = useRef(0)
 

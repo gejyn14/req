@@ -48,7 +48,7 @@ const HELLO = { t: 'hello', build: '0.1.0-7', reload: false, user: { id: 1, name
 const batchesOf = (ws: FakeWs) => ws.sent.filter((m) => (m as { t: string }).t === 'batch')
 
 const ITEM: ItemDto = {
-  id: 1, type: 'SCREEN', code: 'SCR-1', name: 'a', bizId: null, systemId: null, origin: 'CURRENT', ownerId: null, status: null,
+  id: 1, type: 'SCREEN', code: 'SCR-1', name: 'a', bizId: null, systemId: null, origin: 'CURRENT', ownerId: null, ownerIds: [], status: null,
   parentId: null, sortKey: 'a1', fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z',
 }
 const listApi = {

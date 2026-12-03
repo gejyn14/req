@@ -241,7 +241,7 @@ export function cellText(col: ColumnDef, item: ItemDto, ctx: CellContext): strin
     case 'system':
       return lookup(item.systemId, ctx.systems)
     case 'owner':
-      return lookup(item.ownerId, ctx.users)
+      return (item.ownerIds ?? []).map((v) => lookup(v, ctx.users)).join(', ')
     case 'parent':
       return item.parentId == null ? '' : ctx.refs.get(item.parentId)?.code ?? `#${item.parentId}`
   }

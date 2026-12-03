@@ -9,7 +9,7 @@ const providers: DocProvider[] = []
 afterEach(() => providers.splice(0).forEach((p) => p.destroy()))
 
 const row = (id: number, name = `항목 ${id}`): ItemDto => ({
-  id, type: 'SCREEN_IO', code: `SIO-${id}`, name, bizId: 3, systemId: null, origin: 'NEW', ownerId: null, status: null, parentId: 5,
+  id, type: 'SCREEN_IO', code: `SIO-${id}`, name, bizId: 3, systemId: null, origin: 'NEW', ownerId: null, ownerIds: [], status: null, parentId: 5,
   sortKey: String(id), fields: { io: '입력' }, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-26T00:00:00Z',
 })
 

@@ -156,12 +156,12 @@ describe('GridActions', () => {
         { itemId: 1, field: 'owner', value: null }, { itemId: 1, field: 'fields.menu_path', value: null },
       ],
     }])
-    store.set(1, { name: null, ownerId: null, bizId: null, fields: {} })
+    store.set(1, { name: null, ownerId: null, ownerIds: [], bizId: null, fields: {} })
     actions.undo()
     expect(store.applied[1]).toEqual({
       edits: [
         { itemId: 1, field: 'name', value: 'a' }, { itemId: 1, field: 'biz', value: 3 },
-        { itemId: 1, field: 'owner', value: 5 }, { itemId: 1, field: 'fields.menu_path', value: 'm' },
+        { itemId: 1, field: 'owner', value: [5] }, { itemId: 1, field: 'fields.menu_path', value: 'm' },
       ],
     })
   })
@@ -203,7 +203,7 @@ describe('GridActions', () => {
     actions.paste(`${text}\r\n`) // Windows may hand it back with a line break
     // Cells that would not change (blank onto blank) are left out.
     expect(store.applied[0].edits).toEqual([
-      { itemId: 2, field: 'system', value: 2 }, { itemId: 2, field: 'owner', value: 5 }, { itemId: 2, field: 'fields.functions', value: ['조회', '등록'] },
+      { itemId: 2, field: 'system', value: 2 }, { itemId: 2, field: 'owner', value: [5] }, { itemId: 2, field: 'fields.functions', value: ['조회', '등록'] },
     ])
     view.sel = single(2, 3)
     actions.paste('WINGS+\t현행\t김민준') // the same text from elsewhere is just text
@@ -356,7 +356,7 @@ describe('GridActions', () => {
     actions.fillDown()
     expect(store.applied[0].edits).toEqual([
       { itemId: 2, field: 'name', value: 'a' }, { itemId: 3, field: 'name', value: 'a' },
-      { itemId: 2, field: 'owner', value: 5 }, { itemId: 3, field: 'owner', value: 5 },
+      { itemId: 2, field: 'owner', value: [5] }, { itemId: 3, field: 'owner', value: [5] },
     ])
     const one = setup([gridItem(1, { name: 'a' }), gridItem(2)], { sel: single(1, 1) })
     one.actions.fillDown()

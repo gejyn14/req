@@ -908,7 +908,7 @@ export class ListStore {
   private addTempRow(tempId: number, wire: NewItem): void {
     const after = wire.afterId == null ? undefined : this.base.get(wire.afterId)
     let it: ItemDto = {
-      id: tempId, type: wire.type, code: '', name: null, bizId: null, systemId: null, origin: 'CURRENT', ownerId: null,
+      id: tempId, type: wire.type, code: '', name: null, bizId: null, systemId: null, origin: 'CURRENT', ownerId: null, ownerIds: [],
       status: null, parentId: wire.parentId ?? null, sortKey: after ? after.sortKey : END, fields: {}, version: -1,
       createdBy: 0, updatedBy: 0, updatedAt: '',
     }

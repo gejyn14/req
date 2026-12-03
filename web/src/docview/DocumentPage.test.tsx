@@ -16,7 +16,7 @@ import { DocumentPage } from './DocumentPage'
 
 const BD = 3
 const item = (id: number, code: string, name: string, over: Partial<ItemDto> = {}): ItemDto => ({
-  id, type: 'BA_REQ', code, name, bizId: BD, systemId: null, origin: 'CURRENT', ownerId: null, status: '작성중', parentId: null,
+  id, type: 'BA_REQ', code, name, bizId: BD, systemId: null, origin: 'CURRENT', ownerId: null, ownerIds: [], status: '작성중', parentId: null,
   sortKey: String(id).padStart(4, '0'), fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-24T00:00:00Z', ...over,
 })
 const field = (key: string, label: string, type: FieldDef['type'], choices?: string[]): FieldDef =>

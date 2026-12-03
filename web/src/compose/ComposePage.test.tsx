@@ -37,7 +37,7 @@ const SIMILAR: SimilarItem[] = [
   { id: 31, type: 'BA_REQ', code: 'REQ-B-31', name: '한도 초과 시 알림 발송', status: '작성중', bizId: 4, score: 0.4 },
 ]
 const saved = (over: Partial<ItemDto> = {}): ItemDto => ({
-  id: 12, type: 'BIZ_REQ', code: 'REQ-H-12', name: '증거금 한도 초과 알림', bizId: 3, systemId: null, origin: 'NEW', ownerId: null,
+  id: 12, type: 'BIZ_REQ', code: 'REQ-H-12', name: '증거금 한도 초과 알림', bizId: 3, systemId: null, origin: 'NEW', ownerId: null, ownerIds: [],
   status: '작성중', parentId: null, sortKey: 'a', fields: {}, version: 1, createdBy: 7, updatedBy: 7, updatedAt: '2026-11-26T00:00:00Z',
   ...over,
 })

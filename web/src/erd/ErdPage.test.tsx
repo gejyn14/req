@@ -18,7 +18,7 @@ const user: SessionUser = { id: ME, login: 'ba1', displayName: '나BA', role: 'B
 
 function item(id: number, type: string, code: string, name: string, over: Partial<ItemDto> = {}): ItemDto {
   return {
-    id, type, code, name, bizId: SI, systemId: null, origin: '신규', ownerId: null, status: '작성중', parentId: null,
+    id, type, code, name, bizId: SI, systemId: null, origin: '신규', ownerId: null, ownerIds: [], status: '작성중', parentId: null,
     sortKey: String(id).padStart(4, '0'), fields: {}, version: 1, createdBy: ME, updatedBy: ME, updatedAt: '2026-11-26T00:00:00Z', ...over,
   }
 }

@@ -21,7 +21,7 @@ beforeAll(() => {
 })
 
 const SCREEN: ItemDto = {
-  id: 5, type: 'SCREEN', code: 'SCR-0005', name: '주문 화면', bizId: 3, systemId: null, origin: 'NEW', ownerId: null, status: '작성중',
+  id: 5, type: 'SCREEN', code: 'SCR-0005', name: '주문 화면', bizId: 3, systemId: null, origin: 'NEW', ownerId: null, ownerIds: [], status: '작성중',
   parentId: null, sortKey: 'a', fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '2026-11-26T00:00:00Z',
 }
 const IO: ItemDto = { ...SCREEN, id: 11, type: 'SCREEN_IO', code: 'SIO-11', name: '주문번호', status: null, parentId: 5, sortKey: 'b', fields: { io: '입력' } }

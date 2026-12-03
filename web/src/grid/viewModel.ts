@@ -498,7 +498,7 @@ function plan(items: ItemDto[], view: ViewState, cols: ColumnDef[], ctx: RowsCon
     if (p) tests.push(p)
   }
   const mine = ctx.mine
-  if (mine != null) tests.push((it) => it.ownerId === mine || it.createdBy === mine)
+  if (mine != null) tests.push((it) => (it.ownerIds ?? []).includes(mine) || it.createdBy === mine)
   const only = ctx.only
   if (only) tests.push((it) => only.has(it.id))
   const parent = ctx.parent
@@ -704,7 +704,7 @@ export function createRowsMemo(): (items: ItemDto[], view: ViewState, cols: Colu
       for (let i = 0; i < items.length && reuse; i++) {
         const a = l.items[i]
         const b = items[i]
-        if (a !== b && (a.id !== b.id || decidingChange(a, b, deciding) || (mine !== null && a.ownerId !== b.ownerId)
+        if (a !== b && (a.id !== b.id || decidingChange(a, b, deciding) || (mine !== null && String(a.ownerIds) !== String(b.ownerIds))
           || (parent !== null && a.parentId !== b.parentId))) reuse = false
       }
       if (reuse) {

@@ -45,6 +45,12 @@ export const TRIAGE: ReadonlySet<string> = new Set(['biz', 'system', 'status', '
 
 const REQUIREMENTS: readonly string[] = ['GOAL', 'BIZ_REQ', 'BA_REQ']
 
+/** What a 현업 writes in the 업무 they are assigned to (Permissions.BUSINESS_WRITES): 요청, 명세, 화면 and 업무 규칙. */
+const BUSINESS_WRITES: readonly string[] = ['BIZ_REQ', 'BA_REQ', 'SCREEN', 'SCREEN_IO', 'RULE']
+
+/** The types whose text only their writer and their 담당자 change (Permissions.OWNED_TEXT): 요청 and 명세. */
+const OWNED_TEXT: readonly string[] = ['BIZ_REQ', 'BA_REQ']
+
 /** The item as a whole (Permissions.canEdit): its triage cells, its links, resolving its comments. */
 export function canEdit(user: SessionUser, type: string, bizId: number | null, createdBy: number): boolean {
   switch (user.role) {
@@ -54,7 +60,9 @@ export function canEdit(user: SessionUser, type: string, bizId: number | null, c
     case 'PM':
       return false
     case 'BUSINESS':
-      return type === 'BIZ_REQ' && createdBy === user.id
+      if (type === 'BIZ_REQ' && createdBy === user.id) return true
+      if (!BUSINESS_WRITES.includes(type)) return false
+      break
     case 'BA':
       if (type === 'GOAL') return true
       break
@@ -64,10 +72,28 @@ export function canEdit(user: SessionUser, type: string, bizId: number | null, c
   return bizId !== null && user.bizIds.includes(bizId)
 }
 
-/** What the item says (Permissions.canRewrite): every cell but the triage ones, its files, deleting it. */
-export function canRewrite(user: SessionUser, type: string, bizId: number | null, createdBy: number): boolean {
-  if (user.role === 'BA' && type === 'BIZ_REQ' && createdBy !== user.id) return false
-  return canEdit(user, type, bizId, createdBy)
+/**
+ * What the item says (Permissions.canRewrite): every cell but the triage ones, its files, deleting it. A 요청 or 명세 only
+ * its writer and its 담당자 change; others comment.
+ */
+export function canRewrite(user: SessionUser, type: string, bizId: number | null, createdBy: number, ownerIds: readonly number[]): boolean {
+  if (user.role === 'ADMIN') return true
+  if (!OWNED_TEXT.includes(type)) return canEdit(user, type, bizId, createdBy)
+  return writesType(user, type) && (createdBy === user.id || ownerIds.includes(user.id))
+}
+
+function writesType(user: SessionUser, type: string): boolean {
+  switch (user.role) {
+    case 'VIEWER':
+    case 'PM':
+      return false
+    case 'BUSINESS':
+      return BUSINESS_WRITES.includes(type)
+    case 'DEV':
+      return !REQUIREMENTS.includes(type)
+    default:
+      return true
+  }
 }
 
 /**
@@ -75,7 +101,7 @@ export function canRewrite(user: SessionUser, type: string, bizId: number | null
  * user's first 업무 (추진 과제 takes none).
  */
 export function canCreate(user: SessionUser, type: string, bizId: number | null): boolean {
-  if (user.role === 'BUSINESS') return type === 'BIZ_REQ'
+  if (user.role === 'BUSINESS' && type === 'BIZ_REQ') return true
   const biz = bizId ?? (type === 'GOAL' ? null : user.bizIds[0] ?? null)
   return canEdit(user, type, biz, -1)
 }
@@ -90,7 +116,7 @@ export function canEditCell(user: SessionUser, item: ItemDto, field: string, sig
   if (field !== 'status' && closedBySignOff(user, item, signOff)) return false
   return TRIAGE.has(field)
     ? canEdit(user, item.type, item.bizId, item.createdBy)
-    : canRewrite(user, item.type, item.bizId, item.createdBy)
+    : canRewrite(user, item.type, item.bizId, item.createdBy, item.ownerIds ?? [])
 }
 
 /** Why a 확정 IT 요건 is closed (Permissions.SIGNED_OFF). */
@@ -159,7 +185,7 @@ export function listRights(user: SessionUser, type: string, signOff?: string | n
       (field.startsWith('link:') ? canEditLinkCell(user, item) : canEditCell(user, item, field, signOff)) && moves(item, field, value),
     create: (bizId) => canCreate(user, type, bizId),
     remove: (item) => item.id < 0 ? canCreate(user, item.type, item.bizId)
-      : canRewrite(user, item.type, item.bizId, item.createdBy) && !closedBySignOff(user, item, signOff),
+      : canRewrite(user, item.type, item.bizId, item.createdBy, item.ownerIds ?? []) && !closedBySignOff(user, item, signOff),
     restore: (item) => canEdit(user, item.type, item.bizId, item.createdBy),
     why: (item) => closedBySignOff(user, item, signOff) ? SIGNED_OFF : null,
   }

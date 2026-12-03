@@ -13,7 +13,7 @@ import { DetailPanel } from './DetailPanel'
 import { TEST_META } from './testing'
 
 const DELETED: ItemDto = {
-  id: 5, type: 'SCREEN', code: 'SUPU2RT702', name: '통장 발급 이력 조회', bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, status: '작성중',
+  id: 5, type: 'SCREEN', code: 'SUPU2RT702', name: '통장 발급 이력 조회', bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, ownerIds: [], status: '작성중',
   parentId: null, sortKey: 'a', fields: {}, version: 2, createdBy: 8, updatedBy: 8, updatedAt: '2026-11-29T13:10:00Z',
 }
 const ME: SessionUser = { id: 8, login: 'ba1', displayName: '김민준', role: 'BA', roleLabel: 'BA', bizIds: [3], mustChangePassword: false, capabilities: [] }

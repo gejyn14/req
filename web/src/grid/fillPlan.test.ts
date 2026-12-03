@@ -10,7 +10,7 @@ function col(key: string, over: Partial<ColumnDef> = {}): ColumnDef {
 
 function item(id: number, over: Partial<ItemDto> = {}): ItemDto {
   return {
-    id, type: 'SCREEN', code: `C${id}`, name: null, bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, status: null, parentId: null,
+    id, type: 'SCREEN', code: `C${id}`, name: null, bizId: 3, systemId: null, origin: 'CURRENT', ownerId: null, ownerIds: [], status: null, parentId: null,
     sortKey: `a${id}`, fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '', ...over,
   }
 }
@@ -130,10 +130,10 @@ describe('planFill', () => {
       ])
     })
 
-    it('ids keep their stored form into a column of the same kind', () => {
-      expect(right(3, 3, 7, item(1, { ownerId: 5 }))).toEqual([
+    it('담당자, a list of users, goes as the names it shows, a single-user column included', () => {
+      expect(right(3, 3, 7, item(1, { ownerIds: [5] }))).toEqual([
         { itemId: 1, field: 'fields.a', value: '김민준' }, { itemId: 1, field: 'fields.b', value: '김민준' },
-        { itemId: 1, field: 'fields.c', value: '김민준' }, { itemId: 1, field: 'fields.reviewer', value: 5 },
+        { itemId: 1, field: 'fields.c', value: '김민준' }, { itemId: 1, field: 'fields.reviewer', value: '김민준' },
       ])
     })
   })

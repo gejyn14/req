@@ -10,7 +10,7 @@ const OTHER = 4
 
 function item(id: number, over: Partial<ItemDto> = {}): ItemDto {
   return {
-    id, type: 'ENTITY', code: `ENT-${id}`, name: `엔터티${id}`, bizId: SI, systemId: null, origin: '신규', ownerId: null, status: null,
+    id, type: 'ENTITY', code: `ENT-${id}`, name: `엔터티${id}`, bizId: SI, systemId: null, origin: '신규', ownerId: null, ownerIds: [], status: null,
     parentId: null, sortKey: String(id), fields: {}, version: 1, createdBy: 1, updatedBy: 1, updatedAt: '', ...over,
   }
 }

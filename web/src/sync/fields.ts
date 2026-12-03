@@ -1,7 +1,7 @@
 import type { ItemDto } from '../api/types'
 
 const CORE_PROPS: Record<string, keyof ItemDto> = {
-  code: 'code', name: 'name', biz: 'bizId', system: 'systemId', origin: 'origin', owner: 'ownerId', status: 'status',
+  code: 'code', name: 'name', biz: 'bizId', system: 'systemId', origin: 'origin', owner: 'ownerIds', status: 'status',
   ownerItem: 'ownerItemId', ownerSeq: 'ownerSeq', ownerPart: 'ownerPartId',
 }
 const FIELDS = 'fields.'
@@ -21,6 +21,11 @@ export function withField(item: ItemDto, field: string, value: unknown): ItemDto
     if (value === null || value === undefined) delete fields[k]
     else fields[k] = value
     return { ...item, fields }
+  }
+  if (field === 'owner') {
+    // 담당자: a list of user ids, or the names typed while the edit is on its way
+    const ids = (value === null || value === undefined || value === '' ? [] : Array.isArray(value) ? value : [value]) as number[]
+    return { ...item, ownerIds: ids, ownerId: typeof ids[0] === 'number' ? ids[0] : null }
   }
   const p = CORE_PROPS[field]
   return p ? { ...item, [p]: value } : item
