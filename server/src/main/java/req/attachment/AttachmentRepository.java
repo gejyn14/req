@@ -93,13 +93,16 @@ public class AttachmentRepository {
     }
 
     /**
-     * Deletes the blob rows created before {@code cutoff} that no attachment or 화면 HTML file refers to, in one statement;
+     * Deletes the blob rows created before {@code cutoff} that no attachment, 화면 HTML file or 기획서 refers to, in one statement;
      * their rows stay locked until the caller's transaction ends. The deleted hashes.
      */
     List<String> deleteUnreferencedBlobs(Instant cutoff) {
         return jdbc.sql("delete from blob_file b where b.created_at < ? "
                         + "and not exists (select 1 from attachment a where a.sha256 = b.sha256) "
-                        + "and not exists (select 1 from screen_html_file f where f.sha256 = b.sha256) returning b.sha256")
+                        + "and not exists (select 1 from screen_html_file f where f.sha256 = b.sha256) "
+                        + "and not exists (select 1 from deck_version v where v.sha256 = b.sha256) "
+                        + "and not exists (select 1 from deck_slide s where s.image = b.sha256) "
+                        + "and not exists (select 1 from deck_slide s where s.thumb = b.sha256) returning b.sha256")
                 .param(utc(cutoff)).query(String.class).list();
     }
 

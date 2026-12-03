@@ -54,6 +54,9 @@ Every tool goes through the services the screens call. Permissions, value checks
 | `upload_screen_html` | A new version of a 화면's HTML from text files written whole (`html` for one page, or `files`) |
 | `pin_on_screen` / `unpin_screen` | Pins a 요청, 명세 or new comment on an element found by a CSS selector; takes a pin off |
 | `diff_screen_html` | One file's changes between two versions, as `diff -u` writes them |
+| `list_decks` | The 기획서 (PPT files) of a project or one 업무, newest upload first |
+| `read_deck` | One version of a 기획서: each slide's title, text, speaker notes and text boxes with where they stand (20 slides a read) |
+| `get_slide_image` | One slide drawn as a PNG, 1920 pixels wide |
 
 `create_item` and `update_item` take 소속 (the code of the 화면 or 업무 규칙 a 요청 or 명세 belongs to) and 화면 요소 (a 화면 IO 항목's code). `get_item` shows them as `belongsTo`. The screens call 현업 요구사항 요청 and BA 요구사항 명세, and `get_context` says so (`shownAs`).
 

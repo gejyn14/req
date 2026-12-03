@@ -24,6 +24,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-websocket")
     implementation("org.dhatim:fastexcel:0.20.3")
     implementation("org.dhatim:fastexcel-reader:0.20.3")
+    implementation("org.apache.poi:poi-ooxml:5.5.1")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
 

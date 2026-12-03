@@ -6,6 +6,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -106,6 +107,42 @@ class McpTest extends IntegrationTest {
     private JsonNode ok(Res r) {
         assertThat(r.isError()).as(r.text()).isFalse();
         return jsonMapper.readTree(r.text());
+    }
+
+    @Test
+    void anAiReadsAPptsSlidesAsTextWithTheirBoxes_andLooksAtASlidesPicture() throws Exception {
+        TestSession ba = member(Role.BA);
+        var up = ba.upload("/api/projects/" + p + "/decks", List.of(new TestSession.Part("bizId", null, String.valueOf(bizId).getBytes(StandardCharsets.UTF_8)),
+                new TestSession.Part("file", "주문 기획.pptx", req.deck.SamplePptx.twoSlides(""))));
+        assertThat(up.status()).as(up.json().toString()).isEqualTo(200);
+        long deck = up.json().path("id").asLong();
+        for (int i = 0; i < 300 && ba.get("/api/decks/" + deck).json().path("slides").valueStream()
+                .anyMatch(s -> s.path("state").asString().equals("DRAWING")); i++) {
+            Thread.sleep(100);
+        }
+        String token = token(ba);
+
+        JsonNode list = ok(call(token, "list_decks", Map.of("projectId", p, "biz", bizCode)));
+        assertThat(list.path("decks").path(0).path("deckId").asLong()).isEqualTo(deck);
+        assertThat(list.path("decks").path(0).path("biz").path("code").asString()).isEqualTo(bizCode);
+
+        JsonNode read = ok(call(token, "read_deck", Map.of("deckId", deck)));
+        assertThat(read.path("deck").path("slideSize").path("width").asInt()).isEqualTo(720);
+        JsonNode first = read.path("slides").path(0);
+        assertThat(first.path("title").asString()).isEqualTo("주문 가능 수량 조회");
+        assertThat(first.path("text").asString()).contains("항목 | 설명");
+        assertThat(first.path("notes").asString()).isEqualTo("증거금률은 업무 규칙을 따른다");
+        assertThat(first.path("boxes").path(1).path("x").asDouble()).isEqualTo(40.0);
+        assertThat(read.has("nextFrom")).isFalse();
+        assertThat(ok(call(token, "read_deck", Map.of("deckId", deck, "from", 2))).path("slides").path(0).path("no").asInt()).isEqualTo(2);
+
+        Res image = call(token, "get_slide_image", Map.of("deckId", deck, "no", 1));
+        assertThat(image.isError()).as(image.text()).isFalse();
+        JsonNode picture = image.json().path("result").path("content").path(1);
+        assertThat(picture.path("type").asString()).isEqualTo("image");
+        assertThat(picture.path("mimeType").asString()).isEqualTo("image/png");
+        assertThat(java.util.Base64.getDecoder().decode(picture.path("data").asString())).startsWith((byte) 0x89, (byte) 'P', (byte) 'N', (byte) 'G');
+        assertThat(call(token, "get_slide_image", Map.of("deckId", deck, "no", 9)).isError()).isTrue();
     }
 
     private long screen(String token, String name) {
@@ -228,7 +265,8 @@ class McpTest extends IntegrationTest {
         tools.forEach(t -> names.add(t.path("name").asString()));
         assertThat(names).containsExactly("get_context", "describe_type", "search", "list_items", "get_item", "get_links", "get_spec",
                 "get_comments", "create_item", "update_item", "change_status", "delete_item", "link_items", "unlink_items", "add_comment",
-                "get_screen", "upload_screen_html", "pin_on_screen", "unpin_screen", "diff_screen_html");
+                "get_screen", "upload_screen_html", "pin_on_screen", "unpin_screen", "diff_screen_html", "list_decks", "read_deck",
+                "get_slide_image");
         tools.forEach(t -> {
             assertThat(t.path("description").asString()).isNotBlank();
             assertThat(t.path("inputSchema").path("type").asString()).isEqualTo("object");

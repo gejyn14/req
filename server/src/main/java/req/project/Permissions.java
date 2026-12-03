@@ -116,6 +116,11 @@ public class Permissions {
         return u.role() == Role.ADMIN || bizId != null && canManageBiz(u, bizId);
     }
 
+    /** A 기획서 (PPT) or its next version in a 업무: ADMIN, or a BA or 현업 assigned to that 업무. */
+    public boolean canUploadDeck(UserPrincipal u, long bizId) {
+        return u.role() == Role.ADMIN || (u.role() == Role.BA || u.role() == Role.BUSINESS) && u.bizIds().contains(bizId);
+    }
+
     public void requireBizManager(UserPrincipal u, long bizId) {
         if (!canManageBiz(u, bizId)) throw forbidden();
     }

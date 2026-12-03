@@ -7,5 +7,8 @@ spring:
       static-locations: file:../web/dist/
 
 req:
+  # The server image carries Noto Sans KR among its system fonts; the dev server loads it from the repo.
+  decks:
+    fonts: ../container/req/fonts
   bootstrap:
     admin-password: Passw0rd!e2e

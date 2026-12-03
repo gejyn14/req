@@ -64,6 +64,7 @@ rm -rf "$ctx"
 mkdir -p "$ctx"
 cp "$jar" "$ctx/req.jar"
 cp container/req/{Containerfile,application.yml,entrypoint.sh,install.sh,backup.sh,watch.sh} "$ctx/"
+cp -R container/req/fonts "$ctx/fonts"
 
 echo "== 빌드 $prefix/req:$tag ($platform, 다른 아키텍처의 Mac 에서는 에뮬레이션이라 몇 분 걸립니다)"
 podman build --platform "$platform" --no-cache --layers=false --build-arg "REQ_VERSION=$tag" -t "$prefix/req:$tag" -f "$ctx/Containerfile" "$ctx"
