@@ -300,7 +300,7 @@ public class WorkflowService {
         boolean roundOpen = round.map(RoundRow::open).orElse(false);
         boolean admin = u.role() == Role.ADMIN;
         boolean editing = permissions.canEdit(u, it.type(), it.bizId(), it.createdBy());
-        boolean rewriter = permissions.canRewrite(u, it.type(), it.bizId(), it.createdBy());
+        boolean rewriter = permissions.canRewrite(u, it.type(), it.bizId(), it.createdBy(), it.ownerIds());
         boolean asking = it.type() == ItemType.BA_REQ && !roundOpen && rewriter;
         List<FlowView.UserRef> wouldAsk = asking && chosen == null ? repo.recipientRefs(it.id(), u.id()) : List.of();
         List<FieldDef> fields = it.type().hasWorkflow() ? templates.resolve(it.projectId(), it.type(), it.bizId()).fields() : List.of();

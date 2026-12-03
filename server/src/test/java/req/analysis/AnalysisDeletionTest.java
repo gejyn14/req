@@ -82,7 +82,7 @@ class AnalysisDeletionTest extends IntegrationTest {
         long t2 = id("TABLE", code("T2"));
         TestSession dev = user(Role.DEV, biz);
         long devId = dev.get("/api/auth/me").json().path("id").asLong();
-        jdbc.sql("update item set owner_id = ? where id = ?").param(devId).param(t2).update();
+        jdbc.sql("update item set owner_ids = array_remove(array[?::bigint], null) where id = ?").param(devId).param(t2).update();
         upload(file("2026-12-02", table("T1", "C1")));
         reactor.drainNow();
 

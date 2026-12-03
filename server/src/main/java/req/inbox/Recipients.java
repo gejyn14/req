@@ -28,15 +28,15 @@ class Recipients {
         Map<Long, Set<Long>> out = new HashMap<>();
         if (itemIds.isEmpty()) return out;
         jdbc.sql("""
-                select i.id, x.user_id from item i cross join lateral (values (i.owner_id), (%s)) x(user_id)
+                select i.id, x.user_id from item i cross join lateral (select unnest(i.owner_ids) union all values (%s)) x(user_id)
                 where i.id = any(?) and x.user_id is not null
                 union
                 select l.from_id, x.user_id from link l join item o on o.id = l.to_id
-                  cross join lateral (values (o.owner_id), (%s)) x(user_id)
+                  cross join lateral (select unnest(o.owner_ids) union all values (%s)) x(user_id)
                 where l.link_type = 'REFINES' and l.from_id = any(?) and o.deleted_at is null and x.user_id is not null
                 union
                 select l.to_id, x.user_id from link l join item o on o.id = l.from_id
-                  cross join lateral (values (o.owner_id), (%s)) x(user_id)
+                  cross join lateral (select unnest(o.owner_ids) union all values (%s)) x(user_id)
                 where l.link_type = 'REFINES' and l.to_id = any(?) and o.deleted_at is null and x.user_id is not null"""
                 .formatted(author("i"), author("o"), author("o")))
                 .param(ids(itemIds)).param(ids(itemIds)).param(ids(itemIds))
@@ -52,7 +52,7 @@ class Recipients {
         if (itemIds.isEmpty()) return out;
         jdbc.sql("""
                 select i.id, x.user_id from item i left join item p on p.id = i.parent_id
-                  cross join lateral (values (i.owner_id), (%s), (p.owner_id), (%s)) x(user_id)
+                  cross join lateral (select unnest(i.owner_ids) union all values (%s) union all select unnest(p.owner_ids) union all values (%s)) x(user_id)
                 where i.id = any(?) and x.user_id is not null""".formatted(author("i"), author("p")))
                 .param(ids(itemIds))
                 .query(rs -> {

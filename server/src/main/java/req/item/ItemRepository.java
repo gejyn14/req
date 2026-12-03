@@ -36,7 +36,7 @@ public class ItemRepository {
     /** One history row to write; values are canonical Java values (written as JSON). {@code cause}: null for a person's own edit. */
     record HistoryRow(long itemId, String op, String field, Object oldValue, Object newValue, String cause) {}
 
-    private static final String DTO_COLS = "i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, "
+    private static final String DTO_COLS = "i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_ids, i.status, "
             + "i.parent_id, i.sort_key, i.fields::text as fields, i.version, i.created_by, i.updated_by, i.updated_at, i.owner_item_id, i.owner_seq, "
             + "i.owner_part_id";
     private static final String ROW_COLS = DTO_COLS + ", i.project_id, i.deleted_at";
@@ -86,9 +86,20 @@ public class ItemRepository {
         Map<String, Object> fields = mapReader.readValue(rs.getString("fields"));
         return new ItemDto(rs.getLong("id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("code"), rs.getString("name"),
                 rs.getObject("biz_id", Long.class), rs.getObject("system_id", Long.class), rs.getString("origin"),
-                rs.getObject("owner_id", Long.class), rs.getString("status"), rs.getObject("parent_id", Long.class), rs.getString("sort_key"),
+                longs(rs, "owner_ids"), rs.getString("status"), rs.getObject("parent_id", Long.class), rs.getString("sort_key"),
                 fields, rs.getLong("version"), rs.getLong("created_by"), rs.getLong("updated_by"), instant(rs, "updated_at"),
                 rs.getObject("owner_item_id", Long.class), rs.getObject("owner_seq", Integer.class), rs.getObject("owner_part_id", Long.class));
+    }
+
+    /** A bigint[] column as a list; empty for none. */
+    public static List<Long> longs(ResultSet rs, String column) throws SQLException {
+        java.sql.Array a = rs.getArray(column);
+        if (a == null) return List.of();
+        try {
+            return List.of((Long[]) a.getArray());
+        } finally {
+            a.free();
+        }
     }
 
     private ItemRow row(ResultSet rs, int n) throws SQLException {
@@ -307,7 +318,7 @@ public class ItemRepository {
         Long[] bizs = new Long[n];
         Long[] systems = new Long[n];
         String[] origins = new String[n];
-        Long[] owners = new Long[n];
+        String[] owners = new String[n];
         String[] statuses = new String[n];
         Long[] parents = new Long[n];
         String[] sortKeys = new String[n];
@@ -325,7 +336,7 @@ public class ItemRepository {
             bizs[i] = r.bizId;
             systems[i] = r.systemId;
             origins[i] = r.origin;
-            owners[i] = r.ownerId;
+            owners[i] = ItemRow.arrayLiteral(r.ownerIds);
             statuses[i] = r.status;
             parents[i] = r.parentId;
             sortKeys[i] = r.sortKey;
@@ -341,13 +352,13 @@ public class ItemRepository {
         OffsetDateTime at = utc(now);
         Map<String, Long> inserted = new HashMap<>();
         jdbc.sql("""
-                insert into item (project_id, item_type, code, name, biz_id, system_id, origin, owner_id, status, parent_id, sort_key, fields,
+                insert into item (project_id, item_type, code, name, biz_id, system_id, origin, owner_ids, status, parent_id, sort_key, fields,
                   search_text, created_by, created_at, updated_by, updated_at, owner_item_id, owner_seq, owner_part_id)
-                select t.project_id, t.item_type, t.code, t.name, t.biz_id, t.system_id, t.origin, t.owner_id, t.status, t.parent_id,
+                select t.project_id, t.item_type, t.code, t.name, t.biz_id, t.system_id, t.origin, t.owner_ids::bigint[], t.status, t.parent_id,
                   t.sort_key, t.fields::jsonb, t.search_text, t.created_by, ?, t.created_by, ?, t.owner_item_id, t.owner_seq, t.owner_part_id
-                from unnest(?::bigint[], ?::text[], ?::text[], ?::text[], ?::bigint[], ?::bigint[], ?::text[], ?::bigint[], ?::text[],
+                from unnest(?::bigint[], ?::text[], ?::text[], ?::text[], ?::bigint[], ?::bigint[], ?::text[], ?::text[], ?::text[],
                   ?::bigint[], ?::text[], ?::text[], ?::text[], ?::bigint[], ?::bigint[], ?::int[], ?::bigint[]) with ordinality
-                  as t(project_id, item_type, code, name, biz_id, system_id, origin, owner_id, status, parent_id, sort_key, fields,
+                  as t(project_id, item_type, code, name, biz_id, system_id, origin, owner_ids, status, parent_id, sort_key, fields,
                     search_text, created_by, owner_item_id, owner_seq, owner_part_id, ord)
                 order by t.ord
                 """ + conflict + " returning id, item_type, parent_id, code")
@@ -372,11 +383,12 @@ public class ItemRepository {
     /** One core column; the column name comes from the closed {@link FieldAddress.Core} set. */
     void setCore(long id, FieldAddress.Core c, Object value, String searchText, long userId, Instant now) {
         Object v = switch (c) {
-            case BIZ, SYSTEM, OWNER, OWNER_ITEM, OWNER_PART -> bigint((Long) value);
+            case BIZ, SYSTEM, OWNER_ITEM, OWNER_PART -> bigint((Long) value);
+            case OWNER -> ItemRow.arrayLiteral(ItemRow.ids(value));
             case OWNER_SEQ -> new SqlParameterValue(Types.INTEGER, value);
             default -> value;
         };
-        jdbc.sql("update item set " + c.column + " = ?, search_text = ?, version = version + 1, updated_by = ?, updated_at = ? where id = ?")
+        jdbc.sql("update item set " + c.column + " = ?" + (c == FieldAddress.Core.OWNER ? "::bigint[]" : "") + ", search_text = ?, version = version + 1, updated_by = ?, updated_at = ? where id = ?")
                 .param(v).param(searchText).param(userId).param(utc(now)).param(id).update();
     }
 
@@ -425,12 +437,12 @@ public class ItemRepository {
         for (int i = 0; i < n; i++) ids[i] = run.get(i).row().id;
         values.add(ids);
         for (FieldAddress.Core c : run.get(0).columns()) {
-            boolean ref = c == FieldAddress.Core.BIZ || c == FieldAddress.Core.SYSTEM || c == FieldAddress.Core.OWNER
-                    || c == FieldAddress.Core.OWNER_ITEM || c == FieldAddress.Core.OWNER_PART;
+            boolean ref = c == FieldAddress.Core.BIZ || c == FieldAddress.Core.SYSTEM || c == FieldAddress.Core.OWNER_ITEM
+                    || c == FieldAddress.Core.OWNER_PART;
             boolean number = c == FieldAddress.Core.OWNER_SEQ;
             Object[] column = ref ? new Long[n] : number ? new Integer[n] : new String[n];
             for (int i = 0; i < n; i++) column[i] = run.get(i).row().column(c);
-            set.append(c.column).append(" = v.").append(c.column).append(", ");
+            set.append(c.column).append(" = v.").append(c.column).append(c == FieldAddress.Core.OWNER ? "::bigint[], " : ", ");
             arrays.append(ref ? ", ?::bigint[]" : number ? ", ?::int[]" : ", ?::text[]");
             names.append(", ").append(c.column);
             values.add(column);

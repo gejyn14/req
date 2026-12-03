@@ -52,7 +52,8 @@ public class ProgressReader {
         Long[] all = ids.toArray(Long[]::new);
         Map<Long, Base> bases = new LinkedHashMap<>();
         jdbc.sql("""
-                select i.id, i.status, i.updated_at, i.owner_id, u.display_name as owner_name, u.role = 'BA' as owner_is_ba
+                select i.id, i.status, i.updated_at, i.owner_id, u.display_name as owner_name,
+                    exists (select 1 from app_user b where b.id = any(i.owner_ids) and b.role = 'BA') as owner_is_ba
                 from item i left join app_user u on u.id = i.owner_id where i.id = any(?) and i.item_type = 'BIZ_REQ'""")
                 .param(all)
                 .query(rs -> {

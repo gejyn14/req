@@ -104,7 +104,7 @@ class HomeRepository {
                   from item i join confirm_round r on r.item_id = i.id
                   where i.project_id = ? and i.item_type = 'BA_REQ' and i.deleted_at is null and i.status = ? and r.outcome = 'REVISION'
                     and r.seq = (select max(x.seq) from confirm_round x where x.item_id = i.id)
-                    and (i.owner_id = ? or (i.owner_id is null and r.requested_by = ?))
+                    and (? = any(i.owner_ids) or (cardinality(i.owner_ids) = 0 and r.requested_by = ?))
                   order by r.closed_at desc, i.id desc limit ?)
                 select m.*, a.user_id as by_id, u.display_name as by_name, m.closed_at as at, c.body as note, null as mark from mine m
                   left join lateral (select cr.user_id, cr.comment_id from confirm_recipient cr where cr.round_id = m.round_id
@@ -139,7 +139,7 @@ class HomeRepository {
     Rows owned(long userId, long projectId, int limit) {
         return rows(jdbc.sql("""
                 with mine as (
-                  select i.id, i.item_type, i.code, i.name, i.status, i.updated_at from %s where i.owner_id = ? and %s),
+                  select i.id, i.item_type, i.code, i.name, i.status, i.updated_at from %s where ? = any(i.owner_ids) and %s),
                 assigned as (
                   select m.id, h.changed_by as by_id, h.changed_at as at from mine m
                     cross join lateral (select h.changed_by, h.changed_at, h.batch_id from item_history h
@@ -156,7 +156,7 @@ class HomeRepository {
 
     /** The live items the user owns, by type. */
     List<Group> ownedTypes(long userId, long projectId) {
-        return jdbc.sql("select i.item_type, null as status, count(*)::int from %s where i.owner_id = ? and %s group by 1"
+        return jdbc.sql("select i.item_type, null as status, count(*)::int from %s where ? = any(i.owner_ids) and %s group by 1"
                         .formatted(LiveItems.FROM, LiveItems.WHERE))
                 .param(userId).param(projectId).query(HomeRepository::group).list();
     }
@@ -176,7 +176,7 @@ class HomeRepository {
                   select t.id, t.item_id, t.anchor is not null as document from comment_thread t
                     join item i on i.id = t.item_id
                   where t.project_id = :p and t.resolved_at is null and i.deleted_at is null
-                    and (i.owner_id = :u or i.created_by = :u and not %s)
+                    and (:u = any(i.owner_ids) or i.created_by = :u and not %s)
                   union
                   select t.id, t.item_id, t.anchor is not null from comment m
                     join comment_thread t on t.id = m.thread_id
@@ -214,13 +214,13 @@ class HomeRepository {
 
     /** The user's live items with a required field empty, by type. */
     List<Group> undocumentedTypes(long userId, long projectId, List<Required> required) {
-        return jdbc.sql(LiveItems.undocumented("i.item_type, null as status, count(*)::int") + " and i.owner_id = ? group by 1")
+        return jdbc.sql(LiveItems.undocumented("i.item_type, null as status, count(*)::int") + " and ? = any(i.owner_ids) group by 1")
                 .param(LiveItems.requiredKeys(json, required)).param(projectId).param(userId).query(HomeRepository::group).list();
     }
 
     /** The first of those items by type and code. */
     List<Row> undocumented(long userId, long projectId, List<Required> required, int limit) {
-        return jdbc.sql(LiveItems.undocumented("i.id, i.item_type, i.code, i.name, i.status") + " and i.owner_id = ? order by i.item_type, i.code, i.id limit ?")
+        return jdbc.sql(LiveItems.undocumented("i.id, i.item_type, i.code, i.name, i.status") + " and ? = any(i.owner_ids) order by i.item_type, i.code, i.id limit ?")
                 .param(LiveItems.requiredKeys(json, required)).param(projectId).param(userId).param(limit)
                 .query((rs, n) -> Row.of(label(rs), rs.getString("status"), null, null, null, null)).list();
     }

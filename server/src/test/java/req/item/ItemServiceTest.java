@@ -326,11 +326,12 @@ class ItemServiceTest extends IntegrationTest {
         assertThat(RichText.textOf(kept.fields().get("content"))).isEqualTo("원문");
         assertThat(items.list(p, ItemType.BIZ_REQ, null)).extracting(ItemDto::id).contains(theirs);
 
-        BatchResult triage = items.apply(ba, p, edits(new FieldEdit(theirs, "owner", ba.id()),
+        long other = idOf(user(Role.BA, "MG"));
+        BatchResult triage = items.apply(ba, p, edits(new FieldEdit(theirs, "owner", other),
                 new FieldEdit(theirs, "system", sys), new FieldEdit(theirs, "biz", ac)));
         assertThat(triage.rejected()).isEmpty();
         ItemDto triaged = items.get(theirs);
-        assertThat(triaged.ownerId()).isEqualTo(ba.id());
+        assertThat(triaged.ownerIds()).containsExactly(other);
         assertThat(triaged.systemId()).isEqualTo(sys);
         assertThat(triaged.bizId()).isEqualTo(ac);
 
@@ -346,6 +347,10 @@ class ItemServiceTest extends IntegrationTest {
                 .rejected()).isEmpty();
         assertThat(items.apply(ba, p, new Batch(List.of(), List.of(), List.of(mine), List.of(), List.of())).rejected()).isEmpty();
         assertThat(items.apply(adminUser(), p, edits(new FieldEdit(theirs, "name", "관리자가 고침"))).rejected()).isEmpty();
+
+        // made one of its 담당자, the BA rewrites it too
+        assertThat(items.apply(ba, p, edits(new FieldEdit(theirs, "owner", List.of(other, ba.id())))).rejected()).isEmpty();
+        assertThat(items.apply(ba, p, edits(new FieldEdit(theirs, "name", "담당자가 고침"))).rejected()).isEmpty();
     }
 
     @Test

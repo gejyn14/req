@@ -611,7 +611,7 @@ final class ImportPlanner {
             case "biz" -> it.bizId();
             case "system" -> it.systemId();
             case "origin" -> it.origin();
-            case "owner" -> it.ownerId();
+            case "owner" -> it.ownerIds().isEmpty() ? null : it.ownerIds();
             case "status" -> blankToNull(it.status());
             default -> it.fields().get(address.substring(FIELDS.length()));
         };
@@ -642,7 +642,7 @@ final class ImportPlanner {
                 return ctx.name(Ref.SYSTEM, ((Number) v).longValue());
             }
             case "owner" -> {
-                return ctx.name(Ref.USER, ((Number) v).longValue());
+                return String.join(", ", ((Collection<?>) v).stream().map(x -> ctx.name(Ref.USER, ((Number) x).longValue())).toList());
             }
             case "origin" -> {
                 return "NEW".equals(v) ? "신규" : "CURRENT".equals(v) ? "현행" : v.toString();

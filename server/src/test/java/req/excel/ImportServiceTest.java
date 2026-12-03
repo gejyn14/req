@@ -318,8 +318,8 @@ class ImportServiceTest extends ImportFixture {
     @Test
     void anImportLeavesWorkflowStatusesToTheFlow() {
         UserPrincipal ba = member(Role.BA, "MG");
-        long mine = create(ItemType.BA_REQ, Map.of("code", "B1", "name", "BA 요구사항", "biz", "MG"));
-        long same = create(ItemType.BA_REQ, Map.of("code", "B2", "name", "그대로", "biz", "MG"));
+        long mine = create(ItemType.BA_REQ, Map.of("code", "B1", "name", "BA 요구사항", "biz", "MG", "owner", ba.id()));
+        long same = create(ItemType.BA_REQ, Map.of("code", "B2", "name", "그대로", "biz", "MG", "owner", ba.id()));
         UUID up = upload(ba, ItemType.BA_REQ, xlsx(row("요구사항ID", "요구사항명", "상태"), row("B1", "이름도 바꿈", "확인완료"),
                 row("B2", null, "작성중"), row("B3", "새 요구사항", "확인완료")));
         ImportRequest r = req(ItemType.BA_REQ, map(0, "code"), map(1, "name"), map(2, "status"));

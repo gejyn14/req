@@ -27,7 +27,7 @@
       "bizId" : 3,
       "systemId" : null,
       "origin" : "CURRENT",
-      "ownerId" : null,
+      "ownerIds" : [ ],
       "status" : "작성중",
       "parentId" : null,
       "sortKey" : "a0",
@@ -37,7 +37,8 @@
       "version" : 2,
       "createdBy" : 1,
       "updatedBy" : 1,
-      "updatedAt" : "2026-11-25T01:00:00Z"
+      "updatedAt" : "2026-11-25T01:00:00Z",
+      "ownerId" : null
     },
     "after" : {
       "id" : 41,
@@ -47,7 +48,7 @@
       "bizId" : 3,
       "systemId" : null,
       "origin" : "CURRENT",
-      "ownerId" : null,
+      "ownerIds" : [ ],
       "status" : "작성중",
       "parentId" : null,
       "sortKey" : "a0",
@@ -57,7 +58,8 @@
       "version" : 2,
       "createdBy" : 1,
       "updatedBy" : 1,
-      "updatedAt" : "2026-11-25T01:00:00Z"
+      "updatedAt" : "2026-11-25T01:00:00Z",
+      "ownerId" : null
     },
     "changed" : [ ],
     "template" : {
@@ -128,7 +130,7 @@
       "bizId" : 3,
       "systemId" : null,
       "origin" : "CURRENT",
-      "ownerId" : null,
+      "ownerIds" : [ ],
       "status" : "작성중",
       "parentId" : null,
       "sortKey" : "a0",
@@ -138,7 +140,8 @@
       "version" : 2,
       "createdBy" : 1,
       "updatedBy" : 1,
-      "updatedAt" : "2026-11-25T01:00:00Z"
+      "updatedAt" : "2026-11-25T01:00:00Z",
+      "ownerId" : null
     },
     "after" : {
       "id" : 41,
@@ -148,7 +151,7 @@
       "bizId" : 3,
       "systemId" : null,
       "origin" : "CURRENT",
-      "ownerId" : null,
+      "ownerIds" : [ ],
       "status" : "작성중",
       "parentId" : null,
       "sortKey" : "a0",
@@ -158,7 +161,8 @@
       "version" : 2,
       "createdBy" : 1,
       "updatedBy" : 1,
-      "updatedAt" : "2026-11-25T01:00:00Z"
+      "updatedAt" : "2026-11-25T01:00:00Z",
+      "ownerId" : null
     },
     "changed" : [ "name" ],
     "template" : {
@@ -244,7 +248,7 @@
         "bizId" : 3,
         "systemId" : null,
         "origin" : "CURRENT",
-        "ownerId" : null,
+        "ownerIds" : [ ],
         "status" : null,
         "parentId" : 41,
         "sortKey" : "b51",
@@ -254,7 +258,8 @@
         "version" : 1,
         "createdBy" : 1,
         "updatedBy" : 1,
-        "updatedAt" : "2026-11-25T01:00:00Z"
+        "updatedAt" : "2026-11-25T01:00:00Z",
+        "ownerId" : null
       },
       "after" : {
         "id" : 51,
@@ -264,7 +269,7 @@
         "bizId" : 3,
         "systemId" : null,
         "origin" : "CURRENT",
-        "ownerId" : null,
+        "ownerIds" : [ ],
         "status" : null,
         "parentId" : 41,
         "sortKey" : "b51",
@@ -274,7 +279,8 @@
         "version" : 1,
         "createdBy" : 1,
         "updatedBy" : 1,
-        "updatedAt" : "2026-11-25T01:00:00Z"
+        "updatedAt" : "2026-11-25T01:00:00Z",
+        "ownerId" : null
       },
       "cells" : [ "fields.data_type" ]
     }, {
@@ -289,7 +295,7 @@
         "bizId" : 3,
         "systemId" : null,
         "origin" : "CURRENT",
-        "ownerId" : null,
+        "ownerIds" : [ ],
         "status" : null,
         "parentId" : 41,
         "sortKey" : "b52",
@@ -299,7 +305,8 @@
         "version" : 1,
         "createdBy" : 1,
         "updatedBy" : 1,
-        "updatedAt" : "2026-11-25T01:00:00Z"
+        "updatedAt" : "2026-11-25T01:00:00Z",
+        "ownerId" : null
       },
       "cells" : [ ]
     } ],
@@ -358,7 +365,7 @@
       "bizId" : 3,
       "systemId" : null,
       "origin" : "CURRENT",
-      "ownerId" : null,
+      "ownerIds" : [ ],
       "status" : "작성중",
       "parentId" : null,
       "sortKey" : "a0",
@@ -368,7 +375,8 @@
       "version" : 2,
       "createdBy" : 1,
       "updatedBy" : 1,
-      "updatedAt" : "2026-11-25T01:00:00Z"
+      "updatedAt" : "2026-11-25T01:00:00Z",
+      "ownerId" : null
     },
     "changed" : [ ],
     "template" : {
@@ -439,7 +447,7 @@
       "bizId" : 3,
       "systemId" : null,
       "origin" : "CURRENT",
-      "ownerId" : null,
+      "ownerIds" : [ ],
       "status" : "작성중",
       "parentId" : null,
       "sortKey" : "a0",
@@ -449,7 +457,8 @@
       "version" : 2,
       "createdBy" : 1,
       "updatedBy" : 1,
-      "updatedAt" : "2026-11-25T01:00:00Z"
+      "updatedAt" : "2026-11-25T01:00:00Z",
+      "ownerId" : null
     },
     "after" : null,
     "changed" : [ ],
@@ -525,7 +534,7 @@
       "bizId" : 3,
       "systemId" : null,
       "origin" : "CURRENT",
-      "ownerId" : null,
+      "ownerIds" : [ ],
       "status" : "작성중",
       "parentId" : null,
       "sortKey" : "a0",
@@ -535,7 +544,8 @@
       "version" : 2,
       "createdBy" : 1,
       "updatedBy" : 1,
-      "updatedAt" : "2026-11-25T01:00:00Z"
+      "updatedAt" : "2026-11-25T01:00:00Z",
+      "ownerId" : null
     },
     "changed" : [ ],
     "template" : {
@@ -650,7 +660,7 @@
       "bizId" : 3,
       "systemId" : null,
       "origin" : "CURRENT",
-      "ownerId" : null,
+      "ownerIds" : [ ],
       "status" : "작성중",
       "parentId" : null,
       "sortKey" : "a0",
@@ -660,7 +670,8 @@
       "version" : 2,
       "createdBy" : 1,
       "updatedBy" : 1,
-      "updatedAt" : "2026-11-25T01:00:00Z"
+      "updatedAt" : "2026-11-25T01:00:00Z",
+      "ownerId" : null
     } ]
   }
 }

@@ -1,7 +1,9 @@
 package req.item;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -75,6 +77,7 @@ final class Cells {
             throw new FieldValueException(a.core() == FieldAddress.Core.OWNER_ITEM ? BatchRun.INVALID_OWNER : BatchRun.INVALID_PART,
                     "소속과 화면 요소는 항목 id로 정합니다.");
         }
+        if (a.core() == FieldAddress.Core.OWNER) return owners(raw, type);
         if (id != null) {
             switch (a.core()) {
                 case BIZ -> {
@@ -83,9 +86,6 @@ final class Cells {
                 case SYSTEM -> {
                     if (!repo.systemInProject(projectId, id)) throw new FieldValueException("UNKNOWN_SYSTEM", "알 수 없는 현행 시스템입니다: " + id);
                     return id;
-                }
-                case OWNER -> {
-                    return user(id);
                 }
                 default -> { }
             }
@@ -129,6 +129,24 @@ final class Cells {
         if (active == null) throw new FieldValueException("UNKNOWN_BIZ", "알 수 없는 업무입니다: " + id);
         if (!active) throw new FieldValueException("INVALID_BIZ", "사용하지 않는 업무입니다");
         return id;
+    }
+
+    /**
+     * The 담당자 of a raw value: a user id, a list of them, or text naming them by login or name, split at commas and line
+     * breaks. Each once, in the order given; null for none.
+     */
+    @SuppressWarnings("unchecked")
+    private List<Long> owners(Object raw, ItemType type) {
+        List<Object> parts = new ArrayList<>();
+        if (raw instanceof List<?> l) parts.addAll(l);
+        else if (raw != null) parts.add(raw);
+        LinkedHashSet<Long> out = new LinkedHashSet<>();
+        for (Object p : parts) {
+            Long id = id(p);
+            if (id != null) out.add(user(id));
+            else if (Cells.text(p) != null) out.addAll((List<Long>) FieldCoercer.coerceCore("owner", p, context(type)));
+        }
+        return out.isEmpty() ? null : List.copyOf(out);
     }
 
     private long user(long id) {

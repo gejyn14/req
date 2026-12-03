@@ -17,6 +17,7 @@ import org.springframework.stereotype.Repository;
 import req.change.Summary;
 import req.impact.ImpactChangedEvent.ItemCount;
 import req.link.ItemRef;
+import req.item.ItemRepository;
 import req.meta.ItemType;
 import req.meta.LinkType;
 
@@ -39,10 +40,10 @@ class ImpactRepository {
     record Open(int count, Summary summary) {}
 
     /** One flag the pass wrote or refreshed, with what the bell (U5) needs: the flagged item's owner, and the source. */
-    record Flagged(long itemId, ItemType type, Long parentId, Long ownerId, long sourceId, long actorId, Instant at) {}
+    record Flagged(long itemId, ItemType type, Long parentId, List<Long> ownerIds, long sourceId, long actorId, Instant at) {}
 
     /** What deciding who may clear an item's flags, and telling its lists, needs. */
-    record Target(long projectId, ItemType type, Long parentId, Long bizId, long createdBy, Long ownerId) {}
+    record Target(long projectId, ItemType type, Long parentId, Long bizId, long createdBy, List<Long> ownerIds) {}
 
     private static final String[] DOWNSTREAM = linkTypes(LinkType.Impact.DOWNSTREAM);
     private static final String[] UPSTREAM = linkTypes(LinkType.Impact.UPSTREAM);
@@ -118,7 +119,7 @@ class ImpactRepository {
                   summary_rev = coalesce((select d.rev from folded d where d.source = excluded.source_id and d.kept is not distinct from impact_flag.summary_rev),
                     excluded.summary_rev)
                 returning item_id, source_id, actor_id, at)
-            select ins.item_id, ins.source_id, ins.actor_id, ins.at, i.item_type, i.parent_id, i.owner_id
+            select ins.item_id, ins.source_id, ins.actor_id, ins.at, i.item_type, i.parent_id, i.owner_ids
             from ins join item i on i.id = ins.item_id
             order by ins.item_id, ins.source_id""";
 
@@ -142,7 +143,7 @@ class ImpactRepository {
         return jdbc.sql(PROPAGATE).param(ids).param(actors).param(ats).param(said).param(projectId).param(DOWNSTREAM).param(UPSTREAM).param(hops)
                 .param(projectId)
                 .query((rs, n) -> new Flagged(rs.getLong("item_id"), ItemType.valueOf(rs.getString("item_type")),
-                        rs.getObject("parent_id", Long.class), rs.getObject("owner_id", Long.class), rs.getLong("source_id"),
+                        rs.getObject("parent_id", Long.class), ItemRepository.longs(rs, "owner_ids"), rs.getLong("source_id"),
                         rs.getLong("actor_id"), instant(rs, "at")))
                 .list();
     }
@@ -182,10 +183,10 @@ class ImpactRepository {
     }
 
     Optional<Target> target(long itemId) {
-        return jdbc.sql("select project_id, item_type, parent_id, biz_id, created_by, owner_id from item where id = ?").param(itemId)
+        return jdbc.sql("select project_id, item_type, parent_id, biz_id, created_by, owner_ids from item where id = ?").param(itemId)
                 .query((rs, n) -> new Target(rs.getLong("project_id"), ItemType.valueOf(rs.getString("item_type")),
                         rs.getObject("parent_id", Long.class), rs.getObject("biz_id", Long.class), rs.getLong("created_by"),
-                        rs.getObject("owner_id", Long.class)))
+                        ItemRepository.longs(rs, "owner_ids")))
                 .optional();
     }
 
@@ -231,7 +232,7 @@ class ImpactRepository {
                 from impact_flag f join impact_summary m on m.rev = f.summary_rev
                   join item i on i.id = f.item_id
                   left join item p on p.id = i.parent_id
-                where i.owner_id = ? and i.project_id = ? and m.kind = any(?) and i.deleted_at is null and (p.id is null or p.deleted_at is null)
+                where ? = any(i.owner_ids) and i.project_id = ? and m.kind = any(?) and i.deleted_at is null and (p.id is null or p.deleted_at is null)
                 group by m.kind""")
                 .param(ownerId).param(projectId).param(kinds.toArray(String[]::new))
                 .query(rs -> {
@@ -247,16 +248,16 @@ class ImpactRepository {
     List<OfKind> ofKind(long ownerId, long projectId, String kind) {
         return jdbc.sql("""
                 select f.source_id, coalesce(p.code || ' › ', '') || i.code as code,
-                       i.id, i.project_id, i.item_type, i.parent_id, i.biz_id, i.created_by, i.owner_id
+                       i.id, i.project_id, i.item_type, i.parent_id, i.biz_id, i.created_by, i.owner_ids
                 from impact_flag f join impact_summary m on m.rev = f.summary_rev
                   join item i on i.id = f.item_id
                   left join item p on p.id = i.parent_id
-                where i.owner_id = ? and i.project_id = ? and m.kind = ? and i.deleted_at is null and (p.id is null or p.deleted_at is null)
+                where ? = any(i.owner_ids) and i.project_id = ? and m.kind = ? and i.deleted_at is null and (p.id is null or p.deleted_at is null)
                 order by 2, i.id, f.source_id""")
                 .param(ownerId).param(projectId).param(kind)
                 .query((rs, n) -> new OfKind(rs.getLong("source_id"), rs.getString("code"), new Owned(rs.getLong("id"),
                         new Target(rs.getLong("project_id"), ItemType.valueOf(rs.getString("item_type")), rs.getObject("parent_id", Long.class),
-                                rs.getObject("biz_id", Long.class), rs.getLong("created_by"), rs.getObject("owner_id", Long.class)))))
+                                rs.getObject("biz_id", Long.class), rs.getLong("created_by"), ItemRepository.longs(rs, "owner_ids")))))
                 .list();
     }
 
@@ -301,13 +302,14 @@ class ImpactRepository {
         jdbc.sql("""
                 select g.owner_id, g.source_id, g.n, (select m.summary::text from impact_summary m where m.rev = g.rev)
                 from (
-                  select i.owner_id, f.source_id, count(*)::int as n, (array_agg(f.summary_rev order by m.said desc nulls last, f.item_id))[1] as rev
+                  select o.owner_id, f.source_id, count(*)::int as n, (array_agg(f.summary_rev order by m.said desc nulls last, f.item_id))[1] as rev
                   from impact_flag f
                     join item i on i.id = f.item_id
+                    cross join unnest(i.owner_ids) o(owner_id)
                     left join item p on p.id = i.parent_id
                     left join impact_summary m on m.rev = f.summary_rev
-                  where f.source_id = any(?) and i.owner_id = any(?) and i.deleted_at is null and (p.id is null or p.deleted_at is null)
-                  group by i.owner_id, f.source_id) g""")
+                  where f.source_id = any(?) and o.owner_id = any(?) and i.deleted_at is null and (p.id is null or p.deleted_at is null)
+                  group by o.owner_id, f.source_id) g""")
                 .param(sourceIds.toArray(Long[]::new)).param(ownerIds.toArray(Long[]::new))
                 .query(rs -> {
                     out.put(new OwnerSource(rs.getLong(1), rs.getLong(2)), new Open(rs.getInt(3), Summary.parse(rs.getString(4))));
@@ -321,15 +323,15 @@ class ImpactRepository {
     /** The live items (whose parent, if any, is live) the user owns that the source flagged, by id. */
     List<Owned> flaggedOwned(long sourceId, long ownerId) {
         return jdbc.sql("""
-                select i.id, i.project_id, i.item_type, i.parent_id, i.biz_id, i.created_by, i.owner_id from impact_flag f
+                select i.id, i.project_id, i.item_type, i.parent_id, i.biz_id, i.created_by, i.owner_ids from impact_flag f
                   join item i on i.id = f.item_id
                   left join item p on p.id = i.parent_id
-                where f.source_id = ? and i.owner_id = ? and i.deleted_at is null and (p.id is null or p.deleted_at is null)
+                where f.source_id = ? and ? = any(i.owner_ids) and i.deleted_at is null and (p.id is null or p.deleted_at is null)
                 order by i.id""")
                 .param(sourceId).param(ownerId)
                 .query((rs, n) -> new Owned(rs.getLong("id"), new Target(rs.getLong("project_id"), ItemType.valueOf(rs.getString("item_type")),
                         rs.getObject("parent_id", Long.class), rs.getObject("biz_id", Long.class), rs.getLong("created_by"),
-                        rs.getObject("owner_id", Long.class))))
+                        ItemRepository.longs(rs, "owner_ids"))))
                 .list();
     }
 

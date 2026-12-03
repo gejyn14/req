@@ -2,6 +2,7 @@ package req.item;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import req.meta.ItemType;
 
@@ -16,7 +17,8 @@ final class ItemRow {
     Long bizId;
     Long systemId;
     String origin = "CURRENT";
-    Long ownerId;
+    /** The 담당자, in the order they were named; empty for none. */
+    List<Long> ownerIds = List.of();
     String status = "";
     Long parentId;
     String sortKey;
@@ -39,7 +41,7 @@ final class ItemRow {
         r.bizId = d.bizId();
         r.systemId = d.systemId();
         r.origin = d.origin();
-        r.ownerId = d.ownerId();
+        r.ownerIds = d.ownerIds();
         r.status = d.status();
         r.parentId = d.parentId();
         r.sortKey = d.sortKey();
@@ -67,7 +69,7 @@ final class ItemRow {
             case BIZ -> bizId;
             case SYSTEM -> systemId;
             case ORIGIN -> origin;
-            case OWNER -> ownerId;
+            case OWNER -> ownerIds.isEmpty() ? null : ownerIds;
             case STATUS -> status.isEmpty() ? null : status;
             case OWNER_ITEM -> ownerItemId;
             case OWNER_SEQ -> ownerSeq;
@@ -88,7 +90,7 @@ final class ItemRow {
             case BIZ -> bizId = id(v);
             case SYSTEM -> systemId = id(v);
             case ORIGIN -> origin = v == null ? "CURRENT" : v.toString();
-            case OWNER -> ownerId = id(v);
+            case OWNER -> ownerIds = ids(v);
             case STATUS -> status = v == null ? "" : v.toString();
             case OWNER_ITEM -> ownerItemId = id(v);
             case OWNER_SEQ -> ownerSeq = v == null ? null : ((Number) v).intValue();
@@ -104,7 +106,7 @@ final class ItemRow {
             case BIZ -> bizId;
             case SYSTEM -> systemId;
             case ORIGIN -> origin;
-            case OWNER -> ownerId;
+            case OWNER -> arrayLiteral(ownerIds);
             case STATUS -> status;
             case OWNER_ITEM -> ownerItemId;
             case OWNER_SEQ -> ownerSeq;
@@ -124,11 +126,25 @@ final class ItemRow {
     }
 
     ItemDto dto() {
-        return new ItemDto(id, type, code, name, bizId, systemId, origin, ownerId, status, parentId, sortKey, new LinkedHashMap<>(fields),
+        return new ItemDto(id, type, code, name, bizId, systemId, origin, ownerIds, status, parentId, sortKey, new LinkedHashMap<>(fields),
                 version, createdBy, updatedBy, updatedAt, ownerItemId, ownerSeq, ownerPartId);
     }
 
     private static Long id(Object v) {
         return v == null ? null : ((Number) v).longValue();
+    }
+
+    /** A 담당자 value (a list of user ids, or null for none) as a list. */
+    static List<Long> ids(Object v) {
+        if (v == null) return List.of();
+        if (v instanceof Number n) return List.of(n.longValue());
+        return ((List<?>) v).stream().map(x -> ((Number) x).longValue()).distinct().toList();
+    }
+
+    /** A PostgreSQL array literal of the ids, for a bigint[] column bound as text. */
+    static String arrayLiteral(List<Long> ids) {
+        StringBuilder b = new StringBuilder("{");
+        for (Long id : ids) b.append(b.length() > 1 ? "," : "").append(id);
+        return b.append('}').toString();
     }
 }

@@ -17,14 +17,15 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import req.auth.Role;
 import req.meta.ItemType;
+import req.item.ItemRepository;
 import req.meta.LinkType;
 
 /** SQL for confirm_round and confirm_recipient, and the item and link reads the flow decides on. */
 @Repository
 class FlowRepository {
 
-    record FlowItem(long id, long projectId, ItemType type, String status, long createdBy, Long bizId, Long parentId, boolean live,
-            long version) {
+    record FlowItem(long id, long projectId, ItemType type, String status, long createdBy, List<Long> ownerIds, Long bizId, Long parentId,
+            boolean live, long version) {
 
         /** The stored status, "" when there is none. */
         String label() {
@@ -56,7 +57,7 @@ class FlowRepository {
     /** A round a user still has to answer. */
     record Waiting(long projectId, long itemId, long roundId) {}
 
-    private static final String ITEM_COLS = "i.id, i.project_id, i.item_type, i.status, i.created_by, i.biz_id, i.parent_id, i.deleted_at is null as live, i.version";
+    private static final String ITEM_COLS = "i.id, i.project_id, i.item_type, i.status, i.created_by, i.owner_ids, i.biz_id, i.parent_id, i.deleted_at is null as live, i.version";
     private static final String ROUND_COLS = "r.id, r.project_id, r.item_id, r.seq, r.requested_by, r.requested_at, r.reason, r.outcome, r.note";
 
     private final JdbcClient jdbc;
@@ -241,7 +242,7 @@ class FlowRepository {
         long parentId = rs.getLong("parent_id");
         Long parent = rs.wasNull() ? null : parentId;
         return new FlowItem(rs.getLong("id"), rs.getLong("project_id"), ItemType.valueOf(rs.getString("item_type")), rs.getString("status"),
-                rs.getLong("created_by"), biz, parent, rs.getBoolean("live"), rs.getLong("version"));
+                rs.getLong("created_by"), ItemRepository.longs(rs, "owner_ids"), biz, parent, rs.getBoolean("live"), rs.getLong("version"));
     }
 
     private static RoundRow round(ResultSet rs, int n) throws SQLException {

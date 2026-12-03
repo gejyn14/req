@@ -76,7 +76,7 @@ public class TodoService {
                   join app_user a on a.id = f.actor_id
                   left join impact_summary m on m.rev = f.summary_rev
                   left join item p on p.id = i.parent_id
-                where i.owner_id = ? and i.deleted_at is null and i.project_id = ? and (p.id is null or p.deleted_at is null)
+                where ? = any(i.owner_ids) and i.deleted_at is null and i.project_id = ? and (p.id is null or p.deleted_at is null)
                 order by i.code, i.id""")
                 .param(userId).param(projectId)
                 .query((rs, n) -> new Flag(label(rs, "id"),

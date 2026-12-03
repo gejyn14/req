@@ -91,9 +91,9 @@ public class ImpactService {
             repo.dropUnkept(sources.stream().map(Cleared::sourceId).toList());
             List<String> codes = sources.stream().map(Cleared::code).toList();
             items.recordEvents(u.id(), clock.instant(), List.of(new HistoryEvent(itemId, HistoryEvent.Kind.IMPACT, Map.of("sources", codes), null, null)));
-            if (t.ownerId() != null) {
-                recount(t.ownerId(), t.projectId(), sources.stream().map(Cleared::sourceId).toList());
-                inbox.done(t.projectId(), NoteKind.IMPACT_REMINDER, Map.of(t.ownerId(), java.util.Set.of(itemId)));
+            for (long owner : t.ownerIds()) {
+                recount(owner, t.projectId(), sources.stream().map(Cleared::sourceId).toList());
+                inbox.done(t.projectId(), NoteKind.IMPACT_REMINDER, Map.of(owner, java.util.Set.of(itemId)));
             }
             ItemCount none = new ItemCount(itemId, t.type(), t.parentId(), 0);
             ImpactReactor.publishAfterCommit(events, new ImpactChangedEvent(t.projectId(), List.of(none)));
@@ -183,7 +183,7 @@ public class ImpactService {
     }
 
     private boolean canAck(UserPrincipal u, Target t) {
-        return permissions.canClearImpact(u, t.type(), t.bizId(), t.createdBy(), t.ownerId());
+        return permissions.canClearImpact(u, t.type(), t.bizId(), t.createdBy(), t.ownerIds());
     }
 
     static ApiException notFound() {

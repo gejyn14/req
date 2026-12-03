@@ -274,16 +274,17 @@ class InboxRepository {
      */
     List<Due> dueImpacts(LocalDate today) {
         return jdbc.sql("""
-                select i.owner_id, f.project_id, f.item_id, (array_agg(f.actor_id order by f.at, f.source_id))[1] as actor,
+                select o.owner_id, f.project_id, f.item_id, (array_agg(f.actor_id order by f.at, f.source_id))[1] as actor,
                   (?::date - (min(f.at) at time zone 'Asia/Seoul')::date) as days
-                from impact_flag f join item i on i.id = f.item_id and i.deleted_at is null and i.owner_id is not null
-                  join project p on p.id = f.project_id join app_user u on u.id = i.owner_id and u.active
-                where p.remind_days > 0 and f.actor_id <> i.owner_id
-                """ + LAST_REMINDER.formatted("i.owner_id", "f.item_id") + """
+                from impact_flag f join item i on i.id = f.item_id and i.deleted_at is null
+                  cross join unnest(i.owner_ids) o(owner_id)
+                  join project p on p.id = f.project_id join app_user u on u.id = o.owner_id and u.active
+                where p.remind_days > 0 and f.actor_id <> o.owner_id
+                """ + LAST_REMINDER.formatted("o.owner_id", "f.item_id") + """
 
-                group by i.owner_id, f.project_id, f.item_id, p.remind_days
+                group by o.owner_id, f.project_id, f.item_id, p.remind_days
                 having ?::date - (min(f.at) at time zone 'Asia/Seoul')::date >= p.remind_days
-                order by i.owner_id, f.item_id""")
+                order by o.owner_id, f.item_id""")
                 .param(today.toString()).param(NoteKind.IMPACT_REMINDER.name()).param(today.toString()).param(today.toString())
                 .query((rs, n) -> new Due(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getInt(5))).list();
     }
@@ -305,7 +306,7 @@ class InboxRepository {
                      join item i on i.id = r.item_id and i.deleted_at is null
                      where cr.user_id = n.user_id and r.item_id = n.item_id and r.outcome is null and cr.answer is null))
                   or (n.kind = 'IMPACT_REMINDER' and not exists (select 1 from impact_flag f join item i on i.id = f.item_id and i.deleted_at is null
-                     where f.item_id = n.item_id and i.owner_id = n.user_id)))
+                     where f.item_id = n.item_id and n.user_id = any(i.owner_ids))))
                 returning n.user_id, n.project_id""")
                 .param(utc(at).toString()).query((rs, n) -> new Touched(rs.getLong(1), rs.getLong(2))).list();
     }

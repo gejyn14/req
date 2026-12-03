@@ -75,7 +75,7 @@ class McpReads {
     /** What list_items filters by; a null leaves it out. {@code mine}: the user is the 담당자 or made it. */
     record Filter(Long parentId, Long bizId, List<String> statuses, Long ownerId, Long mine, String origin, Long systemId, String text) {}
 
-    record Row(long id, String code, String name, String status, Long bizId, Long ownerId, Long parentId, String parentCode, Instant updatedAt,
+    record Row(long id, String code, String name, String status, Long bizId, List<Long> ownerIds, Long parentId, String parentCode, Instant updatedAt,
             Map<String, Object> fields) {}
 
     record Page(int total, List<Row> rows) {}
@@ -99,11 +99,11 @@ class McpReads {
             params.add(f.statuses().toArray(String[]::new));
         }
         if (f.ownerId() != null) {
-            where.append(" and i.owner_id = ?");
+            where.append(" and ? = any(i.owner_ids)");
             params.add(f.ownerId());
         }
         if (f.mine() != null) {
-            where.append(" and (i.owner_id = ? or i.created_by = ?)");
+            where.append(" and (? = any(i.owner_ids) or i.created_by = ?)");
             params.add(f.mine());
             params.add(f.mine());
         }
@@ -121,7 +121,7 @@ class McpReads {
         }
         params.add(limit);
         params.add(offset);
-        String sql = "select i.id, i.code, i.name, i.status, i.biz_id, i.owner_id, i.parent_id, " + (child ? "p.code" : "null") + " as parent_code, "
+        String sql = "select i.id, i.code, i.name, i.status, i.biz_id, i.owner_ids, i.parent_id, " + (child ? "p.code" : "null") + " as parent_code, "
                 + "i.updated_at, " + (withFields ? "i.fields::text" : "null") + " as fields, count(*) over () as total from item i "
                 + (child ? "join item p on p.id = i.parent_id " : "") + "where " + where
                 + " order by " + (child ? "p.sort_key, p.id, " : "") + "i.sort_key, i.id limit ? offset ?";
@@ -133,7 +133,7 @@ class McpReads {
             Map<String, Object> values = fields == null ? Map.of() : JSON.readValue(fields, Map.class);
             Timestamp at = rs.getTimestamp("updated_at");
             return new Row(rs.getLong("id"), rs.getString("code"), rs.getString("name"), rs.getString("status"), (Long) rs.getObject("biz_id", Long.class),
-                    rs.getObject("owner_id", Long.class), rs.getObject("parent_id", Long.class), rs.getString("parent_code"),
+                    req.item.ItemRepository.longs(rs, "owner_ids"), rs.getObject("parent_id", Long.class), rs.getString("parent_code"),
                     at == null ? null : at.toInstant(), values);
         }).list();
         if (rows.isEmpty() && offset > 0) {

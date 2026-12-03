@@ -88,7 +88,7 @@ public class DocService {
 
     /** Changing the document is changing what the item says. */
     boolean canWrite(UserPrincipal u, Facts f) {
-        return f.live() && permissions.canRewrite(u, f.type(), f.bizId(), f.createdBy());
+        return f.live() && permissions.canRewrite(u, f.type(), f.bizId(), f.createdBy(), f.ownerIds());
     }
 
     void ensure(long itemId) {

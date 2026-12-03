@@ -46,7 +46,7 @@ public final class FieldCoercer {
             case "biz" -> s == null ? null : lookup(ctx.bizByCodeOrName(s), "UNKNOWN_BIZ", "알 수 없는 업무입니다: " + s);
             case "system" -> s == null ? null : lookup(ctx.systemByName(s), "UNKNOWN_SYSTEM", "알 수 없는 현행 시스템입니다: " + s);
             case "origin" -> origin(s);
-            case "owner" -> s == null ? null : user(s, ctx);
+            case "owner" -> s == null ? null : owners(s, ctx);
             case "status" -> status(s, ctx.statuses());
             default -> throw new IllegalArgumentException("not a core field: " + field);
         };
@@ -185,6 +185,16 @@ public final class FieldCoercer {
         String s = text(raw);
         if (s == null) return null;
         return lookup(ctx.userByLoginOrName(s), "UNKNOWN_USER", "알 수 없는 사용자입니다: " + s);
+    }
+
+    /** 담당자 named by login or name, split at commas and line breaks: each once, in order; null for none. */
+    private static List<Long> owners(String s, CoercionContext ctx) {
+        LinkedHashSet<Long> out = new LinkedHashSet<>();
+        for (String part : s.split("[,\\n]")) {
+            Object id = user(part, ctx);
+            if (id != null) out.add((Long) id);
+        }
+        return out.isEmpty() ? null : List.copyOf(out);
     }
 
     private static Object itemRef(FieldDef def, Object raw, CoercionContext ctx) {

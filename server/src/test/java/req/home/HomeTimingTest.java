@@ -240,7 +240,7 @@ class HomeTimingTest extends IntegrationTest {
             long dev = member(Role.DEV, all);
             long biz = member(Role.BUSINESS, all);
             List<Long> mine = seed.ids(ItemType.BA_REQ).subList(0, BA_REQS);
-            jdbc.sql("update item set owner_id = ?, created_by = ? where id = any(?)").param(ba).param(ba).param(mine.toArray(Long[]::new)).update();
+            jdbc.sql("update item set owner_ids = array_remove(array[?::bigint], null), created_by = ? where id = any(?)").param(ba).param(ba).param(mine.toArray(Long[]::new)).update();
             threads(p, ba, dev, mine, BA_NAMED);
             jdbc.sql("""
                     insert into comment_thread (project_id, item_id, created_by, created_at)
@@ -369,7 +369,7 @@ class HomeTimingTest extends IntegrationTest {
                 select id from item where project_id = ? and parent_id is null and deleted_at is null
                   and item_type in ('SCREEN', 'PROGRAM', 'TABLE', 'INTERFACE', 'ENTITY', 'UNIT_TEST')
                 order by abs(hashtext(id::text)), id limit ?""").param(p).param(OWNED).query(Long.class).list();
-        jdbc.sql("update item set owner_id = ? where id = any(?)").param(dev).param(ids.toArray(Long[]::new)).update();
+        jdbc.sql("update item set owner_ids = array_remove(array[?::bigint], null) where id = any(?)").param(dev).param(ids.toArray(Long[]::new)).update();
         return ids;
     }
 

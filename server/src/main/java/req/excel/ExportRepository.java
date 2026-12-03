@@ -45,14 +45,14 @@ class ExportRepository implements ExportRows {
     @Override
     public void items(Chunk out, long projectId, ItemType type, Collection<Long> ids) {
         jdbc.sql("""
-                select i.id, i.code, i.name, coalesce(b.name, pb.name) as biz, s.name as sys, u.display_name as owner, i.status, i.origin,
+                select i.id, i.code, i.name, coalesce(b.name, pb.name) as biz, s.name as sys, (select string_agg(u.display_name, ', ' order by o.n) from unnest(i.owner_ids) with ordinality o(id, n)
+                  join app_user u on u.id = o.id) as owner, i.status, i.origin,
                   p.code as parent_code, i.fields::text as fields
                 from item i
                 left join item p on p.id = i.parent_id
                 left join biz b on b.id = i.biz_id
                 left join biz pb on pb.id = p.biz_id
                 left join current_system s on s.id = i.system_id
-                left join app_user u on u.id = i.owner_id
                 where i.project_id = ? and i.item_type = ? and i.id = any(?) and\s""" + LIVE)
                 .param(projectId).param(type.name()).param(longs(ids)).query(rs -> {
                     Map<String, Object> fields = mapReader.readValue(rs.getString("fields"));

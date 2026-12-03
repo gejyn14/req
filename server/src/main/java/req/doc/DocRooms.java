@@ -549,13 +549,13 @@ public class DocRooms {
     public void onItems(ItemsChangedEvent e) {
         for (ItemDto d : e.result().changed()) {
             DocRoom room = rooms.get(d.id());
-            if (room != null) room.facts = new Facts(d.id(), e.projectId(), d.type(), d.bizId(), d.createdBy(), true);
+            if (room != null) room.facts = new Facts(d.id(), e.projectId(), d.type(), d.bizId(), d.createdBy(), d.ownerIds(), true);
         }
         for (ItemDto d : e.result().deleted()) {
             DocRoom room = rooms.get(d.id());
             if (room == null) continue;
             Facts f = room.facts;
-            room.facts = new Facts(f.itemId(), f.projectId(), f.type(), f.bizId(), f.createdBy(), false);
+            room.facts = new Facts(f.itemId(), f.projectId(), f.type(), f.bizId(), f.createdBy(), f.ownerIds(), false);
             // Not on this thread: it may still hold the batch's connection, and a room's lock holder may be waiting for one.
             Thread.ofVirtual().name("doc-gone-" + d.id()).start(() -> members(room).forEach(o -> o.out.close(GONE)));
         }

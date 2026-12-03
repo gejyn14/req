@@ -3,6 +3,7 @@ package req.project;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -33,8 +34,14 @@ class PermissionsTest {
             "PM,BIZ_REQ,true,true,false",
             "PM,GOAL,true,true,false",
             "BUSINESS,BIZ_REQ,false,true,true",
-            "BUSINESS,BIZ_REQ,true,false,false",
-            "BUSINESS,SCREEN,true,true,false",
+            // a 현업 works on 요청, 명세, 화면 and 업무 규칙 of the 업무 they are assigned to, no 개발 산출물 (2026-12-03)
+            "BUSINESS,BIZ_REQ,true,false,true",
+            "BUSINESS,BIZ_REQ,false,false,false",
+            "BUSINESS,BA_REQ,true,false,true",
+            "BUSINESS,SCREEN,true,false,true",
+            "BUSINESS,RULE,true,false,true",
+            "BUSINESS,SCREEN,false,false,false",
+            "BUSINESS,PROGRAM,true,false,false",
             "BA,GOAL,false,false,true",
             "BA,SCREEN,true,false,true",
             "BA,SCREEN,false,false,false",
@@ -52,30 +59,34 @@ class PermissionsTest {
         assertThat(permissions.canEdit(user(role, assigned), type, BIZ, mine ? ME : 999)).isEqualTo(expected);
     }
 
-    @ParameterizedTest(name = "{0} {1} mine={2} {3} -> edit {4}")
+    @ParameterizedTest(name = "{0} {1} mine={2} owner={3} {4} -> edit {5}")
     @CsvSource({
-            // a 현업 요구사항 someone else wrote: a BA triages it and keeps what it says (spec §6.3)
-            "BA,BIZ_REQ,false,biz,true",
-            "BA,BIZ_REQ,false,system,true",
-            "BA,BIZ_REQ,false,status,true",
-            "BA,BIZ_REQ,false,owner,true",
-            "BA,BIZ_REQ,false,name,false",
-            "BA,BIZ_REQ,false,code,false",
-            "BA,BIZ_REQ,false,origin,false",
-            "BA,BIZ_REQ,false,fields.content,false",
-            // one the BA wrote, and every other type: the item's rule
-            "BA,BIZ_REQ,true,name,true",
-            "BA,BIZ_REQ,true,fields.content,true",
-            "BA,BA_REQ,false,name,true",
-            "BA,SCREEN,false,fields.menu_path,true",
-            "ADMIN,BIZ_REQ,false,name,true",
-            "BUSINESS,BIZ_REQ,true,name,true",
-            "BUSINESS,BIZ_REQ,false,status,false",
-            "DEV,BIZ_REQ,false,status,false",
-            "VIEWER,BIZ_REQ,true,status,false",
+            // a 요청 or 명세 someone else wrote and is not 담당자 of: triage it and comment (2026-12-03)
+            "BA,BIZ_REQ,false,false,biz,true",
+            "BA,BIZ_REQ,false,false,status,true",
+            "BA,BIZ_REQ,false,false,owner,true",
+            "BA,BIZ_REQ,false,false,name,false",
+            "BA,BIZ_REQ,false,false,origin,false",
+            "BA,BIZ_REQ,false,false,fields.content,false",
+            "BA,BA_REQ,false,false,name,false",
+            // its writer and every one of its 담당자 change what it says
+            "BA,BIZ_REQ,true,false,name,true",
+            "BA,BIZ_REQ,false,true,fields.content,true",
+            "BA,BA_REQ,false,true,name,true",
+            "BUSINESS,BA_REQ,false,true,name,true",
+            "BUSINESS,BIZ_REQ,true,false,name,true",
+            "BUSINESS,BIZ_REQ,false,false,status,true",
+            // other types: the item's rule
+            "BA,SCREEN,false,false,fields.menu_path,true",
+            "BUSINESS,SCREEN,false,false,name,true",
+            "ADMIN,BIZ_REQ,false,false,name,true",
+            "DEV,BIZ_REQ,false,true,name,false",
+            "DEV,BIZ_REQ,false,false,status,false",
+            "VIEWER,BIZ_REQ,true,true,status,false",
     })
-    void canEditCell(Role role, ItemType type, boolean mine, String field, boolean expected) {
-        assertThat(permissions.canEditCell(user(role, true), type, BIZ, mine ? ME : 999, field)).isEqualTo(expected);
+    void canEditCell(Role role, ItemType type, boolean mine, boolean owner, String field, boolean expected) {
+        assertThat(permissions.canEditCell(user(role, true), type, BIZ, mine ? ME : 999, owner ? List.of(5L, ME) : List.of(5L), field))
+                .isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} {1} assigned={2} owner={3} -> clear 영향확인 {4}")
@@ -87,30 +98,35 @@ class PermissionsTest {
             // the owner clears the flags of what they own, whatever their role
             "VIEWER,PROGRAM,true,true,true",
             "VIEWER,PROGRAM,true,false,false",
-            "BUSINESS,BA_REQ,true,false,false",
-            "BUSINESS,BA_REQ,true,true,true",
+            "BUSINESS,BA_REQ,true,false,true",
+            "BUSINESS,BA_REQ,false,false,false",
+            "BUSINESS,BA_REQ,false,true,true",
             "BA,BIZ_REQ,true,false,true",
     })
     void canClearImpact(Role role, ItemType type, boolean assigned, boolean owner, boolean expected) {
-        Long ownerId = owner ? ME : 999L;
-        assertThat(permissions.canClearImpact(user(role, assigned), type, BIZ, 999, ownerId)).isEqualTo(expected);
-        if (!owner) assertThat(permissions.canClearImpact(user(role, assigned), type, BIZ, 999, null)).isEqualTo(expected);
+        List<Long> owners = owner ? List.of(999L, ME) : List.of(999L);
+        assertThat(permissions.canClearImpact(user(role, assigned), type, BIZ, 999, owners)).isEqualTo(expected);
+        if (!owner) assertThat(permissions.canClearImpact(user(role, assigned), type, BIZ, 999, List.of())).isEqualTo(expected);
     }
 
-    @ParameterizedTest(name = "{0} {1} mine={2} -> delete, attach {3}")
+    @ParameterizedTest(name = "{0} {1} mine={2} owner={3} -> delete, attach {4}")
     @CsvSource({
-            "BA,BIZ_REQ,false,false",
-            "BA,BIZ_REQ,true,true",
-            "BA,BA_REQ,false,true",
-            "BA,SCREEN,false,true",
-            "ADMIN,BIZ_REQ,false,true",
-            "BUSINESS,BIZ_REQ,true,true",
-            "BUSINESS,BIZ_REQ,false,false",
-            "DEV,SCREEN,false,true",
-            "VIEWER,SCREEN,true,false",
+            "BA,BIZ_REQ,false,false,false",
+            "BA,BIZ_REQ,true,false,true",
+            "BA,BIZ_REQ,false,true,true",
+            "BA,BA_REQ,false,false,false",
+            "BA,BA_REQ,false,true,true",
+            "BA,SCREEN,false,false,true",
+            "ADMIN,BIZ_REQ,false,false,true",
+            "BUSINESS,BIZ_REQ,true,false,true",
+            "BUSINESS,BIZ_REQ,false,false,false",
+            "BUSINESS,BA_REQ,false,true,true",
+            "BUSINESS,PROGRAM,false,true,false",
+            "DEV,SCREEN,false,false,true",
+            "VIEWER,SCREEN,true,true,false",
     })
-    void canRewrite(Role role, ItemType type, boolean mine, boolean expected) {
-        assertThat(permissions.canRewrite(user(role, true), type, BIZ, mine ? ME : 999)).isEqualTo(expected);
+    void canRewrite(Role role, ItemType type, boolean mine, boolean owner, boolean expected) {
+        assertThat(permissions.canRewrite(user(role, true), type, BIZ, mine ? ME : 999, owner ? List.of(ME) : List.of())).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} {1} assigned={2} -> create {3}")
@@ -119,7 +135,10 @@ class PermissionsTest {
             "VIEWER,SCREEN,true,false",
             "BUSINESS,BIZ_REQ,false,true",
             "BUSINESS,BIZ_REQ,true,true",
-            "BUSINESS,SCREEN,true,false",
+            "BUSINESS,SCREEN,true,true",
+            "BUSINESS,BA_REQ,true,true",
+            "BUSINESS,SCREEN,false,false",
+            "BUSINESS,PROGRAM,true,false",
             "BA,GOAL,false,true",
             "BA,SCREEN,false,false",
             "BA,SCREEN,true,true",

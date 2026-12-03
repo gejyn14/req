@@ -170,7 +170,7 @@ class ProgressTest extends IntegrationTest {
         long req = create(biz, ItemType.BIZ_REQ);
         jdbc.sql("update item set status = '분석중' where id = ?").param(req).update();
         long unowned = create(ba1, ItemType.BA_REQ);
-        jdbc.sql("update item set owner_id = null where id = ?").param(unowned).update();
+        jdbc.sql("update item set owner_ids = '{}' where id = ?").param(unowned).update();
         long owned = create(ba2, ItemType.BA_REQ);
         refines(admin, req, unowned);
         refines(admin, req, owned);

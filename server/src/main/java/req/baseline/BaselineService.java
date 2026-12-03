@@ -396,7 +396,7 @@ public class BaselineService {
         if (!Objects.equals(a.bizId(), b.bizId())) out.add("biz");
         if (!Objects.equals(a.systemId(), b.systemId())) out.add("system");
         if (!Objects.equals(a.origin(), b.origin())) out.add("origin");
-        if (!Objects.equals(a.ownerId(), b.ownerId())) out.add("owner");
+        if (!a.ownerIds().equals(b.ownerIds())) out.add("owner");
         if (!Objects.equals(a.status(), b.status())) out.add("status");
         Set<String> keys = new TreeSet<>(a.fields().keySet());
         keys.addAll(b.fields().keySet());

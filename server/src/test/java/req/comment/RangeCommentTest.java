@@ -319,12 +319,12 @@ class RangeCommentTest extends IntegrationTest {
         long screen = item(ItemType.SCREEN);
         long id = made(business, screen, "현업 의견", range(START, END, "주문일자")).path("id").asLong();
         var body = move(range(START, END, "주문일자"), range(START2, END2, "주문일자"));
-        for (TestSession s : List.of(business, user(Role.VIEWER), user(Role.BA, "X" + bizCode), user(Role.DEV, "Y" + bizCode))) {
+        for (TestSession s : List.of(user(Role.BUSINESS, "Z" + bizCode), user(Role.VIEWER), user(Role.BA, "X" + bizCode), user(Role.DEV, "Y" + bizCode))) {
             TestResponse r = s.put("/api/threads/" + id + "/anchor", body);
             assertThat(r.status()).isEqualTo(403);
         }
         assertThat(business.get("/api/items/" + screen + "/comments").json().get(0).path("anchor").path("start").asString()).isEqualTo(START);
-        assertThat(user(Role.DEV, bizCode).put("/api/threads/" + id + "/anchor", body).status()).as("설계/개발 of the 업무").isEqualTo(200);
+        assertThat(business.put("/api/threads/" + id + "/anchor", body).status()).as("현업 of the 업무 writes its 화면").isEqualTo(200);
     }
 
     @Test

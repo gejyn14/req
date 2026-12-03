@@ -296,7 +296,7 @@ class AnalysisImportTest extends IntegrationTest {
         TestSession dev = user(Role.DEV, biz);
         long devId = dev.get("/api/auth/me").json().path("id").asLong();
         List<Long> owned = List.of(id("SCREEN", k + "-SCR-1"), id("SCREEN", k + "-SCR-2"), id("PROGRAM", k + "-PGM-1"));
-        for (long item : owned) jdbc.sql("update item set owner_id = ? where id = ?").param(devId).param(item).update();
+        for (long item : owned) jdbc.sql("update item set owner_ids = array_remove(array[?::bigint], null) where id = ?").param(devId).param(item).update();
         reactor.drainNow();
         long flags = jdbc.sql("select count(*) from impact_flag").query(Long.class).single();
         long queued = jdbc.sql("select coalesce(max(id), 0) from change_queue").query(Long.class).single();

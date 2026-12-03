@@ -88,7 +88,7 @@ class NotifyTimingTest extends IntegrationTest {
 
         List<Long> bas = create(admin, p, ItemType.BA_REQ, NEIGHBOURS, "BA");
         for (int k = 0; k < NEIGHBOURS; k++) {
-            jdbc.sql("update item set owner_id = ?, created_by = ? where id = ?").param(people.get(2 * k)).param(people.get(2 * k + 1)).param(bas.get(k))
+            jdbc.sql("update item set owner_ids = array_remove(array[?::bigint], null), created_by = ? where id = ?").param(people.get(2 * k)).param(people.get(2 * k + 1)).param(bas.get(k))
                     .update();
         }
         List<Long> bizs = create(writer, p, ItemType.BIZ_REQ, RUNS, "현업");

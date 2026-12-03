@@ -77,7 +77,7 @@ class ImpactReactor implements LaneHandler {
             for (int i = 0; i < all.size(); i += MAX_SOURCES) {
                 for (Flagged f : repo.propagate(projectId, all.subList(i, Math.min(all.size(), i + MAX_SOURCES)), hops)) {
                     flagged.add(f.itemId());
-                    if (f.ownerId() != null) owners.add(new OwnerSource(f.ownerId(), f.sourceId()));
+                    for (long o : f.ownerIds()) owners.add(new OwnerSource(o, f.sourceId()));
                 }
             }
             repo.dropUnkept(sources.keySet());

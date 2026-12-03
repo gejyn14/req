@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import req.item.ItemDto;
 import req.item.ItemLabel;
+import req.item.ItemRepository;
 import req.link.LinkView;
 import req.matrix.LiveItems;
 import req.meta.ItemType;
@@ -37,11 +38,11 @@ class BaselineRepository {
             + "case when b.biz_ids is not null then b.labels #>> '{names,biz}' end as biz_names, b.created_by, u.display_name, b.created_at, "
             + "b.item_count, b.link_count, b.document_count";
     private static final String VIEW_FROM = " from baseline b join app_user u on u.id = b.created_by join baseline_stage s on s.id = b.stage_id ";
-    private static final String COPY_COLS = "item_type, code, name, biz_id, system_id, origin, owner_id, status, parent_id, sort_key, fields, version, "
+    private static final String COPY_COLS = "item_type, code, name, biz_id, system_id, origin, owner_ids, status, parent_id, sort_key, fields, version, "
             + "created_by, updated_by, updated_at";
-    private static final String COPY_FROM_ITEM = "i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, i.parent_id, "
+    private static final String COPY_FROM_ITEM = "i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_ids, i.status, i.parent_id, "
             + "i.sort_key, i.fields, i.version, i.created_by, i.updated_by, i.updated_at";
-    private static final String DTO_COLS = "i.item_id as id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, "
+    private static final String DTO_COLS = "i.item_id as id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_ids, i.status, "
             + "i.parent_id, i.sort_key, i.fields::text as fields, i.version, i.created_by, i.updated_by, i.updated_at";
 
     private final JdbcClient jdbc;
@@ -86,7 +87,7 @@ class BaselineRepository {
         Map<String, Object> fields = mapReader.readValue(rs.getString(prefix + "fields"));
         return new ItemDto(rs.getLong(prefix + "id"), ItemType.valueOf(rs.getString(prefix + "item_type")), rs.getString(prefix + "code"),
                 rs.getString(prefix + "name"), rs.getObject(prefix + "biz_id", Long.class), rs.getObject(prefix + "system_id", Long.class),
-                rs.getString(prefix + "origin"), rs.getObject(prefix + "owner_id", Long.class), rs.getString(prefix + "status"),
+                rs.getString(prefix + "origin"), ItemRepository.longs(rs, prefix + "owner_ids"), rs.getString(prefix + "status"),
                 rs.getObject(prefix + "parent_id", Long.class), rs.getString(prefix + "sort_key"), fields, rs.getLong(prefix + "version"),
                 rs.getLong(prefix + "created_by"), rs.getLong(prefix + "updated_by"), instant(rs, prefix + "updated_at"));
     }
@@ -207,7 +208,7 @@ class BaselineRepository {
 
     /** The users the copy names: 담당자, and the values of {@code userFields}. */
     Map<Long, String> userNames(long baselineId, Collection<UserField> userFields) {
-        StringBuilder ids = new StringBuilder("select owner_id from baseline_item where baseline_id = ? and owner_id is not null");
+        StringBuilder ids = new StringBuilder("select unnest(owner_ids) from baseline_item where baseline_id = ?");
         List<Object> params = new ArrayList<>(List.of(baselineId));
         for (UserField f : userFields) {
             ids.append(" union select (fields->>?)::bigint from baseline_item where baseline_id = ? and item_type = ? and jsonb_typeof(fields->?) = 'number'");
@@ -424,7 +425,7 @@ class BaselineRepository {
 
     /** The item when it is live (and its parent, for a child). */
     Optional<ItemDto> liveItem(long itemId) {
-        return jdbc.sql("select i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, i.parent_id, i.sort_key, "
+        return jdbc.sql("select i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_ids, i.status, i.parent_id, i.sort_key, "
                 + "i.fields::text as fields, i.version, i.created_by, i.updated_by, i.updated_at from " + LiveItems.FROM
                 + " where i.id = ? and i.deleted_at is null and p.id is null")
                 .param(itemId).query(this::dto).optional();
@@ -453,7 +454,7 @@ class BaselineRepository {
      */
     record ItemLink(long id, LinkType type, boolean outgoing, ItemLabel other, boolean outside, boolean live) {}
 
-    private static final String SIDE_COLS = "id, item_type, code, name, biz_id, system_id, origin, owner_id, status, parent_id, sort_key, fields, version, "
+    private static final String SIDE_COLS = "id, item_type, code, name, biz_id, system_id, origin, owner_ids, status, parent_id, sort_key, fields, version, "
             + "created_by, updated_by, updated_at";
     private static final String LIVE_OF_TYPE = LiveItems.WHERE + " and i.item_type = ?";
 
@@ -462,7 +463,7 @@ class BaselineRepository {
         if (baselineId != null) {
             return "select item_id as " + SIDE_COLS + " from baseline_item where baseline_id = ? and item_type = ?";
         }
-        return "select i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, i.parent_id, i.sort_key, i.fields, "
+        return "select i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_ids, i.status, i.parent_id, i.sort_key, i.fields, "
                 + "i.version, i.created_by, i.updated_by, i.updated_at from " + LiveItems.FROM + " where " + LIVE_OF_TYPE;
     }
 
@@ -507,14 +508,14 @@ class BaselineRepository {
 
     /** A row at one point only, or whose core cells, parent or fields JSON differ between {@code a} and {@code b}. */
     private static final String DIFFERS = "a.id is null or b.id is null"
-            + " or (a.code, a.name, a.biz_id, a.system_id, a.origin, a.owner_id, a.status, a.parent_id)"
-            + " is distinct from (b.code, b.name, b.biz_id, b.system_id, b.origin, b.owner_id, b.status, b.parent_id) or a.fields <> b.fields";
+            + " or (a.code, a.name, a.biz_id, a.system_id, a.origin, a.owner_ids, a.status, a.parent_id)"
+            + " is distinct from (b.code, b.name, b.biz_id, b.system_id, b.origin, b.owner_ids, b.status, b.parent_id) or a.fields <> b.fields";
 
     /** One item's children that differ between a baseline and now, or are at only one, in list order. */
     List<ItemPair> differingChildren(long projectId, long parentId, long baselineId) {
         return jdbc.sql("select " + prefixed("a") + ", " + prefixed("b") + " from (select item_id as " + SIDE_COLS
                         + " from baseline_item where baseline_id = ? and parent_id = ?) a full join ("
-                        + "select i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_id, i.status, i.parent_id, i.sort_key, "
+                        + "select i.id, i.item_type, i.code, i.name, i.biz_id, i.system_id, i.origin, i.owner_ids, i.status, i.parent_id, i.sort_key, "
                         + "i.fields, i.version, i.created_by, i.updated_by, i.updated_at from " + LiveItems.FROM + " where " + LiveItems.WHERE
                         + " and i.parent_id = ?) b on b.id = a.id where " + DIFFERS
                         + " order by coalesce(a.sort_key, b.sort_key), coalesce(a.id, b.id)")

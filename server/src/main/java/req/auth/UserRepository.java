@@ -97,7 +97,7 @@ public class UserRepository {
     public List<UserRef> searchActive(String q, Long itemId, boolean askable, int limit) {
         return jdbc.sql("""
                 with recursive wrote as materialized (
-                  select owner_id as id from item where id = :item
+                  select unnest(owner_ids) as id from item where id = :item
                   union select h.changed_by from item_history h where h.item_id = :item
                     and not exists (select 1 from import_batch b where b.batch_id = h.batch_id)
                   union select d.user_id from doc_update d where d.item_id = :item

@@ -324,8 +324,9 @@ class McpTest extends IntegrationTest {
         assertThat(diff.path("diff").asString()).contains("-<button id=\"f8\">조회</button>", "+<p id=\"msg\"></p>");
         assertThat(ok(call(token, "get_screen", Map.of("itemId", s, "path", "app.css"))).path("shown").path("source").asString()).isEqualTo("p { margin: 0 }");
 
-        Res refused = call(token(member(Role.BUSINESS)), "upload_screen_html", Map.of("itemId", s, "html", "<p>x</p>"));
-        assertThat(refused.isError()).as("a 현업 does not write a 화면").isTrue();
+        Res refused = call(token(user(Role.BUSINESS)), "upload_screen_html", Map.of("itemId", s, "html", "<p>x</p>"));
+        assertThat(refused.isError()).as("a 현업 outside the 업무 does not write its 화면").isTrue();
+        ok(call(token(member(Role.BUSINESS)), "upload_screen_html", Map.of("itemId", s, "html", v2)));
     }
 
     @Test

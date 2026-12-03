@@ -8,7 +8,7 @@ record FieldAddress(String text, Core core, String key) {
     /** The core fields and their columns. */
     enum Core {
         CODE("code", "code"), NAME("name", "name"), BIZ("biz", "biz_id"), SYSTEM("system", "system_id"),
-        ORIGIN("origin", "origin"), OWNER("owner", "owner_id"), STATUS("status", "status"),
+        ORIGIN("origin", "origin"), OWNER("owner", "owner_ids"), STATUS("status", "status"),
         /** 소속 (a 화면 or 업무 규칙), its number under it (a BA 요구사항's, given by the batch), and a pinned 화면 IO 항목. */
         OWNER_ITEM("ownerItem", "owner_item_id"), OWNER_SEQ("ownerSeq", "owner_seq"), OWNER_PART("ownerPart", "owner_part_id");
 

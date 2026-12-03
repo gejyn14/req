@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import req.baseline.BaselineLabels.FrozenNames;
+import req.item.ItemRepository;
 import req.meta.ItemType;
 import req.meta.LinkType;
 import tools.jackson.databind.ObjectReader;
@@ -41,7 +42,7 @@ final class FrozenExportRows implements ExportRows {
     @Override
     public void items(Chunk out, long projectId, ItemType type, Collection<Long> ids) {
         jdbc.sql("""
-                select i.item_id, i.code, i.name, coalesce(i.biz_id, p.biz_id) as biz_id, i.system_id, i.owner_id, i.status, i.origin,
+                select i.item_id, i.code, i.name, coalesce(i.biz_id, p.biz_id) as biz_id, i.system_id, i.owner_ids, i.status, i.origin,
                   p.code as parent_code, i.fields::text as fields
                 from baseline_item i left join baseline_item p on p.baseline_id = i.baseline_id and p.item_id = i.parent_id
                 where i.baseline_id = ? and i.item_type = ? and i.item_id = any(?)""")
@@ -49,7 +50,7 @@ final class FrozenExportRows implements ExportRows {
                     Map<String, Object> fields = mapReader.readValue(rs.getString("fields"));
                     long id = rs.getLong("item_id");
                     out.items.put(id, new ItemData(id, rs.getString("code"), rs.getString("name"), name(names.biz(), rs.getObject("biz_id", Long.class)),
-                            name(names.systems(), rs.getObject("system_id", Long.class)), name(names.users(), rs.getObject("owner_id", Long.class)),
+                            name(names.systems(), rs.getObject("system_id", Long.class)), String.join(", ", ItemRepository.longs(rs, "owner_ids").stream().map(u -> name(names.users(), u)).toList()),
                             rs.getString("status"), rs.getString("origin"), rs.getString("parent_code"), fields));
                 });
     }

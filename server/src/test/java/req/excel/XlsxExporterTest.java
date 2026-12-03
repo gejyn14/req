@@ -204,8 +204,8 @@ class XlsxExporterTest extends ExportFixture {
                 jdbc.sql("insert into biz (project_id, code, name, sort_key) values (?, 'B1', '증거금', '00000001') returning id")
                         .param(project).query(Long.class).single());
         jdbc.sql("""
-                insert into item (project_id, item_type, code, name, biz_id, owner_id, status, sort_key, fields, created_by, updated_by)
-                select ?, 'SCREEN', 'S' || g, '화면 ' || g, ?, ?, '작성중', lpad(g::text, 8, '0'),
+                insert into item (project_id, item_type, code, name, biz_id, owner_ids, status, sort_key, fields, created_by, updated_by)
+                select ?, 'SCREEN', 'S' || g, '화면 ' || g, ?, array[?::bigint], '작성중', lpad(g::text, 8, '0'),
                   jsonb_build_object('screen_type', '조회', 'menu_path', '메뉴/' || g, 'job_no', 'J' || g, 'content', repeat('내용 ', 20),
                     'main_function', '기능 ' || g, 'functions', jsonb_build_array('조회', '출력')), ?, ?
                 from generate_series(1, ?) g""").param(project).param(bizId).param(admin.id()).param(admin.id()).param(admin.id()).param(n).update();

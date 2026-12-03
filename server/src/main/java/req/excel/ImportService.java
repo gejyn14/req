@@ -570,7 +570,7 @@ public class ImportService {
 
         @Override
         public boolean canEditCell(ItemDto item, String field) {
-            return permissions.canEditCell(u, type, item.bizId(), item.createdBy(), field);
+            return permissions.canEditCell(u, type, item.bizId(), item.createdBy(), item.ownerIds(), field);
         }
 
         @Override

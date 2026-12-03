@@ -20,13 +20,14 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import req.link.ItemRef;
 import req.meta.ItemType;
+import req.item.ItemRepository;
 
 /** The tables of V27__documents.sql. */
 @Repository
 class DocRepository {
 
     /** What the rules need of the item a document belongs to. {@code live}: neither it nor its parent is deleted. */
-    record Facts(long itemId, long projectId, ItemType type, Long bizId, long createdBy, boolean live) {}
+    record Facts(long itemId, long projectId, ItemType type, Long bizId, long createdBy, List<Long> ownerIds, boolean live) {}
 
     record Snapshot(long id, long seq, byte[] data) {}
 
@@ -63,11 +64,11 @@ class DocRepository {
     }
 
     Optional<Facts> facts(long itemId) {
-        return jdbc.sql("select i.id, i.project_id, i.item_type, i.biz_id, i.created_by, " + LIVE + " as live"
+        return jdbc.sql("select i.id, i.project_id, i.item_type, i.biz_id, i.created_by, i.owner_ids, " + LIVE + " as live"
                         + " from item i left join item p on p.id = i.parent_id where i.id = ?")
                 .param(itemId)
                 .query((rs, n) -> new Facts(rs.getLong(1), rs.getLong(2), ItemType.valueOf(rs.getString(3)), rs.getObject(4, Long.class),
-                        rs.getLong(5), rs.getBoolean(6)))
+                        rs.getLong(5), ItemRepository.longs(rs, "owner_ids"), rs.getBoolean(7)))
                 .optional();
     }
 

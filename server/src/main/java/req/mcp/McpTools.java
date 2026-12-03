@@ -438,7 +438,7 @@ public class McpTools {
         if (t.kind() != ItemType.Kind.CHILD) {
             core.add(obj("key", "biz", "label", "업무", "note", "업무 code or name"));
             core.add(obj("key", "system", "label", "현행 시스템", "note", "현행 시스템 name"));
-            core.add(obj("key", "owner", "label", "담당자", "note", "login or name"));
+            core.add(obj("key", "owner", "label", "담당자", "note", "logins or names, comma-separated, every 담당자 at once"));
         }
         if (t == ItemType.BIZ_REQ || t == ItemType.BA_REQ) {
             core.add(obj("key", "소속", "label", "소속", "note", "code of the 화면 or 업무 규칙 it belongs to"));
@@ -533,7 +533,7 @@ public class McpTools {
         }
         McpReads.Page page = reads.page(p, t, f, offset, limit, !shown.isEmpty());
         Map<Long, String> bizNames = projects.biz(p).stream().collect(Collectors.toMap(BizView::id, BizView::name));
-        Map<Long, String> owners = reads.names(page.rows().stream().map(McpReads.Row::ownerId).filter(java.util.Objects::nonNull).toList());
+        Map<Long, String> owners = reads.names(page.rows().stream().flatMap(r -> r.ownerIds().stream()).distinct().toList());
         Render render = new Render(p);
         List<Object> rows = new ArrayList<>();
         for (McpReads.Row r : page.rows()) {
@@ -544,7 +544,7 @@ public class McpTools {
             if (r.status() != null) m.put("status", r.status());
             if (r.parentCode() != null) m.put("parent", r.parentCode());
             if (r.bizId() != null && t.kind() != ItemType.Kind.CHILD) m.put("biz", bizNames.get(r.bizId()));
-            if (r.ownerId() != null) m.put("owner", owners.get(r.ownerId()));
+            if (!r.ownerIds().isEmpty()) m.put("owner", String.join(", ", r.ownerIds().stream().map(o -> owners.getOrDefault(o, "")).toList()));
             if (r.updatedAt() != null) m.put("updatedAt", time(r.updatedAt()));
             if (!shown.isEmpty()) {
                 var vals = new LinkedHashMap<String, Object>();
@@ -569,8 +569,8 @@ public class McpTools {
         long p = place.projectId();
         ResolvedTemplate tpl = templates.resolve(p, it.type(), it.bizId());
         Render render = new Render(p);
-        Map<Long, String> names = reads.names(java.util.stream.Stream.of(it.ownerId(), it.createdBy(), it.updatedBy())
-                .filter(java.util.Objects::nonNull).toList());
+        Map<Long, String> names = reads.names(java.util.stream.Stream.concat(it.ownerIds().stream(), java.util.stream.Stream.of(it.createdBy(), it.updatedBy()))
+                .distinct().toList());
         var out = new LinkedHashMap<String, Object>();
         out.put("id", it.id());
         out.put("type", it.type().name());
@@ -588,7 +588,7 @@ public class McpTools {
             // 구분 as the list shows it: a 현행 one a BA 요구사항 or IT 요건 links to is 변경
             out.put("origin", "NEW".equals(it.origin()) ? "신규" : traces.reqLinked(List.of(it.id())).contains(it.id()) ? "변경" : "현행");
         }
-        if (it.ownerId() != null) out.put("owner", obj("id", it.ownerId(), "name", names.getOrDefault(it.ownerId(), "")));
+        if (!it.ownerIds().isEmpty()) out.put("owners", it.ownerIds().stream().map(o -> obj("id", o, "name", names.getOrDefault(o, ""))).toList());
         if (it.parentId() != null) {
             items.labels(p, List.of(it.parentId())).stream().findFirst().ifPresent(r -> out.put("parent", ref(r)));
         }

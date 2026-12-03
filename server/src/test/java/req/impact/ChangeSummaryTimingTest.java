@@ -72,7 +72,7 @@ class ChangeSummaryTimingTest extends IntegrationTest {
                     .param(program).query(Integer.class).single();
             long table = jdbc.sql("select l.to_id from link l join item t on t.id = l.to_id and t.item_type = 'TABLE' where l.from_id = ? and l.link_type = 'USES' order by l.to_id limit 1")
                     .param(program).query(Long.class).single();
-            jdbc.sql("update item set owner_id = ? where id = ?").param(dev.id()).param(program).update();
+            jdbc.sql("update item set owner_ids = array_remove(array[?::bigint], null) where id = ?").param(dev.id()).param(program).update();
             jdbc.sql("update item set origin = 'NEW' where id = ? or parent_id = ?").param(table).param(table).update();
             int had = jdbc.sql("select count(*) from item where parent_id = ? and deleted_at is null").param(table).query(Integer.class).single();
             if (had < COLUMNS) {
@@ -124,7 +124,7 @@ class ChangeSummaryTimingTest extends IntegrationTest {
                 out.add(read("banner of " + code + " with its same-kind count (reasons)", () -> impact.view(dev, program).reasons().size()));
                 out.add(read("같은 내용 모두 확인's list (items)", () -> impact.sameKind(dev, program, kind).items()));
                 // the worst a 개발자 meets: owning every item the change flagged
-                int owned = jdbc.sql("update item set owner_id = ? where id in (select item_id from impact_flag where source_id = ?)")
+                int owned = jdbc.sql("update item set owner_ids = array_remove(array[?::bigint], null) where id in (select item_id from impact_flag where source_id = ?)")
                         .param(dev.id()).param(table).update();
                 jdbc.sql("vacuum (analyze) item").update();
                 out.add(read("banner, the 개발자 owning all %,d flagged (reasons)".formatted(owned), () -> impact.view(dev, program).reasons().size()));

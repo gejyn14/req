@@ -283,7 +283,7 @@ public class ItemService {
      * is no such item.
      */
     public boolean canRewrite(UserPrincipal u, long itemId) {
-        return repo.findRow(itemId).map(r -> deps.permissions().canRewrite(u, r.type, r.bizId, r.createdBy)
+        return repo.findRow(itemId).map(r -> deps.permissions().canRewrite(u, r.type, r.bizId, r.createdBy, r.ownerIds)
                 && deps.permissions().canChangeSignedOff(u, r.type, r.bizId, r.status)).orElse(false);
     }
 

@@ -309,12 +309,12 @@ public final class ProjectSeed {
                 select t.login, '담당 ' || t.login, '-', 'DEV', false from unnest(?::text[]) t(login)""")
                 .param(logins.toArray(String[]::new)).update();
         jdbc.sql("""
-                update item i set owner_id = u.id
+                update item i set owner_ids = array[u.id]
                 from unnest(?::bigint[], ?::int[], ?::text[]) o(biz_id, slot, login) join app_user u on u.login = o.login
                 where i.project_id = ? and i.parent_id is null and i.biz_id = o.biz_id and o.slot = abs(hashtext(i.id::text)) % ?""")
                 .param(biz.toArray(Long[]::new)).param(slots.toArray(Integer[]::new)).param(logins.toArray(String[]::new)).param(p)
                 .param(OWNERS_PER_BIZ).update();
-        jdbc.sql("update item c set owner_id = pi.owner_id from item pi where c.project_id = ? and c.parent_id = pi.id")
+        jdbc.sql("update item c set owner_ids = pi.owner_ids from item pi where c.project_id = ? and c.parent_id = pi.id")
                 .param(p).update();
     }
 

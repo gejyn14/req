@@ -152,7 +152,8 @@ class FieldCoercerTest {
         assertThat(FieldCoercer.coerceCore("system", "WINGS+", ctx)).isEqualTo(41L);
         assertThat(FieldCoercer.coerceCore("origin", "현행", ctx)).isEqualTo("CURRENT");
         assertThat(FieldCoercer.coerceCore("origin", "new", ctx)).isEqualTo("NEW");
-        assertThat(FieldCoercer.coerceCore("owner", "ba1", ctx)).isEqualTo(11L);
+        assertThat(FieldCoercer.coerceCore("owner", "ba1", ctx)).isEqualTo(List.of(11L));
+        assertThat(FieldCoercer.coerceCore("owner", "ba1, 홍길동\nba1", ctx)).as("every 담당자 once, in order").isEqualTo(List.of(11L, 12L));
         assertThat(FieldCoercer.coerceCore("code", "  SCR-1 ", ctx)).isEqualTo("SCR-1");
         for (String[] bad : new String[][] {{"biz", "없음X"}, {"system", "x"}, {"origin", "중고"}, {"owner", "nobody"},
                 {"code", ""}, {"code", "a\tb"}, {"code", "a".repeat(101)}}) {

@@ -206,9 +206,9 @@ class DesignedLinkTest extends IntegrationTest {
         assertThat(made.rejected()).isEmpty();
         Long[] ids = made.createdIds().toArray(Long[]::new);
         Long[] owners = IntStream.range(0, programs).mapToObj(i -> devs.get(i % developers)).toArray(Long[]::new);
-        jdbc.sql("update item i set owner_id = o.owner from unnest(?::bigint[], ?::bigint[]) o(id, owner) where i.id = o.id").param(ids).param(owners)
+        jdbc.sql("update item i set owner_ids = array_remove(array[o.owner], null) from unnest(?::bigint[], ?::bigint[]) o(id, owner) where i.id = o.id").param(ids).param(owners)
                 .update();
-        jdbc.sql("update item set owner_id = ? where id = ?").param(devs.getFirst()).param(hub).update();
+        jdbc.sql("update item set owner_ids = array_remove(array[?::bigint], null) where id = ?").param(devs.getFirst()).param(hub).update();
         jdbc.sql("""
                 insert into link (project_id, link_type, from_id, to_id, attrs, created_by, created_at)
                 select ?, 'USES', u.id, ?, '{}', ?, now() from unnest(?::bigint[]) u(id)""").param(p).param(hub).param(admin.id()).param(ids).update();

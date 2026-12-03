@@ -429,7 +429,7 @@ final class BatchRun {
         }
         // F15: a row someone makes is theirs to look after until handed on; a 현업 요구사항's is the BA's who takes it up.
         if (!values.containsKey(Core.OWNER.address) && type != ItemType.BIZ_REQ && writer instanceof Writer.Person w && w.origin() == Origin.USER) {
-            r.ownerId = actor;
+            r.ownerIds = List.of(actor);
         }
         Long parentId = r.parentId;
         r.code = code != null ? code : numbering.next(type, c -> automaticTaken(taken, type, parentId, c));
@@ -560,7 +560,7 @@ final class BatchRun {
     private void delete(long id) {
         ItemRow r = editable(id, true);
         if (r == null) return;
-        if (!permissions.canRewrite(person(), r.type, r.bizId, r.createdBy)) {
+        if (!permissions.canRewrite(person(), r.type, r.bizId, r.createdBy, r.ownerIds)) {
             reject(null, id, null, "FORBIDDEN", Permissions.AS_WRITTEN);
             return;
         }
@@ -795,7 +795,7 @@ final class BatchRun {
             reject(null, id, field, "FORBIDDEN", FORBIDDEN);
             return null;
         }
-        if (field != null && !permissions.canEditCell(u, r.type, r.bizId, r.createdBy, field)) {
+        if (field != null && !permissions.canEditCell(u, r.type, r.bizId, r.createdBy, r.ownerIds, field)) {
             reject(null, id, field, "FORBIDDEN", Permissions.AS_WRITTEN);
             return null;
         }
@@ -1034,7 +1034,7 @@ final class BatchRun {
         for (HistoryRow h : history) {
             ItemRow r = rows.get(h.itemId());
             switch (h.op()) {
-                case "CREATE" -> assigned(out, r, ((Map<?, ?>) h.newValue()).get(Core.OWNER.address));
+                case "CREATE" -> assigned(out, r, null, ((Map<?, ?>) h.newValue()).get(Core.OWNER.address));
                 case "UPDATE" -> {
                     switch (FieldAddress.parse(h.field()).changeKind()) {
                         case CONTENT -> {
@@ -1042,7 +1042,7 @@ final class BatchRun {
                         }
                         case STATUS -> out.add(new Change.Status(r.id, r.type, (String) h.oldValue(), (String) h.newValue(),
                                 h.cause() != null && h.cause().startsWith("AUTO:") ? h.cause() : null));
-                        case OWNER -> assigned(out, r, h.newValue());
+                        case OWNER -> assigned(out, r, h.oldValue(), h.newValue());
                         case PLACEMENT -> { }
                     }
                 }
@@ -1090,8 +1090,10 @@ final class BatchRun {
         return out;
     }
 
-    private void assigned(List<Change> out, ItemRow r, Object owner) {
-        if (owner instanceof Long id && id != actor) out.add(new Change.Assigned(r.id, r.type, id));
+    /** Each 담당자 named in {@code after} and not in {@code before}, someone other than the actor, is told. */
+    private void assigned(List<Change> out, ItemRow r, Object before, Object after) {
+        List<Long> had = ItemRow.ids(before);
+        for (long id : ItemRow.ids(after)) if (id != actor && !had.contains(id)) out.add(new Change.Assigned(r.id, r.type, id));
     }
 
     private void reject(Integer createIndex, Long itemId, String field, String code, String message) {
