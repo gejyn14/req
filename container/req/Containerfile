@@ -10,11 +10,13 @@ FROM docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e08478660
 
 ARG REQ_VERSION=dev
 
-# 바탕 이미지가 나온 뒤의 보안 수정을 넣고(apk upgrade), Java 25 실행 환경(headless JRE)과 백업에 쓰는 GNU tar,
-# 기획서(PPT) 슬라이드를 그림으로 그릴 때 글꼴을 찾는 fontconfig 만 더합니다.
+# 바탕 이미지가 나온 뒤의 보안 수정을 넣고(apk upgrade), Java 25 실행 환경과 백업에 쓰는 GNU tar, 기획서(PPT)
+# 슬라이드를 그림으로 그릴 때 글꼴을 찾는 fontconfig 만 더합니다. JRE 는 headless 가 아닌 openjdk25-jre 입니다.
+# Alpine 의 headless JRE 에는 글꼴 라이브러리(libfontmanager)가 없어 글자를 그리지 못합니다. 그 라이브러리가 X11,
+# 이미지 라이브러리를 링크하므로 libx11 등이 함께 들어오지만 화면을 띄우는 데 쓰지는 않습니다.
 # 사용자 req (uid 185, gid 0): /etc/req 의 0640 root:root 파일을 gid 0 으로 읽습니다.
 RUN apk upgrade --no-cache \
- && apk add --no-cache openjdk25-jre-headless tar fontconfig \
+ && apk add --no-cache openjdk25-jre tar fontconfig \
  && adduser -D -H -u 185 -G root -h /opt/req -s /sbin/nologin req \
  && mkdir -p /opt/req/app /opt/req/config /opt/req/bin /opt/req/install /var/lib/req /etc/req \
  && chown 185:0 /var/lib/req && chmod 0770 /var/lib/req
@@ -25,6 +27,8 @@ ENV JAVA_HOME=/usr/lib/jvm/java-25-openjdk \
 
 # 슬라이드의 글꼴(맑은 고딕 등)은 모두 Noto Sans KR 로 그립니다 (SIL Open Font License 1.1, OFL.txt).
 COPY --chmod=0644 fonts/ /usr/share/fonts/noto-kr/
+# 글꼴 캐시를 미리 만들어 둡니다. 서버 계정은 캐시를 쓸 수 없어, 없으면 시작할 때마다 fontconfig 가 경고합니다.
+RUN fc-cache -f >/dev/null
 COPY --chmod=0644 req.jar /opt/req/app/req.jar
 COPY --chmod=0644 application.yml /opt/req/config/application.yml
 COPY --chmod=0755 entrypoint.sh /opt/req/bin/entrypoint.sh
