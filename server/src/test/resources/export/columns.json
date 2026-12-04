@@ -106,6 +106,12 @@
     "lateral" : false,
     "pairs" : [ [ "GOAL", "IT_REQ" ] ]
   }, {
+    "code" : "GOAL_BA",
+    "forwardLabel" : "BA 요구사항",
+    "reverseLabel" : "추진 과제",
+    "lateral" : false,
+    "pairs" : [ [ "GOAL", "BA_REQ" ] ]
+  }, {
     "code" : "IT_BA",
     "forwardLabel" : "관련 BA 요구사항",
     "reverseLabel" : "관련 IT 요건",
@@ -703,6 +709,9 @@
       "key" : "link:GOAL_IT:out",
       "label" : "IT 요건"
     }, {
+      "key" : "link:GOAL_BA:out",
+      "label" : "BA 요구사항"
+    }, {
       "key" : "count:attachments",
       "label" : "첨부"
     }, {
@@ -792,6 +801,9 @@
     }, {
       "key" : "link:REQ_ITEM:out",
       "label" : "산출물"
+    }, {
+      "key" : "link:GOAL_BA:in",
+      "label" : "추진 과제"
     }, {
       "key" : "link:IT_BA:in",
       "label" : "관련 IT 요건"

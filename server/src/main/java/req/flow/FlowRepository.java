@@ -84,10 +84,11 @@ class FlowRepository {
 
     /**
      * Who a 확인요청 of the BA 요구사항 asks (P3, O5): the distinct authors of the live 현업 요구사항 that it refines, those
-     * it may ask only ({@link #askable}), without the actor, by id.
+     * it may ask only ({@link #askable}), without the actor, by id. A 명세 written straight from a 추진 과제 refines no 요청:
+     * then the 과제's 현업 담당자 are asked.
      */
     List<Long> recipients(long baReqId, long actorId) {
-        return jdbc.sql("""
+        List<Long> writers = jdbc.sql("""
                 select distinct b.created_by from link l
                   join item b on b.id = l.from_id
                   join app_user u on u.id = b.created_by
@@ -95,6 +96,16 @@ class FlowRepository {
                   and b.created_by <> ?
                 order by 1""")
                 .param(baReqId).param(Role.readers()).param(actorId).query(Long.class).list();
+        if (!writers.isEmpty()) return writers;
+        return jdbc.sql("""
+                select distinct o.id from link l
+                  join item g on g.id = l.from_id
+                  cross join lateral unnest(g.owner_ids) as o(id)
+                  join app_user u on u.id = o.id
+                where l.link_type = 'GOAL_BA' and l.to_id = ? and g.deleted_at is null and u.active and u.role = ?
+                  and o.id <> ?
+                order by 1""")
+                .param(baReqId).param(Role.BUSINESS.name()).param(actorId).query(Long.class).list();
     }
 
     /**

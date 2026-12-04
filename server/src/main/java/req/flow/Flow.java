@@ -112,7 +112,7 @@ final class Flow {
             // the latest round's only while nothing has moved past it; a 확인완료 it brought about goes back to 확인요청.
             new Rule(Action.UNCONFIRM, Set.of(BaReqStatus.REQUESTED, BaReqStatus.CONFIRMED), null, Who.CONFIRMED_RECIPIENT, ANY));
 
-    static final String NO_RECIPIENT = "확인할 현업 요구사항 작성자가 없습니다. 이 요구사항을 현업 요구사항에 연결하세요.";
+    static final String NO_RECIPIENT = "확인할 사람이 없습니다. 이 요구사항을 현업 요구사항이나, 현업 담당자가 있는 추진 과제에 연결하세요.";
     static final String BLANK = "필수 칸이 비어 있습니다: ";
 
     /** The actions that hand the requirement to someone else, a BA or the 현업: refused while a required part is empty. */

@@ -66,7 +66,7 @@ final class TraceMatrixBuilder {
         for (LinkFact l : s.links()) {
             if (!live.containsKey(l.from()) || !live.containsKey(l.to())) continue;
             switch (l.type()) {
-                case GOAL_REQ, GOAL_IT -> goalOf.merge(l.to(), l.from(), Math::min);
+                case GOAL_REQ, GOAL_IT, GOAL_BA -> goalOf.merge(l.to(), l.from(), Math::min);
                 case REFINES -> {
                     basOf.computeIfAbsent(l.from(), k -> new ArrayList<>()).add(l.to());
                     refined.add(l.to());
@@ -120,7 +120,7 @@ final class TraceMatrixBuilder {
             if (refinedBy.isEmpty()) rows.add(new Row(goalOf.get(biz), biz, null, Map.of(), List.of()));
             for (long ba : refinedBy) rows.add(row(goalOf.get(biz), biz, ba));
         }
-        for (long ba : bas) if (!refined.contains(ba)) rows.add(row(null, null, ba));
+        for (long ba : bas) if (!refined.contains(ba)) rows.add(row(goalOf.get(ba), null, ba));
         for (long it : its) rows.add(row(goalOf.get(it), null, it));
 
         Set<Long> inRows = new HashSet<>();

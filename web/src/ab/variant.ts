@@ -23,6 +23,7 @@ const B_TYPES: Record<string, string> = { BIZ_REQ: '요청', BA_REQ: '명세' }
 /** B's link names that say those types. */
 const B_LINKS: Record<string, Partial<Pick<LinkTypeMeta, 'forwardLabel' | 'reverseLabel'>>> = {
   GOAL_REQ: { forwardLabel: '요청' },
+  GOAL_BA: { forwardLabel: '명세' },
   REFINES: { forwardLabel: '명세', reverseLabel: '요청' },
   IT_BA: { forwardLabel: '관련 명세' },
 }

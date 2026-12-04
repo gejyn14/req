@@ -23,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 class MatrixRepository {
 
     private static final Logger log = LoggerFactory.getLogger(MatrixRepository.class);
-    private static final String[] TRACED = {LinkType.GOAL_REQ.name(), LinkType.GOAL_IT.name(), LinkType.REFINES.name(), LinkType.REQ_ITEM.name(), LinkType.TESTS.name(),
+    private static final String[] TRACED = {LinkType.GOAL_REQ.name(), LinkType.GOAL_IT.name(), LinkType.GOAL_BA.name(), LinkType.REFINES.name(), LinkType.REQ_ITEM.name(), LinkType.TESTS.name(),
             LinkType.DESCRIBES.name()};
 
     private final JdbcClient jdbc;

@@ -73,7 +73,7 @@ class TraceMatrixBuilderTest {
     }
 
     @Test
-    void eachBizRequirementGetsARowPerBaRequirementInCodeOrderThenTheBaRequirementsWithoutOne() {
+    void eachBizRequirementGetsARowPerBaRequirementInCodeOrderThenTheBaRequirementsWithoutOne_underTheGoalTheyHangFrom() {
         long goal = current(ItemType.GOAL, "GOAL-1");
         long h2 = current(ItemType.BIZ_REQ, "REQ-H-2");
         long h1 = current(ItemType.BIZ_REQ, "REQ-H-1");
@@ -84,11 +84,12 @@ class TraceMatrixBuilderTest {
         link(LinkType.GOAL_REQ, goal, h2);
         link(LinkType.REFINES, h2, b2);
         link(LinkType.REFINES, h2, b1);
+        link(LinkType.GOAL_BA, goal, b3);
 
         TraceMatrixView v = build();
 
         assertThat(v.at()).isEqualTo(AT);
-        assertThat(v.rows()).containsExactly(row(null, h1, null), row(goal, h2, b1), row(goal, h2, b2), row(null, null, b3),
+        assertThat(v.rows()).containsExactly(row(null, h1, null), row(goal, h2, b1), row(goal, h2, b2), row(goal, null, b3),
                 row(null, null, b4));
         assertThat(v.items().get(h2).code()).isEqualTo("REQ-H-2");
         assertThat(v.items().get(goal).name()).isEqualTo("GOAL-1 이름");

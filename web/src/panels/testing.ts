@@ -30,6 +30,7 @@ export const TEST_META: Meta = {
       forwardLabel: '산출물', reverseLabel: '관련 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [],
     },
     { code: 'GOAL_IT', pairs: [['GOAL', 'IT_REQ']], forwardLabel: 'IT 요건', reverseLabel: '추진 과제', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
+    { code: 'GOAL_BA', pairs: [['GOAL', 'BA_REQ']], forwardLabel: 'BA 요구사항', reverseLabel: '추진 과제', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
     { code: 'IT_BA', pairs: [['IT_REQ', 'BA_REQ']], forwardLabel: '관련 BA 요구사항', reverseLabel: '관련 IT 요건', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
     {
       code: 'USES', pairs: [['SCREEN', 'PROGRAM'], ['PROGRAM', 'PROGRAM'], ['PROGRAM', 'TABLE'], ['PROGRAM', 'INTERFACE']],

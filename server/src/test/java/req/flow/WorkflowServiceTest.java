@@ -372,6 +372,23 @@ class WorkflowServiceTest extends IntegrationTest {
     }
 
     @Test
+    void aBaReqStraightFromAGoalAsksTheGoals현업담당자_untilAWriterOfARequestItRefinesIsThereToAsk() {
+        long goal = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.GOAL, null, null, Map.of("name", "계좌번호 자릿수 확대", "biz", "MG",
+                "owner", ba.login() + "," + biz2.login() + "," + biz1.login()))), List.of(), List.of(), List.of(), List.of())).createdIds().getFirst();
+        long req = create(ba, ItemType.BA_REQ, "계좌번호를 12자리로 보인다");
+        links.add(admin, LinkType.GOAL_BA, goal, req, Map.of());
+        assertThat(workflow.view(ba, req).ask().recipients()).extracting(FlowView.UserRef::id).as("the 과제's 현업 담당자, not its BA")
+                .containsExactly(biz1.id(), biz2.id());
+
+        long h = create(biz1, ItemType.BIZ_REQ, "세부 요청");
+        refines(h, req);
+        assertThat(workflow.view(ba, req).ask().recipients()).extracting(FlowView.UserRef::id).as("the writer of the 요청 first")
+                .containsExactly(biz1.id());
+        FlowView asked = act(ba, req, Action.REQUEST_CONFIRM);
+        assertThat(asked.round().recipients()).extracting(r -> r.user().id()).containsExactly(biz1.id());
+    }
+
+    @Test
     void theRecipientsAreFrozenWhileTheLinksChange() {
         UserPrincipal biz3 = person(Role.BUSINESS);
         long h1 = create(biz1, ItemType.BIZ_REQ, "하나"), h2 = create(biz2, ItemType.BIZ_REQ, "둘"), h3 = create(biz3, ItemType.BIZ_REQ, "셋");

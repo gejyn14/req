@@ -9,7 +9,7 @@ import req.meta.LinkType;
 
 /**
  * What the 추적표 is built from, read in one snapshot: the project's live items (a child only while its parent is
- * live), its GOAL_REQ, GOAL_IT, REFINES, REQ_ITEM, TESTS and DESCRIBES links (ends not yet checked), the items with a
+ * live), its GOAL_REQ, GOAL_IT, GOAL_BA, REFINES, REQ_ITEM, TESTS and DESCRIBES links (ends not yet checked), the items with a
  * required field empty or an empty document where the document is the content, the items with an open 영향확인 flag,
  * and every 해당 없음 of the project by item (live or not).
  */
