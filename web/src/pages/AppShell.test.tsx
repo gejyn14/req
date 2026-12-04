@@ -5,7 +5,7 @@ import { api } from '../api/http'
 import { resetMetaCache } from '../meta'
 import { TEST_META } from '../panels/testing'
 import { reloadSide } from '../ui/sideState'
-import { SideNav, SideToggle } from './AppShell'
+import { ShortNav, SideNav, SideToggle } from './AppShell'
 
 describe('SideNav', () => {
   afterEach(() => {
@@ -138,5 +138,32 @@ describe('SideNav', () => {
     const erd = await within(group).findByRole('link', { name: 'ERD' })
     expect(erd.getAttribute('href')).toBe('/erd/logical')
     expect(erd.classList.contains('active')).toBe(true)
+  })
+})
+
+describe('ShortNav', () => {
+  afterEach(cleanup)
+
+  it('opens on the two ways in, then 목록, 보고 and 관리; 목록 holds 기획서 and every list the project keeps', () => {
+    render(<MemoryRouter initialEntries={['/decks']}><ShortNav hidden={['UNIT_TEST']} capabilities={['ADD_BIZ']} /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: '주 메뉴' })
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['홈', 'RFP 요구사항', '업무', '관리'])
+    const lists = within(nav).getByRole('button', { name: '목록' })
+    expect(lists.className).toContain('active')
+    fireEvent.click(lists)
+    const menu = screen.getByRole('menu', { name: '목록' })
+    expect(within(menu).getByRole('menuitem', { name: '기획서' }).getAttribute('href')).toBe('/decks')
+    expect(within(menu).queryByRole('menuitem', { name: '단위테스트' })).toBeNull()
+    expect(within(menu).queryByRole('menuitem', { name: 'RFP 요구사항' })).toBeNull()
+    fireEvent.click(within(nav).getByRole('button', { name: '보고' }))
+    expect(within(screen.getByRole('menu', { name: '보고' })).getAllByRole('menuitem').map((a) => a.textContent)).toEqual(['현황', '요구사항추적표', '기준선'])
+  })
+
+  it('gives the side menu the same order beside the page', () => {
+    render(<MemoryRouter><SideNav variantB capabilities={[]} /></MemoryRouter>)
+    const nav = screen.getByRole('navigation', { name: '목록' })
+    expect(within(nav).getAllByRole('heading').map((h) => h.textContent)).toEqual(['요구사항', '산출물', '보고'])
+    expect(within(nav).getAllByRole('link').slice(0, 2).map((a) => a.textContent)).toEqual(['RFP 요구사항', '업무'])
+    expect(within(within(nav).getByRole('region', { name: '요구사항' })).getByRole('link', { name: '기획서' })).toBeTruthy()
   })
 })

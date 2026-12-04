@@ -804,3 +804,13 @@
   color: var(--bad);
   font-size: 12px;
 }
+
+/* 목록: 요구사항 and 산출물 side by side. */
+.bmenupop .bcols {
+  display: flex;
+  gap: 8px;
+}
+.bmenupop .bcols > div {
+  flex: 1 1 0;
+  min-width: 0;
+}

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import {
-  Activity, AppWindow, Box, Boxes, ChartColumn, ChevronDown, ClipboardList, FileCode, Flag,
-  FlaskConical, FolderCog, House, LayoutTemplate, MessageCircle, MessageSquareText, Milestone, MonitorCog,
+  Activity, AppWindow, Box, ChartColumn, ChevronDown, ClipboardList, FileCode, Flag,
+  FlaskConical, FolderCog, FolderTree, House, List, LayoutTemplate, MessageCircle, MessageSquareText, Milestone, MonitorCog,
   Network, PanelLeftClose, PanelLeftOpen, Plug, Presentation, Scale, Table, Users, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router'
@@ -63,79 +63,119 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   ENTITY: Box, SCREEN: AppWindow, PROCESS: Workflow, PROGRAM: FileCode, INTERFACE: Plug, TABLE: Table, UNIT_TEST: FlaskConical, RULE: Scale,
 }
 
-/** The lists B moves under 요구사항: 명세 are written in them. */
-const B_OWNERS = ['SCREEN', 'RULE']
+interface MenuItem {
+  to: string
+  label: string
+  icon: LucideIcon
+  /** The lists it shows; left out when the project hides them all. None: always shown. */
+  types?: string[]
+}
+interface MenuGroup {
+  label: string
+  hint?: string
+  items: MenuItem[]
+}
 
-/** B's 요구사항: 화면 and 업무 규칙 sit here because 명세 are written in them. The lists open the same grid pages as A's. */
-const B_REQS: { to: string; label: string; icon: LucideIcon; type: string }[] = [
-  { to: '/lists/BIZ_REQ', label: '요청', icon: MessageSquareText, type: 'BIZ_REQ' },
-  { to: '/lists/SCREEN', label: '화면', icon: AppWindow, type: 'SCREEN' },
-  { to: '/lists/RULE', label: '업무 규칙', icon: Scale, type: 'RULE' },
-  { to: '/lists/BA_REQ', label: '명세', icon: ClipboardList, type: 'BA_REQ' },
+/** The two ways in: the RFP 요구사항 that change the 원장, and the 업무 whose 원장 is written down. */
+const ENTRANCES: MenuItem[] = [
+  { to: '/lists/GOAL', label: 'RFP 요구사항', icon: Flag, types: ['GOAL'] },
+  { to: '/biz', label: '업무', icon: FolderTree },
 ]
 
-/** B's 산출물, under one menu, grouped by what they describe in the order they are built. */
-const B_DELIVERABLES: { label: string; hint: string; items: { to: string; label: string; types: string[] }[] }[] = [
-  { label: '데이터', hint: '무엇을 저장하나', items: [
-    { to: '/lists/ENTITY', label: '엔터티', types: ['ENTITY'] },
-    { to: '/lists/TABLE', label: '테이블', types: ['TABLE'] },
-    { to: '/erd/logical', label: 'ERD', types: ['ENTITY', 'TABLE'] },
-  ] },
-  { label: '처리', hint: '어떻게 처리하나', items: [
-    { to: '/lists/PROCESS', label: '프로세스명세서', types: ['PROCESS'] },
-    { to: '/lists/PROGRAM', label: '프로그램', types: ['PROGRAM'] },
-  ] },
-  { label: '연계', hint: '다른 시스템과 무엇을 주고받나', items: [{ to: '/lists/INTERFACE', label: '인터페이스', types: ['INTERFACE'] }] },
-  { label: '테스트', hint: '어떻게 확인하나', items: [{ to: '/lists/UNIT_TEST', label: '단위테스트', types: ['UNIT_TEST'] }] },
+/** 목록: every list by type, for finding, editing many at once and 엑셀. 요구사항 in the first column, 산출물 in the second. */
+const LISTS: MenuGroup[][] = [
+  [
+    { label: '요구사항', items: [
+      { to: '/lists/BIZ_REQ', label: '요청', icon: MessageSquareText, types: ['BIZ_REQ'] },
+      { to: '/lists/BA_REQ', label: '명세', icon: ClipboardList, types: ['BA_REQ'] },
+      { to: '/lists/IT_REQ', label: 'IT 요건', icon: MonitorCog, types: ['IT_REQ'] },
+    ] },
+    { label: '화면과 규칙', hint: '명세를 적는 곳', items: [
+      { to: '/lists/SCREEN', label: '화면', icon: AppWindow, types: ['SCREEN'] },
+      { to: '/lists/RULE', label: '업무 규칙', icon: Scale, types: ['RULE'] },
+    ] },
+    { label: '자료', items: [{ to: '/decks', label: '기획서', icon: Presentation }] },
+  ],
+  [
+    { label: '데이터', hint: '무엇을 저장하나', items: [
+      { to: '/lists/ENTITY', label: '엔터티', icon: Box, types: ['ENTITY'] },
+      { to: '/lists/TABLE', label: '테이블', icon: Table, types: ['TABLE'] },
+      { to: '/erd/logical', label: 'ERD', icon: Network, types: ['ENTITY', 'TABLE'] },
+    ] },
+    { label: '처리', hint: '어떻게 처리하나', items: [
+      { to: '/lists/PROCESS', label: '프로세스명세서', icon: Workflow, types: ['PROCESS'] },
+      { to: '/lists/PROGRAM', label: '프로그램', icon: FileCode, types: ['PROGRAM'] },
+    ] },
+    { label: '연계', hint: '다른 시스템과 무엇을 주고받나', items: [{ to: '/lists/INTERFACE', label: '인터페이스', icon: Plug, types: ['INTERFACE'] }] },
+    { label: '테스트', hint: '어떻게 확인하나', items: [{ to: '/lists/UNIT_TEST', label: '단위테스트', icon: FlaskConical, types: ['UNIT_TEST'] }] },
+  ],
 ]
 
-/** B's menu under the top bar; the side menu stays beside the page as in A, folded and opened by the top bar's toggle. */
-export function ShortNav({ hidden = [] }: { hidden?: string[] }) {
-  const { pathname } = useLocation()
-  const [open, setOpen] = useState(false)
-  const button = useRef<HTMLButtonElement>(null)
-  const groups = B_DELIVERABLES
-    .map((g) => ({ ...g, items: g.items.filter((i) => i.types.some((t) => !hidden.includes(t))) }))
-    .filter((g) => g.items.length > 0)
-  const here = groups.some((g) => g.items.some((i) => pathname.startsWith(i.to.replace('/logical', ''))))
-  const close = () => setOpen(false)
+const REPORTS: MenuItem[] = [
+  { to: '/status', label: '현황', icon: ChartColumn },
+  { to: '/trace-matrix', label: '요구사항추적표', icon: Waypoints },
+  { to: '/baselines', label: '기준선', icon: Milestone },
+]
+
+const shownItems = (items: MenuItem[], hidden: string[]) => items.filter((i) => !i.types || i.types.some((t) => !hidden.includes(t)))
+const shownGroups = (groups: MenuGroup[], hidden: string[]) =>
+  groups.map((g) => ({ ...g, items: shownItems(g.items, hidden) })).filter((g) => g.items.length > 0)
+/** ERD's 논리 and 물리 share one entry. */
+const under = (to: string) => to.replace('/logical', '/')
+
+/** The menu under the top bar: 홈, the two ways in, then 목록, 보고 and 관리 as menus. The side menu holds the same. */
+export function ShortNav({ hidden = [], capabilities = [] }: { hidden?: string[]; capabilities?: Capability[] }) {
+  const columns = LISTS.map((c) => shownGroups(c, hidden)).filter((c) => c.length > 0)
+  const admin = ADMIN_PAGES.filter((a) => capabilities.includes(a.needs))
   return (
     <nav className="bnav" aria-label="주 메뉴">
       <ul>
         <li><NavLink to="/" end><House />홈</NavLink></li>
+        {shownItems(ENTRANCES, hidden).map(({ to, label, icon: Icon }) => <li key={to}><NavLink to={to}><Icon />{label}</NavLink></li>)}
       </ul>
-      <ul aria-label="요구사항">
-        <li className="bgroup" aria-hidden>요구사항</li>
-        <li><NavLink to="/decks"><Presentation />기획서</NavLink></li>
-        {B_REQS.filter((r) => !hidden.includes(r.type)).map(({ to, label, icon: Icon }) => (
-          <li key={to}><NavLink to={to}><Icon />{label}</NavLink></li>
-        ))}
-      </ul>
-      {groups.length > 0 && (
-        <ul>
-          <li>
-            <button ref={button} type="button" className={here ? 'bmenu active' : 'bmenu'} aria-haspopup="menu" aria-expanded={open}
-              onClick={() => setOpen(!open)}><Boxes />산출물<ChevronDown /></button>
-          </li>
-        </ul>
-      )}
       <ul>
-        <li><NavLink to="/status"><ChartColumn />현황</NavLink></li>
+        {columns.length > 0 && <li><MenuButton label="목록" icon={List} columns={columns} /></li>}
+        <li><MenuButton label="보고" icon={ChartColumn} columns={[[{ label: '보고', items: REPORTS }]]} /></li>
+        {admin.length === 1 ? <li><NavLink to={admin[0].to}><FolderCog />관리</NavLink></li>
+          : admin.length > 1 && <li><MenuButton label="관리" icon={FolderCog} columns={[[{ label: '관리', items: admin }]]} /></li>}
       </ul>
+    </nav>
+  )
+}
+
+/** A top menu that opens its groups, lit while one of its pages is open. A one-group menu shows no group caption. */
+function MenuButton({ label, icon: Icon, columns }: { label: string; icon: LucideIcon; columns: MenuGroup[][] }) {
+  const { pathname } = useLocation()
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const here = columns.some((c) => c.some((g) => g.items.some((i) => pathname.startsWith(under(i.to)))))
+  const close = () => setOpen(false)
+  const single = columns.length === 1 && columns[0].length === 1
+  return (
+    <>
+      <button ref={button} type="button" className={here ? 'bmenu active' : 'bmenu'} aria-haspopup="menu" aria-expanded={open}
+        onClick={() => setOpen(!open)}><Icon />{label}<ChevronDown /></button>
       {open && button.current && (
-        <Popup label="산출물" role="menu" anchor={button.current} width={280} trigger={button.current} className="colmenu" onClose={close}>
-          {groups.map((g, i) => (
-            <Fragment key={g.label}>
-              {i > 0 && <div className="msep" role="separator" />}
-              <div className="mgroup" role="presentation">{g.label}<span className="mhint"> · {g.hint}</span></div>
-              {g.items.map((it) => (
-                <Link key={it.to} role="menuitem" className="mitem" to={it.to} onClick={close}><span>{it.label}</span></Link>
-              ))}
-            </Fragment>
-          ))}
+        <Popup label={label} role="menu" anchor={button.current} width={columns.length > 1 ? 480 : 220} trigger={button.current}
+          className="colmenu bmenupop" onClose={close}>
+          <div className="bcols">
+            {columns.map((groups, c) => (
+              <div key={c} role="presentation">
+                {groups.map((g, i) => (
+                  <Fragment key={g.label}>
+                    {i > 0 && <div className="msep" role="separator" />}
+                    {!single && <div className="mgroup" role="presentation">{g.label}{g.hint && <span className="mhint"> · {g.hint}</span>}</div>}
+                    {g.items.map((it) => (
+                      <Link key={it.to} role="menuitem" className="mitem" to={it.to} onClick={close}><span>{it.label}</span></Link>
+                    ))}
+                  </Fragment>
+                ))}
+              </div>
+            ))}
+          </div>
         </Popup>
       )}
-    </nav>
+    </>
   )
 }
 
@@ -210,7 +250,7 @@ function SideResize({ width }: { width: number }) {
 export function SideNav({ capabilities = [], hidden = [], variantB = false }: {
   capabilities?: Capability[]
   hidden?: string[]
-  /** B lists 화면 and 업무 규칙 under 요구사항, where its 명세 are written (ab/variant.ts). */
+  /** The menu under the top bar, beside the page (ab/variant.ts). */
   variantB?: boolean
 }) {
   const [meta, setMeta] = useState<Meta | null>(null)
@@ -219,7 +259,8 @@ export function SideNav({ capabilities = [], hidden = [], variantB = false }: {
   }, [])
   const admin = ADMIN_PAGES.filter((a) => capabilities.includes(a.needs))
   const { folded, width, peek } = useSide()
-  const body = <ListGroups meta={meta} skip={hidden} admin={admin} asRequirement={variantB ? B_OWNERS : []} erd={!(hidden.includes('ENTITY') && hidden.includes('TABLE'))} />
+  const body = variantB ? <MenuGroups hidden={hidden} admin={admin} />
+    : <ListGroups meta={meta} skip={hidden} admin={admin} erd={!(hidden.includes('ENTITY') && hidden.includes('TABLE'))} />
   const cls = ['side', folded && 'folded', folded && peek && 'peek'].filter(Boolean).join(' ')
   return (
     <>
@@ -233,23 +274,42 @@ export function SideNav({ capabilities = [], hidden = [], variantB = false }: {
   )
 }
 
+/** ShortNav's menu down the side: the two ways in, 요구사항 and 산출물 by group, 보고 and 관리. */
+function MenuGroups({ hidden, admin }: { hidden: string[]; admin: typeof ADMIN_PAGES }) {
+  const sections: { title?: string; items: MenuItem[] }[] = [
+    { items: shownItems(ENTRANCES, hidden) },
+    ...LISTS.map((c, i) => ({ title: i === 0 ? '요구사항' : '산출물', items: shownGroups(c, hidden).flatMap((g) => g.items) })),
+    { title: '보고', items: REPORTS },
+    { title: '관리', items: admin },
+  ]
+  return (
+    <>
+      {sections.filter((s) => s.items.length > 0).map((s, i) => (
+        <section key={s.title ?? i} aria-label={s.title}>
+          {s.title && <h3>{s.title}</h3>}
+          <ul>
+            {s.items.map((it) => <Entry key={it.to} to={it.to} icon={it.icon} under={it.to.endsWith('/logical') ? under(it.to) : undefined}>{it.label}</Entry>)}
+          </ul>
+        </section>
+      ))}
+    </>
+  )
+}
+
 /** erd: false when the project hides both lists an ERD draws (엔터티, 테이블). */
-function ListGroups({ meta, skip, admin, erd, asRequirement }: {
+function ListGroups({ meta, skip, admin, erd }: {
   meta: Meta | null
   skip: string[]
   admin: typeof ADMIN_PAGES
   erd: boolean
-  /** Lists shown under 요구사항 whatever their kind. */
-  asRequirement: string[]
 }) {
-  const kindOf = (t: { code: string; kind: ItemKind }): ItemKind => (asRequirement.includes(t.code) ? 'REQUIREMENT' : t.kind)
   return (
     <>
       {LIST_GROUPS.map((g) => (
         <section key={g.kind}>
           <h3>{g.title}</h3>
           <ul>
-            {meta?.itemTypes.filter((t) => kindOf(t) === g.kind && !skip.includes(t.code)).map((t) => (
+            {meta?.itemTypes.filter((t) => t.kind === g.kind && !skip.includes(t.code)).map((t) => (
               <Entry key={t.code} to={`/lists/${t.code}`} icon={TYPE_ICONS[t.code] ?? ClipboardList}>{t.label}</Entry>
             ))}
             {g.kind === 'REQUIREMENT' && <Entry to="/trace-matrix" icon={Waypoints}>요구사항추적표</Entry>}
@@ -308,7 +368,7 @@ function Shell() {
         <div className="grow" />
         <UserMenu name={user.displayName} role={user.roleLabel} projectId={project?.id} onLogout={() => void logout()} />
       </header>
-      {short && <ShortNav hidden={project?.hiddenTypes} />}
+      {short && <ShortNav hidden={project?.hiddenTypes} capabilities={user.capabilities} />}
       {user.role === 'ADMIN' && <OpsBanner />}
       <div className="appbody">
         <SideNav capabilities={user.capabilities} hidden={project?.hiddenTypes} variantB={short} />
