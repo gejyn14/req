@@ -145,6 +145,35 @@ class McpTest extends IntegrationTest {
         assertThat(call(token, "get_slide_image", Map.of("deckId", deck, "no", 9)).isError()).isTrue();
     }
 
+    @Test
+    void anAiReadsAnExcelSheetAsTabSeparatedRows_withItsFormulasNotesAndMerges() throws Exception {
+        TestSession ba = member(Role.BA);
+        var up = ba.upload("/api/projects/" + p + "/decks", List.of(new TestSession.Part("bizId", null, String.valueOf(bizId).getBytes(StandardCharsets.UTF_8)),
+                new TestSession.Part("file", "예외사항.xlsx", req.deck.SampleXlsx.exceptions())));
+        assertThat(up.status()).as(up.json().toString()).isEqualTo(200);
+        long deck = up.json().path("id").asLong();
+        String token = token(ba);
+
+        JsonNode list = ok(call(token, "list_decks", Map.of("projectId", p)));
+        JsonNode mine = list.path("decks").valueStream().filter(d -> d.path("deckId").asLong() == deck).findFirst().orElseThrow();
+        assertThat(mine.path("kind").asString()).isEqualTo("엑셀");
+        assertThat(mine.path("sheets").asInt()).isEqualTo(2);
+        JsonNode deckRead = ok(call(token, "read_deck", Map.of("deckId", deck)));
+        assertThat(deckRead.path("sheets").valueStream().map(s -> s.path("name").asString())).containsExactly("예외사항", "메모");
+
+        JsonNode sheet = ok(call(token, "read_sheet", Map.of("deckId", deck, "sheet", "예외사항")));
+        assertThat(sheet.path("text").asString()).isEqualTo(String.join("\n",
+                "행\tA\tB\tC\tD", "1\t주문 예외사항", "2\t구분\t증거금률\t처리", "3\t미수 계좌\t0.4\t주문 거부\\n안내 팝업\t내부용", "4\t신용 계좌\t0.8"));
+        assertThat(sheet.path("formulas").path("B4").asString()).isEqualTo("=B3*2");
+        assertThat(sheet.path("notes").path("A3").asString()).isEqualTo("미수 동결 계좌 포함");
+        assertThat(sheet.path("merges").path(0).asString()).isEqualTo("A1:C1");
+        assertThat(sheet.path("hiddenColumns").path(0).asString()).isEqualTo("D");
+        assertThat(sheet.has("nextFrom")).isFalse();
+        assertThat(ok(call(token, "read_sheet", Map.of("deckId", deck, "from", 4))).path("text").asString()).endsWith("\n4\t신용 계좌\t0.8");
+        assertThat(ok(call(token, "read_sheet", Map.of("deckId", deck, "sheet", 2))).path("sheet").path("hidden").asBoolean()).isTrue();
+        assertThat(call(token, "read_sheet", Map.of("deckId", deck, "sheet", "없는 시트")).isError()).isTrue();
+    }
+
     private long screen(String token, String name) {
         return ok(call(token, "create_item", Map.of("projectId", p, "type", "화면", "values", Map.of("name", name, "업무", bizCode)))).path("id").asLong();
     }
@@ -266,7 +295,7 @@ class McpTest extends IntegrationTest {
         assertThat(names).containsExactly("get_context", "describe_type", "search", "list_items", "get_item", "get_links", "get_spec",
                 "get_comments", "create_item", "update_item", "change_status", "delete_item", "link_items", "unlink_items", "add_comment",
                 "get_screen", "upload_screen_html", "pin_on_screen", "unpin_screen", "diff_screen_html", "list_decks", "read_deck",
-                "get_slide_image");
+                "get_slide_image", "read_sheet");
         tools.forEach(t -> {
             assertThat(t.path("description").asString()).isNotBlank();
             assertThat(t.path("inputSchema").path("type").asString()).isEqualTo("object");

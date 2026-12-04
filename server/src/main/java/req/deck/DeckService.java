@@ -9,6 +9,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -26,13 +29,17 @@ import req.project.ProjectService;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 기획서: PPT files kept as they came, a version per upload. The text of each slide is read while the upload waits; the
- * pictures are drawn after it ({@link DeckDrawer}), and the page shows each slide as it is ready.
+ * 기획서: PPT and Excel files kept as they came, a version per upload. The text of each slide, or the cells of each sheet,
+ * are read while the upload waits; slide pictures are drawn after it ({@link DeckDrawer}), and the page shows each slide
+ * as it is ready.
  */
 @Service
 public class DeckService {
 
     static final int MAX_SLIDES = 500;
+    static final long MAX_XLSX_BYTES = 30L * 1024 * 1024;
+    public static final String PPTX = "PPTX";
+    public static final String XLSX = "XLSX";
     private static final Logger log = LoggerFactory.getLogger(DeckService.class);
 
     public record VersionView(int version, String fileName, long size, int slides, String uploadedBy, Instant uploadedAt) {}
@@ -40,13 +47,18 @@ public class DeckService {
     /** {@code state}: READY (drawn), DRAWING, or FAILED (could not be drawn). */
     public record SlideView(int no, String title, boolean hidden, String state) {}
 
-    /** A deck with one version's slides ({@code shown}); width and height are that version's slide size in points. */
-    public record DeckView(long id, long bizId, String title, boolean canUpload, boolean canDelete, List<VersionView> versions, int shown,
-            int width, int height, List<SlideView> slides) {}
+    public record SheetView(int no, String name, boolean hidden, int rows, int cols, boolean truncated) {}
 
-    /** A deck in the list, by its newest version. */
-    public record DeckSummary(long id, long bizId, String title, int version, int slides, int drawn, String fileName, String uploadedBy,
-            Instant uploadedAt) {}
+    /**
+     * A deck with one version's slides or sheets ({@code shown}); width and height are that version's slide size in points.
+     * {@code kind}: PPTX or XLSX.
+     */
+    public record DeckView(long id, long bizId, String title, String kind, boolean canUpload, boolean canDelete, List<VersionView> versions,
+            int shown, int width, int height, List<SlideView> slides, List<SheetView> sheets) {}
+
+    /** A deck in the list, by its newest version; {@code slides} counts an Excel file's sheets. */
+    public record DeckSummary(long id, long bizId, String title, String kind, int version, int slides, int drawn, String fileName,
+            String uploadedBy, Instant uploadedAt) {}
 
     /** One version's slides with their text, for the AI. */
     public record SlideText(int no, String title, String body, String notes, String boxes, boolean hidden, String state) {}
@@ -62,6 +74,8 @@ public class DeckService {
     private final JsonMapper json;
     private final Clock clock;
     private final TransactionTemplate tx;
+    /** A workbook is read whole into memory; two at a time at most. */
+    private final Semaphore workbooks = new Semaphore(2);
 
     DeckService(DeckRepository repo, BlobStore blobs, ProjectService projects, Permissions permissions, DeckFonts fonts, DeckDrawer drawer,
             JsonMapper json, Clock clock, PlatformTransactionManager txManager) {
@@ -79,7 +93,7 @@ public class DeckService {
     public List<DeckSummary> list(long projectId) {
         projects.biz(projectId); // 404 for an unknown project
         return repo.decks(projectId).stream()
-                .map(r -> new DeckSummary(r.id(), r.bizId(), r.title(), r.newest().version(), r.newest().slides(), r.drawn(), r.newest().fileName(),
+                .map(r -> new DeckSummary(r.id(), r.bizId(), r.title(), r.kind(), r.newest().version(), r.newest().slides(), r.drawn(), r.newest().fileName(),
                         r.newest().uploadedBy(), r.newest().uploadedAt()))
                 .toList();
     }
@@ -89,23 +103,30 @@ public class DeckService {
         BizView biz = projects.biz(projectId).stream().filter(b -> b.id() == bizId && b.active()).findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "BAD_BIZ", "없는 업무입니다."));
         if (!permissions.canUploadDeck(u, biz.id())) throw Permissions.forbidden();
-        return store(u, null, biz.id(), file);
+        return store(u, null, biz.id(), null, file);
     }
 
     /** The deck's next version. */
     public DeckView addVersion(UserPrincipal u, long deckId, MultipartFile file) {
         DeckRepository.DeckRow d = deck(deckId);
         if (!permissions.canUploadDeck(u, d.bizId())) throw Permissions.forbidden();
-        return store(u, deckId, d.bizId(), file);
+        return store(u, deckId, d.bizId(), d.kind(), file);
     }
 
     public DeckView view(UserPrincipal u, long deckId, Integer version) {
         DeckRepository.DeckRow d = deck(deckId);
         List<DeckRepository.VersionRow> all = repo.versions(deckId);
         DeckRepository.VersionRow v = pick(all, version);
-        return new DeckView(d.id(), d.bizId(), d.title(), permissions.canUploadDeck(u, d.bizId()), canDelete(u, d),
+        return new DeckView(d.id(), d.bizId(), d.title(), d.kind(), permissions.canUploadDeck(u, d.bizId()), canDelete(u, d),
                 all.stream().map(DeckService::view).toList().reversed(), v.version(), v.width(), v.height(),
-                repo.slides(v.id()).stream().map(s -> new SlideView(s.no(), s.title(), s.hidden(), state(s))).toList());
+                repo.slides(v.id()).stream().map(s -> new SlideView(s.no(), s.title(), s.hidden(), state(s))).toList(),
+                repo.sheets(v.id()).stream().map(s -> new SheetView(s.no(), s.name(), s.hidden(), s.rows(), s.cols(), s.truncated())).toList());
+    }
+
+    /** One sheet of an Excel version as stored JSON: {widths, cells, merges, styles, hiddenRows, hiddenCols}. */
+    public String grid(long deckId, Integer version, int no) {
+        DeckRepository.VersionRow v = pick(repo.versions(deck(deckId).id()), version);
+        return repo.grid(v.id(), no).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "기획서에 " + no + "번 시트가 없습니다."));
     }
 
     /** One version's slides with their text and text boxes. */
@@ -145,8 +166,19 @@ public class DeckService {
 
     // ---- upload
 
-    private DeckView store(UserPrincipal u, Long deckId, long bizId, MultipartFile file) {
+    /** What an upload was read into: its slide size (0 by 0 for Excel), its slide or sheet count, and how to save its rows. */
+    private record Read(int width, int height, int pages, LongConsumer rows) {}
+
+    private DeckView store(UserPrincipal u, Long deckId, long bizId, String expectedKind, MultipartFile file) {
         String name = fileName(file);
+        String kind = name.toLowerCase(Locale.ROOT).endsWith(".xlsx") ? XLSX : PPTX;
+        if (expectedKind != null && !expectedKind.equals(kind)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "OTHER_KIND",
+                    kind.equals(XLSX) ? "PPT 기획서입니다. 엑셀은 새 기획서로 올려 주세요." : "엑셀 기획서입니다. PPT는 새 기획서로 올려 주세요.");
+        }
+        if (kind.equals(XLSX) && file.getSize() > MAX_XLSX_BYTES) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_BIG", "엑셀은 한 파일에 30MB까지 올립니다.");
+        }
         Received in;
         try {
             in = blobs.receive(file.getInputStream());
@@ -154,31 +186,16 @@ public class DeckService {
             throw storeFailed(e);
         }
         try {
-            Dimension size;
-            List<DeckReader.Slide> slides;
-            try (DeckReader r = DeckReader.open(in.temp(), fonts.family())) {
-                size = r.size();
-                slides = r.slides();
-            } catch (DeckReader.Unreadable | RuntimeException e) {
-                log.info("A 기획서 upload could not be read: {}", name, e);
-                throw new ApiException(HttpStatus.BAD_REQUEST, "BAD_PPT",
-                        "PPT 파일을 열 수 없습니다. 암호가 걸려 있으면 풀고, PowerPoint에서 다시 저장해 올려 주세요.");
-            }
-            if (slides.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "NO_SLIDES", "슬라이드가 없는 파일입니다.");
-            if (slides.size() > MAX_SLIDES) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MANY_SLIDES", "슬라이드는 한 파일에 " + MAX_SLIDES + "장까지 올립니다.");
-            }
+            Read read = kind.equals(XLSX) ? readWorkbook(name, in) : readSlides(name, in);
             long versionId = tx.execute(s -> {
                 Instant now = clock.instant();
-                long id = deckId != null ? deckId : repo.insertDeck(bizId, title(name), u.id(), now);
+                long id = deckId != null ? deckId : repo.insertDeck(bizId, title(name), kind, u.id(), now);
                 repo.lockDeck(id);
                 if (deckId != null) deck(deckId); // deleted meanwhile?
                 repo.touchBlob(in.sha256(), in.size(), now);
-                long vid = repo.insertVersion(id, repo.nextVersion(id), name, in.sha256(), in.size(), size.width, size.height, slides.size(),
+                long vid = repo.insertVersion(id, repo.nextVersion(id), name, in.sha256(), in.size(), read.width(), read.height(), read.pages(),
                         u.id(), now);
-                for (DeckReader.Slide sl : slides) {
-                    repo.insertSlide(vid, sl.no(), sl.title(), sl.body(), sl.notes(), json.writeValueAsString(sl.boxes()), sl.hidden());
-                }
+                read.rows().accept(vid);
                 try {
                     blobs.keep(in);
                 } catch (IOException e) {
@@ -186,12 +203,61 @@ public class DeckService {
                 }
                 return vid;
             });
-            drawer.submit(versionId);
+            if (kind.equals(PPTX)) drawer.submit(versionId);
             DeckRepository.VersionRow v = repo.version(versionId).orElseThrow();
             return view(u, v.deckId(), v.version());
         } finally {
             blobs.discard(in);
         }
+    }
+
+    private Read readSlides(String name, Received in) {
+        Dimension size;
+        List<DeckReader.Slide> slides;
+        try (DeckReader r = DeckReader.open(in.temp(), fonts.family())) {
+            size = r.size();
+            slides = r.slides();
+        } catch (DeckReader.Unreadable | RuntimeException e) {
+            log.info("A 기획서 upload could not be read: {}", name, e);
+            throw new ApiException(HttpStatus.BAD_REQUEST, "BAD_PPT",
+                    "PPT 파일을 열 수 없습니다. 암호나 DRM이 걸려 있으면 풀고, PowerPoint에서 다시 저장해 올려 주세요.");
+        }
+        if (slides.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "NO_SLIDES", "슬라이드가 없는 파일입니다.");
+        if (slides.size() > MAX_SLIDES) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_MANY_SLIDES", "슬라이드는 한 파일에 " + MAX_SLIDES + "장까지 올립니다.");
+        }
+        return new Read(size.width, size.height, slides.size(), vid -> {
+            for (DeckReader.Slide sl : slides) {
+                repo.insertSlide(vid, sl.no(), sl.title(), sl.body(), sl.notes(), json.writeValueAsString(sl.boxes()), sl.hidden());
+            }
+        });
+    }
+
+    private Read readWorkbook(String name, Received in) {
+        boolean got;
+        try {
+            got = workbooks.tryAcquire(60, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            got = false;
+        }
+        if (!got) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "BUSY", "다른 엑셀을 읽는 중입니다. 잠시 뒤 다시 올려 주세요.");
+        List<WorkbookReader.Sheet> sheets;
+        try {
+            sheets = WorkbookReader.read(in.temp());
+        } catch (DeckReader.Unreadable | RuntimeException e) {
+            log.info("A 기획서 upload could not be read: {}", name, e);
+            throw new ApiException(HttpStatus.BAD_REQUEST, "BAD_XLSX",
+                    "엑셀 파일을 열 수 없습니다. 암호나 DRM이 걸려 있으면 풀고, 엑셀에서 다시 저장해 올려 주세요.");
+        } finally {
+            workbooks.release();
+        }
+        if (sheets.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "NO_SHEETS", "시트가 없는 파일입니다.");
+        return new Read(0, 0, sheets.size(), vid -> {
+            for (WorkbookReader.Sheet sh : sheets) {
+                repo.insertSheet(vid, sh.no(), sh.name(), sh.hidden(), sh.rows(), sh.cols(), sh.truncated(), json.writeValueAsString(sh.grid()));
+            }
+        });
     }
 
     private static String fileName(MultipartFile file) {
@@ -201,12 +267,20 @@ public class DeckService {
         if (lower.endsWith(".ppt") || lower.endsWith(".pps")) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "OLD_PPT", "예전 형식(.ppt)입니다. PowerPoint에서 .pptx로 저장해 올려 주세요.");
         }
-        if (!lower.endsWith(".pptx")) throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_PPT", "PowerPoint 파일(.pptx)을 올려 주세요.");
+        if (lower.endsWith(".xls")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "OLD_XLS", "예전 형식(.xls)입니다. 엑셀에서 .xlsx로 저장해 올려 주세요.");
+        }
+        if (lower.endsWith(".xlsm")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "MACRO_XLS", "매크로가 든 엑셀(.xlsm)은 받지 않습니다. 엑셀에서 .xlsx로 저장해 올려 주세요.");
+        }
+        if (!lower.endsWith(".pptx") && !lower.endsWith(".xlsx")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "NOT_PLAN", "PowerPoint(.pptx)나 엑셀(.xlsx) 파일을 올려 주세요.");
+        }
         return name.length() > 200 ? name.substring(name.length() - 200) : name;
     }
 
     private static String title(String fileName) {
-        String t = fileName.substring(0, fileName.length() - ".pptx".length()).strip();
+        String t = fileName.substring(0, fileName.lastIndexOf('.')).strip();
         return t.isEmpty() ? "기획서" : t;
     }
 

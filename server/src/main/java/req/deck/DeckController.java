@@ -63,6 +63,14 @@ class DeckController {
                 .body(new FileSystemResource(s.path()));
     }
 
+    /** One sheet of an Excel 기획서, as {@link DeckService#grid} keeps it. A version's sheets never change. */
+    @GetMapping("/api/decks/{id}/versions/{version}/sheets/{no}")
+    ResponseEntity<String> sheet(@PathVariable long id, @PathVariable int version, @PathVariable int no) {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=31536000, immutable")
+                .body(decks.grid(id, version, no));
+    }
+
     /** A slide drawn as PNG ({@code kind}: image or thumb); 404 until it is drawn. Once drawn it never changes. */
     @GetMapping("/api/decks/{id}/versions/{version}/slides/{no}/{kind:image|thumb}")
     ResponseEntity<Resource> image(@PathVariable long id, @PathVariable int version, @PathVariable int no, @PathVariable String kind) {

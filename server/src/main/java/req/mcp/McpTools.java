@@ -94,8 +94,12 @@ public class McpTools {
             moves into 작성완료 only with every 필수 칸 filled, and out of it only with a `reason`. Every change is saved at once, \
             others see it live, and the item's 이력 records it as this person, marked as made through AI. Answer the person in \
             Korean, with item codes. get_item gives each item's address in req.
-            The screens call 현업 요구사항 요청 and BA 요구사항 명세: say 요청 and 명세 to the person. A 명세 or 요청 belongs to (소속)             a 화면 or an 업무 규칙: create_item takes it as 소속 (its code). A 화면 carries interactive HTML, in versions (판), with             pins (핀) on its elements that hold its 요청, 명세 and comments: get_screen reads it all, upload_screen_html adds a             version, pin_on_screen pins, diff_screen_html compares two versions. 기획서 are the PPT files people make of \
-            screens and rules: list_decks, read_deck and get_slide_image read them, so you can draft 요청 and 명세 from them.""";
+            The screens call 현업 요구사항 요청 and BA 요구사항 명세: say 요청 and 명세 to the person. A 명세 or 요청 belongs to (소속) \
+            a 화면 or an 업무 규칙: create_item takes it as 소속 (its code). A 화면 carries interactive HTML, in versions (판), with \
+            pins (핀) on its elements that hold its 요청, 명세 and comments: get_screen reads it all, upload_screen_html adds a \
+            version, pin_on_screen pins, diff_screen_html compares two versions. 기획서 are the PPT and 엑셀 files people make of \
+            screens, rules and 예외사항: list_decks, read_deck, get_slide_image and read_sheet read them, so you can draft 요청, \
+            명세 and 업무 규칙 from them.""";
 
     public record Context(UserPrincipal user, String baseUrl) {}
 
@@ -378,8 +382,8 @@ public class McpTools {
                         p("path", "string", null)), "from", "to"), true, false, this::diffScreen);
 
         add("list_decks", "기획서 목록", """
-                The 기획서 of a project: PPT files people uploaded to a 업무, each in versions (판), newest upload first. Each one \
-                with its deckId, 업무, newest version, slide count and file name.""",
+                The 기획서 of a project: PPT and 엑셀 files people uploaded to a 업무, each in versions (판), newest upload first. \
+                Each one with its deckId, kind (PPT or 엑셀), 업무, newest version, slide or sheet count and file name.""",
                 schema(props(p("projectId", "integer", null), p("biz", "string", "Only this 업무 (id, code or name)."))), true, false, this::listDecks);
 
         add("read_deck", "기획서 읽기", """
@@ -387,7 +391,7 @@ public class McpTools {
                 split by " | "), speaker notes, and its text boxes with where they stand (x, y, w, h in points from the top left \
                 of a slide of slideSize). Up to 20 slides a read: read on with from = nextFrom. Look at a slide with \
                 get_slide_image when its layout matters. Write the 요청 and 명세 you find with create_item, in the deck's 업무, \
-                and tell the person they are drafts to review.""",
+                and tell the person they are drafts to review. For an 엑셀 기획서 it lists the sheets: read them with read_sheet.""",
                 schema(props(p("deckId", "integer", null), p("version", "integer", "The version (판). Default: the newest."),
                         p("from", "integer", "The first slide to read (default 1).")), "deckId"), true, false, this::readDeck);
 
@@ -395,6 +399,16 @@ public class McpTools {
                 One slide of a 기획서 as a PNG picture, 1920 pixels wide, as the 기획서 page shows it.""",
                 schema(props(p("deckId", "integer", null), p("no", "integer", "The slide number, from 1."),
                         p("version", "integer", "The version (판). Default: the newest.")), "deckId", "no"), true, false, this::slideImage);
+
+        add("read_sheet", "엑셀 시트 읽기", """
+                One sheet of an 엑셀 기획서 (default the first sheet of the newest version), as 엑셀 shows its values. `text`: \
+                tab-separated rows, the first naming the columns by letter, each other led by its row number. Empty rows are \
+                left out and line breaks in a value are written \\n. `formulas` and `notes` give a cell's formula and its note by \
+                address (B5), `merges` the merged ranges. Up to 200 rows a read: read on with from = nextFrom. Write the 업무 규칙, \
+                명세 and 요청 you find with create_item, in the deck's 업무, and tell the person they are drafts to review.""",
+                schema(props(p("deckId", "integer", null), p("sheet", "string", "The sheet's number (from 1) or name. Default: the first."),
+                        p("version", "integer", "The version (판). Default: the newest."), p("from", "integer", "The first row to read (default 1).")),
+                        "deckId"), true, false, this::readSheet);
     }
 
     private void add(String name, String title, String description, Map<String, Object> schema, boolean readOnly, boolean destructive, Handler h) {
@@ -888,6 +902,11 @@ public class McpTools {
     private Object readDeck(Context ctx, Args a) {
         Long v = a.optLong("version");
         return decks.read(ctx.user(), deckId(a), v == null ? null : v.intValue(), a.intIn("from", 1, 1, Integer.MAX_VALUE));
+    }
+
+    private Object readSheet(Context ctx, Args a) {
+        Long v = a.optLong("version");
+        return decks.sheet(ctx.user(), deckId(a), v == null ? null : v.intValue(), a.optStr("sheet"), a.intIn("from", 1, 1, Integer.MAX_VALUE));
     }
 
     private Object slideImage(Context ctx, Args a) {

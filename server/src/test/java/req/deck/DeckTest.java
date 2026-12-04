@@ -94,6 +94,58 @@ class DeckTest extends IntegrationTest {
         assertThat(business.get("/api/decks/" + id).status()).isEqualTo(404);
     }
 
+    @Test
+    void anExcelIsKeptAsItCame_readIntoSheetsAsExcelShowsThem_andOnlyAnExcelIsItsNextVersion() throws Exception {
+        TestResponse up = create(business, "주문 예외사항.xlsx", SampleXlsx.exceptions());
+        assertThat(up.status()).as(up.json().toString()).isEqualTo(200);
+        long id = up.json().path("id").asLong();
+        assertThat(up.json().path("kind").asString()).isEqualTo("XLSX");
+        assertThat(up.json().path("title").asString()).isEqualTo("주문 예외사항");
+        assertThat(up.json().path("slides").isEmpty()).isTrue();
+        JsonNode sheets = up.json().path("sheets");
+        assertThat(sheets.valueStream().map(s -> s.path("name").asString())).containsExactly("예외사항", "메모");
+        assertThat(sheets.path(0).path("rows").asInt()).isEqualTo(4);
+        assertThat(sheets.path(0).path("cols").asInt()).as("the hidden column D has a value").isEqualTo(4);
+        assertThat(sheets.path(1).path("hidden").asBoolean()).isTrue();
+
+        TestResponse sheet = business.get("/api/decks/" + id + "/versions/1/sheets/1");
+        assertThat(sheet.status()).isEqualTo(200);
+        JsonNode grid = sheet.json();
+        JsonNode b4 = cell(grid, 3, 1);
+        assertThat(b4.path("v").asString()).as("the value the formula last had").isEqualTo("0.8");
+        assertThat(b4.path("f").asString()).isEqualTo("B3*2");
+        assertThat(cell(grid, 2, 0).path("n").asString()).isEqualTo("미수 동결 계좌 포함");
+        assertThat(cell(grid, 2, 2).path("v").asString()).isEqualTo("주문 거부\n안내 팝업");
+        JsonNode style = grid.path("styles").path(cell(grid, 1, 0).path("s").asInt());
+        assertThat(style.path("bold").asBoolean()).isTrue();
+        assertThat(style.path("fill").asString()).isEqualTo("#ffff00");
+        assertThat(style.path("align").asString()).isEqualTo("center");
+        assertThat(grid.path("styles").path(cell(grid, 2, 2).path("s").asInt()).path("wrap").asBoolean()).isTrue();
+        assertThat(grid.path("merges").path(0).valueStream().map(JsonNode::asInt)).containsExactly(0, 0, 0, 2);
+        assertThat(grid.path("hiddenCols").valueStream().map(JsonNode::asInt)).containsExactly(3);
+        assertThat(grid.path("widths").path(0).asInt()).isGreaterThan(grid.path("widths").path(1).asInt());
+        assertThat(business.get("/api/decks/" + id + "/versions/1/sheets/3").status()).isEqualTo(404);
+
+        JsonNode mine = business.get("/api/projects/" + project + "/decks").json().valueStream()
+                .filter(d -> d.path("id").asLong() == id).findFirst().orElseThrow();
+        assertThat(mine.path("kind").asString()).isEqualTo("XLSX");
+        assertThat(mine.path("drawn").asInt()).as("nothing to draw").isEqualTo(mine.path("slides").asInt());
+
+        TestResponse ppt = business.upload("/api/decks/" + id + "/versions", List.of(new Part("file", "a.pptx", SamplePptx.twoSlides(""))));
+        assertThat(ppt.json().path("code").asString()).isEqualTo("OTHER_KIND");
+        TestResponse two = business.upload("/api/decks/" + id + "/versions", List.of(new Part("file", "주문 예외사항 v2.xlsx", SampleXlsx.exceptions())));
+        assertThat(two.json().path("shown").asInt()).isEqualTo(2);
+        assertThat(create(business, "예전.xls", SampleXlsx.exceptions()).json().path("code").asString()).isEqualTo("OLD_XLS");
+        assertThat(create(business, "매크로.xlsm", SampleXlsx.exceptions()).json().path("code").asString()).isEqualTo("MACRO_XLS");
+        assertThat(create(business, "망가진.xlsx", "not a workbook".getBytes(StandardCharsets.UTF_8)).json().path("code").asString())
+                .isEqualTo("BAD_XLSX");
+    }
+
+    private static JsonNode cell(JsonNode grid, int r, int c) {
+        return grid.path("cells").valueStream().filter(x -> x.path("r").asInt() == r && x.path("c").asInt() == c).findFirst()
+                .orElseThrow(() -> new AssertionError("no cell " + r + "," + c));
+    }
+
     private TestResponse create(TestSession s, String fileName, byte[] content) {
         return s.upload("/api/projects/" + project + "/decks",
                 List.of(new Part("bizId", null, String.valueOf(biz).getBytes(StandardCharsets.UTF_8)), new Part("file", fileName, content)));
