@@ -2,12 +2,18 @@ package req.owner;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import req.auth.Role;
+import req.auth.UserPrincipal;
 import req.common.ApiException;
 import req.item.Alias;
 import req.meta.ItemType;
@@ -24,12 +30,12 @@ import req.owner.OwnerPage.Spec;
 @Service
 public class OwnerService {
 
-    /** A 명세 or IT 요건 row with its own 소속 and whether a live 요청 refines it. */
+    /** A 명세 or IT 요건 row with its own 소속, and whether a live 요청 refines it or a live RFP 요구사항 holds it. */
     private static final String SPEC = """
-            select s.id, s.item_type, s.code, s.name, s.status, s.owner_part_id, s.owner_item_id, s.owner_seq, s.origin,
+            select s.id, s.item_type, s.code, s.name, s.status, s.owner_part_id, s.owner_item_id, s.owner_seq, s.origin, s.biz_id,
               o.item_type as owner_type, o.code as owner_code, o.name as owner_name,
               exists (select 1 from link l join item q on q.id = l.from_id
-                      where l.link_type = 'REFINES' and l.to_id = s.id and q.deleted_at is null) as refined
+                      where l.link_type in ('REFINES', 'GOAL_BA') and l.to_id = s.id and q.deleted_at is null) as refined
             from item s left join item o on o.id = s.owner_item_id and o.deleted_at is null
             """;
 
@@ -96,6 +102,104 @@ public class OwnerService {
         return new OwnerPage(owner, parts, specs, others, requests, uses);
     }
 
+    /** The project's live RFP 요구사항 in list order, each with its counts. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<GoalPage.Card> goals(long projectId) {
+        return jdbc.sql("""
+                select g.id, g.code, g.name, g.status,
+                  array(select x.display_name from unnest(g.owner_ids) with ordinality o(id, n) join app_user x on x.id = o.id order by o.n),
+                  c.specs, c.confirmed,
+                  (select count(*) from link l join item r on r.id = l.to_id and r.deleted_at is null
+                   where l.link_type = 'GOAL_REQ' and l.from_id = g.id),
+                  (select count(*) from link l join item r on r.id = l.to_id and r.deleted_at is null
+                   where l.link_type = 'GOAL_IT' and l.from_id = g.id),
+                  (select count(*) from deck d where d.goal_id = g.id and d.deleted_at is null)
+                from item g
+                cross join lateral (
+                  select count(*) as specs, count(*) filter (where s.status = '확인완료') as confirmed from item s
+                  where s.item_type = 'BA_REQ' and s.deleted_at is null and s.id in (
+                    select l.to_id from link l where l.link_type = 'GOAL_BA' and l.from_id = g.id
+                    union
+                    select f.to_id from link l join item r on r.id = l.to_id and r.deleted_at is null
+                      join link f on f.from_id = r.id and f.link_type = 'REFINES'
+                    where l.link_type = 'GOAL_REQ' and l.from_id = g.id)) c
+                where g.project_id = ? and g.item_type = 'GOAL' and g.deleted_at is null
+                order by g.sort_key, g.id""")
+                .param(projectId)
+                .query((rs, n) -> new GoalPage.Card(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
+                        List.of((String[]) rs.getArray(5).getArray()), rs.getLong(6), rs.getLong(7), rs.getLong(8), rs.getLong(9), rs.getLong(10)))
+                .list();
+    }
+
+    /** 404 unless {@code goalId} is a live RFP 요구사항 of the project. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public GoalPage goal(UserPrincipal u, long projectId, long goalId) {
+        GoalPage.Goal goal = jdbc.sql("""
+                select g.id, g.code, g.name, g.status,
+                  array(select x.display_name from unnest(g.owner_ids) with ordinality o(id, n) join app_user x on x.id = o.id order by o.n)
+                from item g where g.id = ? and g.project_id = ? and g.item_type = 'GOAL' and g.deleted_at is null""")
+                .param(goalId).param(projectId)
+                .query((rs, n) -> new GoalPage.Goal(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
+                        List.of((String[]) rs.getArray(5).getArray())))
+                .optional().orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "RFP 요구사항을 찾을 수 없습니다."));
+        List<Spec> specs = jdbc.sql(SPEC + """
+                 where s.item_type = 'BA_REQ' and s.deleted_at is null and s.id in (
+                   select l.to_id from link l where l.link_type = 'GOAL_BA' and l.from_id = ?
+                   union
+                   select f.to_id from link l join item r on r.id = l.to_id and r.deleted_at is null
+                     join link f on f.from_id = r.id and f.link_type = 'REFINES'
+                   where l.link_type = 'GOAL_REQ' and l.from_id = ?)
+                 order by s.code, s.id""")
+                .param(goalId).param(goalId).query(OwnerService::spec).list();
+        Long[] ids = specs.stream().map(Spec::id).toArray(Long[]::new);
+        Map<Long, List<GoalPage.Ref>> grounds = new LinkedHashMap<>();
+        jdbc.sql("""
+                select l.to_id, r.id, r.code from link l join item r on r.id = l.from_id and r.deleted_at is null
+                where l.link_type = 'REFINES' and l.to_id = any(?) order by r.code, r.id""")
+                .param(ids).query(rs -> {
+                    grounds.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new GoalPage.Ref(rs.getLong(2), rs.getString(3)));
+                });
+        List<GoalPage.Rule> rules = jdbc.sql("""
+                select t.id, t.code, t.name, t.origin from item t
+                where t.item_type = 'RULE' and t.deleted_at is null
+                  and (t.id in (select s.owner_item_id from item s where s.id = any(?))
+                    or t.id in (select l.to_id from link l where l.link_type = 'REQ_ITEM' and l.from_id = any(?)))
+                order by t.code, t.id""")
+                .param(ids).param(ids)
+                .query((rs, n) -> new GoalPage.Rule(rs.getLong(1), rs.getString(2), rs.getString(3),
+                        "NEW".equals(rs.getString(4)) ? SpecKind.NEW : SpecKind.CHANGED))
+                .list();
+        List<GoalPage.Count> impact = jdbc.sql("""
+                select t.item_type, count(distinct t.id) from link l join item t on t.id = l.to_id and t.deleted_at is null
+                where l.link_type = 'REQ_ITEM' and l.from_id = any(?) group by t.item_type""")
+                .param(ids).query((rs, n) -> new GoalPage.Count(ItemType.valueOf(rs.getString(1)), rs.getLong(2))).list().stream()
+                .filter(c -> c.type().kind() != ItemType.Kind.CHILD).sorted(Comparator.comparing(GoalPage.Count::type)).toList();
+        long toConfirm = jdbc.sql("""
+                select count(*) from item s join item g on g.id = ?
+                where s.id = any(?) and s.status = '확인요청' and (
+                  exists (select 1 from link l join item b on b.id = l.from_id
+                          where l.link_type = 'REFINES' and l.to_id = s.id and b.deleted_at is null and b.created_by = ?)
+                  or ? and ? = any(g.owner_ids) and not exists (select 1 from link l join item b on b.id = l.from_id
+                          where l.link_type = 'REFINES' and l.to_id = s.id and b.deleted_at is null))""")
+                .param(goalId).param(ids).param(u.id()).param(u.role() == Role.BUSINESS).param(u.id()).query(Long.class).single();
+        long openThreads = jdbc.sql("""
+                select count(*) from comment_thread t where t.item_id = any(?) and t.resolved_at is null
+                  and exists (select 1 from comment c where c.thread_id = t.id and c.deleted_at is null)""")
+                .param(ids).query(Long.class).single();
+        long toRevise = specs.stream().filter(s -> "보완요청".equals(s.status())).count();
+        return new GoalPage(goal, specs, grounds, rows("GOAL_REQ", goalId), rows("GOAL_IT", goalId), rules, impact,
+                new GoalPage.Todo(toConfirm, toRevise, openThreads));
+    }
+
+    private List<GoalPage.Row> rows(String linkType, long goalId) {
+        return jdbc.sql("""
+                select r.id, r.code, r.name, r.status, r.biz_id from link l join item r on r.id = l.to_id and r.deleted_at is null
+                where l.link_type = ? and l.from_id = ? order by r.code, r.id""")
+                .param(linkType).param(goalId)
+                .query((rs, n) -> new GoalPage.Row(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getObject(5, Long.class)))
+                .list();
+    }
+
     /** 404 when the item is missing, deleted or of another project. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Belong belong(long projectId, long itemId) {
@@ -156,6 +260,6 @@ public class OwnerService {
                 rs.getString("name"), rs.getString("status"), rs.getObject("owner_part_id", Long.class),
                 ownerCode == null ? null : rs.getObject("owner_item_id", Long.class), ownerType == null ? null : ItemType.valueOf(ownerType),
                 ownerCode, rs.getString("owner_name"), rs.getString("origin"),
-                type == ItemType.BA_REQ ? SpecKind.of(rs.getString("origin"), rs.getBoolean("refined")) : null);
+                type == ItemType.BA_REQ ? SpecKind.of(rs.getString("origin"), rs.getBoolean("refined")) : null, rs.getObject("biz_id", Long.class));
     }
 }

@@ -1,9 +1,11 @@
 package req.owner;
 
+import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import req.auth.UserPrincipal;
 import req.meta.ItemType;
 
 /** 소속 over REST. Reading is open to everyone signed in, as every item read is; it is set with the batch (ownerItem, ownerPart). */
@@ -14,6 +16,18 @@ public class OwnerController {
 
     public OwnerController(OwnerService owners) {
         this.owners = owners;
+    }
+
+    /** The project's RFP 요구사항 with their counts, for the cards of the list. */
+    @GetMapping("/api/projects/{p}/goals")
+    List<GoalPage.Card> goals(@PathVariable long p) {
+        return owners.goals(p);
+    }
+
+    /** An RFP 요구사항's home: its 명세, 요청, IT 요건, 업무 규칙 and 영향, and what waits on the reader. */
+    @GetMapping("/api/projects/{p}/goals/{id}")
+    GoalPage goal(UserPrincipal u, @PathVariable long p, @PathVariable long id) {
+        return owners.goal(u, p, id);
     }
 
     /** The 명세 and 요청 under every 화면 ({@code type=SCREEN}) or 업무 규칙 ({@code type=RULE}), for their list. */

@@ -11,7 +11,7 @@ vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: me }), useSigned
 
 const spec = (id: number, alias: string | null, kind: SpecRow['kind'], partId: number | null, owner?: Partial<SpecRow>): SpecRow => ({
   id, type: 'BA_REQ', code: `REQ-B-${id}`, alias, name: `명세 ${id}`, status: '작성중', partId, ownerItemId: 10, ownerType: 'SCREEN',
-  ownerCode: 'SCR-1', ownerName: '주문', origin: kind === '신규' ? 'NEW' : 'CURRENT', kind, ...owner,
+  ownerCode: 'SCR-1', ownerName: '주문', origin: kind === '신규' ? 'NEW' : 'CURRENT', kind, bizId: null, ...owner,
 })
 
 const page: OwnerPageData = {

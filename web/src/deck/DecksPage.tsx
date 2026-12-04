@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ApiError } from '../api/http'
 import { useAuth } from '../auth/AuthContext'
 import { useBiz } from '../biz/BizContext'
@@ -15,7 +15,7 @@ const failed = (e: unknown, what: string) => (e instanceof ApiError ? e.message 
 
 /**
  * 기획서: the PPT and Excel files of the 업무 chosen in the tree, newest upload first. A .pptx or .xlsx dropped on the
- * page or picked goes to the 업무 named above the list, and opens once it is read.
+ * page or picked goes to the 업무 named above the list (and the RFP 요구사항, preset by `goal`), and opens once it is read.
  */
 export function DecksPage() {
   const { user } = useAuth()
@@ -29,7 +29,8 @@ export function DecksPage() {
   const [dragging, setDragging] = useState(false)
   const targets = useMemo(() => (user ? bizList.filter((b) => canUploadDeck(user, b.id)) : []), [user, bizList])
   const [target, setTarget] = useState<number | null>(null)
-  const [goal, setGoal] = useState<number | null>(null)
+  const [params] = useSearchParams()
+  const [goal, setGoal] = useState<number | null>(Number(params.get('goal')) || null)
   const into = target ?? (targets.some((b) => b.id === newBiz) ? newBiz : (targets[0]?.id ?? null))
 
   const load = useCallback(() => {
@@ -96,7 +97,7 @@ export function DecksPage() {
           </label>
           {projectId != null && (
             <label className="field">
-              <span>추진 과제</span>
+              <span>RFP 요구사항</span>
               <GoalSelect projectId={projectId} value={goal} onChange={setGoal} />
             </label>
           )}

@@ -18,10 +18,10 @@ public record OwnerPage(Owner owner, List<Part> parts, List<Spec> specs, List<Sp
 
     /**
      * A 명세 (or, among {@code others}, an IT 요건): its alias when numbered, its 화면 요소, its own 소속 (null: its 업무), and
-     * its 구분 ({@link SpecKind}; null for an IT 요건).
+     * its 구분 ({@link SpecKind}; null for an IT 요건) and its 업무.
      */
     public record Spec(long id, ItemType type, String code, String alias, String name, String status, Long partId, Long ownerItemId,
-            ItemType ownerType, String ownerCode, String ownerName, String origin, String kind) {}
+            ItemType ownerType, String ownerCode, String ownerName, String origin, String kind, Long bizId) {}
 
     public record Request(long id, String code, String name, String status, Long partId) {}
 

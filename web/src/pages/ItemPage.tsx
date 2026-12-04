@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { OwnerPage } from '../ab/OwnerPage'
+import { GoalHome } from '../ab/GoalHome'
 import { fromSearch, postPageView } from '../ab/pageViews'
 import { useVariant } from '../ab/useVariant'
 import { api, ApiError } from '../api/http'
@@ -57,7 +58,7 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const [comment, setComment] = useState(opened)
   // B: a 화면 or 업무 규칙 opens as the place its requirements are written, unless the detail is asked for (상세 정보, a tab).
   const b = useVariant() === 'B'
-  const ownerView = b && (type === 'SCREEN' || type === 'RULE') && !params.has('view') && !askedTab && !state?.tab && !opened
+  const ownerView = b && (type === 'SCREEN' || type === 'RULE' || type === 'GOAL') && !params.has('view') && !askedTab && !state?.tab && !opened
   // One page view once the type tells which page this is; one the search opened counts as the search's (usePageViews).
   const searched = fromSearch(state)
   useEffect(() => {
@@ -103,7 +104,9 @@ function ItemPageBody({ itemId }: { itemId: number }) {
 
   if (missing) return <NotFound />
   if (error) return <ErrorNote className="page">{error}</ErrorNote>
-  if (ownerView && projectId !== undefined) return <OwnerPage projectId={projectId} ownerId={itemId} />
+  if (ownerView && projectId !== undefined) {
+    return type === 'GOAL' ? <GoalHome projectId={projectId} goalId={itemId} /> : <OwnerPage projectId={projectId} ownerId={itemId} />
+  }
   if (!store || !meta || projectId === undefined) return <Loading />
   return (
     <div className="page itempage">

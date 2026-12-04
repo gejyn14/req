@@ -162,6 +162,40 @@ class OwnerTest extends IntegrationTest {
     }
 
     @Test
+    void anRfp요구사항PageGathersIts명세StraightOrThroughIts요청_withThe규칙TheyReachAndWhatTheyReach() {
+        UserPrincipal admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
+        long goal = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.GOAL, null, null, Map.of("name", "계좌번호 자릿수 확대", "biz", biz,
+                "owner", ba.login()))), List.of(), List.of(), List.of(), List.of())).createdIds().getFirst();
+        long straight = create(ItemType.BA_REQ, Map.of("ownerItem", rule));
+        long request = create(ItemType.BIZ_REQ, Map.of());
+        long refined = create(ItemType.BA_REQ, Map.of("ownerItem", screen));
+        create(ItemType.BA_REQ, Map.of());
+        long it = items.apply(admin, p, creates(ItemType.IT_REQ, Map.of())).createdIds().getFirst();
+        long program = items.apply(admin, p, creates(ItemType.PROGRAM, Map.of())).createdIds().getFirst();
+        links.add(admin, LinkType.GOAL_BA, goal, straight, Map.of());
+        links.add(admin, LinkType.GOAL_REQ, goal, request, Map.of());
+        links.add(ba, LinkType.REFINES, request, refined, Map.of());
+        links.add(admin, LinkType.GOAL_IT, goal, it, Map.of());
+        links.add(admin, LinkType.REQ_ITEM, refined, program, Map.of());
+
+        GoalPage page = owners.goal(ba, p, goal);
+        assertThat(page.goal().owners()).hasSize(1);
+        assertThat(page.specs()).extracting(OwnerPage.Spec::id, OwnerPage.Spec::kind, OwnerPage.Spec::bizId).containsExactlyInAnyOrder(
+                org.assertj.core.groups.Tuple.tuple(straight, SpecKind.CHANGED, biz), org.assertj.core.groups.Tuple.tuple(refined, SpecKind.CHANGED, biz));
+        assertThat(page.grounds().get(refined)).extracting(GoalPage.Ref::id).containsExactly(request);
+        assertThat(page.grounds()).doesNotContainKey(straight);
+        assertThat(page.requests()).extracting(GoalPage.Row::id).containsExactly(request);
+        assertThat(page.its()).extracting(GoalPage.Row::id).containsExactly(it);
+        assertThat(page.rules()).extracting(GoalPage.Rule::id, GoalPage.Rule::kind).containsExactly(org.assertj.core.groups.Tuple.tuple(rule, SpecKind.CHANGED));
+        assertThat(page.impact()).containsExactly(new GoalPage.Count(ItemType.PROGRAM, 1));
+        assertThat(page.todo()).isEqualTo(new GoalPage.Todo(0, 0, 0));
+        assertThat(owners.goals(p)).containsExactly(new GoalPage.Card(goal, page.goal().code(), "계좌번호 자릿수 확대", page.goal().status(),
+                page.goal().owners(), 2, 0, 1, 1, 0));
+        assertThat(owners.page(p, rule).specs()).extracting(OwnerPage.Spec::kind).as("a 명세 an RFP 요구사항 holds is a change")
+                .containsExactly(SpecKind.CHANGED);
+    }
+
+    @Test
     void aListOf화면ShowsThe명세And요청UnderEach_명세FirstByNumber() {
         long second = create(ItemType.BA_REQ, Map.of("ownerItem", screen, "name", "둘째"));
         long first = create(ItemType.BA_REQ, Map.of("ownerItem", screen, "name", "첫째"));

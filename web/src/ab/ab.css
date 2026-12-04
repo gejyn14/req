@@ -559,3 +559,206 @@
   margin: 0 0 10px;
   padding-left: 18px;
 }
+
+/* The page of an RFP 요구사항: the home of its work. */
+.goalpage {
+  max-width: 1180px;
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gstrip p {
+  margin: 0 0 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+}
+.gsep {
+  flex: 1;
+}
+.gbar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+.gbar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.gtwo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+}
+.gthree {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 860px) {
+  .gtwo,
+  .gthree {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.gtodo {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.gtodo li {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.gtodo li:last-child {
+  border-bottom: 0;
+}
+.gdecks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.gdecks a {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 168px;
+  color: var(--fg);
+  text-decoration: none;
+}
+.gthumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  overflow: hidden;
+}
+.gthumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.gxls {
+  color: var(--muted);
+}
+.gdname {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gfiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 10px 0 0;
+}
+.gtablewrap {
+  overflow-x: auto;
+}
+.gspecs {
+  width: 100%;
+  border-collapse: collapse;
+}
+.gspecs th,
+.gspecs td {
+  text-align: left;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.gspecs td:nth-child(2) {
+  white-space: normal;
+  min-width: 200px;
+}
+.gspecs th {
+  color: var(--muted);
+  font-weight: 500;
+}
+.gref + .gref {
+  margin-left: 6px;
+}
+
+/* The RFP 요구사항 list as cards or an outline. */
+.goallist {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gcards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+.gcard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  color: var(--fg);
+  text-decoration: none;
+}
+.gcard:hover {
+  border-color: var(--accent);
+}
+.gctop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gcard .gbar {
+  margin: 4px 0 0;
+}
+.goutline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.goutline > li {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 10px;
+}
+.goutline > li:last-child {
+  border-bottom: 0;
+}
+.gorow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.goin {
+  margin: 4px 0 4px 36px;
+}
+.goallist .listhead .oadd {
+  margin-top: 0;
+  flex-wrap: nowrap;
+}
+.goallist .listhead .oadd .inp {
+  flex: 0 1 240px;
+  min-width: 0;
+}

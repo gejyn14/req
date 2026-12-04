@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react'
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { analysisApi, deletableIds, DELETE, reviewableIds } from '../analysis/api'
 import { cursorBox, ProposalBar } from '../analysis/ProposalBar'
@@ -53,6 +53,8 @@ import { useNames, useRefs } from '../useLookups'
 import { exportDocuments, exportList, listConditions } from './exportList'
 import { BulkScreens } from '../screen/BulkScreens'
 import type { UnderRow } from '../ab/api'
+import { GoalViews } from '../ab/GoalViews'
+import { useVariant } from '../ab/useVariant'
 import { OWNER_TYPES, useOwned } from '../ab/useOwned'
 import type { SubRow } from '../grid/layout'
 import { searchList, searchWords } from '../grid/listSearch'
@@ -111,10 +113,13 @@ function addColumnFor(user: SessionUser | null | undefined, bizId: number | null
  */
 export function ListPage() {
   const { type = '' } = useParams()
+  const b = useVariant() === 'B'
+  if (b && type === 'GOAL') return <GoalViews key={type} grid={(views) => <TypeList type={type} views={views} />} />
   return <TypeList key={type} type={type} />
 }
 
-function TypeList({ type }: { type: string }) {
+/** `views`: what goes beside the title, as the RFP 요구사항 list's switch between its views. */
+function TypeList({ type, views }: { type: string; views?: ReactNode }) {
   const { user } = useAuth()
   const { project, bizId: barBizId, bizIn: barBizIn, bizList, newBiz, pick } = useBiz()
   // 내 것만, a link's status and a 현황 count's 업무, 현행 시스템 and 누락 kind live in the address (grid/listLink.ts): the
@@ -559,6 +564,7 @@ function TypeList({ type }: { type: string }) {
     <section className="listpage" aria-label={typeMeta.label} data-live={snap.live}>
       <header className="listhead">
         <h2>{typeMeta.label}</h2>
+        {views}
         {snap.loaded && (
           <span className="meta" aria-label="건수">
             {countLabel(split?.items.length ?? (cmp.rows ?? snap.items).length, (cmp.rows ?? snap.items).length, [

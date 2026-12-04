@@ -26,6 +26,7 @@ export interface SpecRow {
   ownerName: string | null
   origin: string
   kind: '신규' | '변경' | '현행' | null
+  bizId: number | null
 }
 
 /** GET /api/projects/{p}/owners/{id}: a 화면 or 업무 규칙 as the place its requirements are written. */
@@ -41,6 +42,47 @@ export interface OwnerPageData {
   requests: { id: number; code: string; name: string | null; status: string; partId: number | null }[]
   /** A 화면's 프로세스 and 프로그램 (its 사용 links), 프로세스 first; none for an 업무 규칙. */
   uses: { linkId: number; id: number; type: string; code: string; name: string | null; status: string | null }[]
+}
+
+/** A 요청 or IT 요건 of an RFP 요구사항 (req.owner.GoalPage.Row). */
+export interface GoalRow {
+  id: number
+  code: string
+  name: string | null
+  status: string | null
+  bizId: number | null
+}
+
+/** GET /api/projects/{p}/goals: an RFP 요구사항 in the cards of the list (req.owner.GoalPage.Card). */
+export interface GoalCard {
+  id: number
+  code: string
+  name: string | null
+  status: string
+  owners: string[]
+  specs: number
+  /** Its 명세 that are 확인완료. */
+  confirmed: number
+  requests: number
+  its: number
+  decks: number
+}
+
+/** GET /api/projects/{p}/goals/{id}: an RFP 요구사항 as the home of its work (req.owner.GoalPage). */
+export interface GoalPageData {
+  goal: { id: number; code: string; name: string | null; status: string; owners: string[] }
+  /** Its 명세: hung from it, or refining its 요청. */
+  specs: SpecRow[]
+  /** The 요청 behind each 명세, by 명세 id. */
+  grounds: Record<number, { id: number; code: string }[]>
+  requests: GoalRow[]
+  its: GoalRow[]
+  /** The 업무 규칙 its 명세 are written under or reach; kind 신규 or 변경. */
+  rules: { id: number; code: string; name: string | null; kind: string }[]
+  /** What its 명세 reach, by type. */
+  impact: { type: string; count: number }[]
+  /** toConfirm: 명세 whose 확인요청 asks the reader; toRevise: those sent back; openThreads: open threads on its 명세. */
+  todo: { toConfirm: number; toRevise: number; openThreads: number }
 }
 
 /** GET /api/projects/{p}/items/{id}/belong: one requirement's 소속, alias, 구분, and the components it may be pinned to. */
@@ -69,6 +111,8 @@ export const ownerApi = {
   owned: (projectId: number, type: string) =>
     api.get<{ rows: UnderRow[] }>(`/api/projects/${projectId}/owners/requirements?type=${encodeURIComponent(type)}`),
   page: (projectId: number, ownerId: number) => api.get<OwnerPageData>(`/api/projects/${projectId}/owners/${ownerId}`),
+  goals: (projectId: number) => api.get<GoalCard[]>(`/api/projects/${projectId}/goals`),
+  goal: (projectId: number, goalId: number) => api.get<GoalPageData>(`/api/projects/${projectId}/goals/${goalId}`),
   belong: (projectId: number, itemId: number) => api.get<Belong>(`/api/projects/${projectId}/items/${itemId}/belong`),
   split: (projectId: number, requestId: number) => api.get<{ specs: SpecRow[] }>(`/api/projects/${projectId}/requests/${requestId}/specs`),
   ref: async (projectId: number, id: number): Promise<OwnerRef | null> =>
