@@ -6,14 +6,16 @@ import { useBiz } from '../biz/BizContext'
 import { pathLabel } from '../biz/tree'
 import { seoulText } from '../time'
 import { ErrorNote, Loading } from '../ui/State'
-import { deckApi, fileUrl, pickPptx, slideUrl, type DeckSlide, type DeckView } from './api'
+import { deckApi, fileUrl, pickPlanFile, planAccept, slideUrl, type DeckSlide, type DeckView } from './api'
+import { Workbook } from './Workbook'
 import './deck.css'
 
 const failed = (e: unknown, what: string) => (e instanceof ApiError ? e.message : `${what} 잠시 뒤 다시 해 보세요.`)
 
 /**
- * One 기획서 as PowerPoint shows it: the slides' thumbnails down the left, the slide picked large on the right. The
- * version (`v`) and slide (`s`) are in the address, so a link opens the same slide. A .pptx dropped here is the next 판.
+ * One 기획서 as PowerPoint shows it: the slides' thumbnails down the left, the slide picked large on the right; or an
+ * Excel 기획서 as Excel shows it, a sheet at a time. The version (`v`) and slide or sheet (`s`) are in the address, so a
+ * link opens the same one. A file of the same kind dropped here is the next 판.
  */
 export function DeckPage() {
   const id = Number(useParams().id)
@@ -45,7 +47,8 @@ export function DeckPage() {
     return () => window.clearTimeout(t)
   }, [drawing, deck, load])
 
-  const count = deck?.slides.length ?? 0
+  const excel = deck?.kind === 'XLSX'
+  const count = (excel ? deck?.sheets.length : deck?.slides.length) ?? 0
   const at = Math.min(Math.max(Number(params.get('s')) || 1, 1), Math.max(count, 1))
   const go = useCallback((no: number, version?: number) => {
     setParams((p) => {
@@ -57,6 +60,7 @@ export function DeckPage() {
   }, [setParams])
 
   useEffect(() => {
+    if (excel) return
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
       const t = e.target as HTMLElement | null
@@ -69,7 +73,7 @@ export function DeckPage() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [at, count, go])
+  }, [at, count, go, excel])
 
   useEffect(() => {
     list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -78,14 +82,14 @@ export function DeckPage() {
   const send = async (files: readonly File[]) => {
     setDragging(false)
     if (!deck?.canUpload) return
-    const file = pickPptx(files)
+    const file = pickPlanFile(files, deck.kind)
     if (typeof file === 'string') return setNote(file)
     setBusy(true)
     setNote(null)
     try {
       const d = await deckApi.addVersion(id, file)
       setDeck(d)
-      go(Math.min(at, d.slides.length), d.shown)
+      go(Math.max(1, Math.min(at, d.kind === 'XLSX' ? d.sheets.length : d.slides.length)), d.shown)
       setNote(`${d.shown}판을 올렸습니다.`)
     } catch (e) {
       setNote(failed(e, '올리지 못했습니다.'))
@@ -97,7 +101,7 @@ export function DeckPage() {
   const pick = () => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = '.pptx'
+    input.accept = planAccept(deck?.kind)
     input.onchange = () => void send([...(input.files ?? [])])
     input.click()
   }
@@ -145,7 +149,8 @@ export function DeckPage() {
           {drawing && ` · 슬라이드를 그리는 중입니다 (${deck.slides.filter((s) => s.state !== 'DRAWING').length}/${count})`}
         </p>
       )}
-      {(note || busy) && <p className="meta" role="status">{busy ? '올리는 중입니다. 슬라이드의 글을 읽고 있습니다.' : note}</p>}
+      {(note || busy) && <p className="meta" role="status">{busy ? `올리는 중입니다. ${excel ? '시트를' : '슬라이드의 글을'} 읽고 있습니다.` : note}</p>}
+      {excel ? <Workbook deck={deck} at={at} go={go} /> : (
       <div className="deckbody">
         <ol className="deckthumbs" aria-label="슬라이드" ref={list}>
           {deck.slides.map((s) => (
@@ -168,6 +173,7 @@ export function DeckPage() {
           </figcaption>
         </figure>
       </div>
+      )}
       {(dragging || busy) && deck.canUpload && (
         <div className="deckdrop"
           onDragOver={(e) => {

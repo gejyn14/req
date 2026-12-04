@@ -196,3 +196,150 @@
   border-radius: 4px;
   font-weight: 600;
 }
+
+/* An Excel 기획서: the cell bar, the grid on white as Excel draws it, the sheet tabs below */
+.sheetview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: calc(100vh - 190px);
+  min-height: 360px;
+}
+.sheetbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+.sheetbar .grow {
+  flex: 1;
+}
+.sheetaddr {
+  min-width: 48px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.sheetvalue {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 4.5em;
+  overflow-y: auto;
+}
+.sheetnote {
+  color: var(--bad);
+  font-size: 12px;
+}
+.sheethidden {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.sheetwrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+}
+.sheetgrid {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.sheetgrid th {
+  position: sticky;
+  z-index: 1;
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 500;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 2px 4px;
+}
+.sheetgrid thead th {
+  top: 0;
+  text-align: center;
+}
+.sheetgrid tbody th {
+  left: 0;
+  text-align: right;
+}
+.sheetgrid thead th.corner {
+  left: 0;
+  z-index: 2;
+}
+.sheetgrid td {
+  position: relative;
+  background: #fff;
+  color: #111;
+  border-right: 1px solid #e2e2e2;
+  border-bottom: 1px solid #e2e2e2;
+  padding: 2px 4px;
+  vertical-align: bottom;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: cell;
+}
+.sheetgrid td.picked {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.sheetgrid td.hasnote::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-top: 6px solid #d32f2f;
+  border-left: 6px solid transparent;
+}
+.sheetmore {
+  margin: 8px;
+}
+.sheettabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+}
+.sheettabs button {
+  flex: none;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 var(--r-sm) var(--r-sm);
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.sheettabs button[aria-selected='true'] {
+  background: var(--surface);
+  color: var(--fg);
+  font-weight: 600;
+  border-bottom: 2px solid var(--accent);
+}
+.sheettabs button.hidden {
+  font-style: italic;
+  opacity: 0.7;
+}
+.sheettabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.deckxls {
+  color: var(--muted);
+  font-weight: 600;
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 100% 18px, 48px 100%;
+}

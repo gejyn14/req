@@ -7,14 +7,14 @@ import { pathLabel } from '../biz/tree'
 import { canUploadDeck } from '../permissions'
 import { seoulMonthDay } from '../time'
 import { ErrorNote, Loading } from '../ui/State'
-import { deckApi, pickPptx, slideUrl, type DeckSummary } from './api'
+import { deckApi, pickPlanFile, planAccept, slideUrl, type DeckSummary } from './api'
 import './deck.css'
 
 const failed = (e: unknown, what: string) => (e instanceof ApiError ? e.message : `${what} 잠시 뒤 다시 해 보세요.`)
 
 /**
- * 기획서: the PPT files of the 업무 chosen in the tree, newest upload first. A .pptx dropped on the page or picked goes
- * to the 업무 named above the list, and opens once its text is read.
+ * 기획서: the PPT and Excel files of the 업무 chosen in the tree, newest upload first. A .pptx or .xlsx dropped on the
+ * page or picked goes to the 업무 named above the list, and opens once it is read.
  */
 export function DecksPage() {
   const { user } = useAuth()
@@ -46,9 +46,9 @@ export function DecksPage() {
 
   const send = async (files: readonly File[]) => {
     setDragging(false)
-    const file = pickPptx(files)
+    const file = pickPlanFile(files)
     if (typeof file === 'string') return setNote(file)
-    if (projectId == null || into == null) return setNote('PPT를 올릴 수 있는 업무가 없습니다. 업무를 맡은 BA나 현업이 올립니다.')
+    if (projectId == null || into == null) return setNote('기획서를 올릴 수 있는 업무가 없습니다. 업무를 맡은 BA나 현업이 올립니다.')
     setBusy(true)
     setNote(null)
     try {
@@ -64,7 +64,7 @@ export function DecksPage() {
   const pick = () => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = '.pptx'
+    input.accept = planAccept()
     input.onchange = () => void send([...(input.files ?? [])])
     input.click()
   }
@@ -82,7 +82,7 @@ export function DecksPage() {
       onDragEnter={(e) => canUpload && e.dataTransfer.types.includes('Files') && setDragging(true)}>
       <header className="deckshead">
         <h2 id="decks-title">기획서</h2>
-        <p className="meta">화면과 업무를 기획한 PPT를 그대로 올려 둡니다. 고친 파일은 같은 기획서에 새 판으로 올립니다.</p>
+        <p className="meta">화면과 업무를 기획한 PPT와 엑셀을 그대로 올려 둡니다. 고친 파일은 같은 기획서에 새 판으로 올립니다.</p>
       </header>
       {canUpload && (
         <div className="decksup">
@@ -92,8 +92,8 @@ export function DecksPage() {
               {targets.map((b) => <option key={b.id} value={b.id}>{pathLabel(bizList, b.id)}</option>)}
             </select>
           </label>
-          <button type="button" className="btn primary sm" disabled={busy} onClick={pick}>PPT 올리기</button>
-          <span className="meta">{busy ? '올리는 중입니다. 슬라이드의 글을 읽고 있습니다.' : '.pptx 파일을 이곳에 끌어다 놓아도 됩니다.'}</span>
+          <button type="button" className="btn primary sm" disabled={busy} onClick={pick}>파일 올리기</button>
+          <span className="meta">{busy ? '올리는 중입니다. 파일을 읽고 있습니다.' : '.pptx나 .xlsx 파일을 이곳에 끌어다 놓아도 됩니다.'}</span>
         </div>
       )}
       {note && <p className="meta" role="status">{note}</p>}
@@ -104,13 +104,15 @@ export function DecksPage() {
           {shown.map((d) => (
             <li key={d.id}>
               <Link to={`/decks/${d.id}`} className="deckcard">
-                <span className="deckthumb">
-                  {d.drawn > 0 ? <img src={slideUrl(d.id, d.version, 1, 'thumb')} alt="" loading="lazy" /> : <span className="meta">그리는 중</span>}
-                </span>
+                {d.kind === 'XLSX' ? <span className="deckthumb deckxls">엑셀</span> : (
+                  <span className="deckthumb">
+                    {d.drawn > 0 ? <img src={slideUrl(d.id, d.version, 1, 'thumb')} alt="" loading="lazy" /> : <span className="meta">그리는 중</span>}
+                  </span>
+                )}
                 <span className="decktitle">{d.title}</span>
                 <span className="meta">{pathLabel(bizList, d.bizId)}</span>
                 <span className="meta">
-                  {d.version}판 · 슬라이드 {d.slides}장 · {d.uploadedBy} · {seoulMonthDay(d.uploadedAt)}
+                  {d.version}판 · {d.kind === 'XLSX' ? `시트 ${d.slides}개` : `슬라이드 ${d.slides}장`} · {d.uploadedBy} · {seoulMonthDay(d.uploadedAt)}
                   {d.drawn < d.slides && ` · 그리는 중 ${d.drawn}/${d.slides}`}
                 </span>
               </Link>
