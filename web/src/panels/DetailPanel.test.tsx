@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/http'
@@ -39,7 +39,7 @@ function fakeStore(flags = 0, item = ITEM, counts: Record<string, number> = {}):
 }
 
 function setup(tab: DetailTab | null, mode: 'drawer' | 'page' = 'drawer', flags = 0, pinned = false, item = ITEM, me = ME, withDocument = false,
-  more: { counts?: Record<string, number>; thread?: number } = {}) {
+  more: { counts?: Record<string, number>; thread?: number; home?: ReactNode } = {}) {
   vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
     if (path === '/api/auth/me') return structuredClone(me)
     if (withDocument && path.startsWith(`/api/projects/1/templates/${item.type}?`)) {
@@ -63,7 +63,7 @@ function setup(tab: DetailTab | null, mode: 'drawer' | 'page' = 'drawer', flags 
       <AuthProvider>
         <BizProvider>
           <DetailPanel store={fakeStore(flags, item, more.counts)} itemId={5} meta={TEST_META} projectId={1} mode={mode} tab={tab} onTab={() => {}}
-            onOpen={() => {}} onClose={() => {}} thread={more.thread} />
+            onOpen={() => {}} onClose={() => {}} thread={more.thread} home={more.home} />
           <Where />
         </BizProvider>
       </AuthProvider>
@@ -122,24 +122,31 @@ describe('DetailPanel', () => {
     expect(await screen.findByText('SCR-5의 문서 · 스레드 12')).toBeTruthy()
   })
 
-  it('크게 보기 in the drawer is a link to the item page, for any type, and the icon beside it opens a new tab; the page has neither', async () => {
+  it('크게 보기 in the drawer is a link to the item page on the tab it shows, for any type, and the icon beside it opens a new tab; the page has neither', async () => {
     const opened = vi.spyOn(platform, 'openWindow').mockImplementation(() => {})
     setup('info', 'drawer', 0, false, { ...ITEM, type: 'ENTITY', code: 'ENT-5' })
     const tab = within(screen.getByLabelText('항목 상세')).getByRole('button', { name: '새 탭으로 열기' })
     expect(tab.getAttribute('title')).toBe('새 탭으로 열기')
     fireEvent.click(tab)
-    expect(opened).toHaveBeenCalledWith('/items/5')
+    expect(opened).toHaveBeenCalledWith('/items/5?tab=info')
     const big = within(screen.getByLabelText('항목 상세')).getByRole('link', { name: '크게 보기' })
-    expect(big.getAttribute('href')).toBe('/items/5')
+    expect(big.getAttribute('href')).toBe('/items/5?tab=info')
     expect(big.getAttribute('title')).toBe('이 항목을 페이지로 엽니다. Ctrl을 누른 채 누르면 새 탭으로 엽니다.')
     expect(screen.queryByRole('button', { name: '새 창' })).toBeNull()
     fireEvent.click(big)
-    expect(screen.getByTestId('where').textContent).toBe('/items/5')
+    expect(screen.getByTestId('where').textContent).toBe('/items/5?tab=info')
     cleanup()
     setup('info', 'page')
     await screen.findByRole('tab', { name: '정보' })
     expect(within(screen.getByLabelText('항목 상세')).queryByRole('link', { name: '크게 보기' })).toBeNull()
     expect(within(screen.getByLabelText('항목 상세')).queryByRole('button', { name: '새 탭으로 열기' })).toBeNull()
+  })
+
+  it('a page with a 홈 opens on it, before the other tabs, and shows it in the tab', async () => {
+    setup(null, 'page', 0, false, ITEM, ME, false, { home: <p>화면의 홈</p> })
+    await waitFor(() => expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['홈', '정보', '하위 항목', '연결', '댓글', '첨부', '이력']))
+    expect(screen.getByRole('tab', { name: '홈' }).getAttribute('aria-selected')).toBe('true')
+    expect(within(screen.getByRole('tabpanel')).getByText('화면의 홈')).toBeTruthy()
   })
 
   it('a 테이블 shows ERD에서 보기 in the header, to its box on the 물리 ERD; an 엔터티 to the 논리 ERD; a 화면 none', async () => {

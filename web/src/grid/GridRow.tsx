@@ -1,4 +1,4 @@
-import { ArrowUpRight } from 'lucide-react'
+import { PanelRightOpen } from 'lucide-react'
 import { memo } from 'react'
 import { AI_MARK, proposalText } from '../analysis/api'
 import type { AnalysisMark, ItemDto } from '../api/types'
@@ -74,7 +74,7 @@ export const Row = memo(function Row(p: RowProps) {
       return (
         <div key={col.key} role="rowheader" data-rh={p.r} className={`gcell grn frozen${p.rowSel ? ' rsel' : ''}`} style={style}>
           <button type="button" tabIndex={-1} className="grnopen" title="상세 열기 (행 번호를 두 번 눌러도 열립니다)" aria-label="상세 열기">
-            <ArrowUpRight size={14} aria-hidden />
+            <PanelRightOpen size={14} aria-hidden />
           </button>
           {p.ai?.unreviewed && <span className="grnai" title={AI_MARK} aria-label={AI_MARK}>AI</span>}
           {!!p.impact && <span className="grnimp" title={`영향확인 필요 ${p.impact}건`} aria-label="영향확인 필요">!</span>}

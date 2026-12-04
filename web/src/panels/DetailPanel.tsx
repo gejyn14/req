@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { BelongRow, SplitSpecs, useBelong } from '../ab/Belonging'
 import { useVariant } from '../ab/useVariant'
@@ -37,10 +37,10 @@ import { OriginPill } from './TraceTree'
 import { usePanelCells } from './usePanelCells'
 import { tab as asTab, Tablist } from '../ui/Tablist'
 
-export type DetailTab = 'info' | 'document' | 'children' | 'links' | 'comments' | 'attachments' | 'history' | 'baseline'
+export type DetailTab = 'home' | 'info' | 'document' | 'children' | 'links' | 'comments' | 'attachments' | 'history' | 'baseline'
 
 const TAB_LABELS: Record<DetailTab, string> = {
-  info: '정보', document: '문서', children: '하위 항목', links: '연결', comments: '댓글', attachments: '첨부', history: '이력',
+  home: '홈', info: '정보', document: '문서', children: '하위 항목', links: '연결', comments: '댓글', attachments: '첨부', history: '이력',
   baseline: '기준선 비교',
 }
 
@@ -82,17 +82,19 @@ export interface DetailPanelProps {
   onOpen: (ref: ItemRef, comment?: CommentCompose) => void
   /** The drawer's 닫기 (and Esc inside it). */
   onClose?: () => void
+  /** The page's 홈 (an RFP 요구사항's, a 화면's or an 업무 규칙's): the first tab, the one the page opens on. */
+  home?: ReactNode
 }
 
 /**
  * One item in detail: a header (code, name, type, 구분, status; 진행 under it for a type with a workflow, with the status
- * and its actions, and for any item while it has 영향확인 flags, with their reasons) and the tabs 정보, 문서 (types whose
+ * and its actions, and for any item while it has 영향확인 flags, with their reasons) and the tabs 홈 (a page given one), 정보, 문서 (types whose
  * template has a document; first for a type whose content it is), 하위 항목 (types with children), 연결, 댓글, 이력, and
  * 기준선 비교 once the project has a baseline. Each tab loads what it shows; every item edit goes through
  * `store.applyBatch`, as in the grid.
  */
 export function DetailPanel({
-  store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, thread, openAt, onOpen, onClose,
+  store, itemId, meta, projectId, mode, tab, onTab, traceRoot, traceKey, comment, thread, openAt, onOpen, onClose, home,
 }: DetailPanelProps) {
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const { user } = useAuth()
@@ -115,6 +117,7 @@ export function DetailPanel({
   // Such a type's template always has the document, so the tab need not wait for the template to open on it.
   if (documentBody) tabs.unshift('document')
   else if (hasDocument) tabs.splice(1, 0, 'document')
+  if (home) tabs.unshift('home')
   if (baselines?.length) tabs.push('baseline')
   const openComments = openOnRow(snap.commentCounts, itemId)
   const openOnText = snap.commentCounts.get(itemId)?.[DOC_THREAD] ?? 0
@@ -183,6 +186,8 @@ export function DetailPanel({
     if (!snap.loaded) return <Loading />
     if (!item) return <ErrorNote>{snap.error ?? '삭제되었거나 없는 항목입니다.'}</ErrorNote>
     switch (current) {
+      case 'home':
+        return home
       case 'info':
         return infoColumns && ctx
           ? <InfoTab item={item} columns={infoColumns} ctx={ctx} pending={snap.pending} rejected={snap.rejected} me={user ?? null}
@@ -267,9 +272,9 @@ export function DetailPanel({
           {erd && <Link className="btn ghost sm" to={erd} title="ERD에서 이 항목의 상자를 가운데 둡니다">ERD에서 보기</Link>}
           {mode === 'drawer' && (
             <>
-              <Link className="btn ghost sm" to={`/items/${itemId}`} title="이 항목을 페이지로 엽니다. Ctrl을 누른 채 누르면 새 탭으로 엽니다.">크게 보기</Link>
+              <Link className="btn ghost sm" to={`/items/${itemId}?tab=${current}`} title="이 항목을 페이지로 엽니다. Ctrl을 누른 채 누르면 새 탭으로 엽니다.">크게 보기</Link>
               <button type="button" className="btn ghost sm iconbtn" title="새 탭으로 열기" aria-label="새 탭으로 열기"
-                onClick={() => platform.openWindow(`/items/${itemId}`)}>
+                onClick={() => platform.openWindow(`/items/${itemId}?tab=${current}`)}>
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                   <path fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
                     d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" />
@@ -302,7 +307,7 @@ export function DetailPanel({
           </button>
         ))}
       </Tablist>
-      <div className="dbody" role="tabpanel" id="dtab-panel" aria-labelledby={`dtab-${current}`}>
+      <div className={current === 'home' ? 'dbody dhome' : 'dbody'} role="tabpanel" id="dtab-panel" aria-labelledby={`dtab-${current}`}>
         {body()}
       </div>
     </Root>

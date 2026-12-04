@@ -3,7 +3,6 @@ import { Link } from 'react-router'
 import { api, ApiError } from '../api/http'
 import type { BatchResult } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
-import { BizPath } from '../biz/BizTree'
 import { WriteButton } from '../compose/WriteButton'
 import { ScreenHtml } from '../screen/ScreenHtml'
 import { PinBadge, PinBar, PinnedComments, usePins } from '../screen/pins'
@@ -23,7 +22,7 @@ type KindFilter = (typeof KINDS)[number]
 /**
  * B's page of a 화면 or 업무 규칙: the place its requirements are written. Its components (a 화면's IO 항목; one picked
  * narrows the 명세 to it), its 명세 by number with 명세 추가, the other 명세 that touch it, and the 요청 written under it.
- * 상세 정보 opens the item's usual detail.
+ * The 홈 tab of its page.
  */
 export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: number }) {
   const { user } = useAuth()
@@ -53,8 +52,8 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
     return () => document.removeEventListener('visibilitychange', onShow)
   }, [load])
 
-  if (error && !data) return <ErrorNote className="page">{error}</ErrorNote>
-  if (!data) return <Loading className="page" />
+  if (error && !data) return <ErrorNote>{error}</ErrorNote>
+  if (!data) return <Loading />
   const { owner } = data
   const screen = owner.type === 'SCREEN'
   const here = screen ? '이 화면' : '이 규칙'
@@ -72,17 +71,7 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
   const specPin = (s: SpecRow) => screen && <PinBadge pins={pins} itemId={s.id} label={`명세 ${s.alias ?? s.code}`} mayPlace={editsScreen || mayAdd} />
 
   return (
-    <div className={`page ownerpage${screen ? ' wide' : ''}`}>
-      <BizPath bizId={owner.bizId} />
-      <header className="ohead">
-        <h2><span className="tcode">{owner.code}</span> {owner.name}</h2>
-        <span className="meta">{screen ? '화면' : '업무 규칙'}</span>
-        {owner.status && <span className="tstatus">{owner.status}</span>}
-        {owner.ownerName && <span className="meta">담당 {owner.ownerName}</span>}
-        <div className="grow" />
-        <Link className="btn ghost sm" to={`/items/${owner.id}?view=detail`} title="정보, 문서, 연결, 댓글, 이력">상세 정보</Link>
-        <Link className="btn ghost sm" to={`/items/${owner.id}/spec`}>개발 명세</Link>
-      </header>
+    <div className={`ownerpage${screen ? ' wide' : ''}`}>
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className={`obody${screen ? ' withhtml' : ''}${screen && !aside ? ' noside' : ''}`}>
         {screen && (
@@ -107,7 +96,7 @@ export function OwnerPage({ projectId, ownerId }: { projectId: number; ownerId: 
                   </li>
                 ))}
               </ul>
-              {data.parts.length === 0 && <p className="meta">화면 IO 항목이 없습니다. 상세 정보의 하위 항목에서 넣습니다.</p>}
+              {data.parts.length === 0 && <p className="meta">화면 IO 항목이 없습니다. 하위 항목 탭에서 넣습니다.</p>}
             </section>
           )}
           {screen && <ScreenUses projectId={projectId} data={data} editable={editsScreen} onChanged={load} />}

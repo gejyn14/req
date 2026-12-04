@@ -56,9 +56,11 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   // 질문 N of the 개발 명세: the open threads of that field (or `_row`) on 댓글.
   const openAt = askedTab === 'comments' ? params.get('open') ?? undefined : undefined
   const [comment, setComment] = useState(opened)
-  // B: a 화면 or 업무 규칙 opens as the place its requirements are written, unless the detail is asked for (상세 정보, a tab).
+  // B: an RFP 요구사항, a 화면 or an 업무 규칙 has a 홈 before its other tabs, and opens on it unless a tab is asked for.
   const b = useVariant() === 'B'
-  const ownerView = b && (type === 'SCREEN' || type === 'RULE' || type === 'GOAL') && !params.has('view') && !askedTab && !state?.tab && !opened
+  const owner = b && (type === 'SCREEN' || type === 'RULE' || type === 'GOAL')
+  const [opensHome] = useState(tab === null || tab === 'home')
+  const ownerView = owner && opensHome
   // One page view once the type tells which page this is; one the search opened counts as the search's (usePageViews).
   const searched = fromSearch(state)
   useEffect(() => {
@@ -92,7 +94,7 @@ function ItemPageBody({ itemId }: { itemId: number }) {
   const projectId = project?.id
   const [store, setStore] = useState<ListStore | null>(null)
   useEffect(() => {
-    if (!socket || !type || projectId === undefined || ownerView) return
+    if (!socket || !type || projectId === undefined) return
     const s = new ListStore({ project: projectId, type, itemId, socket, api })
     setStore(s)
     void s.load()
@@ -100,18 +102,16 @@ function ItemPageBody({ itemId }: { itemId: number }) {
       s.dispose()
       setStore(null)
     }
-  }, [socket, type, projectId, itemId, ownerView])
+  }, [socket, type, projectId, itemId])
 
   if (missing) return <NotFound />
   if (error) return <ErrorNote className="page">{error}</ErrorNote>
-  if (ownerView && projectId !== undefined) {
-    return type === 'GOAL' ? <GoalHome projectId={projectId} goalId={itemId} /> : <OwnerPage projectId={projectId} ownerId={itemId} />
-  }
   if (!store || !meta || projectId === undefined) return <Loading />
   return (
     <div className="page itempage">
       <DetailPanel mode="page" store={store} itemId={itemId} meta={meta} projectId={projectId} tab={tab} comment={comment} thread={thread} openAt={openAt}
         traceRoot={state?.traceRoot} traceKey={state?.traceKey}
+        home={owner ? (type === 'GOAL' ? <GoalHome projectId={projectId} goalId={itemId} /> : <OwnerPage projectId={projectId} ownerId={itemId} />) : undefined}
         onTab={(t) => {
           setTab(t)
           setComment(undefined)

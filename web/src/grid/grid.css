@@ -298,7 +298,7 @@
   border: 0;
   border-radius: var(--r-sm);
   background: none;
-  color: var(--p1);
+  color: var(--muted);
   font: inherit;
   line-height: inherit;
   cursor: pointer;
@@ -308,7 +308,8 @@
   visibility: visible;
 }
 .gcell.grn .grnopen:hover {
-  background: var(--p1-weak);
+  background: var(--accent-weak);
+  color: var(--accent);
 }
 .gcell.grn .grnopen svg.lucide {
   display: block;

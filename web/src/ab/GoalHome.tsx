@@ -21,7 +21,7 @@ const STATUSES = ['작성중', '확인요청', '보완요청', '확인완료'] a
 /**
  * B's page of an RFP 요구사항: the home of its work. How far its 명세 are confirmed, what waits on the reader, its 기획서
  * and 참고자료, its 명세 with each one's 업무, 대상 and the 요청 behind it, then the 업무 규칙 they reach, its 요청 and IT 요건,
- * and the 산출물 its 명세 reach by type. 상세 정보 opens the item's usual detail.
+ * and the 산출물 its 명세 reach by type. The 홈 tab of its page.
  */
 export function GoalHome({ projectId, goalId }: { projectId: number; goalId: number }) {
   const { user } = useAuth()
@@ -53,8 +53,8 @@ export function GoalHome({ projectId, goalId }: { projectId: number; goalId: num
   }, [load])
 
   const specBiz = useMemo(() => [...new Set((data?.specs ?? []).map((s) => s.bizId).filter((b): b is number => b != null))], [data])
-  if (error && !data) return <ErrorNote className="page">{error}</ErrorNote>
-  if (!data) return <Loading className="page" />
+  if (error && !data) return <ErrorNote>{error}</ErrorNote>
+  if (!data) return <Loading />
   const { goal, specs, todo } = data
   const count = (s: string) => specs.filter((x) => x.status === s).length
   const confirmed = count('확인완료')
@@ -66,15 +66,7 @@ export function GoalHome({ projectId, goalId }: { projectId: number; goalId: num
   const addTo = user ? bizList.filter((b) => b.active && canCreate(user, 'BA_REQ', b.id)) : []
 
   return (
-    <div className="page goalpage">
-      <header className="ohead">
-        <h2><span className="tcode">{goal.code}</span> {goal.name}</h2>
-        <span className="meta">RFP 요구사항</span>
-        {goal.status && <span className="tstatus">{goal.status}</span>}
-        {goal.owners.length > 0 && <span className="meta">담당 {goal.owners.join(', ')}</span>}
-        <div className="grow" />
-        <Link className="btn ghost sm" to={`/items/${goal.id}?view=detail`} title="정보, 문서, 연결, 댓글, 이력">상세 정보</Link>
-      </header>
+    <div className="goalpage">
       {error && <ErrorNote>{error}</ErrorNote>}
 
       <section className="osec gstrip" aria-label="진행">
@@ -126,7 +118,7 @@ export function GoalHome({ projectId, goalId }: { projectId: number; goalId: num
             {(files ?? []).slice(0, 6).map((f) => <a key={f.id} href={fileUrl(f.id)}>{f.fileName}</a>)}
             {files !== null && files.length === 0 && <span className="meta">없음</span>}
             {files !== null && files.length > 6 && <span className="meta">외 {files.length - 6}개</span>}
-            <Link className="btn ghost sm" to={`/items/${goal.id}?view=detail&tab=attachments`}>올리기</Link>
+            <Link className="btn ghost sm" to={`/items/${goal.id}?tab=attachments`}>올리기</Link>
           </p>
         </section>
       </div>

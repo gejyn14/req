@@ -161,7 +161,6 @@
 /* The page of a 화면 or 업무 규칙. */
 .ownerpage {
   max-width: 1180px;
-  margin-top: 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -307,7 +306,10 @@
   font-weight: 600;
 }
 
-/* 화면 HTML on the left of a screen's page, its 명세 and 요청 on the right; both fill the window and scroll apart. */
+/* 화면 HTML on the left of a screen's 홈, its 명세 and 요청 on the right; both fill the tab and scroll apart. */
+.dbody.dhome {
+  container-type: size;
+}
 .ownerpage.wide {
   max-width: none;
 }
@@ -334,18 +336,18 @@
   gap: 12px;
   min-width: 0;
   position: sticky;
-  top: 12px;
-  max-height: calc(100vh - 140px);
+  top: 0;
+  max-height: 100cqh;
   overflow: auto;
 }
 .shtml {
   position: sticky;
-  top: 12px;
+  top: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  height: calc(100vh - 140px);
+  height: 100cqh;
   min-height: 420px;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -563,7 +565,6 @@
 /* The page of an RFP 요구사항: the home of its work. */
 .goalpage {
   max-width: 1180px;
-  margin-top: 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
