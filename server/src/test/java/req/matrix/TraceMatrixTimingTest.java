@@ -210,7 +210,7 @@ class TraceMatrixTimingTest extends IntegrationTest {
             Map<Source, Integer> size = new LinkedHashMap<>();
             long t0 = System.nanoTime();
             for (Source s : candidates) size.put(s, closure(c, s.id()));
-            out.add("MATRIX_TIMING closure of %d candidate sources (60 widest by direct fan-out, 10 추진 과제, a hub table's 컬럼) in %,d ms"
+            out.add("MATRIX_TIMING closure of %d candidate sources (60 widest by direct fan-out, 10 RFP 요구사항, a hub table's 컬럼) in %,d ms"
                     .formatted(candidates.size(), (System.nanoTime() - t0) / 1_000_000));
             List<Source> widest = size.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(20).map(Map.Entry::getKey).toList();
             for (Source s : widest) {

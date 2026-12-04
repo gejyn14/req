@@ -2,7 +2,7 @@
   "bizSelected" : 7,
   "itemTypes" : [ {
     "code" : "GOAL",
-    "label" : "추진 과제",
+    "label" : "RFP 요구사항",
     "kind" : "REQUIREMENT",
     "parent" : null
   }, {
@@ -84,7 +84,7 @@
   "linkTypes" : [ {
     "code" : "GOAL_REQ",
     "forwardLabel" : "현업 요구사항",
-    "reverseLabel" : "추진 과제",
+    "reverseLabel" : "RFP 요구사항",
     "lateral" : false,
     "pairs" : [ [ "GOAL", "BIZ_REQ" ] ]
   }, {
@@ -102,13 +102,13 @@
   }, {
     "code" : "GOAL_IT",
     "forwardLabel" : "IT 요건",
-    "reverseLabel" : "추진 과제",
+    "reverseLabel" : "RFP 요구사항",
     "lateral" : false,
     "pairs" : [ [ "GOAL", "IT_REQ" ] ]
   }, {
     "code" : "GOAL_BA",
     "forwardLabel" : "BA 요구사항",
-    "reverseLabel" : "추진 과제",
+    "reverseLabel" : "RFP 요구사항",
     "lateral" : false,
     "pairs" : [ [ "GOAL", "BA_REQ" ] ]
   }, {
@@ -686,10 +686,10 @@
       "label" : "#"
     }, {
       "key" : "code",
-      "label" : "과제ID"
+      "label" : "RFP 요구사항ID"
     }, {
       "key" : "name",
-      "label" : "과제명"
+      "label" : "RFP 요구사항명"
     }, {
       "key" : "biz",
       "label" : "업무"
@@ -748,7 +748,7 @@
       "label" : "상태"
     }, {
       "key" : "link:GOAL_REQ:in",
-      "label" : "추진 과제"
+      "label" : "RFP 요구사항"
     }, {
       "key" : "link:REFINES:out",
       "label" : "BA 요구사항"
@@ -803,7 +803,7 @@
       "label" : "산출물"
     }, {
       "key" : "link:GOAL_BA:in",
-      "label" : "추진 과제"
+      "label" : "RFP 요구사항"
     }, {
       "key" : "link:IT_BA:in",
       "label" : "관련 IT 요건"
@@ -863,7 +863,7 @@
       "label" : "산출물"
     }, {
       "key" : "link:GOAL_IT:in",
-      "label" : "추진 과제"
+      "label" : "RFP 요구사항"
     }, {
       "key" : "link:IT_BA:out",
       "label" : "관련 BA 요구사항"

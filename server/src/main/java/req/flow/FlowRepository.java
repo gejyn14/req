@@ -84,8 +84,8 @@ class FlowRepository {
 
     /**
      * Who a 확인요청 of the BA 요구사항 asks (P3, O5): the distinct authors of the live 현업 요구사항 that it refines, those
-     * it may ask only ({@link #askable}), without the actor, by id. A 명세 written straight from a 추진 과제 refines no 요청:
-     * then the 과제's 현업 담당자 are asked.
+     * it may ask only ({@link #askable}), without the actor, by id. A 명세 written straight from an RFP 요구사항 refines no 요청:
+     * then the RFP 요구사항's 현업 담당자 are asked.
      */
     List<Long> recipients(long baReqId, long actorId) {
         List<Long> writers = jdbc.sql("""
@@ -110,7 +110,7 @@ class FlowRepository {
 
     /**
      * The live items each of {@code fromIds} links to by {@code type} (a roll-up's children: the BA 요구사항 refining a 현업
-     * 요구사항, the 현업 요구사항 of a 추진 과제), by id, with their status ("" for none); every id has an entry.
+     * 요구사항, the 현업 요구사항 of an RFP 요구사항), by id, with their status ("" for none); every id has an entry.
      */
     Map<Long, Map<Long, String>> liveTo(LinkType type, Collection<Long> fromIds) {
         Map<Long, Map<Long, String>> out = new HashMap<>();

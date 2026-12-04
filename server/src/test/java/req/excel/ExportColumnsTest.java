@@ -51,7 +51,7 @@ class ExportColumnsTest {
         assertThat(entity).containsEntry("link:ERD_REL:out", "관계").containsEntry("link:MAPS:out", "물리 테이블").doesNotContainKey("link:ERD_REL:in");
         assertThat(labels(ItemType.TABLE, true)).containsEntry("link:MAPS:in", "논리 엔터티");
         assertThat(labels(ItemType.GOAL, true)).containsEntry("link:GOAL_REQ:out", "현업 요구사항");
-        assertThat(labels(ItemType.BIZ_REQ, true)).containsEntry("link:GOAL_REQ:in", "추진 과제").containsEntry("link:REFINES:out", "BA 요구사항");
+        assertThat(labels(ItemType.BIZ_REQ, true)).containsEntry("link:GOAL_REQ:in", "RFP 요구사항").containsEntry("link:REFINES:out", "BA 요구사항");
     }
 
     @Test
@@ -69,7 +69,7 @@ class ExportColumnsTest {
     void requirementsHaveNoOriginLabelAndNamedCodeLabels() {
         var ba = labels(ItemType.BA_REQ, true);
         assertThat(ba).doesNotContainKey("originLabel").containsEntry("code", "요구사항ID").containsEntry("name", "요구사항명");
-        assertThat(labels(ItemType.GOAL, true)).containsEntry("code", "과제ID");
+        assertThat(labels(ItemType.GOAL, true)).containsEntry("code", "RFP 요구사항ID");
         assertThat(labels(ItemType.TABLE, true)).containsEntry("code", "테이블 물리명").containsEntry("name", "테이블 논리명");
         assertThat(labels(ItemType.UNIT_TEST, true)).containsEntry("code", "케이스ID").containsEntry("name", "케이스명");
         assertThat(labels(ItemType.PROGRAM, true)).containsEntry("code", "프로그램ID").containsEntry("name", "프로그램명");

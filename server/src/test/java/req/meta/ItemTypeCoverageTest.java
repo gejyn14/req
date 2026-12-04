@@ -28,8 +28,8 @@ import tools.jackson.databind.JsonNode;
  * Every item type through every place that lists types, so a new {@link ItemType} one of them does not know fails here:
  * /api/meta, the default templates, the 추적표 and 누락 점검, 현황, 개발 명세, search, 연결 보기, the link suggestions of
  * every link pair, the Excel export and 기준선. One item of each type in a project of its own, a child under an item of
- * its parent type; one BA 요구사항 names every 산출물 and child, under a 현업 요구사항 and a 추진 과제, and so does one IT 요건,
- * under the same 추진 과제 and beside that BA 요구사항.
+ * its parent type; one BA 요구사항 names every 산출물 and child, under a 현업 요구사항 and an RFP 요구사항, and so does one IT 요건,
+ * under the same RFP 요구사항 and beside that BA 요구사항.
  */
 class ItemTypeCoverageTest extends IntegrationTest {
 

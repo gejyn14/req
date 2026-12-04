@@ -49,12 +49,12 @@ public class DeckService {
 
     public record SheetView(int no, String name, boolean hidden, int rows, int cols, boolean truncated) {}
 
-    /** The 추진 과제 a 기획서 belongs to. */
+    /** The RFP 요구사항 a 기획서 belongs to. */
     public record GoalRef(long id, String code, String name) {}
 
     /**
      * A deck with one version's slides or sheets ({@code shown}); width and height are that version's slide size in points.
-     * {@code kind}: PPTX or XLSX. {@code goal}: its 추진 과제, null for none.
+     * {@code kind}: PPTX or XLSX. {@code goal}: its RFP 요구사항, null for none.
      */
     public record DeckView(long id, long bizId, String title, String kind, GoalRef goal, boolean canUpload, boolean canDelete, List<VersionView> versions,
             int shown, int width, int height, List<SlideView> slides, List<SheetView> sheets) {}
@@ -93,7 +93,7 @@ public class DeckService {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    /** The project's 기획서, or only one 추진 과제's with {@code goalId}. */
+    /** The project's 기획서, or only one RFP 요구사항's with {@code goalId}. */
     public List<DeckSummary> list(long projectId, Long goalId) {
         projects.biz(projectId); // 404 for an unknown project
         return repo.decks(projectId).stream().filter(r -> goalId == null || r.goal() != null && r.goal().id() == goalId)
@@ -102,7 +102,7 @@ public class DeckService {
                 .toList();
     }
 
-    /** A new deck in the 업무 from its first file, under the 추진 과제 {@code goalId} when given. */
+    /** A new deck in the 업무 from its first file, under the RFP 요구사항 {@code goalId} when given. */
     public DeckView create(UserPrincipal u, long projectId, long bizId, Long goalId, MultipartFile file) {
         BizView biz = projects.biz(projectId).stream().filter(b -> b.id() == bizId && b.active()).findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "BAD_BIZ", "없는 업무입니다."));
@@ -111,7 +111,7 @@ public class DeckService {
         return store(u, null, biz.id(), goalId, null, file);
     }
 
-    /** Puts the deck under a 추진 과제, or under none with null. Whoever may upload to the deck may. */
+    /** Puts the deck under an RFP 요구사항, or under none with null. Whoever may upload to the deck may. */
     public DeckView setGoal(UserPrincipal u, long deckId, Long goalId) {
         DeckRepository.DeckRow d = deck(deckId);
         if (!permissions.canUploadDeck(u, d.bizId())) throw Permissions.forbidden();
@@ -121,7 +121,7 @@ public class DeckService {
     }
 
     private DeckRepository.GoalRow goal(long projectId, long goalId) {
-        return repo.goal(projectId, goalId).orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "BAD_GOAL", "없는 추진 과제입니다."));
+        return repo.goal(projectId, goalId).orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "BAD_GOAL", "없는 RFP 요구사항입니다."));
     }
 
     private static GoalRef ref(DeckRepository.GoalRow g) {

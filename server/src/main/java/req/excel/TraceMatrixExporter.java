@@ -50,7 +50,7 @@ public class TraceMatrixExporter {
     private static final String ALL = "전체";
     private static final String TITLE = "요구사항추적표";
     private static final String NOT_APPLICABLE = "해당 없음";
-    /** 추진 과제 and the 현업 요구사항 and BA 요구사항 · IT 요건 columns stay in view while scrolling right, as on the page. */
+    /** RFP 요구사항 and the 현업 요구사항 and BA 요구사항 · IT 요건 columns stay in view while scrolling right, as on the page. */
     private static final int REQUIREMENT_COLUMNS = 7;
     private static final int MAX_WIDTH = 40;
     private static final int FLUSH_EVERY = 1000;
@@ -177,7 +177,7 @@ public class TraceMatrixExporter {
         Function<Row, Item> req = r -> r.req() == null ? null : items.get(r.req());
 
         List<Col<Row>> cols = new ArrayList<>();
-        cols.add(new Col<>("추진 과제", null, r -> lines(r.goal() == null ? null : items.get(r.goal()), code)));
+        cols.add(new Col<>("RFP 요구사항", null, r -> lines(r.goal() == null ? null : items.get(r.goal()), code)));
         cols.add(new Col<>("현업 요구사항", "코드", r -> lines(biz.apply(r), code)));
         cols.add(new Col<>("현업 요구사항", "이름", r -> lines(biz.apply(r), Item::name)));
         cols.add(new Col<>("현업 요구사항", "상태", r -> lines(biz.apply(r), Item::status)));

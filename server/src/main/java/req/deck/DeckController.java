@@ -41,7 +41,7 @@ class DeckController {
 
     record GoalBody(Long goalId) {}
 
-    /** Puts the deck under a 추진 과제; {@code goalId} null takes it out. */
+    /** Puts the deck under an RFP 요구사항; {@code goalId} null takes it out. */
     @PutMapping("/api/decks/{id}/goal")
     DeckService.DeckView setGoal(UserPrincipal u, @PathVariable long id, @RequestBody GoalBody body) {
         return decks.setGoal(u, id, body == null ? null : body.goalId());

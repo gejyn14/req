@@ -187,10 +187,10 @@ class LinkCellsTest extends LinkTestSupport {
         raw(LinkType.GOAL_REQ, g1, req);
 
         JsonNode two = paste(admin(), cell(req, "link:GOAL_REQ:in", code(g1) + ", " + code(g2))).json().path("cells").get(0);
-        assertThat(two.path("error").path("message").asString()).isEqualTo("추진 과제는 하나만 둘 수 있습니다.");
+        assertThat(two.path("error").path("message").asString()).isEqualTo("RFP 요구사항은 하나만 둘 수 있습니다.");
 
         JsonNode taken = paste(admin(), cell(g2, "link:GOAL_REQ:out", code(req))).json().path("cells").get(0);
-        assertThat(taken.path("error").path("message").asString()).isEqualTo(code(req) + "에는 이미 추진 과제가 있습니다: " + code(g1) + ".");
+        assertThat(taken.path("error").path("message").asString()).isEqualTo(code(req) + "에는 이미 RFP 요구사항이 있습니다: " + code(g1) + ".");
 
         JsonNode moved = paste(admin(), cell(req, "link:GOAL_REQ:in", code(g2))).json().path("cells").get(0);
         assertThat(moved.path("error").isNull()).isTrue();

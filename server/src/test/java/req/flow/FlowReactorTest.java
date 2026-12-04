@@ -287,7 +287,7 @@ class FlowReactorTest extends IntegrationTest {
 
     @Test
     void aGoalIsDoneOnceEveryBizReqIsReflectedOrRejected_andReopensWithOne() {
-        long g = goal("추진 과제");
+        long g = goal("RFP 요구사항");
         long reflected = create(biz1, ItemType.BIZ_REQ, "반영될 것");
         long rejected = create(biz1, ItemType.BIZ_REQ, "반려될 것");
         act(biz1, reflected, Action.SUBMIT);

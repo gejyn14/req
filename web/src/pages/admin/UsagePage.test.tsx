@@ -51,7 +51,7 @@ const rowOf = (table: HTMLElement, first: string) => {
 describe('UsagePage', () => {
   beforeEach(() => {
     vi.spyOn(metaModule, 'loadMeta').mockResolvedValue({
-      itemTypes: [{ code: 'GOAL', label: '추진 과제' }, { code: 'BIZ_REQ', label: '현업 요구사항' }, { code: 'SCREEN', label: '화면' }],
+      itemTypes: [{ code: 'GOAL', label: 'RFP 요구사항' }, { code: 'BIZ_REQ', label: '현업 요구사항' }, { code: 'SCREEN', label: '화면' }],
     } as unknown as metaModule.Meta)
     vi.spyOn(api, 'get').mockImplementation(async (path: string) => {
       if (path === '/api/projects') return [{ id: 7, code: 'P', name: '신원장' }]
@@ -89,7 +89,7 @@ describe('UsagePage', () => {
   it('splits created items by type and day, imports apart, and gives the 현업 요구사항 share written here', async () => {
     open()
     const byType = await screen.findByRole('table', { name: '항목 종류별 작성' })
-    expect([...byType.querySelectorAll<HTMLElement>('tbody tr')].map((r) => cells(r)[0])).toEqual(['추진 과제', '현업 요구사항'])
+    expect([...byType.querySelectorAll<HTMLElement>('tbody tr')].map((r) => cells(r)[0])).toEqual(['RFP 요구사항', '현업 요구사항'])
     expect(cells(rowOf(byType, '현업 요구사항'))).toEqual(['현업 요구사항', '0', '0', '0', '0', '2', '0', '3', '5'])
     expect(cells(rowOf(screen.getByRole('table', { name: '일별 작성' }), '06-01'))).toEqual(['06-01', '0', '0', '0', '0', '0', '0', '3', '3'])
     const share = screen.getByRole('region', { name: '현업 요구사항 작성 경로' })

@@ -5,7 +5,7 @@ import { groupHits, hitCode, splitMatch } from './hits'
 
 const meta = {
   itemTypes: [
-    { code: 'GOAL', label: '추진 과제' },
+    { code: 'GOAL', label: 'RFP 요구사항' },
     { code: 'SCREEN', label: '화면' },
     { code: 'SCREEN_IO', label: '화면 IO 항목' },
   ],
@@ -18,7 +18,7 @@ const hit = (id: number, type: string, code: string, parentCode: string | null =
 describe('search hits', () => {
   it('groups by type label in meta order, keeping the server order inside a group', () => {
     const groups = groupHits([hit(1, 'SCREEN_IO', 'A'), hit(2, 'SCREEN', 'S2'), hit(3, 'GOAL', 'G'), hit(4, 'SCREEN', 'S1')], meta)
-    expect(groups.map((g) => g.label)).toEqual(['추진 과제', '화면', '화면 IO 항목'])
+    expect(groups.map((g) => g.label)).toEqual(['RFP 요구사항', '화면', '화면 IO 항목'])
     expect(groups[1].hits.map((h) => h.item.id)).toEqual([2, 4])
   })
 

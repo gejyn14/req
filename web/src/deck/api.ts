@@ -3,7 +3,7 @@ import type { ListPayload } from '../api/types'
 
 export type DeckKind = 'PPTX' | 'XLSX'
 
-/** The 추진 과제 a 기획서 belongs to. */
+/** The RFP 요구사항 a 기획서 belongs to. */
 export interface GoalRef {
   id: number
   code: string
@@ -113,7 +113,7 @@ export const deckApi = {
   create: (projectId: number, bizId: number, file: File, goalId?: number | null) =>
     api.uploadForm<DeckView>(`/api/projects/${projectId}/decks`, form(file, bizId, goalId)),
   setGoal: (id: number, goalId: number | null) => api.put<DeckView>(`/api/decks/${id}/goal`, { goalId }),
-  /** The project's live 추진 과제, in list order. */
+  /** The project's live RFP 요구사항, in list order. */
   goals: (projectId: number) =>
     api.get<ListPayload>(`/api/projects/${projectId}/items?type=GOAL`).then((p) => p.items.map((i): GoalRef => ({ id: i.id, code: i.code ?? '', name: i.name ?? '' }))),
   view: (id: number, version?: number) => api.get<DeckView>(`/api/decks/${id}${version ? `?version=${version}` : ''}`),

@@ -219,7 +219,7 @@ public final class ProjectSeed {
     }
 
     /**
-     * About 150,000 links. 900 현업 요구사항 under a 추진 과제; 950 BA 요구사항 refine one (50 of the 현업 two, 100 none, 50 BA
+     * About 150,000 links. 900 현업 요구사항 under an RFP 요구사항; 950 BA 요구사항 refine one (50 of the 현업 two, 100 none, 50 BA
      * none); a BA 요구사항 names about 9 산출물 (30 none). Every 화면 uses 3 프로그램; every 프로그램 calls 2 of 200 common
      * 프로그램 and now and then another; a 프로그램 uses 10 테이블 and each of 5 hub 테이블 is used by 2,000 to 6,000
      * 프로그램. 단위테스트 test 1 or 2 산출물; entities map to tables; ERD relations on both.

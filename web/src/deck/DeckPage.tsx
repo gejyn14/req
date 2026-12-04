@@ -132,7 +132,7 @@ export function DeckPage() {
         <span className="meta">{pathLabel(bizList, deck.bizId)}</span>
         {deck.canUpload && project ? (
           <GoalSelect projectId={project.id} value={deck.goal?.id ?? null} current={deck.goal}
-            onChange={(g) => deckApi.setGoal(deck.id, g).then(load, (e) => setNote(failed(e, '추진 과제를 바꾸지 못했습니다.')))} />
+            onChange={(g) => deckApi.setGoal(deck.id, g).then(load, (e) => setNote(failed(e, 'RFP 요구사항을 바꾸지 못했습니다.')))} />
         ) : deck.goal && <Link to={`/items/${deck.goal.id}`} className="meta">{deck.goal.name}</Link>}
         <div className="grow" />
         <select className="sel" aria-label="판" value={deck.shown} onChange={(e) => go(1, Number(e.target.value))}>

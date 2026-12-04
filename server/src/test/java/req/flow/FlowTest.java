@@ -243,7 +243,7 @@ class FlowTest {
         assertThat(settle.why(List.of("확인완료", "작성중"))).isEqualTo("확인완료가 아닌 BA 요구사항이 있습니다.");
     }
 
-    /** 추진 과제: 완료 once every 현업 요구사항 is 반영완료 or 반려, back to 진행중 when one reopens; without any it stays. */
+    /** RFP 요구사항: 완료 once every 현업 요구사항 is 반영완료 or 반려, back to 진행중 when one reopens; without any it stays. */
     @Test
     void goalTable() {
         Rollup goal = Rollup.ROLLUPS.get(1);

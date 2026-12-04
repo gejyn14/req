@@ -158,7 +158,7 @@ describe('canCreate (Permissions.canCreate)', () => {
     expect(canCreate(user(role, assigned), type, BIZ)).toBe(expected)
   })
 
-  it('with no 업무 named, a create takes the user’s first, as the server does (none for 추진 과제)', () => {
+  it('with no 업무 named, a create takes the user’s first, as the server does (none for RFP 요구사항)', () => {
     expect(canCreate(user('BA'), 'SCREEN', null)).toBe(true)
     expect(canCreate(user('BA', false), 'SCREEN', null)).toBe(false)
     expect(canCreate(user('BA', false), 'GOAL', null)).toBe(true)

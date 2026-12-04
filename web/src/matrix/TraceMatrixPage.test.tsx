@@ -186,7 +186,7 @@ describe('TraceMatrixPage', () => {
     const head = within(table).getByRole('columnheader', { name: '구현 진행' })
     expect(head.getAttribute('title')).toContain('작성완료')
     const [first, second] = bodyRows(table)
-    const at = [...head.parentElement!.children].indexOf(head) + 1 // the second header row starts after 추진 과제
+    const at = [...head.parentElement!.children].indexOf(head) + 1 // the second header row starts after RFP 요구사항
     expect(first.children[at].textContent).toBe('2/3')
     expect(second.children[at].textContent).toBe('')
   })
@@ -331,7 +331,7 @@ describe('TraceMatrixPage', () => {
       })
     }
 
-    it('gets a row of its own after the 현업 and BA rows, under its 추진 과제, in the column it shares with BA 요구사항', async () => {
+    it('gets a row of its own after the 현업 and BA rows, under its RFP 요구사항, in the column it shares with BA 요구사항', async () => {
       matrix = withIt()
       open()
       const table = await screen.findByRole('table', { name: '요구사항추적표' })

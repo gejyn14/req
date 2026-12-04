@@ -19,7 +19,7 @@ class DeckRepository {
     record VersionRow(long id, long deckId, int version, String fileName, String sha256, long size, int width, int height, int slides,
             String uploadedBy, Instant uploadedAt) {}
 
-    /** {@code goal}: its live 추진 과제, null for none. */
+    /** {@code goal}: its live RFP 요구사항, null for none. */
     record SummaryRow(long id, long bizId, String title, String kind, GoalRow goal, VersionRow newest, int drawn) {}
 
     record SlideRow(int no, String title, String body, String notes, String boxes, boolean hidden, String image, String thumb, boolean failed) {}
@@ -65,7 +65,7 @@ class DeckRepository {
                 .param(bizId).param(title).param(kind).param(goalId).param(userId).param(utc(now)).query(Long.class).single();
     }
 
-    /** The project's live 추진 과제 with this id. */
+    /** The project's live RFP 요구사항 with this id. */
     Optional<GoalRow> goal(long projectId, long goalId) {
         return jdbc.sql("select id, code, name from item where id = ? and project_id = ? and item_type = 'GOAL' and deleted_at is null")
                 .param(goalId).param(projectId).query((rs, n) -> new GoalRow(rs.getLong(1), rs.getString(2), rs.getString(3))).optional();

@@ -5,7 +5,7 @@ import type { Meta } from '../meta'
 /** /api/meta as the server builds it (req.meta.LinkType, req.meta.ItemType), for panel tests. */
 export const TEST_META: Meta = {
   itemTypes: [
-    { code: 'GOAL', label: '추진 과제', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['진행중', '완료'], workflow: false, body: 'FIELDS' },
+    { code: 'GOAL', label: 'RFP 요구사항', autoPrefix: 'GOAL-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['진행중', '완료'], workflow: false, body: 'FIELDS' },
     { code: 'BIZ_REQ', label: '현업 요구사항', autoPrefix: 'REQ-H-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'], workflow: true, body: 'FIELDS' },
     { code: 'BA_REQ', label: 'BA 요구사항', autoPrefix: 'REQ-B-', parent: null, kind: 'REQUIREMENT', defaultStatuses: ['작성중'], workflow: true, body: 'FIELDS' },
     {
@@ -22,15 +22,15 @@ export const TEST_META: Meta = {
     { code: 'UNIT_TEST', label: '단위테스트 케이스', autoPrefix: 'UT-', parent: null, kind: 'DELIVERABLE', defaultStatuses: ['작성중'], workflow: false, body: 'FIELDS' },
   ],
   linkTypes: [
-    { code: 'GOAL_REQ', pairs: [['GOAL', 'BIZ_REQ']], forwardLabel: '현업 요구사항', reverseLabel: '추진 과제', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
+    { code: 'GOAL_REQ', pairs: [['GOAL', 'BIZ_REQ']], forwardLabel: '현업 요구사항', reverseLabel: 'RFP 요구사항', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
     { code: 'REFINES', pairs: [['BIZ_REQ', 'BA_REQ']], forwardLabel: 'BA 요구사항', reverseLabel: '현업 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
     {
       code: 'REQ_ITEM', pairs: [['BA_REQ', 'ENTITY'], ['BA_REQ', 'SCREEN'], ['BA_REQ', 'SCREEN_IO'], ['BA_REQ', 'PROCESS'], ['BA_REQ', 'PROGRAM'], ['BA_REQ', 'TABLE'],
         ['IT_REQ', 'ENTITY'], ['IT_REQ', 'SCREEN'], ['IT_REQ', 'SCREEN_IO'], ['IT_REQ', 'PROCESS'], ['IT_REQ', 'PROGRAM'], ['IT_REQ', 'TABLE']],
       forwardLabel: '산출물', reverseLabel: '관련 요구사항', lateral: false, maxIncomingPerTarget: null, attrKeys: [],
     },
-    { code: 'GOAL_IT', pairs: [['GOAL', 'IT_REQ']], forwardLabel: 'IT 요건', reverseLabel: '추진 과제', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
-    { code: 'GOAL_BA', pairs: [['GOAL', 'BA_REQ']], forwardLabel: 'BA 요구사항', reverseLabel: '추진 과제', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
+    { code: 'GOAL_IT', pairs: [['GOAL', 'IT_REQ']], forwardLabel: 'IT 요건', reverseLabel: 'RFP 요구사항', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
+    { code: 'GOAL_BA', pairs: [['GOAL', 'BA_REQ']], forwardLabel: 'BA 요구사항', reverseLabel: 'RFP 요구사항', lateral: false, maxIncomingPerTarget: 1, attrKeys: [] },
     { code: 'IT_BA', pairs: [['IT_REQ', 'BA_REQ']], forwardLabel: '관련 BA 요구사항', reverseLabel: '관련 IT 요건', lateral: false, maxIncomingPerTarget: null, attrKeys: [] },
     {
       code: 'USES', pairs: [['SCREEN', 'PROGRAM'], ['PROGRAM', 'PROGRAM'], ['PROGRAM', 'TABLE'], ['PROGRAM', 'INTERFACE']],

@@ -83,7 +83,7 @@ public class McpTools {
     private static final DateTimeFormatter SEOUL = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Seoul"));
 
     static final String INSTRUCTIONS = """
-            req is the company's requirements tool. A project holds items of sixteen types: 추진 과제 (GOAL), 현업 요구사항 (BIZ_REQ, \
+            req is the company's requirements tool. A project holds items of sixteen types: RFP 요구사항 (GOAL), 현업 요구사항 (BIZ_REQ, \
             written by the business), BA 요구사항 (BA_REQ, refined by a BA), IT 요건 (IT_REQ), and 산출물 (deliverables) such as \
             엔터티, 화면 (SCREEN), 프로세스명세서, 프로그램 (PROGRAM), 인터페이스, 테이블 (TABLE), 단위테스트 케이스, 업무 규칙 (RULE), some with child rows \
             (화면 IO 항목, 모듈 IO 항목, 컬럼, 속성). Items belong to an 업무 (business area) and are joined by typed links (연결).
@@ -383,10 +383,10 @@ public class McpTools {
 
         add("list_decks", "기획서 목록", """
                 The 기획서 of a project: PPT and 엑셀 files people uploaded to a 업무, each in versions (판), newest upload first. \
-                Each one with its deckId, kind (PPT or 엑셀), 업무, 추진 과제 when it has one, newest version, slide or sheet count \
+                Each one with its deckId, kind (PPT or 엑셀), 업무, RFP 요구사항 when it has one, newest version, slide or sheet count \
                 and file name.""",
                 schema(props(p("projectId", "integer", null), p("biz", "string", "Only this 업무 (id, code or name)."),
-                        p("goal", "string", "Only this 추진 과제's 기획서 (its code)."))), true, false, this::listDecks);
+                        p("goal", "string", "Only this RFP 요구사항's 기획서 (its code)."))), true, false, this::listDecks);
 
         add("read_deck", "기획서 읽기", """
                 One version of a 기획서 (default the newest): each slide's title, text (top to bottom, tables as rows with cells \

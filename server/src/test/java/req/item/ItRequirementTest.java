@@ -236,7 +236,7 @@ class ItRequirementTest extends IntegrationTest {
         links.add(ba, LinkType.GOAL_IT, goal, id, Map.of());
         links.add(ba, LinkType.IT_BA, id, baReq, Map.of());
 
-        assertThatThrownBy(() -> links.add(ba, LinkType.GOAL_IT, goal2, id, Map.of())).as("one 추진 과제").isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> links.add(ba, LinkType.GOAL_IT, goal2, id, Map.of())).as("one RFP 요구사항").isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> links.add(ba, LinkType.REQ_ITEM, id, baReq, Map.of())).isInstanceOf(ApiException.class);
         assertThat(traces.reqLinked(List.of(pgm1, pgm2))).as("a 현행 산출물 an IT 요건 names reads 변경").containsExactlyInAnyOrder(pgm1, pgm2);
         assertThat(links.forItem(id).links()).extracting(l -> l.type()).containsExactlyInAnyOrder(LinkType.REQ_ITEM, LinkType.REQ_ITEM,

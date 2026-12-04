@@ -30,7 +30,7 @@ record Rollup(String name, ItemType parent, LinkType link, ItemType child, When 
             // P2 (once Flow.settle): a 현업 요구사항 at 분석중 or 반영완료 follows its BA 요구사항.
             new Rollup("BIZ_REFLECTED", ItemType.BIZ_REQ, LinkType.REFINES, ItemType.BA_REQ, When.ALL_OF, Set.of(BaReqStatus.CONFIRMED.label()),
                     BizReqStatus.REFLECTED.label(), BizReqStatus.ANALYZING.label(), true),
-            // 추진 과제: 완료 once every 현업 요구사항 is 반영완료 or 반려. One without any keeps the status a person gave it.
+            // RFP 요구사항: 완료 once every 현업 요구사항 is 반영완료 or 반려. One without any keeps the status a person gave it.
             new Rollup("GOAL_DONE", ItemType.GOAL, LinkType.GOAL_REQ, ItemType.BIZ_REQ, When.ALL_OF,
                     Set.of(BizReqStatus.REFLECTED.label(), BizReqStatus.REJECTED.label()), "완료", "진행중", false));
 

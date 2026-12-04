@@ -23,11 +23,11 @@ describe('help sections', () => {
     }
   })
 
-  it('says what 작성완료 needs, where a reason is asked, what 구현 진행 counts, and that a 추진 과제 follows its 현업 요구사항', () => {
+  it('says what 작성완료 needs, where a reason is asked, what 구현 진행 counts, and that an RFP 요구사항 follows its 현업 요구사항', () => {
     const term = (id: string, t: string) => HELP.find((s) => s.id === id)!.items.find((i) => i.term === t)!.text
     for (const w of ['필수 칸을 모두 채워야 작성완료', '사유를 묻습니다', '댓글']) expect(term('list', '편집'), w).toContain(w)
     for (const w of ['작성완료에서 다른 상태로 바꾸지 못합니다', '하나씩 바꾸면 사유를 묻습니다']) expect(term('list', '붙여넣기'), w).toContain(w)
-    for (const w of ['구현 진행', '추진 과제', '진행중으로 돌아갑니다', '어떤 규칙']) expect(term('detail', '진행'), w).toContain(w)
+    for (const w of ['구현 진행', 'RFP 요구사항', '진행중으로 돌아갑니다', '어떤 규칙']) expect(term('detail', '진행'), w).toContain(w)
     expect(HELP.find((s) => s.id === 'matrix')!.about).toContain('구현 진행')
     expect(HELP.find((s) => s.id === 'status')!.items.map((i) => i.text).join(' ')).toContain('구현 진행')
     expect(HELP.find((s) => s.id === 'admin')!.items.map((i) => i.text).join(' ')).toContain('작성완료가 꼭 있어야')
@@ -35,7 +35,7 @@ describe('help sections', () => {
 
   it('목록 → IT 요건 says who writes one, its statuses, and who sets 확정', () => {
     const it = HELP.find((s) => s.id === 'list')!.items.find((i) => i.term === 'IT 요건')!.text
-    for (const w of ['BA와 개발자', '산출물 칸', '추진 과제 하나', '작성중, 검토중, 확정', '그 업무의 BA나 관리자', '읽기만']) expect(it).toContain(w)
+    for (const w of ['BA와 개발자', '산출물 칸', 'RFP 요구사항 하나', '작성중, 검토중, 확정', '그 업무의 BA나 관리자', '읽기만']) expect(it).toContain(w)
   })
 
   it('현황 says how to set it beside 지난주, a day or a 기준선, and 기준선 says what one of some 업무 keeps and shows (K4)', () => {

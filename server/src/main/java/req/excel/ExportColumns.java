@@ -37,7 +37,6 @@ final class ExportColumns {
 
     /** Code and name headers where "<type label>ID / <type label>명" would read badly (columns.ts CODE_NAME_LABELS). */
     private static final Map<ItemType, String[]> CODE_NAME = Map.of(
-            ItemType.GOAL, new String[] {"과제ID", "과제명"},
             ItemType.BIZ_REQ, new String[] {"요구사항ID", "요구사항명"},
             ItemType.BA_REQ, new String[] {"요구사항ID", "요구사항명"},
             ItemType.IT_REQ, new String[] {"요건ID", "요건명"},

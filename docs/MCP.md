@@ -54,7 +54,7 @@ Every tool goes through the services the screens call. Permissions, value checks
 | `upload_screen_html` | A new version of a 화면's HTML from text files written whole (`html` for one page, or `files`) |
 | `pin_on_screen` / `unpin_screen` | Pins a 요청, 명세 or new comment on an element found by a CSS selector; takes a pin off |
 | `diff_screen_html` | One file's changes between two versions, as `diff -u` writes them |
-| `list_decks` | The 기획서 (PPT and 엑셀 files) of a project, one 업무 or one 추진 과제, newest upload first |
+| `list_decks` | The 기획서 (PPT and 엑셀 files) of a project, one 업무 or one RFP 요구사항, newest upload first |
 | `read_deck` | One version of a 기획서: each slide's title, text, speaker notes and text boxes with where they stand (20 slides a read), or an 엑셀 file's sheets |
 | `read_sheet` | One sheet of an 엑셀 기획서 as tab-separated rows, with its formulas, notes, merged cells and hidden rows and columns (200 rows a read) |
 | `get_slide_image` | One slide drawn as a PNG, 1920 pixels wide |

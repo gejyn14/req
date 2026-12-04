@@ -211,7 +211,7 @@ public class ItemService {
     }
 
     /**
-     * The one writer of the status of 현업 and BA 요구사항 (P1), and of the roll-ups' parents (추진 과제), for req.flow alone:
+     * The one writer of the status of 현업 and BA 요구사항 (P1), and of the roll-ups' parents (RFP 요구사항), for req.flow alone:
      * FlowCallersTest fails the build for any other caller. In the caller's transaction (IllegalStateException without one), which must hold the items' row locks
      * already, as the cause's actor and at its time: the status cells, their history with each write's cause, the EVENT
      * rows, the version, the read-back, the items broadcast after commit, and the Status changes queued with the cause's

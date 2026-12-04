@@ -154,9 +154,12 @@ public class ImportService {
     /** Headers that workbooks exported before a rename carry, by today's header, so they still map. */
     private static final Map<String, String> FORMER_LABELS = Map.of(
             "반영 항목", "산출물",
-            "원장 목표", "추진 과제",
-            "목표ID", "과제ID",
-            "목표명", "과제명");
+            "원장 목표", "RFP 요구사항",
+            "추진 과제", "RFP 요구사항",
+            "목표ID", "RFP 요구사항ID",
+            "목표명", "RFP 요구사항명",
+            "과제ID", "RFP 요구사항ID",
+            "과제명", "RFP 요구사항명");
 
     private ImportRequest byLabels(UserPrincipal u, long projectId, ItemType type, List<List<String>> sample) {
         ResolvedTemplate t = templates.resolve(projectId, type, items.defaultBiz(u, projectId));

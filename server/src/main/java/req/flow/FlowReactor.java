@@ -232,7 +232,7 @@ class FlowReactor implements LaneHandler {
         }
     }
 
-    /** Whether the parent's template offers the status: a type whose statuses a project edits (추진 과제) may lack it. */
+    /** Whether the parent's template offers the status: a type whose statuses a project edits (RFP 요구사항) may lack it. */
     private boolean offers(Map<String, List<String>> statuses, FlowItem parent, String status) {
         if (parent.type().fixedStatuses()) return true;
         String key = parent.projectId() + ":" + parent.type() + ":" + parent.bizId();

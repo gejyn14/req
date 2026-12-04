@@ -31,7 +31,7 @@ describe('SideNav', () => {
     const link = await within(nav).findByRole('link', { name: 'IT 요건' })
     expect(link.getAttribute('href')).toBe('/lists/IT_REQ')
     const reqs = within(nav).getByRole('heading', { name: '요구사항' }).closest('section')!
-    expect(within(reqs).getAllByRole('link').map((l) => l.textContent).slice(0, 4)).toEqual(['추진 과제', '현업 요구사항', 'BA 요구사항', 'IT 요건'])
+    expect(within(reqs).getAllByRole('link').map((l) => l.textContent).slice(0, 4)).toEqual(['RFP 요구사항', '현업 요구사항', 'BA 요구사항', 'IT 요건'])
   })
 
   it('leaves 하위 목록 out of the menu: they open inside their 상위 문서', async () => {

@@ -98,7 +98,7 @@ function writesType(user: SessionUser, type: string): boolean {
 
 /**
  * Adding an item of the type in the 업무 (Permissions.canCreate). Null: none named, and the server gives the create the
- * user's first 업무 (추진 과제 takes none).
+ * user's first 업무 (RFP 요구사항 takes none).
  */
 export function canCreate(user: SessionUser, type: string, bizId: number | null): boolean {
   if (user.role === 'BUSINESS' && type === 'BIZ_REQ') return true

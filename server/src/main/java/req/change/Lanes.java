@@ -49,15 +49,15 @@ final class Lanes {
 
     /**
      * The children of req.flow.Rollup's rules, whose going or coming back may move their parent: a BA 요구사항 (its 현업
-     * 요구사항) and a 현업 요구사항 (its 추진 과제).
+     * 요구사항) and a 현업 요구사항 (its RFP 요구사항).
      */
     private static boolean isChild(ItemType type) {
         return type == ItemType.BA_REQ || type == ItemType.BIZ_REQ;
     }
 
     /**
-     * A 현업 요구사항 reaching or leaving 반영완료 or 반려, or any move of a 추진 과제's own status: its 과제 may settle
-     * (req.flow.Rollup's GOAL_DONE). The 과제's status the flow writes comes back here once and settles where it is.
+     * A 현업 요구사항 reaching or leaving 반영완료 or 반려, or any move of an RFP 요구사항's own status: it may settle
+     * (req.flow.Rollup's GOAL_DONE). The RFP 요구사항's status the flow writes comes back here once and settles where it is.
      */
     private static boolean rollsUp(Change.Status s) {
         Set<String> ends = Set.of(BizReqStatus.REFLECTED.label(), BizReqStatus.REJECTED.label());

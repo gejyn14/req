@@ -35,7 +35,7 @@ import req.meta.LinkType;
  *
  * <p>Every request is planned set-wise: one read resolves every code (live items of the project), one read gives the
  * cells' links, and each cell is diffed against a running state of the links, so two cells that touch one link (an ERD
- * 관계 from both ends, a 추진 과제 moved between two goals) agree. {@link #apply} locks every end in ascending id order
+ * 관계 from both ends, an RFP 요구사항 moved between two goals) agree. {@link #apply} locks every end in ascending id order
  * first, as {@link LinkService} does, plans under the locks, and writes through {@link LinkService#write}: history,
  * change log (영향확인, notifications) and the list event as for a link made in the 연결 탭.
  */
@@ -157,7 +157,7 @@ public class LinkCells {
         Set<String> unknown = codes.stream().filter(c -> !byCode.containsKey(c)).collect(Collectors.toCollection(LinkedHashSet::new));
         Set<String> deleted = new HashSet<>(repo.deletedCodes(projectId, unknown));
 
-        // A 추진 과제 a cell adds may be another goal's already: the links to the candidates come too.
+        // An RFP 요구사항 a cell adds may be another goal's already: the links to the candidates come too.
         Set<Long> touched = new TreeSet<>(cellIds);
         if (!capped.isEmpty()) {
             byCode.values().forEach(l -> l.forEach(n -> touched.add(n.id())));

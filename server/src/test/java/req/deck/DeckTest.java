@@ -96,7 +96,7 @@ class DeckTest extends IntegrationTest {
     }
 
     @Test
-    void a기획서HangsUnderOne추진과제_whoMayUploadToItSetsOrClearsIt_andTheListNarrowsToOne과제() throws IOException {
+    void a기획서HangsUnderOneRfp요구사항_whoMayUploadToItSetsOrClearsIt_andTheListNarrowsToOneRfp요구사항() throws IOException {
         long goal = item("GOAL", "계좌번호 자릿수 확대");
         long screen = item("SCREEN", "키움주문");
         byte[] ppt = SamplePptx.twoSlides("");

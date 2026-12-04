@@ -36,7 +36,7 @@ class ItRequirementExcelTest extends ImportFixture {
         setUpProject();
     }
 
-    /** The project's 업무 IT, 프로그램 PGM-1 and PGM-2, 추진 과제 GOAL-1 and BA 요구사항 REQ-B-1. */
+    /** The project's 업무 IT, 프로그램 PGM-1 and PGM-2, RFP 요구사항 GOAL-1 and BA 요구사항 REQ-B-1. */
     private Map<String, Long> ends() {
         biz("IT");
         Map<String, Long> out = new HashMap<>();

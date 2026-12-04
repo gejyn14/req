@@ -25,7 +25,7 @@ class LanesTest {
 
     /**
      * P3: a BA 요구사항's content and its 확인완료 move the flow; P2: a BIZ_REQ entering 분석중, a BA_REQ deleted or restored and
-     * REFINES links settle it. The 추진 과제 roll-up: a BIZ_REQ reaching or leaving 반영완료 or 반려, deleted or restored,
+     * REFINES links settle it. The RFP 요구사항 roll-up: a BIZ_REQ reaching or leaving 반영완료 or 반려, deleted or restored,
      * a GOAL_REQ link and the 과제's own status settle it. P4: content and deletes raise flags. P5: content, deletes and status notify, and so do a
      * reply and a comment that mentions someone (for an edit, someone it added). Nothing reacts to link attributes, other
      * link types, comment deletes or resolving. P3: a round opened, an answer and answers reset notify; a recipient
@@ -103,7 +103,7 @@ class LanesTest {
 
     /**
      * Every workflow status pair: FLOW hears a BA 요구사항 leaving or reaching 확인완료 (its 현업 요구사항 settles), a 현업
-     * 요구사항 reaching 분석중 (it may already be 반영완료), and one reaching or leaving 반영완료 or 반려 (its 추진 과제
+     * 요구사항 reaching 분석중 (it may already be 반영완료), and one reaching or leaving 반영완료 or 반려 (its RFP 요구사항
      * settles). The automatic transitions the flow writes come back once and settle where they are, so the chain stops.
      */
     @Test
