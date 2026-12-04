@@ -28,7 +28,8 @@ ENV JAVA_HOME=/usr/lib/jvm/java-25-openjdk \
 # 슬라이드의 글꼴(맑은 고딕 등)은 모두 Noto Sans KR 로 그립니다 (SIL Open Font License 1.1, OFL.txt).
 COPY --chmod=0644 fonts/ /usr/share/fonts/noto-kr/
 # 글꼴 캐시를 미리 만들어 둡니다. 서버 계정은 캐시를 쓸 수 없어, 없으면 시작할 때마다 fontconfig 가 경고합니다.
-RUN fc-cache -f >/dev/null
+# 이미지를 한 층으로 묶을 때 폴더 시각의 초 아래가 잘려 캐시가 낡은 것으로 보이므로, 시각을 정수 초로 맞춘 뒤 만듭니다.
+RUN touch -d "2026-01-01 00:00:00" /usr/share/fonts /usr/share/fonts/noto-kr && fc-cache -f >/dev/null
 COPY --chmod=0644 req.jar /opt/req/app/req.jar
 COPY --chmod=0644 application.yml /opt/req/config/application.yml
 COPY --chmod=0755 entrypoint.sh /opt/req/bin/entrypoint.sh
