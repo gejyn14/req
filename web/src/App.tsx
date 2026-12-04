@@ -6,6 +6,7 @@ import { HomePage } from './home/HomePage'
 import { AppShell } from './pages/AppShell'
 import { LinkedNotePage } from './inbox/LinkedNotePage'
 import { ItemPage } from './pages/ItemPage'
+import { BizHomePage } from './ab/BizHome'
 import { ListPage } from './pages/ListPage'
 import { LoginPage } from './pages/LoginPage'
 import { PasswordPage } from './pages/PasswordPage'
@@ -64,6 +65,8 @@ export function App() {
           <Route path="/decks" element={<StaleChunkBoundary><Suspense fallback={null}><DecksPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/decks/:id" element={<StaleChunkBoundary><Suspense fallback={null}><DeckPage /></Suspense></StaleChunkBoundary>} />
           <Route path="/items/:id" element={<ItemPage />} />
+          <Route path="/biz" element={<BizHomePage />} />
+          <Route path="/biz/:id" element={<BizHomePage />} />
           <Route path="/items/:id/trace" element={<TracePage />} />
           <Route path="/notes/:id" element={<LinkedNotePage />} />
           <Route path="/items/:id/spec" element={<StaleChunkBoundary><Suspense fallback={null}><SpecPage /></Suspense></StaleChunkBoundary>} />

@@ -31,7 +31,7 @@ import req.owner.OwnerPage.Spec;
 public class OwnerService {
 
     /** A 명세 or IT 요건 row with its own 소속, and whether a live 요청 refines it or a live RFP 요구사항 holds it. */
-    private static final String SPEC = """
+    static final String SPEC = """
             select s.id, s.item_type, s.code, s.name, s.status, s.owner_part_id, s.owner_item_id, s.owner_seq, s.origin, s.biz_id,
               o.item_type as owner_type, o.code as owner_code, o.name as owner_name,
               exists (select 1 from link l join item q on q.id = l.from_id
@@ -251,7 +251,7 @@ public class OwnerService {
                 }).list());
     }
 
-    private static Spec spec(ResultSet rs, int n) throws SQLException {
+    static Spec spec(ResultSet rs, int n) throws SQLException {
         ItemType type = ItemType.valueOf(rs.getString("item_type"));
         String ownerCode = rs.getString("owner_code");
         Integer seq = rs.getObject("owner_seq", Integer.class);

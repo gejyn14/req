@@ -85,6 +85,20 @@ export interface GoalPageData {
   todo: { toConfirm: number; toRevise: number; openThreads: number }
 }
 
+/** GET /api/projects/{p}/biz-home: some 업무 (those under them included) as the place their 원장 is written down (req.owner.BizHome). */
+export interface BizHomeData {
+  /** The BA and 현업 the 업무 are assigned to; none for the whole project. */
+  people: { name: string; role: string }[]
+  /** Their 명세 by 구분. */
+  kinds: { current: number; changed: number; added: number }
+  /** The RFP 요구사항 their 명세 hang from: specs counts those in these 업무, confirmed those 확인완료. */
+  goals: { id: number; code: string; name: string | null; specs: number; confirmed: number }[]
+  /** Their 명세 that ask a change without an RFP 요구사항. */
+  loose: SpecRow[]
+  /** Their 화면 and 업무 규칙: specs the 명세 written under each; kind 신규, 변경 or 현행. */
+  places: { id: number; type: 'SCREEN' | 'RULE'; code: string; name: string | null; kind: string; specs: number }[]
+}
+
 /** GET /api/projects/{p}/items/{id}/belong: one requirement's 소속, alias, 구분, and the components it may be pinned to. */
 export interface Belong {
   owner: OwnerRef | null
@@ -111,6 +125,8 @@ export const ownerApi = {
   owned: (projectId: number, type: string) =>
     api.get<{ rows: UnderRow[] }>(`/api/projects/${projectId}/owners/requirements?type=${encodeURIComponent(type)}`),
   page: (projectId: number, ownerId: number) => api.get<OwnerPageData>(`/api/projects/${projectId}/owners/${ownerId}`),
+  bizHome: (projectId: number, biz: number[] | null) =>
+    api.get<BizHomeData>(`/api/projects/${projectId}/biz-home${biz ? `?biz=${biz.join(',')}` : ''}`),
   goals: (projectId: number) => api.get<GoalCard[]>(`/api/projects/${projectId}/goals`),
   goal: (projectId: number, goalId: number) => api.get<GoalPageData>(`/api/projects/${projectId}/goals/${goalId}`),
   belong: (projectId: number, itemId: number) => api.get<Belong>(`/api/projects/${projectId}/items/${itemId}/belong`),

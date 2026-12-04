@@ -13,9 +13,17 @@ import req.meta.ItemType;
 public class OwnerController {
 
     private final OwnerService owners;
+    private final BizHomeService bizHome;
 
-    public OwnerController(OwnerService owners) {
+    public OwnerController(OwnerService owners, BizHomeService bizHome) {
         this.owners = owners;
+        this.bizHome = bizHome;
+    }
+
+    /** The 업무 홈 of {@code biz} (ids, those under them included); none for the whole project. */
+    @GetMapping("/api/projects/{p}/biz-home")
+    BizHome bizHome(@PathVariable long p, @RequestParam(required = false) List<Long> biz) {
+        return bizHome.home(p, biz == null ? List.of() : biz);
     }
 
     /** The project's RFP 요구사항 with their counts, for the cards of the list. */

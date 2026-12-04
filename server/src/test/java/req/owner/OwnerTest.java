@@ -34,6 +34,7 @@ class OwnerTest extends IntegrationTest {
     @Autowired LinkService links;
     @Autowired SearchService search;
     @Autowired OwnerService owners;
+    @Autowired BizHomeService bizHome;
 
     private long p;
     private long biz;
@@ -193,6 +194,28 @@ class OwnerTest extends IntegrationTest {
                 page.goal().owners(), 2, 0, 1, 1, 0));
         assertThat(owners.page(p, rule).specs()).extracting(OwnerPage.Spec::kind).as("a 명세 an RFP 요구사항 holds is a change")
                 .containsExactly(SpecKind.CHANGED);
+    }
+
+    @Test
+    void the업무홈CountsIts명세ByKind_withTheRfp요구사항TheyHangFrom_theImprovementsWithoutOne_andIts화면And규칙() {
+        UserPrincipal admin = directory.principal(jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single());
+        long goal = items.apply(admin, p, new Batch(List.of(new NewItem(ItemType.GOAL, null, null, Map.of("name", "계좌번호 자릿수 확대", "biz", biz))),
+                List.of(), List.of(), List.of(), List.of())).createdIds().getFirst();
+        long straight = create(ItemType.BA_REQ, Map.of("ownerItem", rule));
+        links.add(admin, LinkType.GOAL_BA, goal, straight, Map.of());
+        long small = create(ItemType.BA_REQ, Map.of("ownerItem", screen));
+        links.add(ba, LinkType.REFINES, create(ItemType.BIZ_REQ, Map.of()), small, Map.of());
+        create(ItemType.BA_REQ, Map.of("ownerItem", otherScreen));
+
+        BizHome home = bizHome.home(p, List.of(biz));
+        assertThat(home.people()).extracting(BizHome.Person::role).containsExactly(Role.BA);
+        assertThat(home.kinds()).isEqualTo(new BizHome.Kinds(1, 2, 0));
+        assertThat(home.goals()).extracting(BizHome.Goal::id, BizHome.Goal::specs).containsExactly(org.assertj.core.groups.Tuple.tuple(goal, 1L));
+        assertThat(home.loose()).extracting(OwnerPage.Spec::id).as("a change no RFP 요구사항 holds").containsExactly(small);
+        assertThat(home.places()).extracting(BizHome.Place::id, BizHome.Place::kind, BizHome.Place::specs).containsExactly(
+                org.assertj.core.groups.Tuple.tuple(rule, SpecKind.CHANGED, 1L), org.assertj.core.groups.Tuple.tuple(screen, SpecKind.CHANGED, 1L),
+                org.assertj.core.groups.Tuple.tuple(otherScreen, SpecKind.CURRENT, 1L));
+        assertThat(bizHome.home(p, List.of()).kinds()).as("the whole project").isEqualTo(new BizHome.Kinds(1, 2, 0));
     }
 
     @Test
