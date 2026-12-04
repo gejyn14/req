@@ -24,12 +24,29 @@ class DeckFonts {
     static final String NOTO = "Noto Sans KR";
     private static final Logger log = LoggerFactory.getLogger(DeckFonts.class);
     private final String family;
+    private final boolean canDraw;
 
     DeckFonts(@Value("${req.decks.fonts:}") String dir) {
-        if (!dir.isBlank()) load(Path.of(dir));
-        boolean has = Arrays.asList(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames(Locale.ROOT)).contains(NOTO);
+        boolean has;
+        boolean works = true;
+        try {
+            if (!dir.isBlank()) load(Path.of(dir));
+            has = Arrays.asList(GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames(Locale.ROOT)).contains(NOTO);
+        } catch (LinkageError | java.awt.AWTError e) {
+            // A JRE without its font library (Alpine's headless one has no libfontmanager) cannot draw text at all; the
+            // rest of req still runs, and slides are kept unpictured.
+            log.error("This Java cannot draw fonts, so 기획서 slides are not drawn. Install the full JRE (openjdk25-jre).", e);
+            has = false;
+            works = false;
+        }
         family = has ? NOTO : null;
-        if (!has) log.warn("{} is not installed; slides are drawn in the fonts they name, or the JVM's default", NOTO);
+        canDraw = works;
+        if (works && !has) log.warn("{} is not installed; slides are drawn in the fonts they name, or the JVM's default", NOTO);
+    }
+
+    /** False when this Java has no font library, so no slide can be drawn. */
+    boolean canDraw() {
+        return canDraw;
     }
 
     /** The family every slide font is drawn in; null to keep each slide's own. */

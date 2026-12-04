@@ -57,6 +57,10 @@ class DeckDrawer {
         if (v == null) return;
         var todo = repo.slides(versionId).stream().filter(s -> s.image() == null && !s.failed()).toList();
         if (todo.isEmpty()) return;
+        if (!fonts.canDraw()) {
+            tx.executeWithoutResult(t -> todo.forEach(s -> repo.failed(versionId, s.no())));
+            return;
+        }
         try (DeckReader r = DeckReader.open(blobs.path(v.sha256()), fonts.family())) {
             for (DeckRepository.SlideRow s : todo) {
                 try {
