@@ -37,14 +37,15 @@ class McpDecks {
         this.json = json;
     }
 
-    List<Map<String, Object>> list(long projectId, Long bizId, Map<Long, BizView> biz) {
+    List<Map<String, Object>> list(long projectId, Long bizId, Long goalId, Map<Long, BizView> biz) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (DeckService.DeckSummary d : decks.list(projectId)) {
+        for (DeckService.DeckSummary d : decks.list(projectId, goalId)) {
             if (bizId != null && d.bizId() != bizId) continue;
             BizView b = biz.get(d.bizId());
             boolean excel = d.kind().equals(DeckService.XLSX);
             out.add(obj("deckId", d.id(), "title", d.title(), "kind", excel ? "엑셀" : "PPT",
                     "biz", b == null ? obj("id", d.bizId()) : obj("id", b.id(), "code", b.code(), "name", b.name()),
+                    "goal", d.goal() == null ? null : obj("code", d.goal().code(), "name", d.goal().name()),
                     "version", d.version(), excel ? "sheets" : "slides", d.slides(), "fileName", d.fileName(), "uploadedBy", d.uploadedBy(),
                     "uploadedAt", d.uploadedAt().toString()));
         }
@@ -149,6 +150,7 @@ class McpDecks {
         m.put("title", d.title());
         m.put("kind", excel ? "엑셀" : "PPT");
         m.put("bizId", d.bizId());
+        if (d.goal() != null) m.put("goal", obj("code", d.goal().code(), "name", d.goal().name()));
         m.put("version", d.shown());
         m.put("versions", d.versions().stream().map(v -> obj("version", v.version(), "fileName", v.fileName(), excel ? "sheets" : "slides", v.slides(),
                 "uploadedBy", v.uploadedBy(), "uploadedAt", v.uploadedAt().toString())).toList());

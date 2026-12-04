@@ -49,15 +49,18 @@ public class DeckService {
 
     public record SheetView(int no, String name, boolean hidden, int rows, int cols, boolean truncated) {}
 
+    /** The 추진 과제 a 기획서 belongs to. */
+    public record GoalRef(long id, String code, String name) {}
+
     /**
      * A deck with one version's slides or sheets ({@code shown}); width and height are that version's slide size in points.
-     * {@code kind}: PPTX or XLSX.
+     * {@code kind}: PPTX or XLSX. {@code goal}: its 추진 과제, null for none.
      */
-    public record DeckView(long id, long bizId, String title, String kind, boolean canUpload, boolean canDelete, List<VersionView> versions,
+    public record DeckView(long id, long bizId, String title, String kind, GoalRef goal, boolean canUpload, boolean canDelete, List<VersionView> versions,
             int shown, int width, int height, List<SlideView> slides, List<SheetView> sheets) {}
 
     /** A deck in the list, by its newest version; {@code slides} counts an Excel file's sheets. */
-    public record DeckSummary(long id, long bizId, String title, String kind, int version, int slides, int drawn, String fileName,
+    public record DeckSummary(long id, long bizId, String title, String kind, GoalRef goal, int version, int slides, int drawn, String fileName,
             String uploadedBy, Instant uploadedAt) {}
 
     /** One version's slides with their text, for the AI. */
@@ -90,34 +93,54 @@ public class DeckService {
         this.tx = new TransactionTemplate(txManager);
     }
 
-    public List<DeckSummary> list(long projectId) {
+    /** The project's 기획서, or only one 추진 과제's with {@code goalId}. */
+    public List<DeckSummary> list(long projectId, Long goalId) {
         projects.biz(projectId); // 404 for an unknown project
-        return repo.decks(projectId).stream()
-                .map(r -> new DeckSummary(r.id(), r.bizId(), r.title(), r.kind(), r.newest().version(), r.newest().slides(), r.drawn(), r.newest().fileName(),
+        return repo.decks(projectId).stream().filter(r -> goalId == null || r.goal() != null && r.goal().id() == goalId)
+                .map(r -> new DeckSummary(r.id(), r.bizId(), r.title(), r.kind(), ref(r.goal()), r.newest().version(), r.newest().slides(), r.drawn(), r.newest().fileName(),
                         r.newest().uploadedBy(), r.newest().uploadedAt()))
                 .toList();
     }
 
-    /** A new deck in the 업무 from its first file. */
-    public DeckView create(UserPrincipal u, long projectId, long bizId, MultipartFile file) {
+    /** A new deck in the 업무 from its first file, under the 추진 과제 {@code goalId} when given. */
+    public DeckView create(UserPrincipal u, long projectId, long bizId, Long goalId, MultipartFile file) {
         BizView biz = projects.biz(projectId).stream().filter(b -> b.id() == bizId && b.active()).findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "BAD_BIZ", "없는 업무입니다."));
         if (!permissions.canUploadDeck(u, biz.id())) throw Permissions.forbidden();
-        return store(u, null, biz.id(), null, file);
+        if (goalId != null) goal(projectId, goalId);
+        return store(u, null, biz.id(), goalId, null, file);
+    }
+
+    /** Puts the deck under a 추진 과제, or under none with null. Whoever may upload to the deck may. */
+    public DeckView setGoal(UserPrincipal u, long deckId, Long goalId) {
+        DeckRepository.DeckRow d = deck(deckId);
+        if (!permissions.canUploadDeck(u, d.bizId())) throw Permissions.forbidden();
+        if (goalId != null) goal(d.projectId(), goalId);
+        repo.setGoal(deckId, goalId);
+        return view(u, deckId, null);
+    }
+
+    private DeckRepository.GoalRow goal(long projectId, long goalId) {
+        return repo.goal(projectId, goalId).orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "BAD_GOAL", "없는 추진 과제입니다."));
+    }
+
+    private static GoalRef ref(DeckRepository.GoalRow g) {
+        return g == null ? null : new GoalRef(g.id(), g.code(), g.name());
     }
 
     /** The deck's next version. */
     public DeckView addVersion(UserPrincipal u, long deckId, MultipartFile file) {
         DeckRepository.DeckRow d = deck(deckId);
         if (!permissions.canUploadDeck(u, d.bizId())) throw Permissions.forbidden();
-        return store(u, deckId, d.bizId(), d.kind(), file);
+        return store(u, deckId, d.bizId(), null, d.kind(), file);
     }
 
     public DeckView view(UserPrincipal u, long deckId, Integer version) {
         DeckRepository.DeckRow d = deck(deckId);
         List<DeckRepository.VersionRow> all = repo.versions(deckId);
         DeckRepository.VersionRow v = pick(all, version);
-        return new DeckView(d.id(), d.bizId(), d.title(), d.kind(), permissions.canUploadDeck(u, d.bizId()), canDelete(u, d),
+        GoalRef goal = d.goalId() == null ? null : ref(repo.goal(d.projectId(), d.goalId()).orElse(null));
+        return new DeckView(d.id(), d.bizId(), d.title(), d.kind(), goal, permissions.canUploadDeck(u, d.bizId()), canDelete(u, d),
                 all.stream().map(DeckService::view).toList().reversed(), v.version(), v.width(), v.height(),
                 repo.slides(v.id()).stream().map(s -> new SlideView(s.no(), s.title(), s.hidden(), state(s))).toList(),
                 repo.sheets(v.id()).stream().map(s -> new SheetView(s.no(), s.name(), s.hidden(), s.rows(), s.cols(), s.truncated())).toList());
@@ -169,7 +192,7 @@ public class DeckService {
     /** What an upload was read into: its slide size (0 by 0 for Excel), its slide or sheet count, and how to save its rows. */
     private record Read(int width, int height, int pages, LongConsumer rows) {}
 
-    private DeckView store(UserPrincipal u, Long deckId, long bizId, String expectedKind, MultipartFile file) {
+    private DeckView store(UserPrincipal u, Long deckId, long bizId, Long goalId, String expectedKind, MultipartFile file) {
         String name = fileName(file);
         String kind = name.toLowerCase(Locale.ROOT).endsWith(".xlsx") ? XLSX : PPTX;
         if (expectedKind != null && !expectedKind.equals(kind)) {
@@ -189,7 +212,7 @@ public class DeckService {
             Read read = kind.equals(XLSX) ? readWorkbook(name, in) : readSlides(name, in);
             long versionId = tx.execute(s -> {
                 Instant now = clock.instant();
-                long id = deckId != null ? deckId : repo.insertDeck(bizId, title(name), kind, u.id(), now);
+                long id = deckId != null ? deckId : repo.insertDeck(bizId, title(name), kind, goalId, u.id(), now);
                 repo.lockDeck(id);
                 if (deckId != null) deck(deckId); // deleted meanwhile?
                 repo.touchBlob(in.sha256(), in.size(), now);

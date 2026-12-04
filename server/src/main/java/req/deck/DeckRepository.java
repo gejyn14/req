@@ -11,13 +11,16 @@ import org.springframework.stereotype.Repository;
 @Repository
 class DeckRepository {
 
-    record DeckRow(long id, long projectId, long bizId, String title, String kind, long createdBy) {}
+    record DeckRow(long id, long projectId, long bizId, String title, String kind, long createdBy, Long goalId) {}
+
+    record GoalRow(long id, String code, String name) {}
 
     /** A version with who uploaded it; in {@link #decks}, a deck's newest one. */
     record VersionRow(long id, long deckId, int version, String fileName, String sha256, long size, int width, int height, int slides,
             String uploadedBy, Instant uploadedAt) {}
 
-    record SummaryRow(long id, long bizId, String title, String kind, VersionRow newest, int drawn) {}
+    /** {@code goal}: its live 추진 과제, null for none. */
+    record SummaryRow(long id, long bizId, String title, String kind, GoalRow goal, VersionRow newest, int drawn) {}
 
     record SlideRow(int no, String title, String body, String notes, String boxes, boolean hidden, String image, String thumb, boolean failed) {}
 
@@ -31,32 +34,45 @@ class DeckRepository {
 
     Optional<DeckRow> deck(long id) {
         return jdbc.sql("""
-                select d.id, b.project_id, d.biz_id, d.title, d.kind, d.created_by from deck d join biz b on b.id = d.biz_id
+                select d.id, b.project_id, d.biz_id, d.title, d.kind, d.created_by, d.goal_id from deck d join biz b on b.id = d.biz_id
                 where d.id = ? and d.deleted_at is null""").param(id)
                 .query((rs, n) -> new DeckRow(rs.getLong("id"), rs.getLong("project_id"), rs.getLong("biz_id"), rs.getString("title"),
-                        rs.getString("kind"), rs.getLong("created_by")))
+                        rs.getString("kind"), rs.getLong("created_by"), rs.getObject("goal_id", Long.class)))
                 .optional();
     }
 
     /** The project's live decks, the newest upload first. */
     List<SummaryRow> decks(long projectId) {
         return jdbc.sql(VERSION_COLUMNS + """
-                , d.biz_id, d.title, d.kind,
+                , d.biz_id, d.title, d.kind, g.id as goal_id, g.code as goal_code, g.name as goal_name,
                   case when d.kind = 'XLSX' then v.slides
                        else (select count(*) from deck_slide s where s.version_id = v.id and s.image is not null)::int end as drawn
                 from deck d join biz b on b.id = d.biz_id
                 join lateral (select * from deck_version x where x.deck_id = d.id order by x.version desc limit 1) v on true
                 join app_user u on u.id = v.uploaded_by
+                left join item g on g.id = d.goal_id and g.deleted_at is null
                 where b.project_id = ? and d.deleted_at is null
                 order by v.uploaded_at desc, d.id desc""").param(projectId)
-                .query((rs, n) -> new SummaryRow(rs.getLong("deck_id"), rs.getLong("biz_id"), rs.getString("title"), rs.getString("kind"), version(rs),
+                .query((rs, n) -> new SummaryRow(rs.getLong("deck_id"), rs.getLong("biz_id"), rs.getString("title"), rs.getString("kind"),
+                        rs.getObject("goal_id") == null ? null : new GoalRow(rs.getLong("goal_id"), rs.getString("goal_code"), rs.getString("goal_name")),
+                        version(rs),
                         rs.getInt("drawn")))
                 .list();
     }
 
-    long insertDeck(long bizId, String title, String kind, long userId, Instant now) {
-        return jdbc.sql("insert into deck (biz_id, title, kind, created_by, created_at) values (?, ?, ?, ?, ?) returning id")
-                .param(bizId).param(title).param(kind).param(userId).param(utc(now)).query(Long.class).single();
+    long insertDeck(long bizId, String title, String kind, Long goalId, long userId, Instant now) {
+        return jdbc.sql("insert into deck (biz_id, title, kind, goal_id, created_by, created_at) values (?, ?, ?, ?, ?, ?) returning id")
+                .param(bizId).param(title).param(kind).param(goalId).param(userId).param(utc(now)).query(Long.class).single();
+    }
+
+    /** The project's live 추진 과제 with this id. */
+    Optional<GoalRow> goal(long projectId, long goalId) {
+        return jdbc.sql("select id, code, name from item where id = ? and project_id = ? and item_type = 'GOAL' and deleted_at is null")
+                .param(goalId).param(projectId).query((rs, n) -> new GoalRow(rs.getLong(1), rs.getString(2), rs.getString(3))).optional();
+    }
+
+    void setGoal(long deckId, Long goalId) {
+        jdbc.sql("update deck set goal_id = ? where id = ?").param(goalId).param(deckId).update();
     }
 
     /** Serializes the uploads of one deck, so that two get different version numbers. */

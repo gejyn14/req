@@ -383,8 +383,10 @@ public class McpTools {
 
         add("list_decks", "기획서 목록", """
                 The 기획서 of a project: PPT and 엑셀 files people uploaded to a 업무, each in versions (판), newest upload first. \
-                Each one with its deckId, kind (PPT or 엑셀), 업무, newest version, slide or sheet count and file name.""",
-                schema(props(p("projectId", "integer", null), p("biz", "string", "Only this 업무 (id, code or name)."))), true, false, this::listDecks);
+                Each one with its deckId, kind (PPT or 엑셀), 업무, 추진 과제 when it has one, newest version, slide or sheet count \
+                and file name.""",
+                schema(props(p("projectId", "integer", null), p("biz", "string", "Only this 업무 (id, code or name)."),
+                        p("goal", "string", "Only this 추진 과제's 기획서 (its code)."))), true, false, this::listDecks);
 
         add("read_deck", "기획서 읽기", """
                 One version of a 기획서 (default the newest): each slide's title, text (top to bottom, tables as rows with cells \
@@ -894,9 +896,10 @@ public class McpTools {
     private Object listDecks(Context ctx, Args a) {
         long p = project(a);
         Long bizId = a.optStr("biz") == null ? null : bizId(p, a.optStr("biz"));
+        Long goalId = a.optStr("goal") == null ? null : live(byCode(p, a.str("goal").strip(), ItemType.GOAL)).id();
         Map<Long, BizView> biz = new HashMap<>();
         projects.biz(p).forEach(b -> biz.put(b.id(), b));
-        return obj("decks", decks.list(p, bizId, biz));
+        return obj("decks", decks.list(p, bizId, goalId, biz));
     }
 
     private Object readDeck(Context ctx, Args a) {

@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,49 @@ class DeckTest extends IntegrationTest {
         assertThat(other.delete("/api/decks/" + id, null).status()).isEqualTo(403);
         assertThat(business.delete("/api/decks/" + id, null).status()).isEqualTo(204);
         assertThat(business.get("/api/decks/" + id).status()).isEqualTo(404);
+    }
+
+    @Test
+    void a기획서HangsUnderOne추진과제_whoMayUploadToItSetsOrClearsIt_andTheListNarrowsToOne과제() throws IOException {
+        long goal = item("GOAL", "계좌번호 자릿수 확대");
+        long screen = item("SCREEN", "키움주문");
+        byte[] ppt = SamplePptx.twoSlides("");
+        TestResponse first = business.upload("/api/projects/" + project + "/decks", List.of(new Part("bizId", null, bytes(biz)),
+                new Part("goalId", null, bytes(goal)), new Part("file", "키움주문 기획.pptx", ppt)));
+        assertThat(first.status()).as(first.json().toString()).isEqualTo(200);
+        assertThat(first.json().path("goal").path("name").asString()).isEqualTo("계좌번호 자릿수 확대");
+        long one = first.json().path("id").asLong();
+        long two = create(business, "하단 바 기획.pptx", ppt).json().path("id").asLong();
+        assertThat(business.get("/api/decks/" + two).json().path("goal").isNull()).isTrue();
+        assertThat(ids(business.get("/api/projects/" + project + "/decks?goalId=" + goal).json())).containsExactly(one);
+
+        assertThat(user(Role.BUSINESS, "Z" + code).put("/api/decks/" + two + "/goal", Map.of("goalId", goal)).status())
+                .as("another 업무's 현업").isEqualTo(403);
+        TestResponse notGoal = business.put("/api/decks/" + two + "/goal", Map.of("goalId", screen));
+        assertThat(notGoal.json().path("code").asString()).isEqualTo("BAD_GOAL");
+        assertThat(business.put("/api/decks/" + two + "/goal", Map.of("goalId", goal)).json().path("goal").path("id").asLong()).isEqualTo(goal);
+        assertThat(ids(business.get("/api/projects/" + project + "/decks?goalId=" + goal).json())).containsExactlyInAnyOrder(one, two);
+        assertThat(business.put("/api/decks/" + two + "/goal", java.util.Collections.singletonMap("goalId", null)).json().path("goal").isNull()).isTrue();
+
+        jdbc.sql("update item set deleted_at = now() where id = ?").param(goal).update();
+        assertThat(business.get("/api/decks/" + one).json().path("goal").isNull()).as("a 과제 in the 휴지통").isTrue();
+        assertThat(business.get("/api/projects/" + project + "/decks").json().valueStream().filter(d -> d.path("id").asLong() == one)
+                .findFirst().orElseThrow().path("goal").isNull()).isTrue();
+    }
+
+    private long item(String type, String name) {
+        long admin = jdbc.sql("select id from app_user where login = 'admin'").query(Long.class).single();
+        return jdbc.sql("""
+                insert into item (project_id, item_type, code, name, sort_key, created_by, updated_by) values (?, ?, ?, ?, ?, ?, ?) returning id""")
+                .param(project).param(type).param(code + "-" + type).param(name).param(code).param(admin).param(admin).query(Long.class).single();
+    }
+
+    private static byte[] bytes(long n) {
+        return String.valueOf(n).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static List<Long> ids(JsonNode list) {
+        return list.valueStream().map(d -> d.path("id").asLong()).toList();
     }
 
     @Test

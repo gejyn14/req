@@ -7,6 +7,7 @@ import { pathLabel } from '../biz/tree'
 import { seoulText } from '../time'
 import { ErrorNote, Loading } from '../ui/State'
 import { deckApi, fileUrl, pickPlanFile, planAccept, slideUrl, type DeckSlide, type DeckView } from './api'
+import { GoalSelect } from './GoalSelect'
 import { Workbook } from './Workbook'
 import './deck.css'
 
@@ -21,7 +22,7 @@ export function DeckPage() {
   const id = Number(useParams().id)
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
-  const { bizList } = useBiz()
+  const { bizList, project } = useBiz()
   const asked = Number(params.get('v')) || undefined
   const [deck, setDeck] = useState<DeckView | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -129,6 +130,10 @@ export function DeckPage() {
         <Link to="/decks" className="btn ghost sm">기획서</Link>
         <h2 id="deck-title">{deck.title}</h2>
         <span className="meta">{pathLabel(bizList, deck.bizId)}</span>
+        {deck.canUpload && project ? (
+          <GoalSelect projectId={project.id} value={deck.goal?.id ?? null} current={deck.goal}
+            onChange={(g) => deckApi.setGoal(deck.id, g).then(load, (e) => setNote(failed(e, '추진 과제를 바꾸지 못했습니다.')))} />
+        ) : deck.goal && <Link to={`/items/${deck.goal.id}`} className="meta">{deck.goal.name}</Link>}
         <div className="grow" />
         <select className="sel" aria-label="판" value={deck.shown} onChange={(e) => go(1, Number(e.target.value))}>
           {deck.versions.map((v) => <option key={v.version} value={v.version}>{v.version}판{v.version === newest ? ' (최신)' : ''}</option>)}

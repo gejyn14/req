@@ -8,6 +8,7 @@ import { canUploadDeck } from '../permissions'
 import { seoulMonthDay } from '../time'
 import { ErrorNote, Loading } from '../ui/State'
 import { deckApi, pickPlanFile, planAccept, slideUrl, type DeckSummary } from './api'
+import { GoalSelect } from './GoalSelect'
 import './deck.css'
 
 const failed = (e: unknown, what: string) => (e instanceof ApiError ? e.message : `${what} 잠시 뒤 다시 해 보세요.`)
@@ -28,6 +29,7 @@ export function DecksPage() {
   const [dragging, setDragging] = useState(false)
   const targets = useMemo(() => (user ? bizList.filter((b) => canUploadDeck(user, b.id)) : []), [user, bizList])
   const [target, setTarget] = useState<number | null>(null)
+  const [goal, setGoal] = useState<number | null>(null)
   const into = target ?? (targets.some((b) => b.id === newBiz) ? newBiz : (targets[0]?.id ?? null))
 
   const load = useCallback(() => {
@@ -52,7 +54,7 @@ export function DecksPage() {
     setBusy(true)
     setNote(null)
     try {
-      const d = await deckApi.create(projectId, into, file)
+      const d = await deckApi.create(projectId, into, file, goal)
       navigate(`/decks/${d.id}`)
     } catch (e) {
       setNote(failed(e, '올리지 못했습니다.'))
@@ -92,6 +94,12 @@ export function DecksPage() {
               {targets.map((b) => <option key={b.id} value={b.id}>{pathLabel(bizList, b.id)}</option>)}
             </select>
           </label>
+          {projectId != null && (
+            <label className="field">
+              <span>추진 과제</span>
+              <GoalSelect projectId={projectId} value={goal} onChange={setGoal} />
+            </label>
+          )}
           <button type="button" className="btn primary sm" disabled={busy} onClick={pick}>파일 올리기</button>
           <span className="meta">{busy ? '올리는 중입니다. 파일을 읽고 있습니다.' : '.pptx나 .xlsx 파일을 이곳에 끌어다 놓아도 됩니다.'}</span>
         </div>
@@ -110,7 +118,7 @@ export function DecksPage() {
                   </span>
                 )}
                 <span className="decktitle">{d.title}</span>
-                <span className="meta">{pathLabel(bizList, d.bizId)}</span>
+                <span className="meta">{pathLabel(bizList, d.bizId)}{d.goal && ` · ${d.goal.name}`}</span>
                 <span className="meta">
                   {d.version}판 · {d.kind === 'XLSX' ? `시트 ${d.slides}개` : `슬라이드 ${d.slides}장`} · {d.uploadedBy} · {seoulMonthDay(d.uploadedAt)}
                   {d.drawn < d.slides && ` · 그리는 중 ${d.drawn}/${d.slides}`}

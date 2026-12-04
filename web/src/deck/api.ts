@@ -1,6 +1,14 @@
 import { api } from '../api/http'
+import type { ListPayload } from '../api/types'
 
 export type DeckKind = 'PPTX' | 'XLSX'
+
+/** The 추진 과제 a 기획서 belongs to. */
+export interface GoalRef {
+  id: number
+  code: string
+  name: string
+}
 
 /** A 기획서 in the list, by its newest version (req.deck.DeckService.DeckSummary); `slides` counts an Excel file's sheets. */
 export interface DeckSummary {
@@ -8,6 +16,7 @@ export interface DeckSummary {
   bizId: number
   title: string
   kind: DeckKind
+  goal: GoalRef | null
   version: number
   slides: number
   drawn: number
@@ -79,6 +88,7 @@ export interface DeckView {
   bizId: number
   title: string
   kind: DeckKind
+  goal: GoalRef | null
   canUpload: boolean
   canDelete: boolean
   /** Newest first. */
@@ -90,16 +100,22 @@ export interface DeckView {
   sheets: DeckSheet[]
 }
 
-const form = (file: File, bizId?: number) => {
+const form = (file: File, bizId?: number, goalId?: number | null) => {
   const f = new FormData()
   if (bizId != null) f.append('bizId', String(bizId))
+  if (goalId != null) f.append('goalId', String(goalId))
   f.append('file', file, file.name)
   return f
 }
 
 export const deckApi = {
-  list: (projectId: number) => api.get<DeckSummary[]>(`/api/projects/${projectId}/decks`),
-  create: (projectId: number, bizId: number, file: File) => api.uploadForm<DeckView>(`/api/projects/${projectId}/decks`, form(file, bizId)),
+  list: (projectId: number, goalId?: number) => api.get<DeckSummary[]>(`/api/projects/${projectId}/decks${goalId ? `?goalId=${goalId}` : ''}`),
+  create: (projectId: number, bizId: number, file: File, goalId?: number | null) =>
+    api.uploadForm<DeckView>(`/api/projects/${projectId}/decks`, form(file, bizId, goalId)),
+  setGoal: (id: number, goalId: number | null) => api.put<DeckView>(`/api/decks/${id}/goal`, { goalId }),
+  /** The project's live 추진 과제, in list order. */
+  goals: (projectId: number) =>
+    api.get<ListPayload>(`/api/projects/${projectId}/items?type=GOAL`).then((p) => p.items.map((i): GoalRef => ({ id: i.id, code: i.code ?? '', name: i.name ?? '' }))),
   view: (id: number, version?: number) => api.get<DeckView>(`/api/decks/${id}${version ? `?version=${version}` : ''}`),
   addVersion: (id: number, file: File) => api.uploadForm<DeckView>(`/api/decks/${id}/versions`, form(file)),
   remove: (id: number) => api.del<void>(`/api/decks/${id}`),

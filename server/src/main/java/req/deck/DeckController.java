@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
@@ -27,13 +29,22 @@ class DeckController {
     }
 
     @GetMapping("/api/projects/{projectId}/decks")
-    List<DeckService.DeckSummary> list(@PathVariable long projectId) {
-        return decks.list(projectId);
+    List<DeckService.DeckSummary> list(@PathVariable long projectId, @RequestParam(required = false) Long goalId) {
+        return decks.list(projectId, goalId);
     }
 
     @PostMapping(value = "/api/projects/{projectId}/decks", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    DeckService.DeckView create(UserPrincipal u, @PathVariable long projectId, @RequestParam long bizId, @RequestParam MultipartFile file) {
-        return decks.create(u, projectId, bizId, file);
+    DeckService.DeckView create(UserPrincipal u, @PathVariable long projectId, @RequestParam long bizId,
+            @RequestParam(required = false) Long goalId, @RequestParam MultipartFile file) {
+        return decks.create(u, projectId, bizId, goalId, file);
+    }
+
+    record GoalBody(Long goalId) {}
+
+    /** Puts the deck under a 추진 과제; {@code goalId} null takes it out. */
+    @PutMapping("/api/decks/{id}/goal")
+    DeckService.DeckView setGoal(UserPrincipal u, @PathVariable long id, @RequestBody GoalBody body) {
+        return decks.setGoal(u, id, body == null ? null : body.goalId());
     }
 
     /** The deck with one version's slides (default: the newest). */
